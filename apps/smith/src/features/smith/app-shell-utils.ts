@@ -487,6 +487,12 @@ export function updateStateFromSync(
   const agentName = Object.prototype.hasOwnProperty.call(sync, "agentName")
     ? sync.agentName
     : base.agentName
+  // A full sync of an agent (it has `agentKey`) leaves out `archived` when
+  // the agent is not archived. A partial sync keeps the old value.
+  const archived =
+    typeof sync.agentKey === "string"
+      ? sync.archived === true || undefined
+      : base.archived
   const firstMessage = Object.prototype.hasOwnProperty.call(
     sync,
     "firstMessage"
@@ -564,6 +570,7 @@ export function updateStateFromSync(
     previous.agentId === agentId &&
     previous.agentKey === agentKey &&
     previous.agentName === agentName &&
+    previous.archived === archived &&
     previous.firstMessage === firstMessage &&
     previous.agentFile === agentFile &&
     previous.cwd === cwd &&
@@ -596,6 +603,7 @@ export function updateStateFromSync(
     agentId,
     agentKey,
     agentName,
+    archived,
     firstMessage,
     agentFile,
     cwd,

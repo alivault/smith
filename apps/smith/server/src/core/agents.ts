@@ -1925,6 +1925,7 @@ export class Agents implements HostAgents {
           }
         : {}),
       ...(meta.worktree ? { worktree: meta.worktree } : {}),
+      ...(meta.archived ? { archived: true } : {}),
       firstMessage: meta.firstMessage,
       cwd: meta.cwd,
       project: meta.group ?? meta.cwd,
@@ -2883,6 +2884,8 @@ export class Agents implements HostAgents {
     ).catch((error: unknown) =>
       console.warn("[smith] could not cancel the timers of", id, error)
     )
+    // An open view shows at once that the agent is archived.
+    void this.publishStateIfWatched(id)
   }
 
   /** Make an archived agent visible again. */
@@ -2891,6 +2894,7 @@ export class Agents implements HostAgents {
     if (!meta.archived) return
     this.#updateMeta(id, { archived: undefined, archivedAt: undefined })
     this.#scheduleAgentsBroadcast()
+    void this.publishStateIfWatched(id)
   }
 
   /** Archived agents, most recently archived first. */

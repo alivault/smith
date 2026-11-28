@@ -213,6 +213,8 @@ export type AppShellComposerActions = {
     args: string
   ) => void | Promise<unknown>
   openModelDialog: () => void
+  /** Restore the shown agent when it is archived. */
+  restoreCurrentAgent: () => void
   setThinkingLevel: (level: string) => void | Promise<unknown>
   submitPrompt: (
     streamingBehavior?: StreamingBehavior

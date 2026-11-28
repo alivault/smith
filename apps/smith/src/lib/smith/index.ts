@@ -316,6 +316,8 @@ export type AgentState = {
   agentId?: string
   agentKey?: string
   agentName?: string
+  /** The agent is archived: it is not in the sidebar and takes no prompts. */
+  archived?: boolean
   firstMessage: string
   agentFile?: string
   cwd?: string
@@ -397,6 +399,8 @@ export type StateSyncPayload = {
   agentId?: string
   agentFile?: string
   agentName?: string
+  /** Set only when the agent is archived. */
+  archived?: boolean
   firstMessage?: string
   cwd?: string
   /**

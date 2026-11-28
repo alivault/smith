@@ -1,5 +1,6 @@
 import * as React from "react"
 import {
+  ArchiveIcon,
   CheckIcon,
   ChevronDownIcon,
   FolderIcon,
@@ -548,14 +549,21 @@ export const AppShellComposerController = React.memo(
       (settings) => settings.centerMessages
     )
     const snapshotRef = useLatestRef(snapshot)
+    // An archived agent takes no prompts: the server refuses them.
+    const archived = useSelector(
+      agentStore,
+      (agentState) => Boolean(agentState.archived) && !agentState.draft
+    )
+    const disabled = snapshot.disabled || archived
+    const disabledRef = useLatestRef(disabled)
 
     const onComposerTextChange = useStableEvent((value: string) => {
-      if (snapshotRef.current.disabled) return
+      if (disabledRef.current) return
       actionsRef.current.syncComposerDraft(value)
     })
     const onPickImages = useStableEvent(
       (files: FileList | Array<File> | null) => {
-        if (snapshotRef.current.disabled) return
+        if (disabledRef.current) return
         void actionsRef.current.onPickImages(files)
       }
     )
@@ -564,17 +572,17 @@ export const AppShellComposerController = React.memo(
         actionsRef.current.removeLineComment(...args)
     )
     const onRemoveComposerImage = useStableEvent((index: number) => {
-      if (snapshotRef.current.disabled) return
+      if (disabledRef.current) return
       actionsRef.current.onRemoveComposerImage(index)
     })
     const onSubmitPrompt = useStableEvent(
       (streamingBehavior?: StreamingBehavior) => {
-        if (snapshotRef.current.disabled) return
+        if (disabledRef.current) return
         void actionsRef.current.submitPrompt(streamingBehavior)
       }
     )
     const onAbort = useStableEvent(() => {
-      if (snapshotRef.current.disabled) return
+      if (disabledRef.current) return
       void actionsRef.current.abortAgent()
     })
     const onSavePendingQueue = useStableEvent(
@@ -583,7 +591,7 @@ export const AppShellComposerController = React.memo(
         removedPendingIds: Array<string>,
         resume: boolean | Promise<boolean>
       ) => {
-        if (snapshotRef.current.disabled) return
+        if (disabledRef.current) return
         const serverRows = actionsRef.current.savePendingDraftFollowUps(rows)
         void actionsRef.current.savePendingQueue(
           serverRows,
@@ -593,25 +601,25 @@ export const AppShellComposerController = React.memo(
       }
     )
     const onHoldPendingQueue = useStableEvent(async () => {
-      if (snapshotRef.current.disabled) return null
+      if (disabledRef.current) return null
       return await actionsRef.current.holdPendingQueue()
     })
     const onStartPendingQueue = useStableEvent(() => {
-      if (snapshotRef.current.disabled) return
+      if (disabledRef.current) return
       void actionsRef.current.startPendingQueue()
     })
     const onRunBuiltinSlashCommand = useStableEvent(
       (name: string, args: string) => {
-        if (snapshotRef.current.disabled) return
+        if (disabledRef.current) return
         void actionsRef.current.runBuiltinSlashCommand(name, args)
       }
     )
     const onOpenModelDialog = useStableEvent(() => {
-      if (snapshotRef.current.disabled) return
+      if (disabledRef.current) return
       actionsRef.current.openModelDialog()
     })
     const onSelectThinkingLevel = useStableEvent((level: string) => {
-      if (snapshotRef.current.disabled) return
+      if (disabledRef.current) return
       void actionsRef.current.setThinkingLevel(level)
     })
     const requestPathCompletions = useStableEvent(async (prefix: string) => {
@@ -672,7 +680,16 @@ export const AppShellComposerController = React.memo(
         isCompacting={snapshot.isCompacting}
         isStreaming={snapshot.isStreaming}
         awaitingFirstTurn={snapshot.awaitingFirstTurn}
-        disabled={snapshot.disabled || machineReadOnly}
+        disabled={disabled || machineReadOnly}
+        notice={
+          archived ? (
+            <ArchivedAgentNotice
+              onRestore={() => {
+                actionsRef.current.restoreCurrentAgent()
+              }}
+            />
+          ) : undefined
+        }
         flush={Boolean(topContent)}
         topContent={topContent}
         viewerContextId={snapshot.viewerContextId}
@@ -695,3 +712,16 @@ export const AppShellComposerController = React.memo(
     )
   }
 )
+
+/** Above the composer of an archived agent, which takes no prompts. */
+function ArchivedAgentNotice({ onRestore }: { onRestore: () => void }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 rounded-xl border bg-muted/40 py-1 pr-1 pl-3 text-xs text-muted-foreground">
+      <ArchiveIcon className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">This agent is archived.</span>
+      <Button size="xs" variant="outline" onClick={onRestore}>
+        Restore
+      </Button>
+    </div>
+  )
+}

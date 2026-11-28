@@ -114,6 +114,8 @@ type ComposerPanelProps = {
   disabled?: boolean
   flush?: boolean
   topContent?: React.ReactNode
+  /** One line above the prompt card, for example for an archived agent. */
+  notice?: React.ReactNode
   viewerContextId: string
   fileInputRef: React.RefObject<HTMLInputElement | null>
   onComposerTextChange: (value: string) => void
@@ -324,6 +326,7 @@ export function ComposerPanel({
   disabled = false,
   flush = false,
   topContent,
+  notice,
   viewerContextId,
   fileInputRef,
   onComposerTextChange,
@@ -429,6 +432,8 @@ export function ComposerPanel({
           onStartPendingQueue={onStartPendingQueue}
           onExitEditing={focusPrompt}
         />
+
+        {notice}
 
         <div
           className={`overflow-visible rounded-[18px] border bg-card transition-colors ${

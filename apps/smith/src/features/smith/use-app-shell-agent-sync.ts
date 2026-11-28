@@ -478,6 +478,7 @@ function sameAgentStateExceptConversation(left: AgentState, right: AgentState) {
     left.agentId === right.agentId &&
     left.agentKey === right.agentKey &&
     left.agentName === right.agentName &&
+    left.archived === right.archived &&
     left.firstMessage === right.firstMessage &&
     left.agentFile === right.agentFile &&
     left.cwd === right.cwd &&

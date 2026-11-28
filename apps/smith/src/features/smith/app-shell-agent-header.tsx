@@ -5,6 +5,7 @@ import {
   useAgentInfo,
 } from "@/features/smith/agent/agent-lineage"
 import {
+  ArchiveIcon,
   EllipsisIcon,
   PanelRightIcon,
   PencilIcon,
@@ -64,6 +65,7 @@ export type AppShellAgentHeaderActions = {
   onOpenRightSidebarTab: (tab: "review" | "history") => void
   onOpenSettings: () => void
   onRenameAgent: () => void
+  onRestoreCurrentAgent: () => void
   onRunCompact: () => void | Promise<unknown>
   onToggleHideThinking: () => void | Promise<unknown>
   onToggleHideToolBlocks: () => void
@@ -113,6 +115,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
       agentHasFile: Boolean(agentState.agentFile),
       agentName: agentState.agentName,
       agentId: agentState.draft ? undefined : agentState.agentId,
+      archived: Boolean(agentState.archived),
       cwd: agentState.cwd,
     }),
     { compare: shallowRecordEqual }
@@ -188,6 +191,14 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                 {displayAgentTitle}
               </h2>
             </TitleTooltip>
+            {agentHeaderState.archived && !isAgentViewLoading ? (
+              <TitleTooltip title="This agent is archived. Restore it to show it in the sidebar and send messages.">
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-muted px-1 py-px text-[11px] leading-tight font-medium text-muted-foreground">
+                  <ArchiveIcon className="size-3" />
+                  Archived
+                </span>
+              </TitleTooltip>
+            ) : null}
             {agentHeaderState.agentHasFile ? (
               <TitleTooltip
                 title={`Rename agent (${formatShortcutLabel(appShortcut("E"))})`}
@@ -327,19 +338,30 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                   <span>Copy agent ID</span>
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={!agentHeaderState.agentHasFile}
-                onClick={() => {
-                  actionsRef.current.onDeleteCurrentAgent()
-                }}
-              >
-                <span>Archive agent</span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(appShortcut("X"))}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
-              {agentInfo?.worktree ? (
+              {agentHeaderState.archived ? (
+                <DropdownMenuItem
+                  disabled={!agentHeaderState.agentHasFile}
+                  onClick={() => {
+                    actionsRef.current.onRestoreCurrentAgent()
+                  }}
+                >
+                  <span>Restore agent</span>
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={!agentHeaderState.agentHasFile}
+                  onClick={() => {
+                    actionsRef.current.onDeleteCurrentAgent()
+                  }}
+                >
+                  <span>Archive agent</span>
+                  <DropdownMenuShortcut>
+                    {formatShortcutLabel(appShortcut("X"))}
+                  </DropdownMenuShortcut>
+                </DropdownMenuItem>
+              )}
+              {agentInfo?.worktree && !agentHeaderState.archived ? (
                 <DropdownMenuItem
                   variant="destructive"
                   disabled={!agentHeaderState.agentHasFile}

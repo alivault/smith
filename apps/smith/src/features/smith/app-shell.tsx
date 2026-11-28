@@ -1834,12 +1834,20 @@ function useAppShellAgentWorkspaceView({
 
   const archiveCurrentAgent = (options?: { removeWorktree?: boolean }) => {
     const currentEntry = currentAgentListEntry()
-    if (!currentEntry) return
+    // An archived agent has Restore instead (header, palette, composer).
+    if (!currentEntry || agentStateRef.current.archived) return
 
     archiveAgents(
       [{ ...currentEntry, streaming: agentStore.state.streaming }],
       options
     )
+  }
+
+  /** Restore the shown agent when it is archived. */
+  const restoreCurrentAgent = () => {
+    const currentEntry = currentAgentListEntry()
+    if (!currentEntry || !agentStateRef.current.archived) return
+    void restoreAgents([currentEntry])
   }
 
   const openAddProjectDialog = () => {
@@ -2893,6 +2901,7 @@ function useAppShellAgentWorkspaceView({
     deleteAgents,
     moveAgentPath,
     renameAgentPath,
+    restoreAgents,
     runClone,
     runCompact,
     setModel,
@@ -3295,6 +3304,7 @@ function useAppShellAgentWorkspaceView({
     startPendingQueue,
     runBuiltinSlashCommand,
     openModelDialog: focusModelSelector,
+    restoreCurrentAgent,
     setThinkingLevel,
     submitPrompt,
     syncComposerDraft,
@@ -3603,19 +3613,32 @@ function useAppShellAgentWorkspaceView({
         keywords: ["rename", "title", "name"],
         onSelect: openRenameDialog,
       })
-      commands.push({
-        id: "delete-agent",
-        group: "Agents",
-        title: "Archive agent",
-        description: `Archive ${getCurrentAgentTitleFromState(
-          agentStateRef.current
-        )}`,
-        shortcut: formatShortcutLabel(appShortcut("X")),
-        keywords: ["archive", "delete", "remove", "agent"],
-        onSelect: () => {
-          archiveCurrentAgent()
-        },
-      })
+      commands.push(
+        agentStateRef.current.archived
+          ? {
+              id: "restore-agent",
+              group: "Agents",
+              title: "Restore agent",
+              description: `Restore ${getCurrentAgentTitleFromState(
+                agentStateRef.current
+              )}`,
+              keywords: ["restore", "unarchive", "archived", "agent"],
+              onSelect: restoreCurrentAgent,
+            }
+          : {
+              id: "delete-agent",
+              group: "Agents",
+              title: "Archive agent",
+              description: `Archive ${getCurrentAgentTitleFromState(
+                agentStateRef.current
+              )}`,
+              shortcut: formatShortcutLabel(appShortcut("X")),
+              keywords: ["archive", "delete", "remove", "agent"],
+              onSelect: () => {
+                archiveCurrentAgent()
+              },
+            }
+      )
     }
 
     if (commandState.selectedSidebarAgents.length > 0) {
@@ -3708,6 +3731,7 @@ function useAppShellAgentWorkspaceView({
     onOpenRightSidebarTab: openRightSidebarTab,
     onOpenSettings: openSettingsDialog,
     onRenameAgent: openRenameDialog,
+    onRestoreCurrentAgent: restoreCurrentAgent,
     onRunCompact: runCompact,
     onToggleHideThinking: toggleHideThinking,
     onToggleHideToolBlocks: toggleHideToolBlocks,

@@ -1196,6 +1196,7 @@ export function useAppShellAgentMutations({
     deleteAgents,
     moveAgentPath,
     renameAgentPath,
+    restoreAgents,
     runClone,
     runCompact,
     setModel,
