@@ -469,11 +469,14 @@ export function ComposerPanel({
           />
         </div>
 
-        {/* Below the card, so the prompt keeps the width of its row. The
-            negative margin brings it near the card despite the column gap. */}
+        {/* Below the card, so the prompt keeps the width of its row. When
+            centered, the buttons sit in the middle of the space between the
+            card and the window edge: 12px above and below (column gap 6px
+            + 4px margin + 2px row padding; 2px row padding + 10px panel
+            padding). */}
         <div
           className={`@container/composer-controls flex min-w-0 items-center gap-0.5 px-2 ${
-            centerMessages ? "-mt-0.5" : "-mt-2"
+            centerMessages ? "mt-1" : "-mt-2"
           }`}
         >
           <ComposerModelControls
@@ -510,7 +513,9 @@ export function ComposerPanel({
 
   if (flush) return content
 
-  return <div className="px-4 pb-[max(1rem,var(--safe-bottom))]">{content}</div>
+  return (
+    <div className="px-4 pb-[max(0.625rem,var(--safe-bottom))]">{content}</div>
+  )
 }
 
 const ComposerAttachments = React.memo(function ComposerAttachments({
