@@ -1,3 +1,4 @@
+import { Image } from "expo-image"
 import { SymbolView, type SFSymbol } from "expo-symbols"
 import { memo, useState } from "react"
 import {
@@ -12,12 +13,16 @@ import {
 import { toolSummary } from "@/lib/format"
 import type {
   AssistantBlock,
+  AssistantItem,
+  ConversationImage,
   ConversationItem,
   ThinkingBlock,
   ToolBlock,
 } from "@/lib/types"
 
+import { useConversationContext } from "./conversation-context"
 import { Markdown } from "./markdown"
+import { QuestionCard } from "./question-card"
 import { colors, type } from "./theme"
 
 const TOOL_ICONS: Record<string, SFSymbol> = {
@@ -34,6 +39,23 @@ const TOOL_ICONS: Record<string, SFSymbol> = {
   todo: "checklist",
   spawn_subagent: "person.2",
   agents: "person.2",
+  job_start: "play.rectangle",
+  terminal: "apple.terminal",
+  schedule: "timer",
+  watch: "eye",
+  ask_user: "questionmark.bubble",
+  open_file: "doc.viewfinder",
+  scratch_put: "tray.and.arrow.down",
+  scratch_get: "tray.and.arrow.up",
+  git_status: "arrow.triangle.branch",
+  git_diff: "arrow.triangle.branch",
+  git_commit: "arrow.triangle.branch",
+  git_log: "arrow.triangle.branch",
+  gh_pr: "arrow.triangle.pull",
+  gh_issue: "exclamationmark.circle",
+  gh_checks: "checkmark.seal",
+  run_tests: "checkmark.diamond",
+  lsp: "chevron.left.forwardslash.chevron.right",
 }
 
 export const ConversationItemView = memo(function ConversationItemView({
@@ -41,61 +63,147 @@ export const ConversationItemView = memo(function ConversationItemView({
 }: {
   item: ConversationItem
 }) {
+  const context = useConversationContext()
   if (item.kind === "user") {
     return (
       <View style={styles.userRow}>
-        <View style={[styles.userBubble, item.queued && styles.queued]}>
-          <Text style={styles.userText} selectable>
-            {item.text}
-          </Text>
-          {item.images.length > 0 ? (
-            <Text style={styles.meta}>
-              {item.images.length === 1
-                ? "1 image"
-                : `${item.images.length} images`}
-            </Text>
-          ) : null}
-        </View>
+        <Pressable
+          onLongPress={() => context.onUserMessageLongPress(item)}
+          delayLongPress={350}
+          style={({ pressed }) => [
+            styles.userBubble,
+            item.queued && styles.queued,
+            pressed && styles.pressedBubble,
+          ]}
+          accessibilityHint="Touch and hold for actions"
+        >
+          {item.images.length > 0 ? <Images images={item.images} /> : null}
+          {item.text ? <Text style={styles.userText}>{item.text}</Text> : null}
+        </Pressable>
       </View>
     )
   }
-  return (
-    <View style={styles.assistant}>
-      {item.blocks.map((block, index) => (
-        <BlockView key={block.blockKey ?? index} block={block} />
-      ))}
-    </View>
-  )
+  return <AssistantView item={item} />
 })
 
-function BlockView({ block }: { block: AssistantBlock }) {
+function AssistantView({ item }: { item: AssistantItem }) {
+  const context = useConversationContext()
+  return (
+    <Pressable
+      onLongPress={() => context.onAssistantLongPress(item)}
+      delayLongPress={450}
+      style={styles.assistant}
+    >
+      {item.blocks.map((block, index) => (
+        <BlockView
+          key={block.blockKey ?? index}
+          block={block}
+          streaming={Boolean(item.streaming)}
+        />
+      ))}
+    </Pressable>
+  )
+}
+
+function Images({ images }: { images: ConversationImage[] }) {
+  const { api, onOpenImage } = useConversationContext()
+  return (
+    <View style={styles.images}>
+      {images.map((image, index) => {
+        const uri = api.imageUrl(image.url)
+        return (
+          <Pressable
+            key={`${image.url}-${index}`}
+            onPress={() => onOpenImage(uri)}
+            accessibilityRole="imagebutton"
+            accessibilityLabel="Image"
+          >
+            <Image
+              source={{ uri }}
+              style={styles.image}
+              contentFit="cover"
+              transition={150}
+            />
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
+function BlockView({
+  block,
+  streaming,
+}: {
+  block: AssistantBlock
+  streaming: boolean
+}) {
+  const { hideThinking } = useConversationContext()
   switch (block.type) {
     case "text":
       return block.text.trim() ? (
         <View style={block.isError ? styles.errorBox : undefined}>
           <Markdown
             text={block.text}
-            {...(block.isError
-              ? { style: { color: colors.red } as never }
-              : {})}
+            streaming={streaming}
+            {...(block.isError ? { style: styles.errorText } : {})}
           />
         </View>
       ) : null
     case "thinking":
-      return block.text.trim() ? <ThinkingView block={block} /> : null
+      return block.text.trim() && !hideThinking ? (
+        <ThinkingView block={block} />
+      ) : null
     case "tool":
-      return <ToolRow block={block} />
+      return block.name === "ask_user" ? (
+        <QuestionCard block={block} />
+      ) : (
+        <ToolRow block={block} />
+      )
     case "compaction":
       return (
-        <View style={styles.compaction}>
-          <View style={styles.compactionLine} />
-          <Text style={styles.meta}>Context compacted</Text>
-          <View style={styles.compactionLine} />
-        </View>
+        <CompactionView
+          tokensBefore={block.tokensBefore}
+          summary={block.summary}
+        />
       )
     default:
       return null
   }
+}
+
+function CompactionView({
+  tokensBefore,
+  summary,
+}: {
+  tokensBefore: number
+  summary: string
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <View>
+      <Pressable
+        style={styles.compaction}
+        onPress={() => setOpen(!open)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+      >
+        <View style={styles.compactionLine} />
+        <Text style={styles.meta}>
+          Context compacted
+          {tokensBefore
+            ? ` from ${Math.round(tokensBefore / 1000)}k tokens`
+            : ""}
+        </Text>
+        <View style={styles.compactionLine} />
+      </Pressable>
+      {open && summary ? (
+        <View style={styles.compactionSummary}>
+          <Markdown text={summary} style={type.subheadline} />
+        </View>
+      ) : null}
+    </View>
+  )
 }
 
 function ThinkingView({ block }: { block: ThinkingBlock }) {
@@ -126,10 +234,40 @@ function ThinkingView({ block }: { block: ThinkingBlock }) {
   )
 }
 
+/** The call of a tool, as text: `$ command` for bash, else its arguments. */
+function toolCallText(block: ToolBlock) {
+  let args: unknown = block.args
+  if (typeof args === "string") {
+    try {
+      args = JSON.parse(args)
+    } catch {
+      return args as string
+    }
+  }
+  if (!args || typeof args !== "object") return ""
+  const record = args as Record<string, unknown>
+  if (block.name === "bash" && typeof record.command === "string")
+    return `$ ${record.command}`
+  return JSON.stringify(record, null, 2)
+}
+
+/** The edit patch of an `edit` call, else the output. */
+function toolOutputText(block: ToolBlock) {
+  const details = block.details as { patch?: unknown } | undefined
+  const patch =
+    block.name === "edit" && typeof details?.patch === "string"
+      ? details.patch.trimEnd()
+      : ""
+  const output = block.output.trimEnd()
+  return [patch, output].filter(Boolean).join("\n\n")
+}
+
+const MAX_OUTPUT_LINES = 400
+
 function ToolRow({ block }: { block: ToolBlock }) {
   const [open, setOpen] = useState(false)
   const name = block.name ?? "tool"
-  const output = block.output.trimEnd()
+  const summary = toolSummary(block)
   return (
     <View>
       <Pressable
@@ -137,7 +275,7 @@ function ToolRow({ block }: { block: ToolBlock }) {
         style={styles.compactRow}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${name}: ${toolSummary(block)}`}
+        accessibilityLabel={`${name}: ${summary}`}
       >
         {block.running ? (
           <ActivityIndicator size="small" style={styles.toolSpinner} />
@@ -154,23 +292,52 @@ function ToolRow({ block }: { block: ToolBlock }) {
         )}
         <Text style={styles.toolName}>{name}</Text>
         <Text style={styles.toolSummary} numberOfLines={1}>
-          {toolSummary(block)}
+          {summary}
         </Text>
+        <SymbolView
+          name={open ? "chevron.down" : "chevron.right"}
+          size={11}
+          weight="semibold"
+          tintColor={colors.tertiaryLabel}
+        />
       </Pressable>
-      {open ? (
-        <ScrollView
-          horizontal
-          style={styles.output}
-          showsHorizontalScrollIndicator={false}
-        >
-          <Text style={styles.outputText} selectable>
-            {output
-              ? output.split("\n").slice(0, 200).join("\n")
-              : block.running
-                ? "Running…"
-                : "No output"}
+      {open ? <ToolDetails block={block} /> : null}
+      {block.images?.length ? <Images images={block.images} /> : null}
+    </View>
+  )
+}
+
+function ToolDetails({ block }: { block: ToolBlock }) {
+  const call = toolCallText(block)
+  const output = toolOutputText(block)
+  const lines = output.split("\n")
+  const clipped = lines.length > MAX_OUTPUT_LINES
+  return (
+    <View style={styles.output}>
+      {call ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <Text style={[styles.outputText, styles.callText]} selectable>
+            {call}
           </Text>
         </ScrollView>
+      ) : null}
+      {call ? <View style={styles.outputDivider} /> : null}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <Text
+          style={[styles.outputText, block.isError && { color: colors.red }]}
+          selectable
+        >
+          {output
+            ? (clipped ? lines.slice(-MAX_OUTPUT_LINES) : lines).join("\n")
+            : block.running
+              ? "Running…"
+              : "No output"}
+        </Text>
+      </ScrollView>
+      {clipped ? (
+        <Text style={styles.clipped}>
+          The first {lines.length - MAX_OUTPUT_LINES} lines are not shown.
+        </Text>
       ) : null}
     </View>
   )
@@ -183,10 +350,18 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    gap: 4,
+    gap: 8,
   },
+  pressedBubble: { opacity: 0.7 },
   queued: { opacity: 0.6 },
   userText: { ...type.body, color: colors.label },
+  images: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
+  image: {
+    width: 120,
+    height: 120,
+    borderRadius: 12,
+    backgroundColor: colors.tertiaryFill,
+  },
   meta: { ...type.footnote, color: colors.secondaryLabel },
   assistant: { gap: 10 },
   errorBox: {
@@ -194,6 +369,7 @@ const styles = StyleSheet.create({
     borderLeftColor: colors.red,
     paddingLeft: 10,
   },
+  errorText: { ...type.body, color: colors.red },
   compactRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -224,13 +400,43 @@ const styles = StyleSheet.create({
     backgroundColor: colors.secondaryBackground,
     borderRadius: 10,
     marginTop: 4,
-    maxHeight: 320,
+    paddingVertical: 4,
   },
-  outputText: { ...type.mono, fontSize: 12, color: colors.label, padding: 10 },
-  compaction: { flexDirection: "row", alignItems: "center", gap: 8 },
+  outputText: {
+    ...type.mono,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.label,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  callText: { color: colors.secondaryLabel },
+  outputDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.separator,
+    marginHorizontal: 10,
+  },
+  clipped: {
+    ...type.caption,
+    color: colors.secondaryLabel,
+    paddingHorizontal: 10,
+    paddingBottom: 6,
+  },
+  compaction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 28,
+  },
   compactionLine: {
     flex: 1,
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.separator,
+  },
+  compactionSummary: {
+    backgroundColor: colors.secondaryBackground,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
   },
 })

@@ -2,11 +2,15 @@
  * Markdown to native views: `marked` makes the tokens, and each token
  * becomes a Text or a View. Code blocks and tables scroll sideways.
  */
+import * as Clipboard from "expo-clipboard"
+import * as Haptics from "expo-haptics"
+import { SymbolView } from "expo-symbols"
 import * as WebBrowser from "expo-web-browser"
 import { Lexer, type Token, type Tokens } from "marked"
-import { memo, useMemo, type ReactNode } from "react"
+import { createContext, memo, useContext, useMemo, type ReactNode } from "react"
 import {
   Linking,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,7 +18,58 @@ import {
   type TextStyle,
 } from "react-native"
 
+import { useHighlight } from "@/lib/highlight"
+import { useServer } from "@/lib/server"
+
 import { colors, type } from "./theme"
+
+/** False while the text streams: code blocks wait to be highlighted. */
+const HighlightContext = createContext(true)
+
+function CodeBlock({ code, lang }: { code: string; lang?: string }) {
+  const { server } = useServer()
+  const highlight = useContext(HighlightContext)
+  const language = lang?.split(/\s/)[0]
+  const tokens = useHighlight(server, code, language, highlight)
+  const copy = () => {
+    void Clipboard.setStringAsync(code)
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+  }
+  return (
+    <View style={styles.codeBlock}>
+      <View style={styles.codeHeader}>
+        <Text style={styles.codeLang}>{language ?? ""}</Text>
+        <Pressable
+          onPress={copy}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Copy code"
+        >
+          <SymbolView
+            name="doc.on.doc"
+            size={14}
+            tintColor={colors.secondaryLabel}
+          />
+        </Pressable>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <Text style={styles.code}>
+          {tokens
+            ? tokens.map((token, index) =>
+                token.color ? (
+                  <Text key={index} style={{ color: token.color }}>
+                    {token.text}
+                  </Text>
+                ) : (
+                  token.text
+                )
+              )
+            : code}
+        </Text>
+      </ScrollView>
+    </View>
+  )
+}
 
 function openLink(href: string) {
   if (/^https?:/i.test(href)) void WebBrowser.openBrowserAsync(href)
@@ -117,21 +172,21 @@ function block(token: Token, key: string, textStyle: TextStyle): ReactNode {
             ? type.title3
             : type.headline
       return (
-        <Text key={key} style={[styles.text, style]} selectable>
+        <Text key={key} style={[styles.text, style]}>
           {inline(heading.tokens, key)}
         </Text>
       )
     }
     case "paragraph":
       return (
-        <Text key={key} style={[styles.text, textStyle]} selectable>
+        <Text key={key} style={[styles.text, textStyle]}>
           {inline((token as Tokens.Paragraph).tokens, key)}
         </Text>
       )
     case "text": {
       const text = token as Tokens.Text
       return (
-        <Text key={key} style={[styles.text, textStyle]} selectable>
+        <Text key={key} style={[styles.text, textStyle]}>
           {text.tokens ? inline(text.tokens, key) : decode(text.text)}
         </Text>
       )
@@ -139,14 +194,11 @@ function block(token: Token, key: string, textStyle: TextStyle): ReactNode {
     case "code": {
       const code = token as Tokens.Code
       return (
-        <View key={key} style={styles.codeBlock}>
-          {code.lang ? <Text style={styles.codeLang}>{code.lang}</Text> : null}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <Text style={styles.code} selectable>
-              {code.text}
-            </Text>
-          </ScrollView>
-        </View>
+        <CodeBlock
+          key={key}
+          code={code.text}
+          {...(code.lang ? { lang: code.lang } : {})}
+        />
       )
     }
     case "blockquote":
@@ -213,7 +265,6 @@ function block(token: Token, key: string, textStyle: TextStyle): ReactNode {
                   <Text
                     key={index}
                     style={[styles.text, type.subheadline, styles.cell]}
-                    selectable
                   >
                     {inline(cell.tokens, `${key}.${rowIndex}.${index}`)}
                   </Text>
@@ -228,13 +279,13 @@ function block(token: Token, key: string, textStyle: TextStyle): ReactNode {
       return <View key={key} style={styles.hr} />
     case "html":
       return (
-        <Text key={key} style={[styles.text, textStyle]} selectable>
+        <Text key={key} style={[styles.text, textStyle]}>
           {(token as Tokens.HTML).text}
         </Text>
       )
     default:
       return "raw" in token && typeof token.raw === "string" ? (
-        <Text key={key} style={[styles.text, textStyle]} selectable>
+        <Text key={key} style={[styles.text, textStyle]}>
           {token.raw}
         </Text>
       ) : null
@@ -250,9 +301,11 @@ function blocks(tokens: Token[], key: string, textStyle: TextStyle) {
 export const Markdown = memo(function Markdown({
   text,
   style,
+  streaming = false,
 }: {
   text: string
   style?: TextStyle
+  streaming?: boolean
 }) {
   const tokens = useMemo(() => {
     try {
@@ -262,7 +315,9 @@ export const Markdown = memo(function Markdown({
     }
   }, [text])
   return (
-    <View style={styles.root}>{blocks(tokens, "m", style ?? type.body)}</View>
+    <HighlightContext.Provider value={!streaming}>
+      <View style={styles.root}>{blocks(tokens, "m", style ?? type.body)}</View>
+    </HighlightContext.Provider>
   )
 })
 
@@ -284,6 +339,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 4,
+  },
+  codeHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    minHeight: 18,
   },
   codeLang: { ...type.caption, color: colors.secondaryLabel },
   code: { ...type.mono, color: colors.label },

@@ -31,11 +31,42 @@ export default function RootLayout() {
                   }}
                 />
                 <Stack.Screen
-                  name="agent/[id]"
+                  name="agent/[id]/index"
                   options={{
                     title: "",
                     headerBackButtonDisplayMode: "minimal",
                   }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/tree"
+                  options={{
+                    presentation: "formSheet",
+                    sheetAllowedDetents: [0.6, 1],
+                    sheetGrabberVisible: true,
+                    title: "Conversation Tree",
+                  }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/fork"
+                  options={{
+                    presentation: "formSheet",
+                    sheetAllowedDetents: [0.6, 1],
+                    sheetGrabberVisible: true,
+                    title: "Fork from a Message",
+                  }}
+                />
+                <Stack.Screen
+                  name="image"
+                  options={{
+                    presentation: "fullScreenModal",
+                    title: "",
+                    headerTransparent: true,
+                    headerTintColor: "#fff",
+                  }}
+                />
+                <Stack.Screen
+                  name="text"
+                  options={{ presentation: "modal", title: "Select Text" }}
                 />
                 <Stack.Screen
                   name="new-agent"
