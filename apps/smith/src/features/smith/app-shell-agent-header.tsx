@@ -63,7 +63,6 @@ export type AppShellAgentHeaderActions = {
   onForkAgent: () => void | Promise<unknown>
   onOpenCommandPalette: () => void
   onOpenRightSidebarTab: (tab: "review" | "history") => void
-  onOpenSettings: () => void
   onRenameAgent: () => void
   onRestoreCurrentAgent: () => void
   onRunCompact: () => void | Promise<unknown>
@@ -392,16 +391,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                 <span>Commands</span>
                 <DropdownMenuShortcut>
                   {formatShortcutLabel(commandPaletteShortcut)}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  actionsRef.current.onOpenSettings()
-                }}
-              >
-                <span>Settings</span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(appShortcut(","))}
                 </DropdownMenuShortcut>
               </DropdownMenuItem>
             </DropdownMenuContent>

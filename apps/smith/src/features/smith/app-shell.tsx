@@ -3729,7 +3729,6 @@ function useAppShellAgentWorkspaceView({
     onForkAgent: openForkDialog,
     onOpenCommandPalette: openCommandPalette,
     onOpenRightSidebarTab: openRightSidebarTab,
-    onOpenSettings: openSettingsDialog,
     onRenameAgent: openRenameDialog,
     onRestoreCurrentAgent: restoreCurrentAgent,
     onRunCompact: runCompact,

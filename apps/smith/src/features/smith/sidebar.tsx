@@ -26,6 +26,7 @@ import { CSS } from "@dnd-kit/utilities"
 import {
   ArchiveIcon,
   EllipsisIcon,
+  SettingsIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   EllipsisVerticalIcon,
@@ -67,6 +68,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -146,7 +149,11 @@ import {
 import { ServerUpdateStatus } from "@/features/smith/server-restart"
 import { ProjectIcon } from "@/features/smith/project-icon"
 import { useSidebarAgentNumber } from "@/features/smith/sidebar-agent-numbers"
-import { openMachine, openAgent as openMachineAgent } from "@/lib/smith/machine"
+import {
+  openMachine,
+  openAgent as openMachineAgent,
+  queueMachineAction,
+} from "@/lib/smith/machine"
 import {
   formatDisplayPath,
   formatFolderName,
@@ -2411,7 +2418,7 @@ type AppSidebarHeaderProps = {
 
 /**
  * The top of the sidebar: the app's mark and name, then Search agents, the
- * sidebar view, and More (Archived agents). They cover all machines, so
+ * sidebar view, and More (Archived agents, Settings). They cover all machines, so
  * they are here, above the machines. It has the height of the conversation header, so their bottom
  * borders meet.
  */
@@ -2420,6 +2427,7 @@ function AppSidebarHeader({
   onOpenArchivedAgents,
 }: AppSidebarHeaderProps) {
   const { isMobile, setOpenMobile } = useSidebar()
+  const machineId = useMachineId()
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/70 py-(--sidebar-gutter) pr-(--sidebar-gutter) pl-[calc(var(--sidebar-gutter)+var(--sidebar-item-pad))]">
       <SmithMark className="h-2.75 w-5 shrink-0 text-sidebar-foreground" />
@@ -2446,35 +2454,50 @@ function AppSidebarHeader({
           </Button>
         </TitleTooltip>
         <SidebarViewMenu />
-        {onOpenArchivedAgents ? (
-          <DropdownMenu>
-            <TitleTooltip title="More">
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-                    aria-label="More"
-                  />
-                }
-              >
-                <EllipsisIcon />
-              </DropdownMenuTrigger>
-            </TitleTooltip>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem
-                onClick={() => {
-                  if (isMobile) setOpenMobile(false)
-                  onOpenArchivedAgents()
-                }}
-              >
-                <ArchiveIcon />
-                Archived agents
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
+        <DropdownMenu>
+          <TitleTooltip title="More">
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+                  aria-label="More"
+                />
+              }
+            >
+              <EllipsisIcon />
+            </DropdownMenuTrigger>
+          </TitleTooltip>
+          <DropdownMenuContent align="end" className="w-52">
+            {onOpenArchivedAgents ? (
+              <>
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (isMobile) setOpenMobile(false)
+                    onOpenArchivedAgents()
+                  }}
+                >
+                  <ArchiveIcon />
+                  Archived agents
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            ) : null}
+            <DropdownMenuItem
+              onClick={() => {
+                if (isMobile) setOpenMobile(false)
+                queueMachineAction(machineId, { type: "open-settings" })
+              }}
+            >
+              <SettingsIcon />
+              Settings
+              <DropdownMenuShortcut>
+                {formatShortcutLabel(appShortcut(","))}
+              </DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </span>
     </div>
   )
