@@ -73,10 +73,18 @@ export function useServer() {
   return value
 }
 
-/** The viewer context IDs of this install. */
+/**
+ * The viewer context IDs of this install. Each open conversation has its
+ * own context: the server's stream follows the context's selected agent,
+ * also when a tree jump replaces the agent with a new one.
+ */
 export function contextIds(installId: string) {
   return {
     list: `ios-${installId}-list`,
     chat: `ios-${installId}-chat`,
   }
+}
+
+export function agentContext(installId: string, agentPath: string) {
+  return `ios-${installId}-${agentPath.replace(/^smith:/, "")}`
 }

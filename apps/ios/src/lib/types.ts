@@ -4,6 +4,13 @@
  * (`apps/smith/server/src/core/items.ts`).
  */
 
+export type AgentJob = {
+  id?: string
+  name?: string
+  label?: string
+  state?: string
+}
+
 export type AgentSummary = {
   path: string
   id: string
@@ -22,6 +29,7 @@ export type AgentSummary = {
   worktreeBranch?: string
   needsInput?: boolean
   waiting?: string
+  jobs?: AgentJob[]
 }
 
 export type ProjectIndex = {
@@ -35,6 +43,7 @@ export type ProjectState = {
   path: string
   totalCount: number
   revision: string
+  archivedJobAgents?: number
 }
 
 export type AgentsEvent = {
@@ -49,6 +58,13 @@ export type ModelOption = {
   provider?: string
   name?: string
   reasoning?: boolean
+}
+
+export type SkillOption = {
+  name: string
+  description?: string
+  scope?: string
+  source?: string
 }
 
 export type ConversationImage = { mimeType: string; url: string }
@@ -98,6 +114,7 @@ export type UserItem = {
   kind: "user"
   itemKey?: string
   renderKey?: string
+  forkEntryId?: string
   text: string
   images: ConversationImage[]
   queued?: boolean
@@ -107,6 +124,7 @@ export type AssistantItem = {
   kind: "assistant"
   itemKey?: string
   renderKey?: string
+  branchEntryId?: string
   blocks: AssistantBlock[]
   streaming?: boolean
   done?: boolean
@@ -146,7 +164,17 @@ export type DeltaOperation =
 export type PendingUserMessage = {
   pendingId?: string
   text?: string
+  images?: Array<{ mimeType?: string; data?: string; url?: string }>
+  queued?: boolean
   streamingBehavior?: "steer" | "followUp"
+}
+
+export type ContextUsage = {
+  tokens?: number | null
+  contextWindow?: number
+  percent?: number | null
+  compactAt?: number
+  compactions?: number
 }
 
 export type StateSync = {
@@ -155,6 +183,8 @@ export type StateSync = {
   agentId?: string
   agentFile?: string
   agentName?: string
+  parentAgent?: { id: string; title: string }
+  worktree?: { branch?: string; path?: string; repoRoot?: string }
   archived?: boolean
   firstMessage?: string
   cwd?: string
@@ -169,8 +199,12 @@ export type StateSync = {
   pendingUserMessages?: PendingUserMessage[]
   model?: ModelOption
   thinkingLevel?: string
+  availableThinkingLevels?: string[]
+  availableModels?: ModelOption[]
+  availableSkills?: SkillOption[]
   hideThinkingBlock?: boolean
-  uiState?: { title?: string; workingMessage?: string }
+  contextUsage?: ContextUsage
+  uiState?: { title?: string; workingMessage?: string; editorText?: string }
 }
 
 export type ConversationDelta = {
@@ -179,10 +213,33 @@ export type ConversationDelta = {
   operations: DeltaOperation[]
 }
 
+/** A dialog that the server or an extension asks the app to show. */
+export type UiRequest = {
+  type: "extension_ui_request"
+  id: string
+  method:
+    | "auth"
+    | "auth_input"
+    | "auth_select"
+    | "confirm"
+    | "editor"
+    | "input"
+    | "notify"
+    | "select"
+  title?: string
+  message?: string
+  placeholder?: string
+  prefill?: string
+  authUrl?: string
+  notifyType?: "info" | "success" | "warning" | "error"
+  options?: Array<{ value: string; label?: string } | string>
+}
+
 export type ServerEvent =
   | StateSync
   | ConversationDelta
   | AgentsEvent
+  | UiRequest
   | { type: string; [key: string]: unknown }
 
 export type Health = {
@@ -191,4 +248,12 @@ export type Health = {
   phase?: string
   serverProtocolVersion?: number
   apiContractVersion?: number
+}
+
+/** An image to send with a prompt: base64 data without the data: prefix. */
+export type PromptImage = {
+  mimeType: string
+  data: string
+  /** A local URI for the thumbnail. */
+  uri: string
 }
