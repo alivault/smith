@@ -217,12 +217,15 @@ export function useAppShellMessageScroll() {
     // The primitive ends follow-output on every wheel event. A trackpad
     // fling sends its rest as wheel events also after the view reached the
     // bottom; the last scroll event turned following on, and those wheel
-    // events turned it off again, with no scroll event after them. Scrolling
-    // down never means "stop following", so the primitive does not see a
-    // downward wheel. While a new message holds the top (the spacer shows),
-    // it still does, so the reader can leave that position.
+    // events turned it off again, with no scroll event after them. So a
+    // downward wheel that cannot move the view (it is at the bottom) does
+    // not reach the primitive. Every other wheel does: a downward wheel
+    // above the bottom is how the reader leaves a new turn that the
+    // scroller holds at the top.
     const handleDownwardWheel = (event: WheelEvent) => {
       if (event.deltaY <= 0 || !event.isTrusted) return
+      const maxScrollTop = viewport.scrollHeight - viewport.clientHeight
+      if (viewport.scrollTop < maxScrollTop - 1) return
       if (newTurnHoldsTop(viewport)) return
       event.stopPropagation()
     }
