@@ -401,7 +401,7 @@ function useAppShellAgentWorkspaceView({
   >(() =>
     createSmithStore<AppShellDisplaySettingsState>(
       {
-        autoScrollEnabled: true,
+        autoScrollEnabled: false,
         centerMessages: true,
         hideToolBlocks: false,
       },
