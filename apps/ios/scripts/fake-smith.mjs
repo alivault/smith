@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+/**
+ * Start an isolated Smith for the iOS app, with a fake model.
+ *
+ *   node scripts/fake-smith.mjs [--port 3197] [--host 127.0.0.1] [--no-seed]
+ *
+ * - A fake OpenAI-compatible model server answers each prompt: first a
+ *   `bash` tool call (`ls`), then a markdown answer, streamed word by word.
+ *   A prompt with "slow" streams slowly, so you can try Stop. A prompt with
+ *   "think" streams a thinking block first. No real model is used.
+ * - Smith runs from this checkout (`apps/smith/bin/smith.mjs`; build the
+ *   server first with `pnpm --filter @smith/server build`), with its own
+ *   temporary data folder and Pi agent folder. It does not touch ~/.smith
+ *   or ~/.pi.
+ * - Two demo projects get a few agents (unless --no-seed).
+ *
+ * Stop it with Ctrl-C. The temporary folders stay in $TMPDIR/smith-ios-*.
+ */
+import { spawn } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import { tmpdir } from "node:os"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const here = dirname(fileURLToPath(import.meta.url))
+const smithBin = resolve(here, "../../smith/bin/smith.mjs")
+const args = process.argv.slice(2)
+const option = (name, fallback) => {
+  const index = args.indexOf(`--${name}`)
+  return index >= 0 ? args[index + 1] : fallback
+}
+const port = Number(option("port", "3197"))
+const host = option("host", "127.0.0.1")
+const seed = !args.includes("--no-seed")
+if ([3141, 3142, 3150].includes(port)) {
+  console.error("Do not use port 3141, 3142, or 3150.")
+  process.exit(1)
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
+
+// ---------------------------------------------------------------------------
+// The fake model
+
+const ANSWER = `Here is what I found in the project.
+
+## Summary
+
+- **README.md** explains how to run the app.
+- \`src/\` holds the code, and \`test/\` holds the tests.
+
+\`\`\`ts
+export function greet(name: string) {
+  return \`Hello, \${name}!\`
+}
+\`\`\`
+
+| File | Lines |
+| --- | --- |
+| README.md | 12 |
+| src/index.ts | 48 |
+
+See [the docs](https://smith.aliabbas.net) for more.`
+
+function lastMessage(messages) {
+  return messages[messages.length - 1] ?? {}
+}
+
+function textOf(message) {
+  const content = message?.content
+  if (typeof content === "string") return content
+  if (Array.isArray(content))
+    return content
+      .map((part) => (typeof part?.text === "string" ? part.text : ""))
+      .join("")
+  return ""
+}
+
+function chunk(id, delta, finish = null) {
+  return `data: ${JSON.stringify({
+    id,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model: "fake",
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  })}\n\n`
+}
+
+async function answer(request, response) {
+  let body = ""
+  for await (const part of request) body += part
+  const payload = JSON.parse(body || "{}")
+  const messages = payload.messages ?? []
+  const last = lastMessage(messages)
+  const userText = textOf(
+    [...messages].reverse().find((message) => message.role === "user")
+  )
+  const slow = /slow/i.test(userText)
+  const id = `chatcmpl-${Date.now()}`
+  let closed = false
+  response.on("close", () => (closed = true))
+  response.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+  })
+  const write = (text) => {
+    if (!closed) response.write(text)
+  }
+  write(chunk(id, { role: "assistant", content: "" }))
+
+  if (/think/i.test(userText) && last.role === "user") {
+    for (const word of "Let me look at the files first, then answer.".split(
+      " "
+    )) {
+      write(chunk(id, { reasoning_content: `${word} ` }))
+      await sleep(40)
+    }
+  }
+
+  if (last.role === "user" && !/no tools/i.test(userText)) {
+    await sleep(300)
+    write(
+      chunk(id, {
+        tool_calls: [
+          {
+            index: 0,
+            id: `call_${Date.now()}`,
+            type: "function",
+            function: {
+              name: "bash",
+              arguments: JSON.stringify({ command: "ls -la" }),
+            },
+          },
+        ],
+      })
+    )
+    write(chunk(id, {}, "tool_calls"))
+  } else {
+    const words = ANSWER.split(/(?<=\s)/)
+    for (const word of words) {
+      if (closed) break
+      write(chunk(id, { content: word }))
+      await sleep(slow ? 400 : 25)
+    }
+    write(chunk(id, {}, "stop"))
+  }
+  write(
+    `data: ${JSON.stringify({
+      id,
+      object: "chat.completion.chunk",
+      choices: [],
+      usage: { prompt_tokens: 1200, completion_tokens: 80, total_tokens: 1280 },
+    })}\n\n`
+  )
+  write("data: [DONE]\n\n")
+  response.end()
+}
+
+const model = createServer((request, response) => {
+  if (request.method === "POST" && request.url?.endsWith("/chat/completions")) {
+    answer(request, response).catch((error) => {
+      console.error("[fake model]", error)
+      response.end()
+    })
+    return
+  }
+  if (request.url?.endsWith("/models")) {
+    response.writeHead(200, { "content-type": "application/json" })
+    response.end(JSON.stringify({ data: [{ id: "fake", object: "model" }] }))
+    return
+  }
+  response.writeHead(404)
+  response.end()
+})
+await new Promise((done) => model.listen(0, "127.0.0.1", done))
+const modelPort = model.address().port
+
+// ---------------------------------------------------------------------------
+// Folders
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), "smith-ios-")))
+const dataDir = join(root, "data")
+const agentDir = join(root, "agent")
+mkdirSync(dataDir, { recursive: true })
+mkdirSync(agentDir, { recursive: true })
+writeFileSync(
+  join(agentDir, "models.json"),
+  JSON.stringify(
+    {
+      providers: {
+        fake: {
+          name: "Fake",
+          baseUrl: `http://127.0.0.1:${modelPort}/v1`,
+          api: "openai-completions",
+          apiKey: "fake",
+          models: [
+            {
+              id: "fake",
+              name: "Fake Model",
+              reasoning: true,
+              input: ["text", "image"],
+              contextWindow: 128000,
+              maxTokens: 4096,
+            },
+          ],
+        },
+      },
+    },
+    null,
+    2
+  )
+)
+writeFileSync(
+  join(agentDir, "settings.json"),
+  JSON.stringify({ defaultProvider: "fake", defaultModel: "fake" }, null, 2)
+)
+const projects = ["smith-demo", "website"].map((name) => {
+  const dir = join(root, "projects", name)
+  mkdirSync(join(dir, "src"), { recursive: true })
+  writeFileSync(join(dir, "README.md"), `# ${name}\n\nA demo project.\n`)
+  writeFileSync(join(dir, "src/index.ts"), "export const answer = 42\n")
+  return dir
+})
+
+// ---------------------------------------------------------------------------
+// Smith
+
+const smith = spawn(
+  process.execPath,
+  [
+    smithBin,
+    "serve",
+    "--port",
+    String(port),
+    "--host",
+    host,
+    "--data-dir",
+    dataDir,
+    "--no-open",
+    "--no-pty-host",
+  ],
+  {
+    stdio: ["ignore", "inherit", "inherit"],
+    env: {
+      ...process.env,
+      PI_CODING_AGENT_DIR: agentDir,
+      SMITH_HOME: dataDir,
+    },
+  }
+)
+const stop = () => {
+  smith.kill("SIGTERM")
+  model.close()
+  setTimeout(() => process.exit(0), 500)
+}
+process.on("SIGINT", stop)
+process.on("SIGTERM", stop)
+smith.on("exit", (code) => {
+  console.log(`[fake-smith] Smith exited with ${code}`)
+  process.exit(code ?? 0)
+})
+
+const url = `http://127.0.0.1:${port}`
+for (let attempt = 0; attempt < 120; attempt += 1) {
+  const ok = await fetch(`${url}/api/system/health`)
+    .then((response) => response.ok)
+    .catch(() => false)
+  if (ok) break
+  await sleep(500)
+}
+
+async function post(path, body) {
+  const response = await fetch(`${url}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  return response.json()
+}
+
+async function waitIdle() {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const index = await fetch(
+      `${url}/api/project-agents-indexes?${projects.map((p) => `project=${encodeURIComponent(p)}`).join("&")}`
+    ).then((response) => response.json())
+    const busy = Object.values(index.projectIndexes ?? {}).some((project) =>
+      project.agents.some((agent) => agent.streaming)
+    )
+    if (!busy) return
+    await sleep(250)
+  }
+}
+
+if (seed) {
+  const prompts = [
+    [projects[0], "Explain the layout of this project"],
+    [projects[0], "Think about how to add a test for greet()"],
+    [projects[1], "Summarize the README"],
+  ]
+  for (const [cwd, message] of prompts) {
+    const context = `seed-${Math.random().toString(36).slice(2)}`
+    const key = `draft:${cwd}`
+    await post(`/api/agent/new?context=${context}`, { cwd })
+    await post(
+      `/api/prompt?context=${context}&agentKey=${encodeURIComponent(key)}`,
+      { message, draftCwd: cwd }
+    )
+    await waitIdle()
+  }
+}
+
+console.log(`
+[fake-smith] Smith:    ${url}
+[fake-smith] data:     ${dataDir}
+[fake-smith] projects: ${projects.join(", ")}
+[fake-smith] ready`)
