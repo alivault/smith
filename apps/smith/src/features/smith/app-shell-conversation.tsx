@@ -552,6 +552,7 @@ function AppShellConversationFrame(props: AppShellConversationFrameProps) {
     <MessageScrollerProvider
       key={agentScrollKey}
       autoScroll={props.autoScrollEnabled}
+      scrollPreviousItemPeek={0}
     >
       <AppShellConversationScroller
         {...props}
