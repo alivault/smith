@@ -4,11 +4,12 @@ A native iOS app for [Smith](../smith), built with Expo (React Native) and
 Expo Router. It connects to the Smith server on your Mac and talks to the
 same HTTP API and event stream as the web app.
 
-| Agents                                      | Conversation                                            |
-| ------------------------------------------- | ------------------------------------------------------- |
-| ![Agents](docs/screenshots/agents-dark.png) | ![Conversation](docs/screenshots/conversation-dark.png) |
+| Agents                                      | Conversation                                            | Question                                             |
+| ------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------- |
+| ![Agents](docs/screenshots/agents-dark.png) | ![Conversation](docs/screenshots/conversation-dark.png) | ![Question](docs/screenshots/question-form-dark.png) |
 
-More screenshots are in [docs/screenshots](docs/screenshots).
+More screenshots are in [docs/screenshots](docs/screenshots). The state of
+each web feature on iOS is in [PARITY.md](PARITY.md).
 
 ## What it does
 
@@ -20,11 +21,25 @@ More screenshots are in [docs/screenshots](docs/screenshots).
   Each row shows the title, the last activity, and if the agent works,
   waits for input, or has news. Pull to refresh; the list also updates live.
   The search bar filters by title.
-- **Conversation**: the messages as Markdown (code blocks, tables, lists,
-  links), tool calls as one-line rows (tap for the output), thinking
-  collapsed (tap to open). The answer streams live, and the list follows it
-  while you are at the end. Send a message; while the agent works, Send
-  queues a follow-up and the button is Stop when the field is empty.
+- **Conversation**: the messages as Markdown (tables, lists, links) and
+  code blocks with syntax highlighting and a copy button. Tool calls are
+  one-line rows (tap for the arguments and output), thinking is collapsed
+  (tap to open), and images open full screen. The answer streams live, and
+  the list follows it while you are at the end. Scroll to the top for
+  earlier messages.
+- **Composer**: attach photos, a camera photo, or files (the "+" menu).
+  Type `/` for commands and skills. The chips above the field pick the
+  model and the thinking level, and show the context use (tap to compact).
+  While the agent works, Send queues a follow-up (touch and hold Send to
+  steer), and Stop stops the turn and pauses the queue. Queued messages
+  show above the composer, with Edit, Steer, and Remove, and Resume.
+- **Agent actions** (the "…" menu): rename, compact, fork from a message,
+  clone, the conversation tree (jump to an earlier point), show or hide
+  thinking, copy the agent ID, and archive. Touch and hold a message to
+  copy it, select its text, edit and resend it, or fork from it.
+- **Questions**: `ask_user` questions (choices, several choices, yes or
+  no, text, and forms) are cards in the conversation. Other agent requests
+  (confirm, select, input, notices) are native alerts and banners.
 - **New agent**: pick a project (or type a folder path on your Mac) and send
   the first prompt.
 
@@ -54,8 +69,10 @@ node apps/ios/scripts/fake-smith.mjs --port 3197
 It starts a fake OpenAI-compatible model and a Smith on
 `http://127.0.0.1:3197` with temporary data and Pi folders, and makes a few
 agents in two demo projects. In the app, enter `http://127.0.0.1:3197`.
-A prompt with "slow" streams slowly (to try Stop), and a prompt with
-"think" streams a thinking block first.
+A prompt with "slow" streams slowly (to try Stop and the queue), and a
+prompt with "think" streams a thinking block first. A prompt with "ask"
+makes the model ask a question first: add "multi", "confirm", "text", or
+"form" for the other kinds.
 
 ## Run it on an iPhone
 
@@ -95,15 +112,17 @@ sends no `Origin` header, so the browser cross-origin check does not apply.
 
 React Native has no `EventSource`. `src/lib/sse.ts` reads the stream with
 `expo/fetch`, which streams the response body, parses the SSE frames, and
-reconnects with a back-off (and `Last-Event-ID` for the agent list). The
-app opens two streams, each with its own viewer context
-(`ios-<install>-list` and `ios-<install>-chat`):
+reconnects with a back-off (and `Last-Event-ID` for the agent list). Each
+stream has its own viewer context: `ios-<install>-list` for the list, and
+`ios-<install>-<agent>` for each open conversation.
 
 - The list stream gets `agents` events with a revision for each project;
   the app fetches `/api/project-agents-indexes` for the projects that
   changed.
-- The conversation stream is pinned to one agent (`/events?agent=`). It
-  starts with a `state_sync` with all items, then gets
+- The conversation stream is for one agent (`/events?agent=`). A tree
+  jump replaces the agent with a new one, and the server moves the
+  context to it, so the stream follows. It starts with a `state_sync` with
+  all items, then gets
   `conversation_delta` events while the answer streams, and `state_sync`
   patches (`itemsPatch`). `src/lib/items.ts` applies them the same way as
   the server's copy (`server/src/core/client-items.ts`); when a patch does
@@ -113,15 +132,13 @@ When the app comes back to the foreground, both streams connect again.
 
 ## Not done yet
 
+See [PARITY.md](PARITY.md) for the full list. In short:
+
 - Terminals, files, git review, and the agent panel (todo, jobs, timers,
   subagents).
-- Images and attachments, in messages and in the composer.
-- The message queue (edit, steer, pause), slash commands, the model and
-  thinking pickers, compaction, fork, and the conversation tree.
-- Questions from the agent (ask_user cards) and other agent requests.
-- Pins, rename, archive, and the archived agents.
-- Earlier messages of long conversations (the app shows the newest part
-  that the server sends).
+- Tool renderers (mermaid, vega) and tree labels.
+- Agent views (by state, split), pins, the archived agents, subagents,
+  and message search.
 - Settings beyond the server address, more than one machine, and
   notifications.
 
@@ -142,3 +159,25 @@ When the app comes back to the foreground, both streams connect again.
   selection, Dynamic Type sizes, and scrolling stay native.
 - **Keyboard**: `react-native-keyboard-controller` moves the composer with
   the keyboard and dismisses it interactively.
+- **Syntax highlighting from the server** (`POST /api/highlight`, the
+  same Shiki as the web), not a highlighter in the app. The app maps the
+  Shiki token colors to Xcode-like light and dark colors
+  (`src/lib/highlight.ts`). Code that still streams is not highlighted.
+- **Native menus** with `@expo/ui` (`MenuView`, a SwiftUI menu) for the
+  chips and the "+" button, and `Stack.Toolbar.Menu` in the header. Long
+  presses on messages use `ActionSheetIOS`.
+- **A viewer context per conversation**: fork and clone select the new
+  agent in the context of the request, and a tree jump moves the context
+  to the replacement agent. With one context per open agent, a
+  conversation stream never changes to another agent by accident. Fork
+  and clone use a separate `-ops` context.
+- **Fork puts the message in the new composer** from the app (a route
+  parameter), because the server sends the fork's editor text to the
+  `-ops` context, which has no stream.
+- **Attachments**: photos and camera pictures go in the prompt as images
+  (base64, like the web). Other files go to `/api/upload`, and the app
+  adds their path on the Mac to the message.
+- **Agent requests** (`extension_ui_request`): confirm, select, and input
+  use native alerts and action sheets; notices are a banner at the top.
+- **Sheets**: fork and the tree are form sheets with detents, so the
+  conversation stays visible behind them.
