@@ -149,8 +149,10 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         .filter(Boolean)
         .join(" ")
     : ""
+  // z-25: above the conversation (up to z-20), below the left sidebar (z-30),
+  // so the sidebar rail's hover line is not cut where it meets the header.
   return (
-    <div className="sticky top-0 z-50 flex h-[var(--header-height)] w-full shrink-0 items-center border-b border-border/70 bg-background p-(--sidebar-gutter) pt-[calc(var(--sidebar-gutter)+env(safe-area-inset-top))]">
+    <div className="sticky top-0 z-25 flex h-[var(--header-height)] w-full shrink-0 items-center border-b border-border/70 bg-background p-(--sidebar-gutter) pt-[calc(var(--sidebar-gutter)+env(safe-area-inset-top))]">
       <div className="flex w-full min-w-0 items-center gap-1">
         <SidebarTrigger
           className="shrink-0"
