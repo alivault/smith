@@ -265,6 +265,7 @@ export type MachineAction =
   | { type: "insert-prompt"; text: string }
   | { type: "add-project" }
   | { type: "open-settings" }
+  | { type: "open-commands" }
   | { type: "open-terminal" }
   | { type: "open-resources" }
   | { type: "open-archived-agents" }

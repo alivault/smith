@@ -25,6 +25,7 @@ import {
 import { CSS } from "@dnd-kit/utilities"
 import {
   ArchiveIcon,
+  CommandIcon,
   EllipsisIcon,
   SettingsIcon,
   ChevronDownIcon,
@@ -164,6 +165,7 @@ import {
 import {
   agentNumberShortcut,
   appShortcut,
+  commandPaletteShortcut,
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
 import {
@@ -2421,7 +2423,7 @@ type AppSidebarHeaderProps = {
 
 /**
  * The top of the sidebar: the app's mark and name, then Search agents, the
- * sidebar view, and More (Archived agents, Settings). They cover all machines, so
+ * sidebar view, and More (Archived agents, Commands, Settings, version). They cover all machines, so
  * they are here, above the machines. It has the height of the conversation header, so their bottom
  * borders meet.
  */
@@ -2494,6 +2496,18 @@ function AppSidebarHeader({
                 <DropdownMenuSeparator />
               </>
             ) : null}
+            <DropdownMenuItem
+              onClick={() => {
+                if (isMobile) setOpenMobile(false)
+                queueMachineAction(machineId, { type: "open-commands" })
+              }}
+            >
+              <CommandIcon />
+              Commands
+              <DropdownMenuShortcut>
+                {formatShortcutLabel(commandPaletteShortcut)}
+              </DropdownMenuShortcut>
+            </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => {
                 if (isMobile) setOpenMobile(false)

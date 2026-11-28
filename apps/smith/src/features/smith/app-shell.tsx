@@ -2638,6 +2638,9 @@ function useAppShellAgentWorkspaceView({
       case "open-settings":
         settingsDialogRef.current?.open()
         return
+      case "open-commands":
+        openCommandPalette()
+        return
       case "open-terminal":
         if (!terminalsAvailable) {
           toast.info("This machine has no terminals. Update Smith on it.")
@@ -3727,7 +3730,6 @@ function useAppShellAgentWorkspaceView({
     createAgent,
     onDeleteCurrentAgent: archiveCurrentAgent,
     onForkAgent: openForkDialog,
-    onOpenCommandPalette: openCommandPalette,
     onOpenRightSidebarTab: openRightSidebarTab,
     onRenameAgent: openRenameDialog,
     onRestoreCurrentAgent: restoreCurrentAgent,

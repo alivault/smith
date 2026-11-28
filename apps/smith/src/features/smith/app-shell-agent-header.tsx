@@ -34,7 +34,6 @@ import {
 import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-types"
 import {
   appShortcut,
-  commandPaletteShortcut,
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
 import { HeaderGitStatusText } from "@/features/smith/right-sidebar-git-header-actions"
@@ -61,7 +60,6 @@ export type AppShellAgentHeaderActions = {
   createAgent: (cwdOverride?: string) => void | Promise<unknown>
   onDeleteCurrentAgent: (options?: { removeWorktree?: boolean }) => void
   onForkAgent: () => void | Promise<unknown>
-  onOpenCommandPalette: () => void
   onOpenRightSidebarTab: (tab: "review" | "history") => void
   onRenameAgent: () => void
   onRestoreCurrentAgent: () => void
@@ -373,7 +371,9 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                   <span>Archive and remove worktree…</span>
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuSeparator />
+              <DropdownMenuSeparator
+                className={cn("md:hidden", !terminalsAvailable && "hidden")}
+              />
               <DropdownMenuItem
                 className={cn("md:hidden", !terminalsAvailable && "hidden")}
                 onClick={onToggleTerminalPanel}
@@ -381,16 +381,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                 <span>Terminal</span>
                 <DropdownMenuShortcut>
                   {formatShortcutLabel(appShortcut("J"))}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  actionsRef.current.onOpenCommandPalette()
-                }}
-              >
-                <span>Commands</span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(commandPaletteShortcut)}
                 </DropdownMenuShortcut>
               </DropdownMenuItem>
             </DropdownMenuContent>
