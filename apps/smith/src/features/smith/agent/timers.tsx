@@ -18,10 +18,7 @@ import {
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { REVEAL_ON_HOVER } from "@/features/smith/agent/todo"
 import { registerAgentSection } from "@/features/smith/agent/agent-panel"
-import {
-  postAgentJson,
-  useAgentExtensions,
-} from "@/features/smith/agent/agent-extensions"
+import { postAgentJson } from "@/features/smith/agent/agent-extensions"
 import {
   errorText,
   FinishedGroup,
@@ -180,49 +177,6 @@ registerAgentSection({
   },
   Component: TimersSection,
 })
-
-/**
- * A chip above the composer while the agent waits on a timer or a watch: the
- * next one, with its time left and a Cancel button.
- */
-export function TimersChip({
-  agentId,
-  viewerContextId,
-}: {
-  agentId: string
-  viewerContextId: string
-}) {
-  const query = useAgentExtensions(viewerContextId, agentId)
-  const now = useNow(5_000)
-  const cancel = useCancelTimer(viewerContextId, agentId)
-  const pending = timersOf(query.data)
-    .filter((item) => item.status === "pending")
-    .sort((left, right) => (left.nextAt ?? 0) - (right.nextAt ?? 0))
-  const next = pending[0]
-  if (!next) return null
-  const Icon = next.kind === "watch" ? EyeIcon : AlarmClockIcon
-  const more = pending.length - 1
-  return (
-    <div className="mb-1.5 flex h-7 max-w-full items-center gap-1.5 rounded-full border bg-background/90 pr-0.5 pl-3 text-xs text-muted-foreground shadow-sm backdrop-blur">
-      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-      <TitleTooltip title={`Message: ${next.message}`}>
-        <span className="min-w-0 truncate">
-          <span className="text-foreground">{next.label}</span>
-          {` · ${timeLeft(next, now)}`}
-          {more > 0 ? ` · ${more} more` : ""}
-        </span>
-      </TitleTooltip>
-      <IconAction
-        size="icon-xs"
-        className="rounded-full"
-        label={cancelLabel(next)}
-        icon={<XIcon />}
-        tone="destructive"
-        onClick={() => cancel(next.id)}
-      />
-    </div>
-  )
-}
 
 function watchSummary(block: ToolRendererProps["block"]) {
   const args = toolArgs(block)
