@@ -7,7 +7,9 @@
  * - A fake OpenAI-compatible model server answers each prompt: first a
  *   `bash` tool call (`ls`), then a markdown answer, streamed word by word.
  *   A prompt with "slow" streams slowly, so you can try Stop. A prompt with
- *   "think" streams a thinking block first. No real model is used.
+ *   "think" streams a thinking block first. A prompt with "ask" (or "ask
+ *   multi", "ask confirm", "ask form", "ask text") makes the agent ask you a
+ *   question first (ask_user). No real model is used.
  * - Smith runs from this checkout (`apps/smith/bin/smith.mjs`; build the
  *   server first with `pnpm --filter @smith/server build`), with its own
  *   temporary data folder and Pi agent folder. It does not touch ~/.smith
@@ -118,7 +120,58 @@ async function answer(request, response) {
     }
   }
 
-  if (last.role === "user" && !/no tools/i.test(userText)) {
+  const ask = /\bask\b/i.test(userText)
+  const asked = messages.some((message) =>
+    (message.tool_calls ?? []).some((call) => call.function?.name === "ask_user")
+  )
+  if (ask && !asked) {
+    const kind = /multi/i.test(userText)
+      ? "multi"
+      : /confirm/i.test(userText)
+        ? "confirm"
+        : /form/i.test(userText)
+          ? "form"
+          : /text/i.test(userText)
+            ? "text"
+            : "choice"
+    const args = {
+      question: "Which **database** should the app use?",
+      kind,
+      ...(kind === "choice" || kind === "multi"
+        ? {
+            options: [
+              { label: "SQLite", description: "One file, no server" },
+              { label: "Postgres", description: "A server, more features" },
+              { label: "None", description: "Keep the data in memory" },
+            ],
+            allow_other: true,
+          }
+        : {}),
+      ...(kind === "form"
+        ? {
+            fields: [
+              { name: "name", label: "Project name", required: true },
+              { name: "port", label: "Port", type: "number" },
+              { name: "tests", label: "Add tests", type: "boolean" },
+              { name: "db", label: "Database", type: "select", options: ["SQLite", "Postgres"] },
+            ],
+          }
+        : {}),
+    }
+    write(
+      chunk(id, {
+        tool_calls: [
+          {
+            index: 0,
+            id: `call_${Date.now()}`,
+            type: "function",
+            function: { name: "ask_user", arguments: JSON.stringify(args) },
+          },
+        ],
+      })
+    )
+    write(chunk(id, {}, "tool_calls"))
+  } else if (last.role === "user" && !/no tools/i.test(userText)) {
     await sleep(300)
     write(
       chunk(id, {
