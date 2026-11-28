@@ -19,9 +19,12 @@ import {
   RotateCwIcon,
 } from "lucide-react"
 
-import { SidebarMenuAction, SidebarMenuItem } from "@/components/ui/sidebar"
+import {
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu"
+import { SmithMark } from "@/components/smith-mark"
 import { Spinner } from "@/components/ui/spinner"
-import { TitleTooltip } from "@/components/ui/tooltip"
 import { fetchJson } from "@/features/smith/app-shell-utils"
 import { copyTextToClipboard } from "@/features/smith/markdown-renderer"
 import {
@@ -323,43 +326,79 @@ export async function updateServer({
 /**
  * A row in the sidebar footer when a new release is available or installs.
  */
-export function ServerUpdateStatus() {
+/**
+ * Whether the machine's server has something for the user: a newer build on
+ * disk that a restart runs, or a release that it can install. The sidebar's
+ * More button shows a dot for it.
+ */
+export function useServerUpdateReady(machineId: string) {
+  const health = useServerHealth(machineId)
+  const release = health?.release
+  return Boolean(
+    health?.update?.available ||
+    (release?.latest &&
+      release.canInstall &&
+      release.available &&
+      !release.installing)
+  )
+}
+
+/**
+ * The end of the sidebar's More menu: the version of the shown machine's
+ * Smith, and the update, when there is one. A newer build on disk needs a
+ * restart; a newer release needs an install (which restarts too).
+ */
+export function SmithVersionMenuItems() {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
   const health = useServerHealth(machineId)
-  const release = health?.release
-  if (
-    !release?.latest ||
-    !release.canInstall ||
-    !(release.available || release.installing) ||
-    health?.update?.available
+  if (!health) return null
+  const release = health.release
+  const canInstall = Boolean(
+    release?.latest &&
+    release.canInstall &&
+    (release.available || release.installing)
   )
-    return null
   return (
-    <SidebarMenuItem>
-      <div className="flex h-(--sidebar-item-size) items-center gap-2 rounded-md px-(--sidebar-item-pad) pr-8 text-xs text-muted-foreground">
-        {release.installing ? (
-          <Spinner size="xs" aria-label="Installing" />
+    <>
+      <DropdownMenuSeparator />
+      {health.update?.available && health.restart ? (
+        <DropdownMenuItem
+          onClick={() => void restartServer({ machineId, queryClient })}
+        >
+          <RotateCwIcon />
+          {health.update.version
+            ? `Restart to run ${health.update.version}`
+            : "Restart to run the new build"}
+        </DropdownMenuItem>
+      ) : canInstall && release?.latest ? (
+        release.installing ? (
+          <DropdownMenuItem disabled>
+            <Spinner size="xs" aria-label="Installing" />
+            {`Installing Smith ${release.latest}…`}
+          </DropdownMenuItem>
         ) : (
-          <ArrowUpCircleIcon className="size-4 shrink-0" />
-        )}
-        <span className="min-w-0 truncate">
-          {release.installing
-            ? `Installing Smith ${release.latest}…`
-            : `Smith ${release.latest} is available`}
-        </span>
-      </div>
-      {release.installing ? null : (
-        <TitleTooltip title="Update and restart">
-          <SidebarMenuAction
-            aria-label="Update Smith"
+          <DropdownMenuItem
             onClick={() => void updateServer({ machineId, queryClient })}
           >
-            <DownloadIcon />
-          </SidebarMenuAction>
-        </TitleTooltip>
-      )}
-    </SidebarMenuItem>
+            <ArrowUpCircleIcon />
+            {`Update to Smith ${release.latest}`}
+          </DropdownMenuItem>
+        )
+      ) : null}
+      <DropdownMenuItem
+        onClick={() =>
+          window.open(
+            releaseNotesUrl(health.version),
+            "_blank",
+            "noopener,noreferrer"
+          )
+        }
+      >
+        <SmithMark className="h-2.75 w-5" />
+        <span className="text-muted-foreground">Smith {health.version}</span>
+      </DropdownMenuItem>
+    </>
   )
 }
 

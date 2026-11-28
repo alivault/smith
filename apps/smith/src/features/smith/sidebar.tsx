@@ -146,7 +146,10 @@ import {
   refreshSidebarState,
   startSidebarSync,
 } from "@/features/smith/sidebar-sync"
-import { ServerUpdateStatus } from "@/features/smith/server-restart"
+import {
+  SmithVersionMenuItems,
+  useServerUpdateReady,
+} from "@/features/smith/server-restart"
 import { ProjectIcon } from "@/features/smith/project-icon"
 import { useSidebarAgentNumber } from "@/features/smith/sidebar-agent-numbers"
 import {
@@ -2428,6 +2431,7 @@ function AppSidebarHeader({
 }: AppSidebarHeaderProps) {
   const { isMobile, setOpenMobile } = useSidebar()
   const machineId = useMachineId()
+  const updateReady = useServerUpdateReady(machineId)
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/70 py-(--sidebar-gutter) pr-(--sidebar-gutter) pl-[calc(var(--sidebar-gutter)+var(--sidebar-item-pad))]">
       <SmithMark className="h-2.75 w-5 shrink-0 text-sidebar-foreground" />
@@ -2461,15 +2465,21 @@ function AppSidebarHeader({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-                  aria-label="More"
+                  aria-label={updateReady ? "More, update ready" : "More"}
+                  className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
                 />
               }
             >
               <EllipsisIcon />
+              {updateReady ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary"
+                />
+              ) : null}
             </DropdownMenuTrigger>
           </TitleTooltip>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-56">
             {onOpenArchivedAgents ? (
               <>
                 <DropdownMenuItem
@@ -2496,6 +2506,7 @@ function AppSidebarHeader({
                 {formatShortcutLabel(appShortcut(","))}
               </DropdownMenuShortcut>
             </DropdownMenuItem>
+            <SmithVersionMenuItems />
           </DropdownMenuContent>
         </DropdownMenu>
       </span>
@@ -4284,7 +4295,6 @@ function useAppSidebarView({
       : null
   )
   const contentSlot = useSidebarSlot("content", machineId)
-  const bottomSlot = useSidebarSlot("bottom", machineId)
   // On mobile, the menus of the rows render in the sidebar sheet.
   const portalsSlot = useSidebarSlot("portals", machineId)
   const shellPortalContainer = usePortalContainer()
@@ -4620,16 +4630,6 @@ function useAppSidebarView({
               </SidebarAgentJobsContext>
             ),
             contentSlot
-          )
-        : null}
-      {bottomSlot
-        ? createPortal(
-            <SidebarGroup className="pt-0">
-              <SidebarMenu>
-                <ServerUpdateStatus />
-              </SidebarMenu>
-            </SidebarGroup>,
-            bottomSlot
           )
         : null}
     </PortalContainerProvider>

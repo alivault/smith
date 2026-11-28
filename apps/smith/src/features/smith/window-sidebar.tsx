@@ -53,8 +53,6 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
       className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
     >
       {/* In the split layout, its two parts scroll, not the whole sidebar. */}
-      {/* The bottom slot (the server update status) is the end of the
-          list, or a footer below the two parts in the split layout. */}
       {/* The header (mark, Search, sidebar view) covers all machines. It
           stays above their groups and does not scroll. */}
       <div
@@ -73,11 +71,6 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
         ) : (
           machineGroups
         )}
-        <div
-          key={`bottom:${shownMachineId}`}
-          ref={sidebarSlotRef("bottom", shownMachineId)}
-          className="mt-auto"
-        />
       </SidebarContent>
       {/* In the modal sheet, the menus of the rows render here. */}
       {isMobile ? (
