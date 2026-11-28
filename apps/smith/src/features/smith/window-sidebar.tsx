@@ -53,17 +53,18 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
       className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
     >
       {/* In the split layout, its two parts scroll, not the whole sidebar. */}
-      {/* The bottom slot (Archived agents) is the end of the list, or a
-          footer below the two parts in the split layout. */}
+      {/* The bottom slot (the server update status) is the end of the
+          list, or a footer below the two parts in the split layout. */}
+      {/* The header (mark, Search, sidebar view) covers all machines. It
+          stays above their groups and does not scroll. */}
+      <div
+        key={`top:${shownMachineId}`}
+        ref={sidebarSlotRef("top", shownMachineId)}
+        className="contents"
+      />
       <SidebarContent
         className={split ? "overflow-hidden pb-safe-0" : "safe-scroll-end"}
       >
-        {/* Search covers all machines, so it stays above their groups. */}
-        <div
-          key={`top:${shownMachineId}`}
-          ref={sidebarSlotRef("top", shownMachineId)}
-          className="contents"
-        />
         {split ? (
           <SplitSidebarBody
             shownMachineId={shownMachineId}
@@ -106,10 +107,8 @@ function MachineProjectActions({
   if (!shown && machine.state !== "online") return null
   return (
     <ProjectActions
-      machineId={machine.id}
       title={shown ? "Add project" : `Add project on ${machine.label}`}
       showShortcut={shown}
-      showGroupBy={false}
       onOpenAddProjectDialog={() => {
         if (isMobile) setOpenMobile(false)
         if (shown) queueMachineAction(machine.id, { type: "add-project" })

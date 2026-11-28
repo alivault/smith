@@ -1054,7 +1054,7 @@ function AppShellSettingsDialog({
   const machineId = useMachineId()
   const queryClient = useQueryClient()
   const showAgentPreviews = useShowAgentPreviews()
-  const sidebarView = useSidebarView(machineId)
+  const sidebarView = useSidebarView()
   const performanceQuery = useQuery({
     queryKey: smithQueryKeys.piPerformance(viewerContextId),
     queryFn: () =>
@@ -1198,7 +1198,7 @@ function AppShellSettingsDialog({
     onLogoutProviders,
     showAgentPreviews,
     sidebarView,
-    onSidebarViewChange: (view) => setSidebarView(machineId, view),
+    onSidebarViewChange: (view) => setSidebarView(view),
     piTransport: performance?.transport ?? "auto",
     piCacheRetention: performance?.cacheRetention ?? "standard",
     onPiTransportChange: async (transport) => {

@@ -38,8 +38,6 @@ import {
   ContextMenuGroup,
   ContextMenuItem,
   ContextMenuLabel,
-  ContextMenuRadioGroup,
-  ContextMenuRadioItem,
   ContextMenuSeparator,
   ContextMenuShortcut,
   ContextMenuSub,
@@ -84,13 +82,7 @@ import {
   appShortcut,
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
-import {
-  SIDEBAR_VIEWS,
-  setSidebarView,
-  sidebarViewLabel,
-  useSidebarView,
-  type SidebarView,
-} from "@/features/smith/sidebar-display-settings"
+import { useSidebarView } from "@/features/smith/sidebar-display-settings"
 import { cn } from "@/lib/utils"
 import {
   hasLiveJob,
@@ -385,7 +377,7 @@ function MachineCounts({
   const online = machine.state === "online"
   // Grouped by state, the state groups replace the filters. In the split
   // layout, the agent list has the state groups.
-  const groupByStatus = useSidebarView(machine.id) !== "project"
+  const groupByStatus = useSidebarView() !== "project"
   // A machine that goes offline, or that groups its agents by state,
   // shows all its agents again.
   React.useEffect(() => {
@@ -864,7 +856,6 @@ function MachineContextMenu({
   const { machines } = useMachines()
   const prefs = useMachineSidebarPrefs()
   const { isMobile, setOpenMobile } = useSidebar()
-  const view = useSidebarView(machine.id)
   const local = machine.id === LOCAL_MACHINE_ID
   const online = machine.state === "online"
   const hidden = orderMachines(machines, prefs.order).filter(
@@ -926,23 +917,6 @@ function MachineContextMenu({
         </ContextMenuGroup>
         <ContextMenuSeparator />
         <ContextMenuGroup>
-          <ContextMenuSub>
-            <ContextMenuSubTrigger>Sidebar view</ContextMenuSubTrigger>
-            <ContextMenuSubContent className="w-48">
-              <ContextMenuRadioGroup
-                value={view}
-                onValueChange={(value: SidebarView) =>
-                  setSidebarView(machine.id, value)
-                }
-              >
-                {SIDEBAR_VIEWS.map((entry) => (
-                  <ContextMenuRadioItem key={entry} value={entry}>
-                    {sidebarViewLabel(entry)}
-                  </ContextMenuRadioItem>
-                ))}
-              </ContextMenuRadioGroup>
-            </ContextMenuSubContent>
-          </ContextMenuSub>
           {shown ? null : (
             <ContextMenuItem onClick={() => setMachineHidden(machine.id, true)}>
               Hide in sidebar

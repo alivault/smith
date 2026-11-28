@@ -1,11 +1,8 @@
 import * as React from "react"
 import {
-  machineLocalStorageGetItem,
-  machineLocalStorageSetItem,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
 } from "@/lib/smith/storage"
-import { storageKeyMachine } from "@/lib/smith/machine"
 
 // Stored name: do not change.
 export const SHOW_AGENT_PREVIEWS_STORAGE_KEY = "smith-sidebar-session-previews"
@@ -60,32 +57,28 @@ export function setShowAgentPreviews(enabled: boolean) {
 }
 
 /**
- * How the sidebar groups the agents of a machine: in their projects, or in
- * groups by their state (see `agentStatusGroup`). Each machine has its own
- * value.
+ * How the sidebar groups the agents of every machine: in their projects, or
+ * in groups by their state (see `agentStatusGroup`). It is window state: one
+ * value for all machines.
  */
 export type SidebarGroupBy = "project" | "status"
 
-// Stored name: do not change.
+// Stored name: do not change. Older versions stored one value per machine:
+// the local machine's value had this plain key, so it is the value now.
 export const SIDEBAR_GROUP_BY_STORAGE_KEY = "smith-sidebar-group-by"
 
 const groupByListeners = new Set<() => void>()
-const groupByByMachine = new Map<string, SidebarGroupBy>()
+let sidebarGroupBy: SidebarGroupBy | undefined
 
-function readSidebarGroupBy(machineId: string): SidebarGroupBy {
-  return machineLocalStorageGetItem(machineId, SIDEBAR_GROUP_BY_STORAGE_KEY) ===
-    "status"
+function readSidebarGroupBy(): SidebarGroupBy {
+  return safeLocalStorageGetItem(SIDEBAR_GROUP_BY_STORAGE_KEY) === "status"
     ? "status"
     : "project"
 }
 
-function getSidebarGroupBy(machineId: string) {
-  let value = groupByByMachine.get(machineId)
-  if (value === undefined) {
-    value = readSidebarGroupBy(machineId)
-    groupByByMachine.set(machineId, value)
-  }
-  return value
+function getSidebarGroupBy() {
+  sidebarGroupBy ??= readSidebarGroupBy()
+  return sidebarGroupBy
 }
 
 function notifyGroupBy() {
@@ -93,10 +86,8 @@ function notifyGroupBy() {
 }
 
 function onGroupByStorage(event: StorageEvent) {
-  if (!event.key) return
-  const scoped = storageKeyMachine(event.key)
-  if (scoped?.key !== SIDEBAR_GROUP_BY_STORAGE_KEY) return
-  groupByByMachine.set(scoped.machineId, readSidebarGroupBy(scoped.machineId))
+  if (event.key !== SIDEBAR_GROUP_BY_STORAGE_KEY) return
+  sidebarGroupBy = readSidebarGroupBy()
   notifyGroupBy()
 }
 
@@ -111,19 +102,19 @@ function subscribeGroupBy(listener: () => void) {
   }
 }
 
-/** How the sidebar groups the agents of the machine. Projects by default. */
-export function useSidebarGroupBy(machineId: string) {
+/** How the sidebar groups the agents. Projects by default. */
+export function useSidebarGroupBy() {
   return React.useSyncExternalStore(
     subscribeGroupBy,
-    () => getSidebarGroupBy(machineId),
+    getSidebarGroupBy,
     () => "project" as const
   )
 }
 
-export function setSidebarGroupBy(machineId: string, groupBy: SidebarGroupBy) {
-  if (getSidebarGroupBy(machineId) === groupBy) return
-  groupByByMachine.set(machineId, groupBy)
-  machineLocalStorageSetItem(machineId, SIDEBAR_GROUP_BY_STORAGE_KEY, groupBy)
+export function setSidebarGroupBy(groupBy: SidebarGroupBy) {
+  if (getSidebarGroupBy() === groupBy) return
+  sidebarGroupBy = groupBy
+  safeLocalStorageSetItem(SIDEBAR_GROUP_BY_STORAGE_KEY, groupBy)
   notifyGroupBy()
 }
 
@@ -191,8 +182,8 @@ export function setSidebarLayout(layout: SidebarLayout) {
 }
 
 /**
- * The 3 choices of the sidebar view of a machine: its agents by project,
- * by state, or the split layout of the window ("Projects and agents").
+ * The 3 choices of the sidebar view: agents by project, by state, or the
+ * split layout ("Projects and agents"). One value for all machines.
  */
 export type SidebarView = SidebarGroupBy | "split"
 
@@ -213,21 +204,21 @@ export function sidebarViewLabel(view: SidebarView) {
   }
 }
 
-export function useSidebarView(machineId: string): SidebarView {
+export function useSidebarView(): SidebarView {
   const layout = useSidebarLayout()
-  const groupBy = useSidebarGroupBy(machineId)
+  const groupBy = useSidebarGroupBy()
   return layout === "split" ? "split" : groupBy
 }
 
 /**
- * "split" sets the layout of the window. The other views set the layout
- * back to groups, and set how this machine groups its agents.
+ * "split" sets the split layout. The other views set the layout back to
+ * groups, and set how the machines group their agents.
  */
-export function setSidebarView(machineId: string, view: SidebarView) {
+export function setSidebarView(view: SidebarView) {
   if (view === "split") {
     setSidebarLayout("split")
     return
   }
-  setSidebarGroupBy(machineId, view)
+  setSidebarGroupBy(view)
   setSidebarLayout("groups")
 }

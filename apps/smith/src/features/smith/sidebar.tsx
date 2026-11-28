@@ -1,3 +1,4 @@
+import { SmithMark } from "@/components/smith-mark"
 import * as React from "react"
 import { StatusEmoji } from "@/features/smith/status-emoji"
 import { copyAgentId } from "@/features/smith/copy-agent-id"
@@ -24,6 +25,7 @@ import {
 import { CSS } from "@dnd-kit/utilities"
 import {
   ArchiveIcon,
+  EllipsisIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   EllipsisVerticalIcon,
@@ -2402,22 +2404,38 @@ const StatusAgentGroup = React.memo(function StatusAgentGroup({
   )
 })
 
-type AppSidebarSearchButtonProps = {
+type AppSidebarHeaderProps = {
   onOpenAgentsDialog: () => void
+  onOpenArchivedAgents?: () => void
 }
 
-function AppSidebarSearchButton({
+/**
+ * The top of the sidebar: the app's mark and name, then Search agents, the
+ * sidebar view, and More (Archived agents). They cover all machines, so
+ * they are here, above the machines. It has the height of the conversation header, so their bottom
+ * borders meet.
+ */
+function AppSidebarHeader({
   onOpenAgentsDialog,
-}: AppSidebarSearchButtonProps) {
+  onOpenArchivedAgents,
+}: AppSidebarHeaderProps) {
   const { isMobile, setOpenMobile } = useSidebar()
   return (
-    <SidebarGroup className="pb-0">
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton
-            type="button"
-            // Dim like a ghost button, with the same hover.
-            className="text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted/50"
+    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/70 py-(--sidebar-gutter) pr-(--sidebar-gutter) pl-[calc(var(--sidebar-gutter)+var(--sidebar-item-pad))]">
+      <SmithMark className="h-2.75 w-5 shrink-0 text-sidebar-foreground" />
+      <span className="ml-1.5 min-w-0 truncate text-sm font-semibold tracking-wide text-sidebar-foreground">
+        Smith
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        <TitleTooltip
+          title="Search agents"
+          kbd={formatShortcutLabel(appShortcut("S"))}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+            aria-label="Search agents"
             onClick={() => {
               // On mobile, the sidebar sheet covers the search dialog.
               if (isMobile) setOpenMobile(false)
@@ -2425,14 +2443,40 @@ function AppSidebarSearchButton({
             }}
           >
             <SearchIcon />
-            <span>Search agents…</span>
-            <span className="ml-auto hidden items-center md:flex">
-              <Kbd>{formatShortcutLabel(appShortcut("S"))}</Kbd>
-            </span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroup>
+          </Button>
+        </TitleTooltip>
+        <SidebarViewMenu />
+        {onOpenArchivedAgents ? (
+          <DropdownMenu>
+            <TitleTooltip title="More">
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+                    aria-label="More"
+                  />
+                }
+              >
+                <EllipsisIcon />
+              </DropdownMenuTrigger>
+            </TitleTooltip>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false)
+                  onOpenArchivedAgents()
+                }}
+              >
+                <ArchiveIcon />
+                Archived agents
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </span>
+    </div>
   )
 }
 
@@ -2451,7 +2495,6 @@ function AppSidebarProjectsHeader({
   groupByStatus,
   onOpenAddProjectDialog,
 }: AppSidebarProjectsHeaderProps) {
-  const machineId = useMachineId()
   const searchActive = agentSearch.trim().length > 0
 
   return (
@@ -2477,37 +2520,27 @@ function AppSidebarProjectsHeader({
           )
         ) : null}
       </CollapsibleTrigger>
-      <ProjectActions
-        machineId={machineId}
-        onOpenAddProjectDialog={onOpenAddProjectDialog}
-      />
+      <ProjectActions onOpenAddProjectDialog={onOpenAddProjectDialog} />
     </SidebarGroupLabel>
   )
 }
 
 /**
- * Group by state or by project, and add project. They are on the
- * "Projects" heading, or on each machine heading when the sidebar has a
- * group for each machine. The shortcut adds a project on the machine that
- * shows, so only its button shows the key.
+ * Add project. It is on the "Projects" heading, or on each machine heading
+ * when the sidebar has a group for each machine. The shortcut adds a
+ * project on the machine that shows, so only its button shows the key.
  */
 export function ProjectActions({
-  machineId,
   onOpenAddProjectDialog,
   title = "Add project",
   showShortcut = true,
-  showGroupBy = true,
 }: {
-  machineId: string
   onOpenAddProjectDialog: () => void
   title?: string
   showShortcut?: boolean
-  /** The machine headings have Group by in their context menu instead. */
-  showGroupBy?: boolean
 }) {
   return (
     <span className="flex items-center gap-1">
-      {showGroupBy ? <SidebarViewMenu machineId={machineId} /> : null}
       <TitleTooltip
         title={title}
         kbd={showShortcut ? formatShortcutLabel(appShortcut("D")) : undefined}
@@ -2533,8 +2566,8 @@ const SIDEBAR_VIEW_ICONS: Record<SidebarView, React.ComponentType> = {
 }
 
 /** A menu with the 3 sidebar views. Its icon shows the current view. */
-export function SidebarViewMenu({ machineId }: { machineId: string }) {
-  const view = useSidebarView(machineId)
+export function SidebarViewMenu() {
+  const view = useSidebarView()
   const Icon = SIDEBAR_VIEW_ICONS[view]
   return (
     <DropdownMenu>
@@ -2555,9 +2588,7 @@ export function SidebarViewMenu({ machineId }: { machineId: string }) {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuRadioGroup
           value={view}
-          onValueChange={(value: SidebarView) =>
-            setSidebarView(machineId, value)
-          }
+          onValueChange={(value: SidebarView) => setSidebarView(value)}
         >
           {SIDEBAR_VIEWS.map((entry) => {
             const EntryIcon = SIDEBAR_VIEW_ICONS[entry]
@@ -2908,7 +2939,7 @@ function OtherMachineGroupedProjects({ machine }: { machine: MachineInfo }) {
     jobActions,
     dialogs,
   } = useOtherMachineSidebar(machine)
-  const groupByStatus = useSidebarGroupBy(machine.id) === "status"
+  const groupByStatus = useSidebarGroupBy() === "status"
   const collapseAllKeys = [
     PINNED_AGENT_GROUP_COLLAPSE_KEY,
     ...(groupByStatus ? [] : grouped.projects),
@@ -3853,7 +3884,6 @@ export function SplitAgentList({
       <SidebarGroup className="shrink-0 pb-0">
         <SidebarGroupLabel className="group/heading justify-between gap-2 pr-0">
           <span className="min-w-0 truncate">Agents</span>
-          <SidebarViewMenu machineId={shownMachineId} />
         </SidebarGroupLabel>
       </SidebarGroup>
       <div className="no-scrollbar min-h-0 flex-1 overflow-auto">
@@ -3960,7 +3990,7 @@ function useAppSidebarView({
   const split = useSidebarLayout() === "split"
   // Grouped by state, no project groups show: the drag to reorder
   // projects and to move agents stops.
-  const groupBy = useSidebarGroupBy(machineId)
+  const groupBy = useSidebarGroupBy()
   const groupByStatus = !split && groupBy === "status"
   const projectOrderingEnabled =
     !listFiltered && !groupByStatus && visibleProjects.length > 1
@@ -4242,7 +4272,10 @@ function useAppSidebarView({
     >
       {topSlot
         ? createPortal(
-            <AppSidebarSearchButton onOpenAgentsDialog={onOpenAgentsDialog} />,
+            <AppSidebarHeader
+              onOpenAgentsDialog={onOpenAgentsDialog}
+              onOpenArchivedAgents={onOpenArchivedAgents}
+            />,
             topSlot
           )
         : null}
@@ -4264,9 +4297,7 @@ function useAppSidebarView({
                     <SidebarGroupLabel className="group/heading justify-between gap-3 pr-0">
                       <span className="min-w-0 truncate">Projects</span>
                       <ProjectActions
-                        machineId={machineId}
                         onOpenAddProjectDialog={onOpenAddProjectDialog}
-                        showGroupBy={false}
                       />
                     </SidebarGroupLabel>
                   ) : null}
@@ -4573,21 +4604,6 @@ function useAppSidebarView({
             <SidebarGroup className="pt-0">
               <SidebarMenu>
                 <ServerUpdateStatus />
-                {onOpenArchivedAgents ? (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      type="button"
-                      className="text-muted-foreground"
-                      onClick={() => {
-                        if (isMobile) setOpenMobile(false)
-                        onOpenArchivedAgents()
-                      }}
-                    >
-                      <ArchiveIcon />
-                      <span>Archived agents</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ) : null}
               </SidebarMenu>
             </SidebarGroup>,
             bottomSlot
