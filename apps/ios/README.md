@@ -13,6 +13,8 @@ same HTTP API and event stream as the web app.
 | ![Terminal](docs/screenshots/terminal-dark.png)       | ![File viewer](docs/screenshots/file-viewer-dark.png)         | ![Changes](docs/screenshots/changes-dark.png)                 |
 | **Machines**                                          | **Offline machine**                                           | **Server**                                                    |
 | ![Machines](docs/screenshots/machines-dark.png)       | ![Offline machine](docs/screenshots/machine-offline-dark.png) | ![Server](docs/screenshots/server-dark.png)                   |
+| **Settings**                                          | **iPad**                                                      | **iPad, light**                                               |
+| ![Settings](docs/screenshots/settings-dark.png)       | ![iPad](docs/screenshots/ipad-dark.png)                       | ![iPad, light](docs/screenshots/ipad-light.png)               |
 
 More screenshots are in [docs/screenshots](docs/screenshots). The state of
 each web feature on iOS is in [PARITY.md](PARITY.md).
@@ -77,6 +79,13 @@ each web feature on iOS is in [PARITY.md](PARITY.md).
   and the problem of each, reconnect, rename, disable, remove, or update
   it. A banner tells when the shown machine is offline.
 - **Server**: the version of a machine's Smith, restart, and updates.
+- **Settings**: this device (appearance, haptics, notifications, tool
+  calls, list view) and the shown machine's Smith (notifications and ntfy,
+  context and subagents, tools, profiles, MCP servers, providers,
+  resources, Pi performance).
+- **Notifications**: when an agent finishes or asks you, on any machine.
+  A tap opens the agent; the app badge counts the agents that wait for you.
+- **iPad**: a split view, with the agents in the sidebar.
 - **New agent**: pick a project (or type a folder path on your Mac), the
   model and thinking level, and optionally a new git worktree, then send
   the first prompt.
@@ -182,7 +191,8 @@ See [PARITY.md](PARITY.md) for the full list. In short:
 - Line comments on files, commit search, creating pull requests, and
   review threads.
 - Tool renderers (mermaid, vega) and tree labels.
-- Settings beyond the server and the machines, and notifications.
+- Tool profile editing, keyboard shortcuts, and notifications while the
+  app is closed (use Smith's ntfy topic and the ntfy app).
 
 ## Decisions
 
@@ -301,3 +311,32 @@ See [PARITY.md](PARITY.md) for the full list. In short:
   another computer with its own Smith. The tests used unreachable SSH
   targets for the offline, connecting, disabled, and removed states, and
   the hub for the server section.
+- **Notifications from the machine summaries**: the hub's machine list
+  (`/api/machines/events`) has the busy and question state of every agent
+  on every machine, so one stream gives the notifications of all machines.
+  The app compares each snapshot with the last one. They come while the
+  app runs: iOS stops its connections soon after it goes to the
+  background. Real push (APNs) would need a server change and an Apple
+  key; Smith's ntfy topic already gives notifications when the app is
+  closed, so the app points to it.
+- **Settings on the server stay on the server**: the agent settings,
+  profiles, MCP servers, and providers are the same routes as the web
+  (`/api/settings/agent`, ...), so a change shows in the web app at once.
+  Device settings (`prefs.ts`) stay on the device, like the web's local
+  storage.
+- **Text settings use a prompt**: `Alert.prompt` shows the setting's
+  description and its value; it is native, and the settings are short.
+- **Haptics through `lib/haptics.ts`**: every screen imports it in place of
+  `expo-haptics`, so the Haptics switch turns all of them off.
+- **iPad uses the native split view**: expo-router's `SplitView`
+  (`UISplitViewController`, react-native-screens' Fabric-only "gamma"
+  components, which expo-router's config plugin turns on). The routes moved
+  into the `(app)` group with the stack, so the split view can be the
+  root; the URLs did not change. The sidebar is the agent list
+  (`ui/agents-list.tsx`) with its own header, because it is not in a
+  stack. An agent from the sidebar takes the place of the detail's root,
+  so the detail has no back button to an empty screen.
+- **The detail column's safe area**: on iOS 26 the detail column lies
+  under the floating sidebar. The navigation bar follows the column's
+  safe area, React Native content does not, so a safe area provider in the
+  column measures it and each screen's content gets it as padding.

@@ -47,7 +47,7 @@ in the iOS app.
 | Rename agent                                   | ✅  | Header menu and `/rename`.                                                        |
 | Archive agent                                  | ✅  | Header menu and `/archive`.                                                       |
 | Copy agent ID                                  | ✅  |                                                                                   |
-| Hide tool calls setting                        | ⬜  | Phase 7.                                                                          |
+| Hide tool calls setting                        | ✅  | Settings, Conversation. Questions, handoffs, and open_file cards stay.            |
 | Offline prompt queue                           | ⬜  | Phase 6.                                                                          |
 | Line comments on files                         | ⬜  | Phase 5.                                                                          |
 | Dictation                                      | ✅  | The iOS keyboard dictation.                                                       |
@@ -153,9 +153,24 @@ works on a remote machine too.
 
 ## Settings and platform
 
-| Web feature     | iOS | Note     |
-| --------------- | --- | -------- |
-| Settings pages  | ⬜  | Phase 7. |
-| Notifications   | ⬜  | Phase 7. |
-| Haptics         | ⬜  | Phase 7. |
-| iPad split view | ⬜  | Phase 7. |
+| Web feature                                   | iOS | Note                                                                                                                                       |
+| --------------------------------------------- | --- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Theme                                         | ✅  | Automatic, Light, Dark. The web's color themes are not on iOS: the app uses the system colors.                                             |
+| Conversation display: tool calls, auto-scroll | ✅  | Hide Tool Calls, Follow New Messages. Hide thinking is in the conversation menu (a server setting, as on the web).                         |
+| Center messages at 80ch                       | ➖  | A phone is narrower than 80ch. On iPad the detail column has a readable width.                                                             |
+| Sidebar: view, previews                       | ✅  | Also in the list's menu.                                                                                                                   |
+| Pi performance: transport, cache retention    | ✅  |                                                                                                                                            |
+| Agent settings: notifications, ntfy, links    | ✅  | Notify on turn end and question, ntfy topic, Smith address, push browsers (remove), test notification.                                     |
+| Agent settings: context and subagents         | ✅  | Compact at, subagents at the same time, depth, worktree files.                                                                             |
+| Agent settings: tools                         | ✅  | Large tool output, browser without a window, job memory limits.                                                                            |
+| Tool profiles                                 | 🟡  | Read only: what each profile has. Edit them in the web app.                                                                                |
+| MCP servers                                   | ✅  | State, sign in (opens the page), sign out, reconnect, reload mcp.json.                                                                     |
+| Providers: login, API keys, logout            | ✅  | The OAuth steps come as dialogs. API keys: saved with a secure prompt. A live login was not tried (it needs a real account).               |
+| Resources                                     | ✅  | Machine and server memory, terminals, jobs (tap opens the agent), the browser. Every 5 s.                                                  |
+| Browser cookie import                         | ➖  | It reads a desktop browser's cookies; there is no desktop browser on iOS.                                                                  |
+| Notifications                                 | ✅  | Local: an agent finishes, an agent asks; for all machines; a tap opens the agent; the app badge counts the questions. See note.            |
+| Desktop notifications when closed, sound      | 🟡  | iOS stops the app's connections in the background. Smith's ntfy topic and the ntfy app give notifications when the app is closed. No APNs. |
+| Haptics                                       | ✅  | On actions, with a switch in Settings.                                                                                                     |
+| iPad split view                               | ✅  | Native split view (UISplitViewController): agents in the sidebar, screens in the detail column, the open agent marked.                     |
+| VoiceOver                                     | 🟡  | Rows, switches, and buttons have labels; decorative icons are hidden where found. Not checked screen by screen.                            |
+| Keyboard shortcuts                            | ⬜  | The web's shortcuts (new agent, switch agents, panes) are not on iPad yet.                                                                 |
