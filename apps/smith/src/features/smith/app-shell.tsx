@@ -1152,8 +1152,9 @@ function useAppShellAgentWorkspaceView({
   const openRightSidebarTab = (
     tab: "agent" | "review" | "history" | "browser" | "issues"
   ) => {
-    if (isMobile && tab === "agent") {
-      setCurrentTab("agent")
+    // On mobile, the Agent panel and the browser have their own tabs.
+    if (isMobile && (tab === "agent" || tab === "browser")) {
+      setCurrentTab(tab)
       return
     }
     // The sidebar is open but hidden because the window is too narrow.

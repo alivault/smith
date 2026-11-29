@@ -51,6 +51,8 @@ import {
   safeLocalStorageSetItem,
 } from "@/lib/smith"
 import type { AgentState } from "@/lib/smith"
+import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
+import { useMachineFeature } from "@/features/smith/machine-store"
 
 const RightSidebar = React.lazy(async () => {
   const module = await import("@/features/smith/right-sidebar")
@@ -60,6 +62,11 @@ const RightSidebar = React.lazy(async () => {
 const AgentPanel = React.lazy(async () => {
   const module = await import("@/features/smith/agent/agent-panel")
   return { default: module.AgentPanel }
+})
+
+const MobileBrowserTab = React.lazy(async () => {
+  const module = await import("@/features/smith/agent/browser-panel")
+  return { default: module.MobileBrowserTab }
 })
 
 const TerminalPanel = React.lazy(async () => {
@@ -103,6 +110,8 @@ function AppShellTabsList({
   const agentId = useSelector(agentStore, (agentState) =>
     agentState.draft ? undefined : agentState.agentId
   )
+  const browserAvailable = useMachineFeature("browser")
+  const browserHandoff = useAgentBrowserUse(viewerContextId, agentId).handoff
 
   return (
     <TabsList className="no-scrollbar w-full justify-start gap-2 overflow-x-auto rounded-none border-b border-border/70 bg-background p-2 group-data-horizontal/tabs:h-auto md:hidden">
@@ -116,6 +125,17 @@ function AppShellTabsList({
         Agent
         <TodoTabProgress agentId={agentId} viewerContextId={viewerContextId} />
       </TabsTrigger>
+      {browserAvailable ? (
+        <TabsTrigger value="browser" className={mobileTabTriggerClassName}>
+          Browser
+          {browserHandoff ? (
+            <span
+              aria-label="The agent needs you in its browser"
+              className="size-1.5 rounded-full bg-primary"
+            />
+          ) : null}
+        </TabsTrigger>
+      ) : null}
       <TabsTrigger value="terminal" className={mobileTabTriggerClassName}>
         Terminal
       </TabsTrigger>
@@ -750,9 +770,13 @@ function useAppShellTabsControllerView({
   const [mobileTerminalMounted, setMobileTerminalMounted] = React.useState(
     currentTab === "terminal"
   )
+  const [mobileBrowserMounted, setMobileBrowserMounted] = React.useState(
+    currentTab === "browser"
+  )
   React.useEffect(() => {
     if (currentTab === "git") setMobileGitMounted(true)
     if (currentTab === "agent") setMobileAgentMounted(true)
+    if (currentTab === "browser") setMobileBrowserMounted(true)
     if (currentTab === "terminal") setMobileTerminalMounted(true)
   }, [currentTab])
   const isDraftAgent = useSelector(agentStore, (agentState) => agentState.draft)
@@ -783,6 +807,10 @@ function useAppShellTabsControllerView({
   const mobileAgentClassName =
     currentTab === "agent"
       ? "safe-bottom-pane min-h-0 flex-1 overflow-hidden bg-background md:hidden"
+      : "hidden"
+  const mobileBrowserClassName =
+    currentTab === "browser"
+      ? "safe-bottom-pane min-h-0 flex-1 overflow-hidden bg-background pb-(--pane-safe-bottom) md:hidden"
       : "hidden"
   const mobileTerminalClassName =
     currentTab === "terminal"
@@ -976,6 +1004,20 @@ function useAppShellTabsControllerView({
                   cwd={terminalAgent.cwd}
                   agentId={agentPaneAgentId}
                   draftModel={draftModel}
+                  viewerContextId={viewerContextId}
+                />
+              </React.Suspense>
+            </div>
+          ) : null}
+          {mobileBrowserMounted ? (
+            <div className={mobileBrowserClassName}>
+              <React.Suspense
+                fallback={<PanelLoadingFallback label="Loading browser…" />}
+              >
+                <MobileBrowserTab
+                  active={currentTab === "browser"}
+                  agentId={agentPaneAgentId}
+                  cwd={terminalAgent.cwd ?? ""}
                   viewerContextId={viewerContextId}
                 />
               </React.Suspense>

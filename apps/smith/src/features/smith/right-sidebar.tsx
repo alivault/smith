@@ -72,8 +72,8 @@ import {
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import "@/features/smith/agent/register"
 import { AgentPanel, useAgentBusy } from "@/features/smith/agent/agent-panel"
-import { useAgentExtensions } from "@/features/smith/agent/agent-extensions"
 import { BrowserPanel } from "@/features/smith/agent/browser-panel"
+import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
 import { usePreviewAddress } from "@/features/smith/agent/browser-preview"
 import { GitHubPanel } from "@/features/smith/right-sidebar-github"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
@@ -1012,27 +1012,6 @@ function CommitDiffContent({
   )
 }
 
-/**
- * Whether the agent used its browser (it has saved tabs), and whether it
- * waits for the user there (a handoff question).
- */
-function useAgentBrowserUse(viewerContextId: string, agentId?: string) {
-  const state = useAgentExtensions(viewerContextId, agentId).data
-  const browser = state?.browser as { tabs?: Array<unknown> } | undefined
-  const questions = state?.questions
-  return {
-    used: (browser?.tabs?.length ?? 0) > 0,
-    handoff:
-      Array.isArray(questions) &&
-      questions.some(
-        (question) =>
-          Boolean(question) &&
-          typeof question === "object" &&
-          (question as { browser?: unknown }).browser === true
-      ),
-  }
-}
-
 export function RightSidebar({
   viewerContextId,
   cwd,
@@ -1174,12 +1153,13 @@ export function RightSidebar({
 
   const agentBusy = useAgentBusy(viewerContextId, agentId)
 
-  // On mobile, the Agent panel has its own top-level tab.
+  // On mobile, the Agent panel and the browser have their own top-level tabs.
   const leaveAgentTabEffectEvent = React.useEffectEvent(() => {
     setActiveTab("review")
   })
   React.useEffect(() => {
-    if (isMobile && activeTab === "agent") leaveAgentTabEffectEvent()
+    if (isMobile && (activeTab === "agent" || activeTab === "browser"))
+      leaveAgentTabEffectEvent()
   }, [activeTab, isMobile])
 
   React.useEffect(() => {
@@ -1247,6 +1227,7 @@ export function RightSidebar({
           }
           showAgent={!isMobile && agentPanelAvailable}
           showBrowser={
+            !isMobile &&
             browserAvailable &&
             (browserUse.used ||
               browserUse.handoff ||
