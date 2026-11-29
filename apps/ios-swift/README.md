@@ -13,6 +13,14 @@ the `ios-app` branch (`apps/ios`) has full parity.
 | Subagent and its parent link    | ![](docs/screenshots/iphone-subagent-conversation-light.png) | ![](docs/screenshots/iphone-subagent-conversation-dark.png) |
 | Parent's Subagents menu         | ![](docs/screenshots/iphone-subagents-menu-light.png)        | ![](docs/screenshots/iphone-subagents-menu-dark.png)        |
 | Conversation                    | ![](docs/screenshots/iphone-conversation-light.png)          | ![](docs/screenshots/iphone-conversation-dark.png)          |
+| Code blocks                     | ![](docs/screenshots/iphone-code-light.png)                  | ![](docs/screenshots/iphone-code-dark.png)                  |
+| Code blocks, diff               | ![](docs/screenshots/iphone-code-diff-light.png)             | ![](docs/screenshots/iphone-code-diff-dark.png)             |
+| Earlier messages load           | ![](docs/screenshots/iphone-history-loading-light.png)       | ![](docs/screenshots/iphone-history-loading-dark.png)       |
+| More menu                       | ![](docs/screenshots/iphone-more-menu-light.png)             | ![](docs/screenshots/iphone-more-menu-dark.png)             |
+| Agent panel                     | ![](docs/screenshots/iphone-agent-panel-light.png)           | ![](docs/screenshots/iphone-agent-panel-dark.png)           |
+| Job output                      | ![](docs/screenshots/iphone-job-output-light.png)            | ![](docs/screenshots/iphone-job-output-dark.png)            |
+| Model menu                      | ![](docs/screenshots/iphone-model-menu-light.png)            | ![](docs/screenshots/iphone-model-menu-dark.png)            |
+| Effort menu                     | ![](docs/screenshots/iphone-effort-menu-light.png)           | ![](docs/screenshots/iphone-effort-menu-dark.png)           |
 | Composer                        | ![](docs/screenshots/iphone-composer-empty-light.png)        | ![](docs/screenshots/iphone-composer-empty-dark.png)        |
 | Composer, text                  | ![](docs/screenshots/iphone-composer-text-light.png)         | ![](docs/screenshots/iphone-composer-text-dark.png)         |
 | Composer, several lines         | ![](docs/screenshots/iphone-composer-multiline-light.png)    | ![](docs/screenshots/iphone-composer-multiline-dark.png)    |
@@ -34,6 +42,8 @@ On iPad, the agent list is a sidebar next to the conversation:
 ![](docs/screenshots/ipad-agents-dark.png)
 ![](docs/screenshots/ipad-subagents-light.png)
 ![](docs/screenshots/ipad-subagents-dark.png)
+![](docs/screenshots/ipad-agent-panel-light.png)
+![](docs/screenshots/ipad-agent-panel-dark.png)
 
 More iPad screens are in [docs/screenshots](docs/screenshots).
 
@@ -56,18 +66,37 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   you. A subagent whose parent is archived shows at the top level with
   "Subagent". Search lists the matching subagents flat, with "in <parent>".
   In a conversation, a subagent shows a link to its parent above the title,
-  and a parent has a Subagents menu.
+  and a parent has a Subagents submenu in the More menu.
+- **Header**: Back (and the parent link) and one More button (…). More has
+  Agent Panel (with what runs, for example "1 job running"), a Subagents
+  submenu, Rename, Pin, Mark as Unread, and Archive or Restore. A dot on
+  More shows when a job runs or a subagent works.
 - **Conversation**: your messages as bubbles, the agent's answers as
-  Markdown (headings, lists, quotes, tables, and code blocks that scroll
-  sideways). Thinking is collapsed. Tool calls are one-line rows; a tap
+  Markdown (headings, lists, quotes, tables, and code blocks). Thinking is
+  collapsed. Tool calls are one-line rows; a tap
   shows the arguments and the output. The answer streams live, and the view
   follows the end while you are at the end. The conversation shows only
   when it is loaded and placed at its end ("Loading agent…" until then).
+- **Earlier messages**: the server sends the newest items; scroll up and a
+  spinner at the top loads the page before (50 items,
+  `/api/agent/history`), without a move of the rows on screen, also while
+  an answer streams at the end. At the first message, "Start of
+  conversation" shows.
+- **Code blocks** with syntax colors (Xcode's light and dark themes) for
+  TypeScript and JavaScript, Swift, Python, shell, JSON, YAML, HTML, CSS,
+  Go, Rust, diff, and Markdown; a language label, a copy button, and a
+  sideways scroll. A diff has green and red lines.
+- **Agent panel** (More, Agent Panel): a sheet on iPhone (medium and
+  large), an inspector next to the conversation on iPad. It has the plan
+  (todo), jobs (tap for the live output, which follows the end; swipe or
+  Stop), timers and watches (swipe to cancel, with a confirmation), and
+  subagents (tap to open). It updates live (`agent_extensions` events).
 - **Composer**, like the Claude app: one Liquid Glass container with the
   attached images (thumbnails with a remove button), the multiline text,
   and a toolbar row: "+" (Photo Library, Camera, Files, Paste Image), one
   model-and-effort button ("Fake Model Medium": a menu with a Model and an
-  Effort section), a context-use ring, and Send. Send becomes Stop while
+  Effort submenu, each with the current choice as a subtitle), a
+  context-use ring, and Send. Send becomes Stop while
   the agent works; with text, it queues a follow-up, and touch and hold
   steers instead.
 - **Steer and queue**: above the composer, one line shows the count and
@@ -122,6 +151,8 @@ checks and screenshots (they are not saved):
 | `-openAgent smith:s18`               | Open this agent.                 |
 | `-openSheet new\|archived\|settings` | Open a sheet.                    |
 | `-noNotificationPrompt YES`          | Do not ask for notifications.    |
+| `-openPanel YES`                     | Open the Agent panel.            |
+| `-historyDelay <seconds>`            | Hold back each earlier page.     |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -140,7 +171,8 @@ It starts a fake OpenAI-compatible model and a Smith on
 A prompt with "slow" streams slowly (to try Stop and the queue), "think"
 streams a thinking block, "no tools" skips the `ls` tool call, and "ask"
 makes the model ask a question first (add "multi", "confirm", "text", or
-"form" for the other kinds). It is adapted from `apps/ios/scripts/fake-smith.mjs`
+"form" for the other kinds). "code samples" answers with a code block in
+each language. It is adapted from `apps/ios/scripts/fake-smith.mjs`
 on the `ios-app` branch, without its fake GitHub.
 
 ### Run it on an iPhone or iPad
@@ -157,8 +189,10 @@ on the `ios-app` branch, without its fake GitHub.
 
 ```sh
 # Unit tests: SSE parsing, event decoding, the conversation reducer,
-# Markdown blocks, questions, agent order, server addresses, and image
-# processing (type detection, scaling down, HEIC/TIFF to JPEG, byte limit).
+# Markdown blocks, questions, agent order, server addresses, image
+# processing (type detection, scaling down, HEIC/TIFF to JPEG, byte limit),
+# earlier pages (prepend, overlap, gap, window moves), the Agent panel's
+# decoding, and the syntax tokenizer (each language, a 2000-line block).
 xcodebuild -project Smith.xcodeproj -scheme Smith \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 
@@ -183,6 +217,20 @@ TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 \
 xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   -only-testing:SmithUITests/SubagentTests test
+
+# Earlier messages (scroll up while an answer streams: each page goes in
+# without a move, up to "Start of conversation", each message once), code
+# blocks in each language, and the Agent panel (the More dot and text, the
+# plan, a job's output that streams, a timer's confirmation, a subagent).
+# Make the agents first; it prints the TEST_RUNNER_*_AGENT lines:
+node scripts/seed-extras.mjs http://127.0.0.1:3263 <project folder>
+TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 TEST_RUNNER_HISTORY_AGENT=… \
+TEST_RUNNER_CODE_AGENT=… TEST_RUNNER_PANEL_AGENT=… \
+xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 420 \
+  -maximum-test-execution-time-allowance 480 \
+  -only-testing:SmithUITests/HistoryTests test
 ```
 
 The UI tests skip when `TEST_RUNNER_SMITH_SERVER` is not set. Use any
@@ -196,7 +244,10 @@ On a fresh fake Smith:
 ```sh
 scripts/prepare-screenshots.sh http://127.0.0.1:3263      # prints TEST_RUNNER_SHOT_AGENTS=…
 node scripts/seed-subagents.mjs http://127.0.0.1:3263 <smith-demo folder>
-TEST_RUNNER_SHOT_AGENTS=… scripts/screenshots.sh http://127.0.0.1:3263 <iphone-udid> <ipad-udid>
+node scripts/seed-extras.mjs http://127.0.0.1:3263 <smith-demo folder>
+# TEST_RUNNER_SHOT_EXTRAS=<HISTORY_AGENT>,<CODE_AGENT>,<PANEL_AGENT> from seed-extras:
+TEST_RUNNER_SHOT_AGENTS=… TEST_RUNNER_SHOT_EXTRAS=… \
+  scripts/screenshots.sh http://127.0.0.1:3263 <iphone-udid> <ipad-udid>
 ```
 
 `screenshots.sh` runs `SmithUITests/ScreenshotTests` in light and dark mode
@@ -332,7 +383,11 @@ scripts/                 fake Smith, simulator run, screenshots
   list first shows.
 - **One model-and-effort button**: the model name, then the effort in
   muted text, without icons. On a narrow screen the model name truncates,
-  never the effort. One native menu with two sections.
+  never the effort. Its menu has two native submenus, Model and Effort,
+  each a `Picker(.menu)`, which gives the checkmark and the current choice
+  as the subtitle without custom rows. With more than 6 models from more
+  than one provider, Model groups them by provider. Effort hides when the
+  model has no levels.
 - **Native look.** `NavigationSplitView` (sidebar on iPad, stack on iPhone),
   large titles, inset lists, system colors, SF Symbols, Liquid Glass for the
   composer and its buttons, `sensoryFeedback` haptics. The accent color is
@@ -366,6 +421,51 @@ scripts/                 fake Smith, simulator run, screenshots
 - **Parent link above the title** (a `principal` toolbar item) instead of a
   back-stack change: on iPhone and iPad it replaces the open agent, like a
   tap in the list.
+- **Earlier pages are kept apart from the server's window**
+  (`ConversationState.older`), so the patches of the live window apply as
+  before. A page goes in only when it meets the first loaded item (no
+  gap); items that the window holds again are dropped, and items that the
+  window lets go move into `older`. Another agent starts again.
+- **A held row, not an anchor change.** The scroll view keeps one fixed
+  size-change anchor (top); a changing anchor made the lazy stack lay out
+  again and again (a 100% CPU hang), and neither anchor kept the rows in
+  place when a page went in above. Just before a page goes in, the app
+  holds the top row on screen (each row reports its place in the content,
+  through a coordinate space on the stack). Then it scrolls to that row by
+  ID, or by the growth of the content when the ID scroll does not bring
+  it, and then by pixels to the row's old place, every 50 ms for 3 s while
+  the stack measures the new rows. Corrections that followed each move of
+  the row worked on iPhone but not on iPad, where the stack did not always
+  report the row again. Your own drag ends the hold. A page loads when the
+  spinner comes into the lazy stack; no second page loads during a hold,
+  and the next one loads after it when the spinner still shows.
+- **A small built-in tokenizer** (`Model/SyntaxHighlighter.swift`), not a
+  package: keywords, types, strings, numbers, comments, functions, and
+  attributes for each language, and line rules for diff, Markdown, YAML,
+  HTML, and CSS. It is good enough to read, not a parser. A 2000-line block
+  takes about 1 s in the simulator, so the colors come from a detached
+  task and an `NSCache` (by language and code); the plain text shows
+  until then. The colors are dynamic `UIColor`s, so a cached block follows
+  light and dark mode.
+- **Agent panel: an inspector only with room for it.** On an iPad with at
+  least 700 pt for the conversation (landscape, a wide window), the panel
+  is an inspector beside it; with less room, and on iPhone, it is a sheet.
+  An inspector in a narrow width covers the conversation, and its bar items
+  go into the conversation's bar (even when it is hidden), so the panel in
+  an inspector has its own header row, not a navigation bar, and an
+  iPhone gets no inspector at all. A job's output opens in a sheet on
+  iPad, because a page pushed from the inspector went to the outer
+  navigation stack and covered the conversation. The panel reads
+  `/api/agent/extensions` (lenient: a part that does not decode is empty)
+  when the stream opens and after each `agent_extensions` event (150 ms
+  debounce). The job output polls `/api/agent/job/log` each second while
+  it shows.
+- **One More button in the header**, with a dot (`.badge`) when a job runs
+  or a subagent works; a custom overlay dot did not render in the toolbar.
+  Menu rows have a title and a subtitle ("1 job running", "3 subagents").
+  The menu is an `Equatable` view of plain values, so a list update while
+  a subagent works does not build it again (an open menu that was built
+  again lost the tap on its Subagents submenu).
 - **`seed-subagents.mjs` makes the tree through the fake model's
   `call spawn_subagent {json}`**. The fake reads trigger words ("slow
   steps", "ask") anywhere in a prompt, so the goals of nested subagents
@@ -376,17 +476,20 @@ scripts/                 fake Smith, simulator run, screenshots
 - Terminals, files, git review, pull requests, multiple machines, and
   settings beyond the server address (by design for this version).
 - Project collapse and project reorder.
-- Loading earlier history: the server sends the newest 100 items; the app
-  says how many earlier messages are on the Mac but does not fetch them
-  (`/api/agent/history`).
 - Model and thinking choice for a new agent (it uses the server default;
   change them in the conversation after the first message).
 - Editing the images of a queued message, adding a new row inside the
-  queue (as the web's queue editor does), slash commands, fork, tree, and
-  the Agent panel.
+  queue (as the web's queue editor does), slash commands, fork, and tree.
+- In the Agent panel: the agent's profile, instructions, and tools, editing
+  the plan, and a new timer or watch.
 - Extension dialogs (`extension_ui_request`: confirm, select, input).
 - Push notifications when the app is closed (use Smith's ntfy topic).
-- Syntax highlighting in code blocks.
+- Earlier messages: the held row stays in place for most pages, but the
+  UI test (`HistoryTests/testOlderPagesKeepThePositionWhileItStreams`, 6–7
+  pages) still fails now and then on a later page on iPhone and iPad: the
+  row moves by about a screen. It passed on iPad once and on iPhone in
+  earlier runs.
+- Syntax colors for other languages (they show as plain monospaced text).
 - Tested in the simulator only, not on a physical device. The UI test
   pastes with the Paste menu; XCUITest's `typeKey("v", .command)` does not
   reach the app with the simulator's software keyboard, so ⌘V on a hardware
