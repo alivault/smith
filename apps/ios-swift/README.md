@@ -5,28 +5,28 @@ SwiftUI. It talks to a Smith server over its HTTP API and its event stream
 (Server-Sent Events). It has the main features only; the React Native app on
 the `ios-app` branch (`apps/ios`) has full parity.
 
-|                              | Light                                                        | Dark                                                        |
-| ---------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Agents                       | ![](docs/screenshots/iphone-agents-light.png)                | ![](docs/screenshots/iphone-agents-dark.png)                |
-| Subagents                    | ![](docs/screenshots/iphone-subagents-light.png)             | ![](docs/screenshots/iphone-subagents-dark.png)             |
-| Subagents, parent closed     | ![](docs/screenshots/iphone-subagents-collapsed-light.png)   | ![](docs/screenshots/iphone-subagents-collapsed-dark.png)   |
-| Subagent and its parent link | ![](docs/screenshots/iphone-subagent-conversation-light.png) | ![](docs/screenshots/iphone-subagent-conversation-dark.png) |
-| Parent's Subagents menu      | ![](docs/screenshots/iphone-subagents-menu-light.png)        | ![](docs/screenshots/iphone-subagents-menu-dark.png)        |
-| Conversation                 | ![](docs/screenshots/iphone-conversation-light.png)          | ![](docs/screenshots/iphone-conversation-dark.png)          |
-| Composer                     | ![](docs/screenshots/iphone-composer-empty-light.png)        | ![](docs/screenshots/iphone-composer-empty-dark.png)        |
-| Composer, text               | ![](docs/screenshots/iphone-composer-text-light.png)         | ![](docs/screenshots/iphone-composer-text-dark.png)         |
-| Composer, several lines      | ![](docs/screenshots/iphone-composer-multiline-light.png)    | ![](docs/screenshots/iphone-composer-multiline-dark.png)    |
-| Composer, pasted images      | ![](docs/screenshots/iphone-composer-images-light.png)       | ![](docs/screenshots/iphone-composer-images-dark.png)       |
-| Working: Stop and the queue  | ![](docs/screenshots/iphone-working-light.png)               | ![](docs/screenshots/iphone-working-dark.png)               |
-| Queue while it works         | ![](docs/screenshots/iphone-queue-light.png)                 | ![](docs/screenshots/iphone-queue-dark.png)                 |
-| Queue, reorder               | ![](docs/screenshots/iphone-queue-reorder-light.png)         | ![](docs/screenshots/iphone-queue-reorder-dark.png)         |
-| Queue paused after Stop      | ![](docs/screenshots/iphone-queue-paused-light.png)          | ![](docs/screenshots/iphone-queue-paused-dark.png)          |
-| Question (choice)            | ![](docs/screenshots/iphone-question-light.png)              | ![](docs/screenshots/iphone-question-dark.png)              |
-| Question (form)              | ![](docs/screenshots/iphone-question-form-light.png)         | ![](docs/screenshots/iphone-question-form-dark.png)         |
-| New agent                    | ![](docs/screenshots/iphone-new-agent-light.png)             | ![](docs/screenshots/iphone-new-agent-dark.png)             |
-| Archived                     | ![](docs/screenshots/iphone-archived-light.png)              | ![](docs/screenshots/iphone-archived-dark.png)              |
-| Settings                     | ![](docs/screenshots/iphone-settings-light.png)              | ![](docs/screenshots/iphone-settings-dark.png)              |
-| Connect                      | ![](docs/screenshots/iphone-connect-light.png)               | ![](docs/screenshots/iphone-connect-dark.png)               |
+|                                 | Light                                                        | Dark                                                        |
+| ------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| Agents                          | ![](docs/screenshots/iphone-agents-light.png)                | ![](docs/screenshots/iphone-agents-dark.png)                |
+| Subagents                       | ![](docs/screenshots/iphone-subagents-light.png)             | ![](docs/screenshots/iphone-subagents-dark.png)             |
+| Subagents, parent closed        | ![](docs/screenshots/iphone-subagents-collapsed-light.png)   | ![](docs/screenshots/iphone-subagents-collapsed-dark.png)   |
+| Subagent and its parent link    | ![](docs/screenshots/iphone-subagent-conversation-light.png) | ![](docs/screenshots/iphone-subagent-conversation-dark.png) |
+| Parent's Subagents menu         | ![](docs/screenshots/iphone-subagents-menu-light.png)        | ![](docs/screenshots/iphone-subagents-menu-dark.png)        |
+| Conversation                    | ![](docs/screenshots/iphone-conversation-light.png)          | ![](docs/screenshots/iphone-conversation-dark.png)          |
+| Composer                        | ![](docs/screenshots/iphone-composer-empty-light.png)        | ![](docs/screenshots/iphone-composer-empty-dark.png)        |
+| Composer, text                  | ![](docs/screenshots/iphone-composer-text-light.png)         | ![](docs/screenshots/iphone-composer-text-dark.png)         |
+| Composer, several lines         | ![](docs/screenshots/iphone-composer-multiline-light.png)    | ![](docs/screenshots/iphone-composer-multiline-dark.png)    |
+| Composer, pasted images         | ![](docs/screenshots/iphone-composer-images-light.png)       | ![](docs/screenshots/iphone-composer-images-dark.png)       |
+| Working: Stop and the queue     | ![](docs/screenshots/iphone-working-light.png)               | ![](docs/screenshots/iphone-working-dark.png)               |
+| Queue line while it works       | ![](docs/screenshots/iphone-queue-light.png)                 | ![](docs/screenshots/iphone-queue-dark.png)                 |
+| Queue drawer                    | ![](docs/screenshots/iphone-queue-drawer-light.png)          | ![](docs/screenshots/iphone-queue-drawer-dark.png)          |
+| Queue drawer, paused after Stop | ![](docs/screenshots/iphone-queue-paused-light.png)          | ![](docs/screenshots/iphone-queue-paused-dark.png)          |
+| Question (choice)               | ![](docs/screenshots/iphone-question-light.png)              | ![](docs/screenshots/iphone-question-dark.png)              |
+| Question (form)                 | ![](docs/screenshots/iphone-question-form-light.png)         | ![](docs/screenshots/iphone-question-form-dark.png)         |
+| New agent                       | ![](docs/screenshots/iphone-new-agent-light.png)             | ![](docs/screenshots/iphone-new-agent-dark.png)             |
+| Archived                        | ![](docs/screenshots/iphone-archived-light.png)              | ![](docs/screenshots/iphone-archived-dark.png)              |
+| Settings                        | ![](docs/screenshots/iphone-settings-light.png)              | ![](docs/screenshots/iphone-settings-dark.png)              |
+| Connect                         | ![](docs/screenshots/iphone-connect-light.png)               | ![](docs/screenshots/iphone-connect-dark.png)               |
 
 On iPad, the agent list is a sidebar next to the conversation:
 
@@ -70,12 +70,13 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Effort section), a context-use ring, and Send. Send becomes Stop while
   the agent works; with text, it queues a follow-up, and touch and hold
   steers instead.
-- **Steer and queue**: the queue shows above the composer as a compact
-  stack that you can collapse. Each row has its lane (Steer or Follow-up),
-  the text, and its images. Tap a row to edit it; swipe right for Steer Now
-  (or Move to Follow-up), left to remove; Reorder (or Move Up and Down in
-  the row menu) to change the order. After a Stop the queue is paused:
-  Resume or Clear. Notices of other agents, jobs, watches, and timers show
+- **Steer and queue**: above the composer, one line shows the count and
+  the next message. A tap opens the queue drawer, with a Steer and a
+  Follow-up section as on the web. Touch and hold a message and drag it to
+  reorder, also into the other section (an empty section has a drop
+  target). Swipe right for Steer Now (or Move to Follow-up), left to
+  remove; tap to edit. After a Stop the queue is paused: the line and the
+  drawer have Resume, and the drawer has Clear. Notices of other agents, jobs, watches, and timers show
   with their icon and are not editable; in the conversation they are
   compact cards. The queue follows the server live, also when the web
   changes it.
@@ -165,8 +166,9 @@ xcodebuild -project Smith.xcodeproj -scheme Smith \
 # new agent → question → answer; send, queue, and stop; a notification;
 # paste two images, then text, then one more image (Paste menu);
 # queue then Steer Now (the steer goes in during the turn, the follow-up
-# after it, each message once in order); edit, remove, reorder, Stop →
-# paused → Resume; a queue change from another client shows live.
+# after it, each message once in order); in the drawer: edit, remove,
+# drag to reorder, Stop → paused, drag into the empty Steer section, Move to
+# Follow-up, Resume; a queue change from another client shows live.
 TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 \
 xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
@@ -285,9 +287,19 @@ scripts/                 fake Smith, simulator run, screenshots
   The rows change at once in the app, and the next `state_sync` confirms
   them (or puts them back on an error). The queue is in delivery order:
   steers first. A drag across the lane boundary changes the lane.
-- **Reorder in an edit mode** (the arrows button), with the standard drag
-  handles: a List's drag-to-reorder needs edit mode, and the rows also need
-  swipe actions and taps. Move Up and Move Down are in the row menu too.
+- **The queue is a line and a drawer**, not a stack above the composer: the
+  line keeps the conversation in view, and the drawer (a sheet, medium and
+  large) has room for the sections, the drag, and the editor (a pushed
+  page, not a second sheet). The sheet belongs to the composer, so it stays
+  open while the server holds and writes the queue again.
+- **Drag without an edit mode.** A List with `onMove` drags a row after a
+  touch and hold, so the rows keep their taps and swipes. The headings are
+  rows of the same list, so a drag can cross into the other lane; the
+  message takes the lane of the heading above it. An empty lane has a
+  placeholder row, which is not `moveDisabled`, because a List does not
+  drop next to a `moveDisabled` row; a drag of the placeholder changes
+  nothing. Rows have no context menu, because touch and hold starts the
+  drag. VoiceOver has Move Up and Move Down actions.
 - **The fake model runs tool steps** ("N slow steps"), so a steer has tool
   boundaries to go in at. The fake Smith is the real server with a fake
   model, so the queue, the hold, the steer delivery, and the pause after a

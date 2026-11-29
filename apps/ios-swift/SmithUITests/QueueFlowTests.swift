@@ -62,6 +62,25 @@ final class QueueFlowTests: XCTestCase {
     app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
   }
 
+  private func bar(_ app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(identifier: "queue-bar").firstMatch
+  }
+
+  /// Open the queue drawer from the line above the composer.
+  private func openQueue(_ app: XCUIApplication) {
+    let bar = bar(app)
+    XCTAssertTrue(bar.waitForExistence(timeout: 10), "the queue line shows")
+    bar.tap()
+    XCTAssertTrue(app.navigationBars["Queue"].waitForExistence(timeout: 5), "the drawer opens")
+  }
+
+  private func closeQueue(_ app: XCUIApplication) {
+    let done = app.navigationBars["Queue"].buttons["Done"]
+    if done.exists { done.tap() }
+    let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.navigationBars["Queue"])
+    wait(for: [gone], timeout: 5)
+  }
+
   private func conversation(_ app: XCUIApplication) -> XCUIElement {
     app.scrollViews["conversation"]
   }
@@ -96,8 +115,7 @@ final class QueueFlowTests: XCTestCase {
   }
 
   private func waitUntilIdle(_ app: XCUIApplication, timeout: TimeInterval = 120) async {
-    let anyRow = app.descendants(matching: .any).matching(identifier: "queue-row").firstMatch
-    let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: anyRow)
+    let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: bar(app))
     await fulfillment(of: [gone], timeout: timeout)
     XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: timeout), "the agent finishes")
   }
@@ -108,23 +126,27 @@ final class QueueFlowTests: XCTestCase {
   func testQueueThenSteerNow() async throws {
     let app = try await startAgent("Do 4 slow steps, short")
     queue(app, "Follow up one, short")
-    XCTAssertTrue(row(app, "Follow-up: Follow up one, short").waitForExistence(timeout: 10))
+    XCTAssertTrue(bar(app).waitForExistence(timeout: 10))
     queue(app, "Steer two: 2 slow steps, short")
+    XCTAssertTrue(
+      app.descendants(matching: .any)["Queue, 2 messages"].waitForExistence(timeout: 10), "the line counts both")
+    openQueue(app)
+    XCTAssertTrue(row(app, "Follow-up: Follow up one, short").exists)
     let steer = row(app, "Follow-up: Steer two: 2 slow steps, short")
     XCTAssertTrue(steer.waitForExistence(timeout: 10))
     steer.swipeRight()
     let steerNow = app.buttons["Steer Now"]
     if steerNow.waitForExistence(timeout: 2) { steerNow.tap() }
     // The steer goes in at the next tool boundary, so its row can be gone
-    // soon: it is a steer row, or it is in the conversation already while
-    // the follow-up still waits.
-    let bubble = conversation(app).staticTexts["Steer two: 2 slow steps, short"]
+    // soon: it is the next message, or it is in the conversation already
+    // while the follow-up still waits.
     let steered = expectation(
       for: NSPredicate { _, _ in
         self.row(app, "Steer: Steer two: 2 slow steps, short").exists
-          || (bubble.exists && self.row(app, "Follow-up: Follow up one, short").exists)
+          || !self.row(app, "Follow-up: Steer two: 2 slow steps, short").exists
       }, evaluatedWith: nil)
     await fulfillment(of: [steered], timeout: 20)
+    closeQueue(app)
 
     await waitUntilIdle(app)
     assertConversation(app, shows: ["Do 4 slow steps, short", "Steer two: 2 slow steps, short", "Follow up one, short"])
@@ -132,11 +154,15 @@ final class QueueFlowTests: XCTestCase {
 
   /// Edit, remove, and drag in the queue; Stop pauses it; Resume sends it.
   func testEditRemoveReorderPauseResume() async throws {
-    let app = try await startAgent("Do 8 slow steps, short")
+    let app = try await startAgent("Do 30 slow steps, short")
     for text in ["Alpha, short", "Bravo, short", "Charlie"] { queue(app, text) }
-    XCTAssertTrue(row(app, "Follow-up: Charlie").waitForExistence(timeout: 10))
+    XCTAssertTrue(app.descendants(matching: .any)["Queue, 3 messages"].waitForExistence(timeout: 10))
     // A tap on the conversation hides the keyboard.
-    app.staticTexts["Do 8 slow steps, short"].firstMatch.tap()
+    app.staticTexts["Do 30 slow steps, short"].firstMatch.tap()
+    openQueue(app)
+    XCTAssertTrue(row(app, "Follow-up: Charlie").waitForExistence(timeout: 5))
+    XCTAssertTrue(app.descendants(matching: .any)["queue-lane-steer"].exists, "a Steer section")
+    XCTAssertTrue(app.descendants(matching: .any)["queue-lane-followUp"].exists, "a Follow-up section")
 
     // Edit: a tap opens the text.
     row(app, "Follow-up: Bravo, short").tap()
@@ -155,27 +181,39 @@ final class QueueFlowTests: XCTestCase {
     let removed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: charlie)
     await fulfillment(of: [removed], timeout: 10)
 
-    // Reorder: Reorder Queue, then drag Bravo's handle above Alpha.
+    // Reorder: touch and hold Bravo, then drag it above Alpha.
     let bravo = row(app, "Follow-up: Bravo, short edited")
     let alpha = row(app, "Follow-up: Alpha, short")
-    app.buttons["Reorder Queue"].tap()
-    let handle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder' AND label CONTAINS 'Bravo'")).firstMatch
-    XCTAssertTrue(handle.waitForExistence(timeout: 5), "rows show reorder handles")
-    handle.press(forDuration: 0.3, thenDragTo: alpha)
+    bravo.press(forDuration: 1, thenDragTo: alpha, withVelocity: .slow, thenHoldForDuration: 0.5)
     let reordered = expectation(
       for: NSPredicate { _, _ in bravo.exists && alpha.exists && bravo.frame.minY < alpha.frame.minY }, evaluatedWith: nil)
     await fulfillment(of: [reordered], timeout: 10)
-    app.buttons["Done Reordering"].tap()
 
-    // Stop: the queue is paused, with Resume and Clear.
+    closeQueue(app)
+
+    // Stop: the queue is paused, with Resume on its line, and Clear in the drawer.
     app.buttons["Stop"].tap()
     XCTAssertTrue(app.buttons["Resume Queue"].waitForExistence(timeout: 15), "Stop pauses the queue")
+    openQueue(app)
     XCTAssertTrue(app.buttons["Clear Queue"].exists)
-    XCTAssertTrue(row(app, "Follow-up: Bravo, short edited").exists)
+    XCTAssertTrue(app.buttons["Resume Queue"].exists, "the drawer can resume")
 
-    app.buttons["Resume Queue"].tap()
+    // While paused, drag Alpha into the empty Steer section, then swipe it back.
+    alpha.press(
+      forDuration: 1, thenDragTo: app.descendants(matching: .any)["queue-empty-steer"], withVelocity: .slow,
+      thenHoldForDuration: 0.5)
+    let alphaSteer = row(app, "Steer: Alpha, short")
+    XCTAssertTrue(alphaSteer.waitForExistence(timeout: 10), "a drag into Steer makes a steer")
+    alphaSteer.swipeRight()
+    let toFollowUp = app.buttons["Move to Follow-up"]
+    if toFollowUp.waitForExistence(timeout: 2) { toFollowUp.tap() }
+    XCTAssertTrue(row(app, "Follow-up: Alpha, short").waitForExistence(timeout: 10))
+    XCTAssertLessThan(
+      row(app, "Follow-up: Alpha, short").frame.minY, bravo.frame.minY, "a new follow-up goes to the front")
+
+    app.buttons["Resume Queue"].firstMatch.tap()
     await waitUntilIdle(app)
-    assertConversation(app, shows: ["Do 8 slow steps, short", "Bravo, short edited", "Alpha, short"])
+    assertConversation(app, shows: ["Do 30 slow steps, short", "Alpha, short", "Bravo, short edited"])
     XCTAssertEqual(conversation(app).staticTexts.matching(NSPredicate(format: "label == %@", "Charlie")).count, 0)
   }
 
@@ -186,9 +224,10 @@ final class QueueFlowTests: XCTestCase {
     let query = "?context=uitest-web&agent=\(agentPath)"
     let queued = try await post("/api/prompt" + query, ["message": "From the web", "streamingBehavior": "followUp"])
     let pendingId = try XCTUnwrap(queued["pendingId"] as? String)
-    XCTAssertTrue(row(app, "Follow-up: From the web").waitForExistence(timeout: 10), "a message queued on the web shows")
+    XCTAssertTrue(bar(app).waitForExistence(timeout: 10), "a message queued on the web shows")
+    XCTAssertEqual(bar(app).value as? String, "Next: From the web")
     _ = try await post("/api/pending-message/remove" + query, ["pendingId": pendingId])
-    let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row(app, "Follow-up: From the web"))
+    let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: bar(app))
     await fulfillment(of: [gone], timeout: 10)
     app.buttons["Stop"].tap()
   }

@@ -119,8 +119,9 @@ final class ConversationStore {
     await rewriteQueue(edited: [id]) { Queue.edit($0, id: id, text: text) }
   }
 
-  func movePending(from source: IndexSet, to destination: Int) async {
-    await rewriteQueue { Queue.move($0, from: source, to: destination) }
+  /// A drag in the queue drawer (offsets of `Queue.items`).
+  func moveQueueItems(from source: IndexSet, to destination: Int) async {
+    await rewriteQueue { Queue.moveItems($0, from: source, to: destination) }
   }
 
   /// Change the queue as the web does: hold it, write it again, and resume

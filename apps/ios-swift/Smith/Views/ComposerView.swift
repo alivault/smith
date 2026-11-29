@@ -17,6 +17,7 @@ struct ComposerView: View {
   @State private var sent = 0
   @State private var stopped = 0
   @State private var focused = false
+  @State private var showQueue = false
   @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
 
   private var hasContent: Bool {
@@ -38,7 +39,7 @@ struct ComposerView: View {
         }
       }
       if !state.pending.isEmpty {
-        QueueView()
+        QueueView(open: $showQueue)
       }
       VStack(alignment: .leading, spacing: 10) {
         if !images.isEmpty {
@@ -67,6 +68,12 @@ struct ComposerView: View {
       isPresented: $showPhotos, selection: $picks, maxSelectionCount: ImageProcessing.maxImages,
       matching: .images, preferredItemEncoding: .current)
     .onChange(of: picks) { _, items in load(items) }
+    // Here and not in QueueView: the drawer stays open while the server
+    // holds and writes the queue again, when it can be empty for a moment.
+    .sheet(isPresented: $showQueue) {
+      QueueDrawer()
+        .environment(store)
+    }
     .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) {
       result in
       if case .success(let urls) = result { loadFiles(urls) }

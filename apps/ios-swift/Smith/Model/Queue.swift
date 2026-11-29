@@ -49,23 +49,37 @@ nonisolated enum Queue {
 
   static func isPaused(_ rows: [QueueRow]) -> Bool { rows.contains(where: \.held) }
 
-  /// Move rows as a List drag does (`onMove` offsets of the whole list).
-  /// A row below a follow-up becomes a follow-up, a row above a steer
-  /// becomes a steer; at the boundary it keeps its lane.
-  static func move(_ rows: [QueueRow], from source: IndexSet, to destination: Int) -> [QueueRow] {
-    var next = rows
-    next.move(fromOffsets: source, toOffset: destination)
-    let moved = Set(source.map { rows[$0].id })
-    for index in next.indices where moved.contains(next[index].id) {
-      let above = next[..<index].last { !moved.contains($0.id) }?.lane
-      let below = next[(index + 1)...].first { !moved.contains($0.id) }?.lane
-      if above == .followUp {
-        next[index].lane = .followUp
-      } else if below == .steer {
-        next[index].lane = .steer
+  /// The queue drawer's list: a Steer heading, the steers, a Follow-up
+  /// heading, the follow-ups. The headings are rows too, so that a drag can
+  /// put a message in the other lane.
+  static func items(_ rows: [QueueRow]) -> [QueueItem] {
+    QueueLane.allCases.flatMap { lane in
+      let lanes = rows.filter { $0.lane == lane }
+      // An empty lane has a drop target, so that a drag can reach it.
+      return [QueueItem.header(lane, count: lanes.count)] + (lanes.isEmpty ? [.empty(lane)] : lanes.map(QueueItem.row))
+    }
+  }
+
+  /// Move items of `items(rows)` as a List drag does: a message takes the
+  /// lane of the heading above it (Steer when it lands above both).
+  static func moveItems(_ rows: [QueueRow], from source: IndexSet, to destination: Int) -> [QueueRow] {
+    var items = items(rows)
+    // Only messages move (the placeholder of an empty lane can be dragged:
+    // a List does not drop next to a row with `moveDisabled`).
+    guard source.allSatisfy({ items.indices.contains($0) && items[$0].isRow }) else { return rows }
+    items.move(fromOffsets: source, toOffset: destination)
+    var lane = QueueLane.steer
+    var result: [QueueRow] = []
+    for item in items {
+      switch item {
+      case .header(let heading, _): lane = heading
+      case .empty: break
+      case .row(var row):
+        row.lane = lane
+        result.append(row)
       }
     }
-    return ordered(next)
+    return ordered(result)
   }
 
   static func setLane(_ rows: [QueueRow], id: String, lane: QueueLane) -> [QueueRow] {
@@ -91,6 +105,24 @@ nonisolated enum Queue {
       ]
       if edited.contains(row.id) { entry["text"] = .string(row.text) }
       return .object(entry)
+    }
+  }
+}
+
+nonisolated enum QueueItem: Identifiable, Equatable, Sendable {
+  case header(QueueLane, count: Int)
+  case empty(QueueLane)
+  case row(QueueRow)
+
+  var isRow: Bool {
+    if case .row = self { true } else { false }
+  }
+
+  var id: String {
+    switch self {
+    case .header(let lane, _): "lane-\(lane.rawValue)"
+    case .empty(let lane): "empty-\(lane.rawValue)"
+    case .row(let row): row.id
     }
   }
 }

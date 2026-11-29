@@ -151,8 +151,8 @@ final class ScreenshotTests: XCTestCase {
     shot("composer-images")
   }
 
-  /// The queue while the agent works (follow-ups and a job notice), Reorder,
-  /// and paused after Stop, with one row moved to Steer.
+  /// The queue line while the agent works (follow-ups and a job notice),
+  /// the drawer, and the drawer paused after Stop, with one row moved to Steer.
   func test8Queue() async throws {
     let query = "?context=shots-queue&agent=\(agents[1])"
     try await post("/api/prompt" + query, ["message": "Do 6 slow steps, short"])
@@ -167,12 +167,16 @@ final class ScreenshotTests: XCTestCase {
     XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
     settle(2)
     shot("queue")
-    app.buttons["Reorder Queue"].tap()
+    app.descendants(matching: .any)["queue-bar"].tap()
+    XCTAssertTrue(app.navigationBars["Queue"].waitForExistence(timeout: 5))
     settle(1)
-    shot("queue-reorder")
-    app.buttons["Done Reordering"].tap()
+    shot("queue-drawer")
+    app.navigationBars["Queue"].buttons["Done"].tap()
+    settle(1)
     app.buttons["Stop"].tap()
     XCTAssertTrue(app.buttons["Resume Queue"].waitForExistence(timeout: 10))
+    app.descendants(matching: .any)["queue-bar"].tap()
+    XCTAssertTrue(app.navigationBars["Queue"].waitForExistence(timeout: 5))
     let row = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label == %@", "Follow-up: Update the README with the new option")).firstMatch
     row.swipeRight()
@@ -181,7 +185,7 @@ final class ScreenshotTests: XCTestCase {
     settle(2)
     shot("queue-paused")
     app.buttons["Clear Queue"].tap()
-    settle(1)
+    settle(1.5)
   }
 
   /// The subagent tree (`scripts/seed-subagents.mjs`): the list open and
@@ -199,6 +203,13 @@ final class ScreenshotTests: XCTestCase {
     }
     if app.buttons["Show 4 subagents"].exists { app.buttons["Show 4 subagents"].tap() }
     if app.buttons["Show 1 subagent"].exists { app.buttons["Show 1 subagent"].tap() }
+    // Bring the tree up when newer agents push it down.
+    let parent = row(app, "Plan the release")
+    if !isPad, parent.frame.minY > 300 {
+      let from = parent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+      settle(1)
+    }
     XCTAssertTrue(row(app, "Lint the code").waitForExistence(timeout: 5))
     if isPad { row(app, "Review the docs").tap() }
     settle(2)

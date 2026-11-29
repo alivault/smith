@@ -37,20 +37,42 @@ struct QueueTests {
     #expect(back[2].lane == .followUp)
   }
 
+  @Test func drawerItemsHaveALaneHeading() {
+    let items = Queue.items(Queue.rows(messages))
+    #expect(items.map(\.id) == ["lane-steer", "2", "4", "lane-followUp", "1", "3"])
+    #expect(items[0] == .header(.steer, count: 2))
+    let empty = Queue.items(Queue.rows([message("pending:1", "one")]))
+    #expect(empty.map(\.id) == ["lane-steer", "empty-steer", "lane-followUp", "1"])
+    // A drop on the empty Steer lane (above or below its placeholder).
+    let one = Queue.rows([message("pending:1", "one"), message("pending:2", "two")])
+    #expect(Queue.moveItems(one, from: [3], to: 1).map(\.lane) == [.steer, .followUp])
+    #expect(Queue.moveItems(one, from: [4], to: 2).map(\.text) == ["two", "one"])
+    #expect(Queue.moveItems(one, from: [4], to: 2)[0].lane == .steer)
+    // A drag of the placeholder changes nothing.
+    #expect(Queue.moveItems(one, from: [1], to: 4) == one)
+  }
+
   @Test func dragWithinALaneAndAcrossLanes() {
-    let rows = Queue.rows(messages)  // steer a, steer b, one, two
+    // Items: [Steer] steer a, steer b, [Follow-up] one, two
+    let rows = Queue.rows(messages)
     // "two" above "one": stays a follow-up.
-    let swapped = Queue.move(rows, from: [3], to: 2)
+    let swapped = Queue.moveItems(rows, from: [5], to: 4)
     #expect(swapped.map(\.text) == ["steer a", "steer b", "two", "one"])
     #expect(swapped.map(\.lane) == [.steer, .steer, .followUp, .followUp])
-    // "one" to the top: above a steer, so it becomes a steer.
-    let top = Queue.move(rows, from: [2], to: 0)
-    #expect(top.map(\.text) == ["one", "steer a", "steer b", "two"])
-    #expect(top[0].lane == .steer)
-    // "steer a" to the end: below a follow-up, so it becomes a follow-up.
-    let bottom = Queue.move(rows, from: [0], to: 4)
+    // "one" under the Steer heading: it becomes the first steer.
+    let steer = Queue.moveItems(rows, from: [4], to: 1)
+    #expect(steer.map(\.text) == ["one", "steer a", "steer b", "two"])
+    #expect(steer.map(\.lane) == [.steer, .steer, .steer, .followUp])
+    // Above the Steer heading also means steer.
+    #expect(Queue.moveItems(rows, from: [4], to: 0)[0].lane == .steer)
+    // "steer a" to the end: a follow-up.
+    let bottom = Queue.moveItems(rows, from: [1], to: 6)
     #expect(bottom.map(\.text) == ["steer b", "one", "two", "steer a"])
     #expect(bottom[3].lane == .followUp)
+    // "steer b" just under the Follow-up heading: the first follow-up.
+    let first = Queue.moveItems(rows, from: [2], to: 4)
+    #expect(first.map(\.text) == ["steer a", "steer b", "one", "two"])
+    #expect(first.map(\.lane) == [.steer, .followUp, .followUp, .followUp])
   }
 
   @Test func reorderBodySendsTextOnlyForEditedRows() {

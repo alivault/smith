@@ -69,17 +69,18 @@ final class FlowTests: XCTestCase {
     queued.tap()
     queued.typeText("Then summarize, no tools")
     app.buttons["Queue Message"].tap()
-    let row = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label == %@", "Follow-up: Then summarize, no tools")
-    ).firstMatch
+    let row = app.descendants(matching: .any).matching(identifier: "queue-bar").firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 10), "the queue shows")
+    XCTAssertEqual(row.value as? String, "Next: Then summarize, no tools")
     shot("conversation-working")
 
     XCTAssertTrue(stop.waitForExistence(timeout: 5))
     stop.tap()
-    // After a Stop the queue is paused; Clear empties it.
+    // After a Stop the queue is paused; Clear (in the drawer) empties it.
+    XCTAssertTrue(app.buttons["Resume Queue"].waitForExistence(timeout: 15), "Stop pauses the queue")
+    row.tap()
     let clear = app.buttons["Clear Queue"]
-    XCTAssertTrue(clear.waitForExistence(timeout: 15), "Stop pauses the queue")
+    XCTAssertTrue(clear.waitForExistence(timeout: 5))
     clear.tap()
     XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 15), "Send comes back after Stop")
     let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row)

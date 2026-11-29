@@ -1,130 +1,207 @@
 import SwiftUI
 
-/// The queue above the composer: a compact stack that you can collapse.
-/// Each row shows its lane (Steer or Follow-up), the text, and its images.
-/// Tap a row to edit it; swipe for Steer Now (or Move to Follow-up) and
-/// Remove; Reorder (or Move Up and Down in the row menu) to change the order. After a Stop the queue
-/// is paused: Resume or Clear.
+/// The queue above the composer: one line with the count and the next
+/// message. A tap opens the queue drawer. After a Stop the queue is paused,
+/// and the line has Resume.
 struct QueueView: View {
   @Environment(ConversationStore.self) private var store
-  @AppStorage("queueCollapsed") private var collapsed = false
-  @State private var editing: QueueRow?
-  @State private var editText = ""
-  @State private var feedback = 0
-  @State private var steered = 0
-  @State private var editMode = EditMode.inactive
-  @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 58
+  @Binding var open: Bool
+  @State private var resumed = 0
 
   var body: some View {
     let rows = store.queue
     let paused = Queue.isPaused(rows)
-    VStack(spacing: 0) {
-      header(rows: rows, paused: paused)
-      if !collapsed {
-        List {
-          ForEach(rows) { row in
-            QueueRowView(row: row)
-              .contentShape(.rect)
-              .onTapGesture { if !editMode.isEditing { edit(row) } }
-              .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
-              .listRowBackground(Color.clear)
-              .listRowSeparator(.hidden)
-              .moveDisabled(row.notice != nil)
-              .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button("Remove", systemImage: "trash", role: .destructive) { remove(row) }
-              }
-              .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                laneButton(row)
-              }
-              .contextMenu { menu(row) }
-          }
-          .onMove { source, destination in
-            feedback += 1
-            Task { await store.movePending(from: source, to: destination) }
-          }
-        }
-        .listStyle(.plain)
-        .environment(\.editMode, $editMode)
-        .scrollContentBackground(.hidden)
-        .scrollDisabled(rows.count <= 3)
-        .frame(height: CGFloat(min(rows.count, 3)) * rowHeight + (rows.count > 3 ? rowHeight / 2 : 0))
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
-      }
-    }
-    .padding(.horizontal, 10)
-    .padding(.vertical, 8)
-    .glassEffect(.regular, in: .rect(cornerRadius: 20))
-    .animation(.snappy(duration: 0.25), value: rows)
-    .animation(.snappy(duration: 0.25), value: collapsed)
-    .sensoryFeedback(.impact(weight: .light), trigger: feedback)
-    .sensoryFeedback(.impact(weight: .medium), trigger: steered)
-    .sheet(item: $editing) { row in
-      EditQueuedMessage(row: row, text: $editText) { text in
-        feedback += 1
-        Task { await store.editPending(id: row.id, text: text) }
-      }
-    }
-  }
-
-  private func header(rows: [QueueRow], paused: Bool) -> some View {
-    HStack(spacing: 8) {
+    HStack(spacing: 10) {
       Button {
-        collapsed.toggle()
+        open = true
       } label: {
-        HStack(spacing: 6) {
-          Image(systemName: paused ? "pause.circle.fill" : "tray.full")
+        HStack(spacing: 10) {
+          Image(systemName: paused ? "pause.circle.fill" : "tray.full.fill")
+            .font(.body)
             .foregroundStyle(paused ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-          Text(paused ? "Paused" : "Queued")
-            .fontWeight(.semibold)
-          Text("\(rows.count)")
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-          if collapsed, let first = rows.first {
-            Text(first.notice?.title ?? first.text)
+          VStack(alignment: .leading, spacing: 1) {
+            Text(paused ? "Paused · \(rows.count) queued" : "\(rows.count) queued")
+              .font(.caption.weight(.semibold))
               .foregroundStyle(.secondary)
-              .lineLimit(1)
+              .monospacedDigit()
+            if let first = rows.first {
+              HStack(spacing: 4) {
+                Image(systemName: first.notice?.symbol ?? first.lane.symbol)
+                  .font(.caption2.weight(.semibold))
+                  .foregroundStyle(first.notice == nil ? first.lane.color : .secondary)
+                Text(first.summary)
+                  .font(.subheadline)
+                  .lineLimit(1)
+              }
+            }
           }
-          Image(systemName: "chevron.down")
-            .font(.caption2.weight(.semibold))
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.up")
+            .font(.caption.weight(.semibold))
             .foregroundStyle(.tertiary)
-            .rotationEffect(.degrees(collapsed ? -90 : 0))
         }
         .contentShape(.rect)
       }
       .buttonStyle(.plain)
-      .accessibilityLabel(paused ? "Paused queue, \(rows.count) messages" : "Queue, \(rows.count) messages")
-      .accessibilityHint(collapsed ? "Shows the queue" : "Hides the queue")
-      Spacer(minLength: 4)
-      if rows.count > 1 && !collapsed {
-        Button {
-          withAnimation(.snappy) { editMode = editMode.isEditing ? .inactive : .active }
-        } label: {
-          Image(systemName: editMode.isEditing ? "checkmark" : "arrow.up.arrow.down")
-            .frame(width: 28, height: 28)
-        }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(editMode.isEditing ? "Done Reordering" : "Reorder Queue")
-      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(
+        "\(paused ? "Paused queue" : "Queue"), \(rows.count) \(rows.count == 1 ? "message" : "messages")")
+      .accessibilityValue(rows.first.map { "Next: \($0.summary)" } ?? "")
+      .accessibilityHint("Opens the queue")
+      .accessibilityIdentifier("queue-bar")
       if paused {
-        Button("Clear") {
-          feedback += 1
-          Task { await store.clearQueue() }
-        }
-        .buttonStyle(.bordered)
-        .accessibilityLabel("Clear Queue")
-        Button("Resume", systemImage: "play.fill") {
-          steered += 1
+        Button("Resume") {
+          resumed += 1
           Task { await store.resumeQueue() }
         }
         .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
         .accessibilityLabel("Resume Queue")
       }
     }
-    .font(.subheadline)
-    .controlSize(.small)
-    .padding(.horizontal, 4)
-    .frame(minHeight: 30)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 8)
+    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
+    .animation(.snappy(duration: 0.25), value: rows)
+    .sensoryFeedback(.impact(weight: .medium), trigger: resumed)
+  }
+}
+
+extension QueueLane {
+  var color: Color { self == .steer ? .orange : .blue }
+  var hint: String {
+    self == .steer ? "Goes in at the next tool step" : "Waits for the turn to end"
+  }
+}
+
+extension QueueRow {
+  /// One line of the row: the notice title, the text, or "Image".
+  var summary: String {
+    if let notice { return notice.title }
+    let text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+      .trimmingCharacters(in: .whitespaces)
+    if !text.isEmpty { return text }
+    return images.count == 1 ? "Image" : "\(images.count) images"
+  }
+}
+
+/// The queue drawer: a Steer and a Follow-up section, like the web's queue
+/// editor. Drag (touch and hold) to reorder, also into the other section;
+/// there is no context menu, because touch and hold starts the drag;
+/// swipe right to steer now or move to follow-up, left to remove; tap to
+/// edit.
+struct QueueDrawer: View {
+  @Environment(ConversationStore.self) private var store
+  @Environment(\.dismiss) private var dismiss
+  @State private var feedback = 0
+  @State private var steered = 0
+  @State private var path: [String] = []
+
+  var body: some View {
+    let rows = store.queue
+    let paused = Queue.isPaused(rows)
+    NavigationStack(path: $path) {
+      List {
+        ForEach(Queue.items(rows)) { item in
+          switch item {
+          case .header(let lane, let count):
+            LaneHeader(lane: lane, count: count)
+              .moveDisabled(true)
+              .listRowSeparator(.hidden)
+              .listRowBackground(Color.clear)
+              .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 2, trailing: 20))
+          case .empty(let lane):
+            // Not `moveDisabled`: a List does not drop next to such a row.
+            EmptyLane(lane: lane)
+              .listRowSeparator(.hidden)
+              .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+          case .row(let row):
+            QueueRowView(row: row)
+              .contentShape(.rect)
+              .onTapGesture { edit(row) }
+              .moveDisabled(row.notice != nil)
+              .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button("Remove", systemImage: "trash", role: .destructive) { remove(row) }
+              }
+              .swipeActions(edge: .leading, allowsFullSwipe: true) { laneButton(row) }
+              .accessibilityActions { moveActions(row) }
+          }
+        }
+        .onMove { source, destination in
+          feedback += 1
+          Task { await store.moveQueueItems(from: source, to: destination) }
+        }
+      }
+      .listStyle(.plain)
+      .opacity(rows.isEmpty ? 0 : 1)
+      .navigationTitle("Queue")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Clear", role: .destructive) {
+            feedback += 1
+            Task { await store.clearQueue() }
+          }
+          .accessibilityLabel("Clear Queue")
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") { dismiss() }
+        }
+      }
+      .safeAreaInset(edge: .bottom) {
+        if paused { pausedBar }
+      }
+      .navigationDestination(for: String.self) { id in
+        if let row = store.queue.first(where: { $0.id == id }) {
+          EditQueuedMessage(row: row) { text in
+            feedback += 1
+            Task { await store.editPending(id: row.id, text: text) }
+          }
+        }
+      }
+    }
+    .presentationDetents([.medium, .large])
+    .presentationDragIndicator(.visible)
+    .animation(.snappy(duration: 0.25), value: rows)
+    .sensoryFeedback(.impact(weight: .light), trigger: feedback)
+    .sensoryFeedback(.impact(weight: .medium), trigger: steered)
+    .overlay {
+      if rows.isEmpty {
+        ContentUnavailableView("No Queued Messages", systemImage: "tray")
+      }
+    }
+    // Close when the queue stays empty (it is empty for a moment while the
+    // server writes it again).
+    .task(id: rows.isEmpty) {
+      guard rows.isEmpty else { return }
+      try? await Task.sleep(for: .seconds(1))
+      if !Task.isCancelled && store.queue.isEmpty { dismiss() }
+    }
+  }
+
+  private var pausedBar: some View {
+    HStack(spacing: 10) {
+      Image(systemName: "pause.circle.fill")
+        .foregroundStyle(.orange)
+      VStack(alignment: .leading, spacing: 1) {
+        Text("Paused").font(.subheadline.weight(.semibold))
+        Text("Stop held the queue.").font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer(minLength: 0)
+      Button("Resume", systemImage: "play.fill") {
+        steered += 1
+        Task { await store.resumeQueue() }
+      }
+      .buttonStyle(.borderedProminent)
+      .buttonBorderShape(.capsule)
+      .accessibilityLabel("Resume Queue")
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+    .glassEffect(.regular, in: .rect(cornerRadius: 22))
+    .padding(.horizontal, 16)
+    .padding(.bottom, 8)
   }
 
   @ViewBuilder
@@ -134,45 +211,37 @@ struct QueueView: View {
         steered += 1
         Task { await store.setLane(id: row.id, lane: .steer) }
       }
-      .tint(.orange)
+      .tint(QueueLane.steer.color)
     } else {
       Button("Move to Follow-up", systemImage: QueueLane.followUp.symbol) {
         feedback += 1
         Task { await store.setLane(id: row.id, lane: .followUp) }
       }
-      .tint(.blue)
+      .tint(QueueLane.followUp.color)
     }
   }
 
+  /// VoiceOver cannot drag: Move Up and Move Down instead.
   @ViewBuilder
-  private func menu(_ row: QueueRow) -> some View {
-    if row.notice == nil {
-      Button("Edit", systemImage: "pencil") { edit(row) }
-    }
-    laneButton(row)
-    let rows = store.queue
-    if let index = rows.firstIndex(of: row) {
-      if index > 0 {
-        Button("Move Up", systemImage: "arrow.up") {
-          feedback += 1
-          Task { await store.movePending(from: [index], to: index - 1) }
+  private func moveActions(_ row: QueueRow) -> some View {
+    let items = Queue.items(store.queue)
+    if row.notice == nil, let index = items.firstIndex(of: .row(row)) {
+      if index > 1 {
+        Button("Move Up") {
+          Task { await store.moveQueueItems(from: [index], to: index - 1) }
         }
       }
-      if index < rows.count - 1 {
-        Button("Move Down", systemImage: "arrow.down") {
-          feedback += 1
-          Task { await store.movePending(from: [index], to: index + 2) }
+      if index < items.count - 1 {
+        Button("Move Down") {
+          Task { await store.moveQueueItems(from: [index], to: index + 2) }
         }
       }
     }
-    Divider()
-    Button("Remove", systemImage: "trash", role: .destructive) { remove(row) }
   }
 
   private func edit(_ row: QueueRow) {
     guard row.notice == nil else { return }
-    editText = row.text
-    editing = row
+    path = [row.id]
   }
 
   private func remove(_ row: QueueRow) {
@@ -181,17 +250,63 @@ struct QueueView: View {
   }
 }
 
+private struct LaneHeader: View {
+  let lane: QueueLane
+  let count: Int
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      HStack(spacing: 6) {
+        Image(systemName: lane.symbol)
+        Text(lane.title)
+        if count > 0 {
+          Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+        }
+      }
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(lane.color)
+      Text(lane.hint)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
+    .accessibilityIdentifier("queue-lane-\(lane.rawValue)")
+  }
+}
+
+/// The drop target of an empty lane.
+private struct EmptyLane: View {
+  let lane: QueueLane
+
+  var body: some View {
+    Text(lane == .steer ? "Drag a message here to steer" : "Drag a message here to send it after the turn")
+      .font(.footnote)
+      .foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, minHeight: 40)
+      .background {
+        RoundedRectangle(cornerRadius: 12)
+          .strokeBorder(lane.color.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+      }
+      .accessibilityIdentifier("queue-empty-\(lane.rawValue)")
+  }
+}
+
 private struct QueueRowView: View {
   let row: QueueRow
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      LaneTag(row: row)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(row.notice?.title ?? row.text)
-          .font(.subheadline)
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      if let notice = row.notice {
+        Image(systemName: notice.symbol)
+          .foregroundStyle(.secondary)
+          .frame(width: 18)
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        Text(row.summary)
+          .font(.body)
           .foregroundStyle(row.notice == nil ? .primary : .secondary)
-          .lineLimit(2)
+          .lineLimit(3)
           .frame(maxWidth: .infinity, alignment: .leading)
         if !row.images.isEmpty {
           HStack(spacing: 4) {
@@ -202,27 +317,13 @@ private struct QueueRowView: View {
         }
       }
     }
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel("\(row.notice.map { $0.kind.rawValue.capitalized } ?? row.lane.title): \(row.notice?.title ?? row.text)")
-    .accessibilityIdentifier("queue-row")
-  }
-}
-
-private struct LaneTag: View {
-  let row: QueueRow
-
-  var body: some View {
-    let color: Color = row.notice != nil ? .secondary : row.lane == .steer ? .orange : .blue
-    HStack(spacing: 3) {
-      Image(systemName: row.notice?.symbol ?? row.lane.symbol)
-      Text(row.notice.map { $0.kind.rawValue.capitalized } ?? row.lane.title)
-    }
-    .font(.caption2.weight(.semibold))
-    .foregroundStyle(color)
-    .padding(.horizontal, 6)
     .padding(.vertical, 2)
-    .background(color.opacity(0.14), in: .capsule)
-    .fixedSize()
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(
+      "\(row.notice.map { $0.kind.rawValue.capitalized } ?? row.lane.title): \(row.notice?.title ?? row.text)"
+    )
+    .accessibilityHint(row.notice == nil ? "Opens the message. Touch and hold to drag." : "")
+    .accessibilityIdentifier("queue-row")
   }
 }
 
@@ -237,42 +338,46 @@ private struct Thumbnail: View {
         Image(systemName: "photo").foregroundStyle(.secondary)
       }
     }
-    .frame(width: 24, height: 24)
-    .clipShape(.rect(cornerRadius: 5))
+    .frame(width: 36, height: 36)
+    .clipShape(.rect(cornerRadius: 6))
     .accessibilityHidden(true)
   }
 }
 
 private struct EditQueuedMessage: View {
   let row: QueueRow
-  @Binding var text: String
   let onSave: (String) -> Void
+  @State private var text: String
   @Environment(\.dismiss) private var dismiss
   @FocusState private var focused: Bool
 
+  init(row: QueueRow, onSave: @escaping (String) -> Void) {
+    self.row = row
+    self.onSave = onSave
+    _text = State(initialValue: row.text)
+  }
+
   var body: some View {
-    NavigationStack {
-      TextEditor(text: $text)
-        .focused($focused)
-        .padding(.horizontal)
-        .accessibilityLabel("Queued Message")
-        .navigationTitle(row.lane == .steer ? "Edit Steer" : "Edit Follow-up")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel", role: .cancel) { dismiss() }
-          }
-          ToolbarItem(placement: .confirmationAction) {
-            Button("Save") {
-              let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-              if !value.isEmpty && value != row.text { onSave(value) }
-              dismiss()
-            }
-            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          }
+    TextEditor(text: $text)
+      .focused($focused)
+      .padding(.horizontal)
+      .accessibilityLabel("Queued Message")
+      .navigationTitle(row.lane == .steer ? "Edit Steer" : "Edit Follow-up")
+      .navigationBarTitleDisplayMode(.inline)
+      .navigationBarBackButtonHidden(true)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel", role: .cancel) { dismiss() }
         }
-        .onAppear { focused = true }
-    }
-    .presentationDetents([.medium, .large])
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Save") {
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty && value != row.text { onSave(value) }
+            dismiss()
+          }
+          .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+      }
+      .onAppear { focused = true }
   }
 }
