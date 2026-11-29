@@ -3,8 +3,12 @@
  * frames of the page over `/api/browser/ws`; a tap is a click, a drag
  * scrolls, and the keyboard types into the page. When the agent hands off
  * (to log in, or to solve a captcha), a banner shows its reason, and Done
- * or "I Can't" answers the agent.
+ * or "I Can't" answers the agent. When the page opens a file dialog, a
+ * banner picks files from Photos, the camera, or Files for it.
  */
+import * as DocumentPicker from "expo-document-picker"
+import { File } from "expo-file-system"
+import * as ImagePicker from "expo-image-picker"
 import * as Haptics from "@/lib/haptics"
 import { Stack, useLocalSearchParams } from "expo-router"
 import { SymbolView } from "expo-symbols"
@@ -12,6 +16,7 @@ import { useEffect, useRef, useState } from "react"
 import {
   ActionSheetIOS,
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -34,6 +39,8 @@ type ViewState = {
   tabs: Tab[]
   active?: string
   handoff?: { questionId: string; reason: string }
+  /** The page opened a file dialog; the user answers it here. */
+  fileChooser?: { multiple: boolean }
 }
 type Frame = { data: string; width: number; height: number }
 
@@ -106,6 +113,86 @@ export default function BrowserScreen() {
   const send = (message: Record<string, unknown>) => {
     const ws = socket.current
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
+  }
+
+  // Chrome runs without a window, so the page's file dialog does not show:
+  // the app picks the files (photos, camera, or Files) and sends them, as
+  // the web's "Choose files" button does.
+  const [sendingFiles, setSendingFiles] = useState(false)
+  const sendPicked = async (
+    pick: () => Promise<Array<{ name: string; mimeType: string; data: string }>>
+  ) => {
+    setSendingFiles(true)
+    try {
+      const files = await pick()
+      if (files.length > 0) send({ type: "files", files })
+    } catch (reason) {
+      Alert.alert(
+        "Could not send the files",
+        reason instanceof Error ? reason.message : String(reason)
+      )
+    } finally {
+      setSendingFiles(false)
+    }
+  }
+  const chooseFiles = () => {
+    const multiple = Boolean(state?.fileChooser?.multiple)
+    const fromPhotos = (camera: boolean) =>
+      sendPicked(async () => {
+        if (camera) {
+          const permission = await ImagePicker.requestCameraPermissionsAsync()
+          if (!permission.granted)
+            throw new Error("Allow camera access in Settings.")
+        }
+        const options: ImagePicker.ImagePickerOptions = {
+          mediaTypes: ["images"],
+          base64: true,
+          quality: 0.9,
+          allowsMultipleSelection: multiple,
+        }
+        const result = camera
+          ? await ImagePicker.launchCameraAsync(options)
+          : await ImagePicker.launchImageLibraryAsync(options)
+        if (result.canceled) return []
+        return result.assets.flatMap((asset, index) =>
+          asset.base64
+            ? [
+                {
+                  name: asset.fileName ?? `photo-${index + 1}.jpg`,
+                  mimeType: asset.mimeType ?? "image/jpeg",
+                  data: asset.base64,
+                },
+              ]
+            : []
+        )
+      })
+    const fromFiles = () =>
+      sendPicked(async () => {
+        const result = await DocumentPicker.getDocumentAsync({
+          multiple,
+          copyToCacheDirectory: true,
+        })
+        if (result.canceled) return []
+        return Promise.all(
+          result.assets.map(async (asset) => ({
+            name: asset.name,
+            mimeType: asset.mimeType ?? "application/octet-stream",
+            data: await new File(asset.uri).base64(),
+          }))
+        )
+      })
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: multiple ? "Choose Files" : "Choose a File",
+        options: ["Photo Library", "Take Photo", "Files", "Cancel"],
+        cancelButtonIndex: 3,
+      },
+      (index) => {
+        if (index === 0) void fromPhotos(false)
+        else if (index === 1) void fromPhotos(true)
+        else if (index === 2) void fromFiles()
+      }
+    )
   }
 
   const activeTab = state?.tabs.find((tab) => tab.id === state.active)
@@ -236,6 +323,39 @@ export default function BrowserScreen() {
                   style={styles.primaryButton}
                 >
                   <Text style={styles.primaryLabel}>Done</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+          {state?.fileChooser ? (
+            <View style={styles.handoff}>
+              <SymbolView
+                name="doc.badge.plus"
+                size={18}
+                tintColor={colors.tint}
+              />
+              <Text style={styles.handoffText}>
+                The page asks for{" "}
+                {state.fileChooser.multiple ? "files" : "a file"}.
+              </Text>
+              <View style={styles.handoffButtons}>
+                <Pressable
+                  disabled={sendingFiles}
+                  onPress={() => send({ type: "cancel_files" })}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryLabel}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  disabled={sendingFiles}
+                  onPress={chooseFiles}
+                  style={styles.primaryButton}
+                >
+                  <Text style={styles.primaryLabel}>
+                    {sendingFiles
+                      ? "Sending…"
+                      : `Choose ${state.fileChooser.multiple ? "Files" : "a File"}…`}
+                  </Text>
                 </Pressable>
               </View>
             </View>
