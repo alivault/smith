@@ -30,7 +30,9 @@ struct ConnectView: View {
         }
 
         Section {
-          TextField("https://mac.tailnet.ts.net", text: $address)
+          TextField(text: $address, prompt: Text(verbatim: "https://mac.tailnet.ts.net")) {
+            Text("Server Address")
+          }
             .textContentType(.URL)
             .keyboardType(.URL)
             .textInputAutocapitalization(.never)
@@ -45,7 +47,7 @@ struct ConnectView: View {
             Label(error, systemImage: "exclamationmark.triangle.fill")
               .foregroundStyle(.red)
           } else {
-            Text("For example http://127.0.0.1:3141 in the simulator.")
+            Text(verbatim: "For example http://127.0.0.1:3141 in the simulator.")
           }
         }
 

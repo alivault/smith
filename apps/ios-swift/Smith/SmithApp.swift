@@ -4,10 +4,6 @@ import SwiftUI
 struct SmithApp: App {
   @State private var app = AppModel()
 
-  init() {
-    Notifier.shared.setUp()
-  }
-
   var body: some Scene {
     WindowGroup {
       Group {

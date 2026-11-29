@@ -45,6 +45,7 @@ struct MainView: View {
         .environment(agents)
     }
     .task {
+      Notifier.shared.setUp()
       agents.onChange = { agent, status in Notifier.shared.notify(agent, status: status) }
       Notifier.shared.onOpen = { path in selection = path }
       agents.start()
