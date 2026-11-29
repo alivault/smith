@@ -509,7 +509,9 @@ export class SetupJobs {
       throw new MachineError(501, "This hub has no terminals for this")
     const command = this.terminalCommand(id)
     const terminalJob = `msetup${randomBytes(5).toString("hex")}`
-    await terminals.spawnJob(terminalJob, command, homedir(), {
+    // Show the command first, so the user sees what runs.
+    const shown = `printf '%s\\n' ${shellQuote(`$ ${command}`)}; ${command}`
+    await terminals.spawnJob(terminalJob, shown, homedir(), {
       label: `smith machine ${entry.job.kind === "add" && !entry.job.added ? "add" : "reconnect"} ${entry.job.label}`,
       onOutput: () => {},
       onExit: () => {

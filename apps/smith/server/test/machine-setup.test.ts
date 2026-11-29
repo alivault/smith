@@ -562,7 +562,7 @@ void test("an add job asks with prompts, writes the profile, and waits for the h
       [
         "ssh:done",
         "node:done",
-        "smith:done",
+        "smith:skipped",
         "install:done",
         "start:done",
         "connect:done",
@@ -625,9 +625,11 @@ void test("a password failure offers a terminal with a command the hub builds", 
       opened.command,
       `/opt/node/bin/node /opt/smith/server/dist/smith-server.mjs machine add ssh://ali@box.example:2222 --label 'it'"'"'s box' --data-dir '~/smith data' --hub-dir ${dir}`
     )
-    assert.deepEqual(spawned, [
-      { jobId: opened.jobId, command: opened.command },
-    ])
+    // The terminal shows the command, then runs it.
+    assert.equal(spawned.length, 1)
+    assert.equal(spawned[0]!.jobId, opened.jobId)
+    assert.ok(spawned[0]!.command.startsWith("printf '%s\\n' '$ /opt/node"))
+    assert.ok(spawned[0]!.command.endsWith(`; ${opened.command}`))
 
     // A repair runs `machine reconnect` with the machine ID.
     writeProfiles(machinesFile, [PROFILE])

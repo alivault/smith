@@ -110,6 +110,8 @@ export async function startServer(options: {
   machineTransport?: TransportFactory
   /** The transport of machine setups from the web; tests use a fake. */
   setupTransport?: (profile: MachineProfile) => SetupTransport
+  /** The command that starts the Smith CLI (node and its script). */
+  launcher?: string[]
   /**
    * Run terminals and jobs in the pty-host (at this script), so they
    * survive a restart. Without it, they run in this process.
@@ -171,7 +173,7 @@ export async function startServer(options: {
       subscribe: (listener) => machines.subscribe(listener),
     },
     terminals,
-    launcher: currentLauncher(),
+    launcher: options.launcher ?? currentLauncher(),
     ...(options.setupTransport ? { transport: options.setupTransport } : {}),
   })
   hub.subscribe((event) => notifyFromEvent(event.payload))

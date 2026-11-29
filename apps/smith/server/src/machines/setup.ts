@@ -224,7 +224,7 @@ export async function runSetup(options: SetupOptions) {
   if (!cache.smithPath || !installedVersion || tooOld) {
     step(
       "smith",
-      "done",
+      "skipped",
       tooOld ? `Smith ${installedVersion} is too old` : "Smith is not installed"
     )
     if (!options.install)
