@@ -943,42 +943,52 @@ function MachineContextMenu({
             </ContextMenuItem>
           )}
         </ContextMenuGroup>
-        <ContextMenuSeparator />
-        <ContextMenuGroup>
-          {shown ? null : (
-            <ContextMenuItem onClick={() => setMachineHidden(machine.id, true)}>
-              Hide in sidebar
-            </ContextMenuItem>
-          )}
-          {hidden.length > 0 ? (
-            <ContextMenuSub>
-              <ContextMenuSubTrigger>Show hidden machine</ContextMenuSubTrigger>
-              <ContextMenuSubContent className="w-48">
-                {hidden.map((entry) => (
-                  <ContextMenuItem
-                    key={entry.id}
-                    onClick={() => setMachineHidden(entry.id, false)}
-                  >
-                    <MachineStateDot state={entry.state} />
-                    <span className="truncate">{entry.label}</span>
-                  </ContextMenuItem>
-                ))}
-                {hidden.length > 1 ? (
-                  <>
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      onClick={() =>
-                        setMachineSidebarPrefs({ ...prefs, hidden: [] })
-                      }
-                    >
-                      Show all
-                    </ContextMenuItem>
-                  </>
-                ) : null}
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          ) : null}
-        </ContextMenuGroup>
+        {/* The shown machine cannot hide; with no hidden machines this
+            group would be empty, and its separator would double. */}
+        {shown && hidden.length === 0 ? null : (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuGroup>
+              {shown ? null : (
+                <ContextMenuItem
+                  onClick={() => setMachineHidden(machine.id, true)}
+                >
+                  Hide in sidebar
+                </ContextMenuItem>
+              )}
+              {hidden.length > 0 ? (
+                <ContextMenuSub>
+                  <ContextMenuSubTrigger>
+                    Show hidden machine
+                  </ContextMenuSubTrigger>
+                  <ContextMenuSubContent className="w-48">
+                    {hidden.map((entry) => (
+                      <ContextMenuItem
+                        key={entry.id}
+                        onClick={() => setMachineHidden(entry.id, false)}
+                      >
+                        <MachineStateDot state={entry.state} />
+                        <span className="truncate">{entry.label}</span>
+                      </ContextMenuItem>
+                    ))}
+                    {hidden.length > 1 ? (
+                      <>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem
+                          onClick={() =>
+                            setMachineSidebarPrefs({ ...prefs, hidden: [] })
+                          }
+                        >
+                          Show all
+                        </ContextMenuItem>
+                      </>
+                    ) : null}
+                  </ContextMenuSubContent>
+                </ContextMenuSub>
+              ) : null}
+            </ContextMenuGroup>
+          </>
+        )}
         {local ? null : (
           <>
             <ContextMenuSeparator />
