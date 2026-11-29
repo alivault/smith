@@ -103,6 +103,111 @@ export function diffStats(lines: DiffLine[]) {
   return { added, removed }
 }
 
+function DiffRow({
+  item,
+  width,
+  wrap,
+  onLongPressLine,
+}: {
+  item: DiffLine
+  width: number
+  wrap: boolean
+  onLongPressLine?: (line: DiffLine) => void
+}) {
+  if (item.kind === "file")
+    return (
+      <View style={styles.fileHeader}>
+        <Text style={styles.fileHeaderText} numberOfLines={1}>
+          {item.text}
+        </Text>
+      </View>
+    )
+  if (item.kind === "hunk")
+    return (
+      <Text style={styles.hunk} numberOfLines={wrap ? undefined : 1}>
+        {item.text}
+      </Text>
+    )
+  if (item.kind === "meta") return <Text style={styles.meta}>{item.text}</Text>
+  const sign = item.kind === "add" ? "+" : item.kind === "remove" ? "−" : " "
+  return (
+    <Pressable
+      disabled={!onLongPressLine}
+      onLongPress={() => onLongPressLine?.(item)}
+      delayLongPress={350}
+      style={({ pressed }) => [
+        styles.line,
+        item.kind === "add" && { backgroundColor: colors.addedFill },
+        item.kind === "remove" && { backgroundColor: colors.removedFill },
+        pressed && { opacity: 0.6 },
+      ]}
+    >
+      <Text style={styles.number}>
+        {(item.oldNumber !== undefined && item.kind !== "add"
+          ? String(item.oldNumber)
+          : ""
+        ).padStart(width)}
+      </Text>
+      <Text style={styles.number}>
+        {(item.newNumber !== undefined && item.kind !== "remove"
+          ? String(item.newNumber)
+          : ""
+        ).padStart(width)}
+      </Text>
+      <Text
+        style={[
+          styles.sign,
+          item.kind === "add" && { color: colors.addedText },
+          item.kind === "remove" && { color: colors.removedText },
+        ]}
+      >
+        {sign}
+      </Text>
+      <Text style={[styles.code, !wrap && styles.noWrap]}>
+        {item.text || " "}
+      </Text>
+    </Pressable>
+  )
+}
+
+function numberWidth(lines: DiffLine[]) {
+  let max = 0
+  for (const line of lines)
+    max = Math.max(max, line.oldNumber ?? 0, line.newNumber ?? 0)
+  return String(max).length
+}
+
+/**
+ * A diff without its own list, inside another scroll view (a card in a
+ * conversation). It shows the first `maxLines` lines.
+ */
+export function StaticDiff({
+  patch,
+  maxLines = 400,
+}: {
+  patch: string
+  maxLines?: number
+}) {
+  const lines = useMemo(
+    () => parseDiff(patch).filter((line) => line.kind !== "meta"),
+    [patch]
+  )
+  const width = numberWidth(lines)
+  const shown = lines.slice(0, maxLines)
+  return (
+    <View>
+      {shown.map((line, index) => (
+        <DiffRow key={index} item={line} width={width} wrap />
+      ))}
+      {lines.length > shown.length ? (
+        <Text style={styles.meta}>
+          {lines.length - shown.length} more lines
+        </Text>
+      ) : null}
+    </View>
+  )
+}
+
 export function DiffView({
   patch,
   wrap = true,
@@ -121,70 +226,16 @@ export function DiffView({
     () => parseDiff(patch).filter((line) => showMeta || line.kind !== "meta"),
     [patch, showMeta]
   )
-  const width = useMemo(() => {
-    let max = 0
-    for (const line of lines)
-      max = Math.max(max, line.oldNumber ?? 0, line.newNumber ?? 0)
-    return String(max).length
-  }, [lines])
+  const width = useMemo(() => numberWidth(lines), [lines])
 
-  const row = ({ item }: { item: DiffLine }) => {
-    if (item.kind === "file")
-      return (
-        <View style={styles.fileHeader}>
-          <Text style={styles.fileHeaderText} numberOfLines={1}>
-            {item.text}
-          </Text>
-        </View>
-      )
-    if (item.kind === "hunk")
-      return (
-        <Text style={styles.hunk} numberOfLines={wrap ? undefined : 1}>
-          {item.text}
-        </Text>
-      )
-    if (item.kind === "meta")
-      return <Text style={styles.meta}>{item.text}</Text>
-    const sign = item.kind === "add" ? "+" : item.kind === "remove" ? "−" : " "
-    return (
-      <Pressable
-        disabled={!onLongPressLine}
-        onLongPress={() => onLongPressLine?.(item)}
-        delayLongPress={350}
-        style={({ pressed }) => [
-          styles.line,
-          item.kind === "add" && { backgroundColor: colors.addedFill },
-          item.kind === "remove" && { backgroundColor: colors.removedFill },
-          pressed && { opacity: 0.6 },
-        ]}
-      >
-        <Text style={styles.number}>
-          {(item.oldNumber !== undefined && item.kind !== "add"
-            ? String(item.oldNumber)
-            : ""
-          ).padStart(width)}
-        </Text>
-        <Text style={styles.number}>
-          {(item.newNumber !== undefined && item.kind !== "remove"
-            ? String(item.newNumber)
-            : ""
-          ).padStart(width)}
-        </Text>
-        <Text
-          style={[
-            styles.sign,
-            item.kind === "add" && { color: colors.addedText },
-            item.kind === "remove" && { color: colors.removedText },
-          ]}
-        >
-          {sign}
-        </Text>
-        <Text style={[styles.code, !wrap && styles.noWrap]}>
-          {item.text || " "}
-        </Text>
-      </Pressable>
-    )
-  }
+  const row = ({ item }: { item: DiffLine }) => (
+    <DiffRow
+      item={item}
+      width={width}
+      wrap={wrap}
+      onLongPressLine={onLongPressLine}
+    />
+  )
 
   const list = (
     <FlatList

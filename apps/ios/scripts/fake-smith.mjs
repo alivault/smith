@@ -8,7 +8,8 @@
  * - A fake OpenAI-compatible model server answers each prompt: first a
  *   `bash` tool call (`ls`), then a markdown answer, streamed word by word.
  *   A prompt with "slow" streams slowly, so you can try Stop. A prompt with
- *   "think" streams a thinking block first. A prompt with "ask" (or "ask
+ *   "think" streams a thinking block first. A prompt with "diagram" adds a
+ *   Mermaid diagram to the answer. A prompt with "ask" (or "ask
  *   multi", "ask confirm", "ask form", "ask text") makes the agent ask you a
  *   question first (ask_user). No real model is used.
  * - Smith runs from this checkout (`apps/smith/bin/smith.mjs`; build the
@@ -50,6 +51,20 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
 // ---------------------------------------------------------------------------
 // The fake model
+
+/** Added to the answer of a prompt with "diagram". */
+const DIAGRAM = `
+
+The flow of a prompt:
+
+\`\`\`mermaid
+flowchart LR
+  App[iOS app] -->|POST /api/prompt| Smith
+  Smith --> Agent
+  Agent -->|events| Smith
+  Smith -->|SSE| App
+\`\`\`
+`
 
 const ANSWER = `Here is what I found in the project.
 
@@ -233,7 +248,8 @@ async function answer(request, response) {
     )
     write(chunk(id, {}, "tool_calls"))
   } else {
-    const words = ANSWER.split(/(?<=\s)/)
+    const answer = /diagram/i.test(userText) ? `${ANSWER}${DIAGRAM}` : ANSWER
+    const words = answer.split(/(?<=\s)/)
     for (const word of words) {
       if (closed) break
       write(chunk(id, { content: word }))

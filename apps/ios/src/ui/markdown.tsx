@@ -7,7 +7,14 @@ import * as Haptics from "@/lib/haptics"
 import { SymbolView } from "expo-symbols"
 import * as WebBrowser from "expo-web-browser"
 import { Lexer, type Token, type Tokens } from "marked"
-import { createContext, memo, useContext, useMemo, type ReactNode } from "react"
+import {
+  createContext,
+  memo,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react"
 import {
   Linking,
   Pressable,
@@ -21,6 +28,7 @@ import {
 import { useHighlight } from "@/lib/highlight"
 import { useServer } from "@/lib/server"
 
+import { DiagramView } from "./diagram"
 import { colors, type } from "./theme"
 
 /** False while the text streams: code blocks wait to be highlighted. */
@@ -67,6 +75,34 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
             : code}
         </Text>
       </ScrollView>
+    </View>
+  )
+}
+
+/** A complete ```mermaid block: the diagram, with a switch to its source. */
+function MermaidBlock({ code }: { code: string }) {
+  const [source, setSource] = useState(false)
+  // While the message streams, the block can be half written.
+  const complete = useContext(HighlightContext)
+  if (source || !complete) return <CodeBlock code={code} lang="mermaid" />
+  return (
+    <View style={styles.codeBlock}>
+      <View style={styles.codeHeader}>
+        <Text style={styles.codeLang}>mermaid</Text>
+        <Pressable
+          onPress={() => setSource(true)}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Show the source"
+        >
+          <SymbolView
+            name="chevron.left.forwardslash.chevron.right"
+            size={14}
+            tintColor={colors.secondaryLabel}
+          />
+        </Pressable>
+      </View>
+      <DiagramView kind="mermaid" source={code} />
     </View>
   )
 }
@@ -193,6 +229,8 @@ function block(token: Token, key: string, textStyle: TextStyle): ReactNode {
     }
     case "code": {
       const code = token as Tokens.Code
+      if (code.lang?.split(/\s/)[0]?.toLowerCase() === "mermaid")
+        return <MermaidBlock key={key} code={code.text} />
       return (
         <CodeBlock
           key={key}

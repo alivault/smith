@@ -189,7 +189,6 @@ When the app comes back to the foreground, both streams connect again.
 See [PARITY.md](PARITY.md) for the full list. In short:
 
 - Creating pull requests and review threads.
-- Tool renderers (mermaid, vega).
 - Tool profile editing, keyboard shortcuts, and notifications while the
   app is closed (use Smith's ntfy topic and the ntfy app).
 
@@ -352,3 +351,9 @@ See [PARITY.md](PARITY.md) for the full list. In short:
   like the web's composer. `lib/line-comments.ts` copies the web's prompt
   format (`buildComposerPromptMessage`), so the agent gets the same text
   from both apps.
+- **Diagrams in a WebView, libraries from a CDN**: Mermaid diagrams and
+  Vega charts use the web's libraries (mermaid 12, vega 6, vega-lite 6,
+  vega-embed 7), loaded by a WebView from jsDelivr. Bundled, they would add
+  several MB to the app for a feature that answers use rarely. Without a
+  network, the card shows the source. The page posts its height, so the
+  card fits the drawing.

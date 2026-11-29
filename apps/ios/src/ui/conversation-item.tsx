@@ -25,6 +25,7 @@ import type {
 import { useConversationContext } from "./conversation-context"
 import { Markdown } from "./markdown"
 import { HandoffCard, isHandoff, QuestionCard } from "./question-card"
+import { ShowCard } from "./show-card"
 import { colors, type } from "./theme"
 
 const TOOL_ICONS: Record<string, SFSymbol> = {
@@ -164,6 +165,8 @@ function BlockView({
         <HandoffCard block={block} />
       ) : block.name === "open_file" && !block.isError && !block.running ? (
         <OpenFileCard block={block} />
+      ) : block.name === "show" ? (
+        <ShowCard block={block} />
       ) : hideToolCalls ? null : (
         <ToolRow block={block} />
       )
