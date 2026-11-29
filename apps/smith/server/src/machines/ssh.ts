@@ -5,7 +5,10 @@
  * time only (`smith machine add` or `reconnect`, in a terminal). The hub
  * starts and uses the master with `BatchMode=yes`: it never asks for input.
  * A connection that needs a password, a passphrase, or a host-key approval
- * fails, and the machine shows **Attention**.
+ * fails, and the machine shows **Attention**. The setup from the web
+ * (`setup-jobs.ts`) also uses batch mode: it shows an unknown host key in
+ * the dialog (`unknownHostKey`) and trusts it only after a yes
+ * (`trustHostKey`).
  *
  * The remote Smith listens on its own `127.0.0.1`. The master forwards a local
  * Unix socket (mode 0600 in a 0700 directory) to it, so there are no port
@@ -27,13 +30,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { machineDir, type MachineProfile } from "./profiles.ts"
+import { isUnknownHostKey, type HostKey, type SetupTransport } from "./setup.ts"
 import {
   lastLines,
   shellQuote,
   TransportError,
   type Endpoint,
   type ExecResult,
-  type MachineTransport,
 } from "./transport.ts"
 
 /** macOS allows 104 bytes; SSH adds a temporary suffix to the control path. */
@@ -96,16 +99,50 @@ export function targetArgs(target: string) {
   return match[2] ? ["-p", match[2], match[1]!] : [match[1]!]
 }
 
+/** `debug1: Server host key: ssh-ed25519 SHA256:…` in the output of `ssh -v`. */
+export function parseServerHostKey(stderr: string) {
+  const match = /Server host key: (\S+) (SHA256:[A-Za-z0-9+/=]+)/.exec(stderr)
+  return match ? { keyType: match[1]!, fingerprint: match[2]! } : undefined
+}
+
+/** The host name and port that SSH uses, from `ssh -G`. */
+export function parseSshConfig(stdout: string) {
+  const value = (key: string) =>
+    new RegExp(`^${key} (.+)$`, "m").exec(stdout)?.[1]?.trim()
+  return {
+    hostname: value("hostname"),
+    port: Number(value("port") ?? 22) || 22,
+    hostKeyAlias: value("hostkeyalias"),
+  }
+}
+
+/** The `SHA256:…` fingerprints in the output of `ssh-keygen -lf -`. */
+export function parseFingerprints(stdout: string) {
+  return [...stdout.matchAll(/(SHA256:[A-Za-z0-9+/=]+)/g)].map(
+    (match) => match[1]!
+  )
+}
+
+/** The `ssh-keyscan -t` name of a key type. */
+function keyscanType(keyType: string) {
+  if (/ed25519/i.test(keyType)) return "ed25519"
+  if (/ecdsa/i.test(keyType)) return "ecdsa"
+  if (/rsa/i.test(keyType)) return "rsa"
+  return keyType
+}
+
 export type SshOptions = {
   profile: MachineProfile
   machinesDir: string
   /** Let SSH ask for passwords and host keys (`machine add` in a terminal). */
   interactive?: boolean
-  /** The SSH program; tests use a fake. */
+  /** The SSH programs; tests use fakes. */
   ssh?: string
+  sshKeyscan?: string
+  sshKeygen?: string
 }
 
-export class SshTransport implements MachineTransport {
+export class SshTransport implements SetupTransport {
   readonly #profile: MachineProfile
   readonly #dir: string
   readonly #config: string
@@ -114,6 +151,8 @@ export class SshTransport implements MachineTransport {
   readonly #log: string
   readonly #interactive: boolean
   readonly #ssh: string
+  readonly #keyscan: string
+  readonly #keygen: string
   readonly #agent = new Agent({ keepAlive: true })
   #attachedPort: number | undefined
 
@@ -126,6 +165,8 @@ export class SshTransport implements MachineTransport {
     this.#log = join(this.#dir, "ssh.log")
     this.#interactive = Boolean(options.interactive)
     this.#ssh = options.ssh ?? "ssh"
+    this.#keyscan = options.sshKeyscan ?? "ssh-keyscan"
+    this.#keygen = options.sshKeygen ?? "ssh-keygen"
   }
 
   get controlPath() {
@@ -151,18 +192,27 @@ export class SshTransport implements MachineTransport {
       signal?: AbortSignal
       /** Show the errors in the terminal (interactive commands). */
       echo?: boolean
+      /** Another program than ssh. */
+      program?: string
+      /** Text for stdin. */
+      input?: string
     } = {}
   ) {
     return new Promise<ExecResult>((resolve, reject) => {
-      const child = spawn(this.#ssh, args, {
-        stdio: ["ignore", "pipe", "pipe"],
+      const child = spawn(options.program ?? this.#ssh, args, {
+        stdio: [
+          options.input === undefined ? "ignore" : "pipe",
+          "pipe",
+          "pipe",
+        ],
       })
+      if (options.input !== undefined) child.stdin?.end(options.input)
       let stdout = ""
       let stderr = ""
-      child.stdout.on("data", (chunk: Buffer) => {
+      child.stdout!.on("data", (chunk: Buffer) => {
         stdout += chunk.toString("utf8")
       })
-      child.stderr.on("data", (chunk: Buffer) => {
+      child.stderr!.on("data", (chunk: Buffer) => {
         stderr += chunk.toString("utf8")
         if (options.echo) process.stderr.write(chunk)
       })
@@ -194,6 +244,109 @@ export class SshTransport implements MachineTransport {
         })
       })
     })
+  }
+
+  /**
+   * A one-time connection without the master and without a password, with
+   * debug output: it shows the server's host key.
+   */
+  #probe(strict: "yes" | "accept-new", signal: AbortSignal) {
+    return this.#run(
+      [
+        "-F",
+        this.#config,
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        `StrictHostKeyChecking=${strict}`,
+        "-v",
+        ...targetArgs(this.#profile.target),
+        "--",
+        "true",
+      ],
+      { timeoutMs: 30_000, signal }
+    )
+  }
+
+  /** The host and port that SSH connects to, after the user's config. */
+  async #destination(signal: AbortSignal) {
+    const result = await this.#run(
+      ["-F", this.#config, "-G", ...targetArgs(this.#profile.target)],
+      { timeoutMs: 10_000, signal }
+    ).catch(() => undefined)
+    const config = parseSshConfig(result?.stdout ?? "")
+    const fallback = this.#profile.target
+      .replace(/^ssh:\/\//, "")
+      .replace(/^[^@]*@/, "")
+      .replace(/:\d+\/?$/, "")
+    return {
+      host: config.hostname ?? fallback,
+      port: config.port,
+      knownAs: config.hostKeyAlias ?? config.hostname ?? fallback,
+    }
+  }
+
+  async unknownHostKey(
+    error: unknown,
+    signal: AbortSignal
+  ): Promise<HostKey | undefined> {
+    if (this.#interactive || !(error instanceof TransportError)) return
+    if (!isUnknownHostKey(`${error.message}\n${error.stderr}`)) return
+    const probe = await this.#probe("yes", signal)
+    if (!isUnknownHostKey(probe.stderr)) return
+    const key = parseServerHostKey(probe.stderr)
+    if (!key) return
+    const { host, port } = await this.#destination(signal)
+    return { host, port, ...key }
+  }
+
+  /**
+   * Trust a host key that the user saw. `ssh-keyscan` must find the same
+   * key; then SSH adds it to `known_hosts` itself (`accept-new`), and the
+   * key that it added must be the same again. Else nothing stays trusted.
+   */
+  async trustHostKey(key: HostKey, signal: AbortSignal) {
+    const { host, port, knownAs } = await this.#destination(signal)
+    const changed = () =>
+      new Error(
+        `The host key of ${key.host} is not the key that you saw. Smith did not trust it. Try again, and check the fingerprint with the owner of the machine.`
+      )
+    // A host behind a jump host or a proxy command is not reachable for
+    // ssh-keyscan; then only the check after the connection applies.
+    const scan = await this.#run(
+      ["-T", "10", "-p", String(port), "-t", keyscanType(key.keyType), host],
+      { timeoutMs: 20_000, signal, program: this.#keyscan }
+    ).catch(() => undefined)
+    if (scan?.stdout.trim()) {
+      const printed = await this.#run(["-lf", "-"], {
+        timeoutMs: 10_000,
+        signal,
+        program: this.#keygen,
+        input: scan.stdout,
+      }).catch(() => undefined)
+      const found = parseFingerprints(printed?.stdout ?? "")
+      if (found.length && !found.includes(key.fingerprint)) throw changed()
+    }
+    const added = await this.#probe("accept-new", signal)
+    const seen = parseServerHostKey(added.stderr)
+    if (seen?.fingerprint !== key.fingerprint) {
+      if (seen)
+        await this.#run(
+          ["-R", port === 22 ? knownAs : `[${knownAs}]:${port}`],
+          { timeoutMs: 10_000, program: this.#keygen }
+        ).catch(() => undefined)
+      throw seen
+        ? changed()
+        : new TransportError(
+            lastLines(added.stderr, 1) || `SSH could not reach ${key.host}`,
+            added.code,
+            lastLines(added.stderr, 12)
+          )
+    }
   }
 
   async #check() {

@@ -25,6 +25,7 @@ import {
   type Router,
 } from "../http.ts"
 import { LOCAL_MACHINE_ID } from "./profiles.ts"
+import type { SetupJobs } from "./setup-jobs.ts"
 import { MachineUpdater, parseUpdateRequest } from "./update.ts"
 import {
   MachineError,
@@ -372,6 +373,97 @@ export function addMachineUpdateRoute(
   })
 }
 
+/**
+ * The setup of machines from the web (`setup-jobs.ts`):
+ *
+ *   POST /api/machines/setup                  { target, label?, dataDir? }
+ *   POST /api/machines/:id/repair
+ *   GET  /api/machines/setup/:job             the job
+ *   GET  /api/machines/setup/:job/events      the job after each change (SSE)
+ *   POST /api/machines/setup/:job/answer      { prompt, yes }
+ *   POST /api/machines/setup/:job/cancel
+ *   POST /api/machines/setup/:job/terminal    run it in a terminal of the hub
+ */
+export function addMachineSetupRoutes(router: Router, setups: SetupJobs) {
+  const run = <T>(action: () => T): T => {
+    try {
+      return action()
+    } catch (error) {
+      machineError(error)
+    }
+  }
+  const jobId = (request: { params: Record<string, string> }) =>
+    request.params.job ?? ""
+
+  router.post("/api/machines/setup", async (request) => {
+    const body = await request.body<Record<string, unknown>>()
+    const text = (key: string) =>
+      typeof body[key] === "string" ? body[key] : undefined
+    const label = text("label")
+    const dataDir = text("dataDir")
+    return {
+      ok: true,
+      job: run(() =>
+        setups.start({
+          kind: "add",
+          target: text("target") ?? "",
+          ...(label ? { label } : {}),
+          ...(dataDir ? { dataDir } : {}),
+        })
+      ),
+    }
+  })
+
+  router.post("/api/machines/:id/repair", (request) => {
+    const id = request.params.id ?? ""
+    if (id === LOCAL_MACHINE_ID)
+      throw badRequest("The local machine needs no repair")
+    return { ok: true, job: run(() => setups.start({ kind: "repair", id })) }
+  })
+
+  router.get("/api/machines/setup/:job", (request) => {
+    const job = setups.get(jobId(request))
+    if (!job) throw new ApiError(404, "This setup is not known")
+    return { ok: true, job }
+  })
+
+  router.get("/api/machines/setup/:job/events", (request, response) => {
+    const id = jobId(request)
+    const job = setups.get(id)
+    if (!job) throw new ApiError(404, "This setup is not known")
+    const stream = new SseStream(request.raw, response)
+    stream.send({ type: "machine_setup", job })
+    const stop = setups.subscribe(id, (next) =>
+      stream.send({ type: "machine_setup", job: next })
+    )
+    void stream.closed.then(stop)
+    return HANDLED
+  })
+
+  router.post("/api/machines/setup/:job/answer", async (request) => {
+    const body = await request.body<{ prompt?: unknown; yes?: unknown }>()
+    const prompt = stringField(body.prompt)
+    if (!prompt) throw badRequest("prompt is required")
+    return {
+      ok: true,
+      job: run(() => setups.answer(jobId(request), prompt, body.yes === true)),
+    }
+  })
+
+  router.post("/api/machines/setup/:job/cancel", (request) => ({
+    ok: true,
+    job: run(() => setups.cancel(jobId(request))),
+  }))
+
+  router.post("/api/machines/setup/:job/terminal", async (request) => {
+    try {
+      return { ok: true, ...(await setups.openTerminal(jobId(request))) }
+    } catch (error) {
+      machineError(error)
+    }
+  })
+}
+
 /** The hub routes for the client. */
 export function addHubRoutes(
   router: Router,
@@ -384,6 +476,8 @@ export function addHubRoutes(
     startedAt: number
     /** Tests give their own updater. */
     updater?: MachineUpdater
+    /** The setup jobs of the web dialog. */
+    setups?: SetupJobs
   }
 ) {
   const { agents, runtime, hub, viewers, machines } = context
@@ -446,6 +540,7 @@ export function addHubRoutes(
     }
 
   addMachineUpdateRoute(router, updater, snapshot)
+  if (context.setups) addMachineSetupRoutes(router, context.setups)
 
   router.post(
     "/api/machines/:id/retry",

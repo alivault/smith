@@ -451,6 +451,24 @@ void test("disabled profiles do not connect, and file changes apply", async () =
   await manager.close()
 })
 
+void test("disable stops a machine and enable connects it again", async () => {
+  const transport = new FailingTransport(new Error("down"))
+  const { manager, clock, file } = await managerWith({}, transport)
+  manager.start()
+  assert.equal(manager.list()[0]!.state, "connecting")
+  manager.setEnabled("workbox", false)
+  assert.equal(readProfiles(file)[0]!.enabled, false)
+  assert.equal(manager.list()[0]!.state, "disabled")
+  assert.deepEqual(clock.delays(), [])
+  const connects = transport.connects
+  manager.setEnabled("m_aaaaaa", true)
+  assert.equal(readProfiles(file)[0]!.enabled, true)
+  await clock.runNext()
+  assert.equal(transport.connects, connects + 1)
+  assert.throws(() => manager.setEnabled("nope", true), /Unknown machine/)
+  await manager.close()
+})
+
 // -----------------------------------------------------------------------------
 // A hub and a remote Smith on this computer, with a fake transport.
 

@@ -286,6 +286,8 @@ export function createApi(api: ApiContext) {
         "github-live",
         "github-pr-actions",
         "github-actions",
+        "project-move",
+        "machine-setup",
       ],
     },
   }))

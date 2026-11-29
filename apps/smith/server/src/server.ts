@@ -2,11 +2,15 @@
  * The Smith server: the durable runtime, the API, the web client, and the
  * terminal WebSocket, on one HTTP port.
  */
+import { statSync } from "node:fs"
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import { homedir } from "node:os"
-import { isAbsolute, join } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
 import type { Duplex } from "node:stream"
-import { queueProjectMove } from "./services/data-migration.ts"
+import {
+  projectMoveResult,
+  queueProjectMove,
+} from "./services/data-migration.ts"
 
 import { WebSocketServer, type WebSocket } from "ws"
 
@@ -62,6 +66,9 @@ import {
   tailscaleHttpsHost,
 } from "./services/tailscale-serve.ts"
 import { addHubRoutes, addMachineServerRoutes } from "./machines/routes.ts"
+import { currentLauncher, SetupJobs } from "./machines/setup-jobs.ts"
+import type { SetupTransport } from "./machines/setup.ts"
+import type { MachineProfile } from "./machines/profiles.ts"
 import { LocalAgentOps } from "./control/agent-ops.ts"
 import { AgentSearch } from "./core/agent-search.ts"
 import { SearchIndex } from "./services/search-index.ts"
@@ -101,6 +108,8 @@ export async function startServer(options: {
   onRestartRequest?: () => void
   /** The transport to remote machines; tests use a fake. */
   machineTransport?: TransportFactory
+  /** The transport of machine setups from the web; tests use a fake. */
+  setupTransport?: (profile: MachineProfile) => SetupTransport
   /**
    * Run terminals and jobs in the pty-host (at this script), so they
    * survive a restart. Without it, they run in this process.
@@ -149,6 +158,21 @@ export async function startServer(options: {
     ...(options.machineTransport
       ? { transport: options.machineTransport }
       : {}),
+  })
+  // `smith machine add` and `reconnect` from the web (setup-jobs.ts).
+  const setups = new SetupJobs({
+    machinesFile: options.paths.machinesFile,
+    machinesDir: options.paths.machinesDir,
+    hubDir: options.paths.dataDir,
+    host: {
+      reload: () => machines.reload(),
+      retry: (id) => machines.retry(id),
+      info: (id) => machines.get(id)?.info(),
+      subscribe: (listener) => machines.subscribe(listener),
+    },
+    terminals,
+    launcher: currentLauncher(),
+    ...(options.setupTransport ? { transport: options.setupTransport } : {}),
   })
   hub.subscribe((event) => notifyFromEvent(event.payload))
   /** The words of a notification for a job that needs the user. */
@@ -337,6 +361,7 @@ export async function startServer(options: {
     viewers,
     machines,
     startedAt: Date.now(),
+    setups,
   })
   const proxy = new MachineProxy(machines)
   // Previews of dev servers in the Browser tab (services/preview-proxy.ts).
@@ -468,6 +493,10 @@ export async function startServer(options: {
     const to = typeof body.to === "string" ? body.to : ""
     if (!isAbsolute(from) || !isAbsolute(to) || from === to)
       throw new ApiError(400, "from and to must be two absolute paths")
+    return { ok: true, id: queueMove(from, to) }
+  })
+  /** Queue a project move and restart, which applies it. */
+  const queueMove = (from: string, to: string) => {
     const onRestart = options.onRestartRequest
     if (!onRestart)
       throw new ApiError(501, "This Smith server cannot restart itself")
@@ -478,7 +507,37 @@ export async function startServer(options: {
       )
     const id = queueProjectMove(options.paths.dataDir, from, to)
     setImmediate(() => onRestart())
-    return { ok: true, id }
+    return id
+  }
+  // Move a project from the web, like `smith move-project`: the folder is
+  // at its new path already. A restart rewrites the stored paths; then
+  // `GET /api/projects/move/<id>` has the result.
+  router.post("/api/projects/move", async (request) => {
+    const body = await request.body<{ from?: unknown; to?: unknown }>()
+    const expand = (value: unknown) =>
+      typeof value === "string" && value.trim()
+        ? resolve(value.trim().replace(/^~(?=$|\/)/, homedir()))
+        : ""
+    const from = expand(body.from)
+    const to = expand(body.to)
+    if (!from || !to) throw new ApiError(400, "from and to are required")
+    if (from === to)
+      throw new ApiError(400, "The old and the new path are the same.")
+    let directory = false
+    try {
+      directory = statSync(to).isDirectory()
+    } catch {
+      throw new ApiError(400, `${to} does not exist. Move the folder first.`)
+    }
+    if (!directory) throw new ApiError(400, `${to} is not a folder.`)
+    return { ok: true, id: queueMove(from, to), from, to }
+  })
+  router.get("/api/projects/move/:id", (request) => {
+    const result = projectMoveResult(
+      options.paths.dataDir,
+      request.params.id ?? ""
+    )
+    return { ok: true, done: Boolean(result), ...(result ? { result } : {}) }
   })
   // Updates of Smith itself (services/self-update.ts).
   router.get("/api/system/update", () => ({ ok: true, ...updater.status() }))
@@ -826,6 +885,7 @@ export async function startServer(options: {
         gitWatcher.stop()
         githubWatcher.stop()
         terminals.shutdown()
+        setups.close()
         await machines.close()
         await previews.close()
         await browser.shutdown()
