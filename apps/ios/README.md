@@ -17,10 +17,16 @@ each web feature on iOS is in [PARITY.md](PARITY.md).
   `https://your-mac.tailnet.ts.net`). The app checks
   `/api/system/health`, shows the Smith version, and saves the address in
   the keychain (`expo-secure-store`).
-- **Agents**: the agents of each project, in the order of the web sidebar.
-  Each row shows the title, the last activity, and if the agent works,
-  waits for input, or has news. Pull to refresh; the list also updates live.
-  The search bar filters by title.
+- **Agents**: the agents of each project, in the order and with the rules
+  of the web sidebar: pinned agents first, subagents under their parents,
+  and the state of each agent (working, waiting for you, pending, done,
+  live job). The "…" menu picks the view (by project, by state, or
+  projects and agents), a state filter, and previews, and opens message
+  search, Add Project, and the archived agents. Swipe a row to pin,
+  archive, or mark it read; touch and hold it to rename, move, or copy its
+  ID. Each project has a menu (new agent, mark all read, archive old
+  agents, order, remove). Pins, collapsed projects, and the project list
+  are shared with the web through the server.
 - **Conversation**: the messages as Markdown (tables, lists, links) and
   code blocks with syntax highlighting and a copy button. Tool calls are
   one-line rows (tap for the arguments and output), thinking is collapsed
@@ -40,7 +46,8 @@ each web feature on iOS is in [PARITY.md](PARITY.md).
 - **Questions**: `ask_user` questions (choices, several choices, yes or
   no, text, and forms) are cards in the conversation. Other agent requests
   (confirm, select, input, notices) are native alerts and banners.
-- **New agent**: pick a project (or type a folder path on your Mac) and send
+- **New agent**: pick a project (or type a folder path on your Mac), the
+  model and thinking level, and optionally a new git worktree, then send
   the first prompt.
 
 ## Run it in the simulator
@@ -72,7 +79,10 @@ agents in two demo projects. In the app, enter `http://127.0.0.1:3197`.
 A prompt with "slow" streams slowly (to try Stop and the queue), and a
 prompt with "think" streams a thinking block first. A prompt with "ask"
 makes the model ask a question first: add "multi", "confirm", "text", or
-"form" for the other kinds.
+"form" for the other kinds. `call <tool> {json}` makes the model call a
+tool (several with `;;`), for example
+`call spawn_subagent {"goal":"Check the tests slowly"}` or
+`call job_start {"command":"npm run dev","name":"dev server"}`.
 
 ## Run it on an iPhone
 
@@ -137,8 +147,6 @@ See [PARITY.md](PARITY.md) for the full list. In short:
 - Terminals, files, git review, and the agent panel (todo, jobs, timers,
   subagents).
 - Tool renderers (mermaid, vega) and tree labels.
-- Agent views (by state, split), pins, the archived agents, subagents,
-  and message search.
 - Settings beyond the server address, more than one machine, and
   notifications.
 
@@ -181,3 +189,21 @@ See [PARITY.md](PARITY.md) for the full list. In short:
   use native alerts and action sheets; notices are a banner at the top.
 - **Sheets**: fork and the tree are form sheets with detents, so the
   conversation stays visible behind them.
+- **Row context menus** use the SwiftUI `ContextMenu` of `@expo/ui`
+  directly (`ContextMenuRow` in `src/ui/menu.tsx`), not `MenuView`:
+  `MenuView` sizes its host to the content, which made the rows wider
+  than the screen. The row gets the list width explicitly.
+- **Swipe actions** with `ReanimatedSwipeable` (react-native-gesture-handler),
+  like Mail: pin and archive on the right, read or unread on the left.
+- **Shared sidebar state**: pins, collapsed projects, and the project list
+  go to `/api/sidebar-state`, so the web and the app show the same list.
+  As on the web, the stored project list wins when the server has one.
+  View, filter, and preview settings are per device (`src/lib/prefs.ts`,
+  in the keychain like the server address).
+- **Previews on by default** on iOS (off on the web): a phone list has the
+  room, and Mail and Messages show them.
+- **"Show N more"** shows 5 agents, then 10 more (the web: 3 and 3), for
+  a phone screen that has room for more rows.
+- **Fake model tools**: `scripts/fake-smith.mjs` calls any tool from a
+  prompt (`call <tool> {json}`), to test subagents, jobs, and todos
+  without a real model.
