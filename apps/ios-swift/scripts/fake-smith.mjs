@@ -13,7 +13,10 @@
  *   "think" streams a thinking block first. A prompt with "diagram" adds a
  *   Mermaid diagram to the answer. A prompt with "ask" (or "ask
  *   multi", "ask confirm", "ask form", "ask text") makes the agent ask you a
- *   question first (ask_user). No real model is used.
+ *   question first (ask_user). A prompt with "steps" runs three slow tool
+ *   steps first (to try steer and the queue; "slow" makes them longer, "5
+ *   steps" sets the number), and "short" answers "Done.". No real model is
+ *   used.
  * - Smith runs from this checkout (`apps/smith/bin/smith.mjs`; build the
  *   server first with `pnpm --filter @smith/server build`), with its own
  *   temporary data folder and Pi agent folder. It does not touch ~/.smith
@@ -173,6 +176,35 @@ async function answer(request, response) {
     return
   }
 
+  // "steps" makes a turn of tool steps (bash sleep 2; 6 with "slow"; "5
+  // steps" for five), so a steer has tool boundaries to go in at, and the
+  // queue has time to fill.
+  const stepCount = Number(/(\d+) (?:slow )?steps/i.exec(userText)?.[1] ?? 3)
+  if (/\bsteps\b/i.test(userText) && done < stepCount) {
+    await sleep(150)
+    write(
+      chunk(id, {
+        tool_calls: [
+          {
+            index: 0,
+            id: `call_${Date.now()}`,
+            type: "function",
+            function: {
+              name: "bash",
+              arguments: JSON.stringify({
+                command: `sleep ${slow ? 6 : 2} && echo step ${done + 1}`,
+              }),
+            },
+          },
+        ],
+      })
+    )
+    write(chunk(id, {}, "tool_calls"))
+    write("data: [DONE]\n\n")
+    response.end()
+    return
+  }
+
   const ask = /\bask\b/i.test(userText)
   const asked = messages.some((message) =>
     (message.tool_calls ?? []).some(
@@ -250,7 +282,11 @@ async function answer(request, response) {
     )
     write(chunk(id, {}, "tool_calls"))
   } else {
-    const answer = /diagram/i.test(userText) ? `${ANSWER}${DIAGRAM}` : ANSWER
+    const answer = /\bshort\b/i.test(userText)
+      ? "Done."
+      : /diagram/i.test(userText)
+        ? `${ANSWER}${DIAGRAM}`
+        : ANSWER
     const words = answer.split(/(?<=\s)/)
     for (const word of words) {
       if (closed) break

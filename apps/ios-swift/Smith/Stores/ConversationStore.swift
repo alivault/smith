@@ -76,13 +76,72 @@ final class ConversationStore {
     } catch { self.error = error.localizedDescription }
   }
 
-  func removePending(_ message: PendingUserMessage) async {
-    guard let id = message.pendingId else { return }
-    do { try await api.removePending(id) } catch { self.error = error.localizedDescription }
-  }
+  // MARK: - Queue
+
+  /// The queue in delivery order.
+  var queue: [QueueRow] { Queue.rows(state.pending) }
 
   func resumeQueue() async {
     do { try await api.startQueue() } catch { self.error = error.localizedDescription }
+  }
+
+  func removePending(id: String) async {
+    guard let row = queue.first(where: { $0.id == id }) else { return }
+    let before = state.pending
+    state.pending.removeAll { $0.pendingId.map(Queue.identity) == id }
+    do {
+      try await api.removePending(row.pendingId)
+    } catch {
+      state.pending = before
+      self.error = error.localizedDescription
+    }
+  }
+
+  /// Remove every queued prompt (a paused queue's Clear).
+  func clearQueue() async {
+    let rows = queue
+    guard !rows.isEmpty else { return }
+    let before = state.pending
+    state.pending = []
+    do {
+      try await api.reorderQueue([], removed: rows.map(\.pendingId), resume: false)
+    } catch {
+      state.pending = before
+      self.error = error.localizedDescription
+    }
+  }
+
+  func setLane(id: String, lane: QueueLane) async {
+    await rewriteQueue { Queue.setLane($0, id: id, lane: lane) }
+  }
+
+  func editPending(id: String, text: String) async {
+    await rewriteQueue(edited: [id]) { Queue.edit($0, id: id, text: text) }
+  }
+
+  func movePending(from source: IndexSet, to destination: Int) async {
+    await rewriteQueue { Queue.move($0, from: source, to: destination) }
+  }
+
+  /// Change the queue as the web does: hold it, write it again, and resume
+  /// it when it was not paused. The rows change here at once; the server's
+  /// next state confirms them.
+  private func rewriteQueue(edited: Set<String> = [], _ change: ([QueueRow]) -> [QueueRow]) async {
+    let before = state.pending
+    let rows = change(queue)
+    guard rows != queue else { return }
+    state.pending = rows.map {
+      PendingUserMessage(pendingId: $0.pendingId, text: $0.text, images: $0.images, streamingBehavior: $0.lane.rawValue)
+    }
+    do {
+      let wasPaused = try await api.holdQueue()
+      // The server finds a held prompt by its number, also with the
+      // `pending:` ID from before the hold.
+      try await api.reorderQueue(Queue.reorderBody(rows, edited: edited), resume: !wasPaused)
+    } catch {
+      state.pending = before
+      self.error = error.localizedDescription
+    }
   }
 
   func answer(questionId: String, value: JSONValue) async throws {

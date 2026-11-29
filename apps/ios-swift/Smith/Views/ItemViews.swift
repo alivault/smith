@@ -7,7 +7,11 @@ struct ConversationItemView: View {
   var body: some View {
     switch item {
     case .user(let user):
-      UserMessageView(item: user)
+      if let notice = AgentNotice.parse(user.text) {
+        NoticeView(notice: notice, text: user.text)
+      } else {
+        UserMessageView(item: user)
+      }
     case .assistant(let assistant):
       AssistantMessageView(item: assistant, hideThinking: hideThinking)
     case .other:
@@ -208,5 +212,44 @@ private struct DetailBox: View {
       .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
     }
     .padding(.leading, 26)
+  }
+}
+
+/// A notice from another agent, a job, a watch, or a timer: a compact card
+/// that expands to the full text.
+struct NoticeView: View {
+  let notice: AgentNotice
+  let text: String
+  @State private var expanded = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Button {
+        withAnimation(.snappy) { expanded.toggle() }
+      } label: {
+        HStack(spacing: 8) {
+          Image(systemName: notice.symbol).foregroundStyle(.secondary)
+          Text(notice.title)
+            .lineLimit(1)
+            .foregroundStyle(.secondary)
+          Spacer(minLength: 4)
+          Image(systemName: "chevron.right")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(expanded ? 90 : 0))
+        }
+        .font(.subheadline)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      if expanded {
+        Text(text)
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+          .textSelection(.enabled)
+      }
+    }
+    .padding(10)
+    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
   }
 }

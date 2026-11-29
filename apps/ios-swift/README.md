@@ -5,17 +5,24 @@ SwiftUI. It talks to a Smith server over its HTTP API and its event stream
 (Server-Sent Events). It has the main features only; the React Native app on
 the `ios-app` branch (`apps/ios`) has full parity.
 
-|                                | Light                                                | Dark                                                |
-| ------------------------------ | ---------------------------------------------------- | --------------------------------------------------- |
-| Agents                         | ![](docs/screenshots/iphone-agents-light.png)        | ![](docs/screenshots/iphone-agents-dark.png)        |
-| Conversation                   | ![](docs/screenshots/iphone-conversation-light.png)  | ![](docs/screenshots/iphone-conversation-dark.png)  |
-| Working, with a queued message | ![](docs/screenshots/iphone-working-light.png)       | ![](docs/screenshots/iphone-working-dark.png)       |
-| Question (choice)              | ![](docs/screenshots/iphone-question-light.png)      | ![](docs/screenshots/iphone-question-dark.png)      |
-| Question (form)                | ![](docs/screenshots/iphone-question-form-light.png) | ![](docs/screenshots/iphone-question-form-dark.png) |
-| New agent                      | ![](docs/screenshots/iphone-new-agent-light.png)     | ![](docs/screenshots/iphone-new-agent-dark.png)     |
-| Archived                       | ![](docs/screenshots/iphone-archived-light.png)      | ![](docs/screenshots/iphone-archived-dark.png)      |
-| Settings                       | ![](docs/screenshots/iphone-settings-light.png)      | ![](docs/screenshots/iphone-settings-dark.png)      |
-| Connect                        | ![](docs/screenshots/iphone-connect-light.png)       | ![](docs/screenshots/iphone-connect-dark.png)       |
+|                             | Light                                                     | Dark                                                     |
+| --------------------------- | --------------------------------------------------------- | -------------------------------------------------------- |
+| Agents                      | ![](docs/screenshots/iphone-agents-light.png)             | ![](docs/screenshots/iphone-agents-dark.png)             |
+| Conversation                | ![](docs/screenshots/iphone-conversation-light.png)       | ![](docs/screenshots/iphone-conversation-dark.png)       |
+| Composer                    | ![](docs/screenshots/iphone-composer-empty-light.png)     | ![](docs/screenshots/iphone-composer-empty-dark.png)     |
+| Composer, text              | ![](docs/screenshots/iphone-composer-text-light.png)      | ![](docs/screenshots/iphone-composer-text-dark.png)      |
+| Composer, several lines     | ![](docs/screenshots/iphone-composer-multiline-light.png) | ![](docs/screenshots/iphone-composer-multiline-dark.png) |
+| Composer, pasted images     | ![](docs/screenshots/iphone-composer-images-light.png)    | ![](docs/screenshots/iphone-composer-images-dark.png)    |
+| Working: Stop and the queue | ![](docs/screenshots/iphone-working-light.png)            | ![](docs/screenshots/iphone-working-dark.png)            |
+| Queue while it works        | ![](docs/screenshots/iphone-queue-light.png)              | ![](docs/screenshots/iphone-queue-dark.png)              |
+| Queue, reorder              | ![](docs/screenshots/iphone-queue-reorder-light.png)      | ![](docs/screenshots/iphone-queue-reorder-dark.png)      |
+| Queue paused after Stop     | ![](docs/screenshots/iphone-queue-paused-light.png)       | ![](docs/screenshots/iphone-queue-paused-dark.png)       |
+| Question (choice)           | ![](docs/screenshots/iphone-question-light.png)           | ![](docs/screenshots/iphone-question-dark.png)           |
+| Question (form)             | ![](docs/screenshots/iphone-question-form-light.png)      | ![](docs/screenshots/iphone-question-form-dark.png)      |
+| New agent                   | ![](docs/screenshots/iphone-new-agent-light.png)          | ![](docs/screenshots/iphone-new-agent-dark.png)          |
+| Archived                    | ![](docs/screenshots/iphone-archived-light.png)           | ![](docs/screenshots/iphone-archived-dark.png)           |
+| Settings                    | ![](docs/screenshots/iphone-settings-light.png)           | ![](docs/screenshots/iphone-settings-dark.png)           |
+| Connect                     | ![](docs/screenshots/iphone-connect-light.png)            | ![](docs/screenshots/iphone-connect-dark.png)            |
 
 On iPad, the agent list is a sidebar next to the conversation:
 
@@ -42,11 +49,25 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   shows the arguments and the output. The answer streams live, and the view
   follows the end while you are at the end. The conversation shows only
   when it is loaded and placed at its end ("Loading agent…" until then).
-- **Composer**: multiline text, photos (up to four, sent as JPEG), Send,
-  and Stop while the agent works. While it works, Send queues a follow-up;
-  touch and hold Send to steer instead. The queue shows above the
-  composer; you can remove a message or resume a queue that is on hold after
-  a Stop. Model and thinking-level menus, and the context use.
+- **Composer**, like the Claude app: one Liquid Glass container with the
+  attached images (thumbnails with a remove button), the multiline text,
+  and a toolbar row: "+" (Photo Library, Camera, Files, Paste Image), one
+  model-and-effort button ("Fake Model Medium": a menu with a Model and an
+  Effort section), a context-use ring, and Send. Send becomes Stop while
+  the agent works; with text, it queues a follow-up, and touch and hold
+  steers instead.
+- **Steer and queue**: the queue shows above the composer as a compact
+  stack that you can collapse. Each row has its lane (Steer or Follow-up),
+  the text, and its images. Tap a row to edit it; swipe right for Steer Now
+  (or Move to Follow-up), left to remove; Reorder (or Move Up and Down in
+  the row menu) to change the order. After a Stop the queue is paused:
+  Resume or Clear. Notices of other agents, jobs, watches, and timers show
+  with their icon and are not editable; in the conversation they are
+  compact cards. The queue follows the server live, also when the web
+  changes it.
+- **Image paste**: paste images from Photos, Safari, screenshots, or any
+  app with the Paste menu or ⌘V; they become attachments (up to 8), not
+  text. A paste of text works as usual.
 - **Questions** (`ask_user`): choice, multi, confirm, text, and form cards,
   with "Other answer" when the agent allows it.
 - **New agent**: pick a project (or type a folder on the Mac) and write the
@@ -121,16 +142,21 @@ on the `ios-app` branch, without its fake GitHub.
 
 ```sh
 # Unit tests: SSE parsing, event decoding, the conversation reducer,
-# Markdown blocks, questions, agent order, server addresses.
+# Markdown blocks, questions, agent order, server addresses, and image
+# processing (type detection, scaling down, HEIC/TIFF to JPEG, byte limit).
 xcodebuild -project Smith.xcodeproj -scheme Smith \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 
 # UI flows against a fake Smith (they start agents; never use your real Smith):
-# new agent → question → answer; send, queue, and stop; a notification.
+# new agent → question → answer; send, queue, and stop; a notification;
+# paste two images, then text, then one more image (Paste menu);
+# queue then Steer Now (the steer goes in during the turn, the follow-up
+# after it, each message once in order); edit, remove, reorder, Stop →
+# paused → Resume; a queue change from another client shows live.
 TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 \
 xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -only-testing:SmithUITests/FlowTests test
+  -only-testing:SmithUITests/FlowTests -only-testing:SmithUITests/QueueFlowTests test
 ```
 
 The UI tests skip when `TEST_RUNNER_SMITH_SERVER` is not set. Use any
@@ -226,10 +252,50 @@ scripts/                 fake Smith, simulator run, screenshots
   (`onScrollGeometryChange`); a "scroll to bottom" button shows otherwise.
 - **Send while the agent works = follow-up**, the safe default; steer is in
   the Send button's menu (touch and hold).
+- **Queue changes go through the server's queue, as on the web.** Steer
+  Now, Move to Follow-up, edit, and reorder hold the queue
+  (`/api/pending-messages/hold`), write it again
+  (`/api/pending-messages/reorder` with the new order, lanes, and text), and
+  resume it when it was not paused, so no prompt goes out with old text.
+  The rows change at once in the app, and the next `state_sync` confirms
+  them (or puts them back on an error). The queue is in delivery order:
+  steers first. A drag across the lane boundary changes the lane.
+- **Reorder in an edit mode** (the arrows button), with the standard drag
+  handles: a List's drag-to-reorder needs edit mode, and the rows also need
+  swipe actions and taps. Move Up and Move Down are in the row menu too.
+- **The fake model runs tool steps** ("N slow steps"), so a steer has tool
+  boundaries to go in at. The fake Smith is the real server with a fake
+  model, so the queue, the hold, the steer delivery, and the pause after a
+  Stop are the server's own.
+- **Composer like the Claude app.** The controls under the field were hard
+  to see, so they moved into the composer container. All toolbar controls
+  have the same height (32 pt, scaled with Dynamic Type), and the toolbar
+  stays at the bottom while the text grows (up to 8 lines, then it
+  scrolls). The container is at most 760 pt wide and centered on iPad.
+- **A `UITextView` for the text** (`ComposerTextView`), because SwiftUI's
+  `TextField` cannot take an image paste. It overrides
+  `canPerformAction(_:withSender:)` (so Paste shows when the pasteboard has
+  only an image) and `paste(_:)`: images go to the attachments, text goes
+  in as text. The standard Paste menu, ⌘V, and the keyboard's paste button
+  all call `paste(_:)`. It reads the original bytes from each pasteboard
+  item provider, so several images paste at once. The "+" menu also has
+  Paste Image.
+- **Image processing** (`Model/ImageProcessing.swift`, ImageIO, off the main
+  actor): the type comes from the first bytes. PNG, JPEG, GIF, and WebP go
+  as they are when they are at most 2048 px on the long side and 3.75 MB
+  (5 MB as base64, Anthropic's limit). Other types (HEIC, TIFF) and bigger
+  images are scaled down to 2048 px with the EXIF orientation applied, and
+  encoded as JPEG (quality 0.85, lower until it fits), or PNG when the image
+  has transparency and fits. The web client sends pasted images as they are
+  (PNG, JPEG, GIF, WebP inline; at most 8); a phone photo is often 4000 px
+  and HEIC, so the app scales it. The server takes up to 64 MB per request.
 - **Notifications are local** and only while the app runs (no push
   server). They fire when an agent becomes unread-done or starts to wait,
   not for the agent on screen. The app asks for permission when the agent
   list first shows.
+- **One model-and-effort button**: the model name, then the effort in
+  muted text, without icons. On a narrow screen the model name truncates,
+  never the effort. One native menu with two sections.
 - **Native look.** `NavigationSplitView` (sidebar on iPad, stack on iPhone),
   large titles, inset lists, system colors, SF Symbols, Liquid Glass for the
   composer and its buttons, `sensoryFeedback` haptics. The accent color is
@@ -256,9 +322,13 @@ scripts/                 fake Smith, simulator run, screenshots
   (`/api/agent/history`).
 - Model and thinking choice for a new agent (it uses the server default;
   change them in the conversation after the first message).
-- Editing or reordering queued messages (remove and resume only), slash
-  commands, fork, tree, and the Agent panel.
+- Editing the images of a queued message, adding a new row inside the
+  queue (as the web's queue editor does), slash commands, fork, tree, and
+  the Agent panel.
 - Extension dialogs (`extension_ui_request`: confirm, select, input).
 - Push notifications when the app is closed (use Smith's ntfy topic).
 - Syntax highlighting in code blocks.
-- Tested in the simulator only, not on a physical device.
+- Tested in the simulator only, not on a physical device. The UI test
+  pastes with the Paste menu; XCUITest's `typeKey("v", .command)` does not
+  reach the app with the simulator's software keyboard, so ⌘V on a hardware
+  keyboard is not tested (it calls the same `paste(_:)`).

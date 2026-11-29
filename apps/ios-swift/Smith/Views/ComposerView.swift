@@ -1,15 +1,23 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
+/// The composer, like the Claude app: one rounded container with the
+/// attachments, the text, and a toolbar row (attach, model, thinking,
+/// context use, Send or Stop). The queue sits above it.
 struct ComposerView: View {
   @Environment(ConversationStore.self) private var store
   @State private var text = ""
   @State private var images: [PromptImage] = []
   @State private var picks: [PhotosPickerItem] = []
+  @State private var showPhotos = false
+  @State private var showCamera = false
+  @State private var showFiles = false
   @State private var sending = false
   @State private var sent = 0
   @State private var stopped = 0
-  @FocusState private var focused: Bool
+  @State private var focused = false
+  @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
 
   private var hasContent: Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty
@@ -30,44 +38,131 @@ struct ComposerView: View {
         }
       }
       if !state.pending.isEmpty {
-        PendingQueueView(pending: state.pending)
+        QueueView()
       }
-      if !images.isEmpty {
-        attachments
-      }
-      HStack(alignment: .bottom, spacing: 8) {
-        PhotosPicker(selection: $picks, maxSelectionCount: 4, matching: .images) {
-          Image(systemName: "plus")
-            .font(.title3.weight(.medium))
-            .frame(width: 36, height: 36)
+      VStack(alignment: .leading, spacing: 10) {
+        if !images.isEmpty {
+          attachments
         }
-        .buttonStyle(.glass)
-        .clipShape(.circle)
-        .accessibilityLabel("Add Photos")
-
-        VStack(alignment: .leading, spacing: 6) {
-          TextField(state.streaming ? "Queue a message" : "Message", text: $text, axis: .vertical)
-            .lineLimit(1...8)
-            .focused($focused)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-        }
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
-
-        actionButton(streaming: state.streaming)
+        ComposerTextView(
+          text: $text, placeholder: state.streaming ? "Queue a message" : "Message", focused: $focused,
+          onPasteImages: add
+        )
+        .padding(.horizontal, 4)
+        toolbar(state)
       }
-      if !state.availableModels.isEmpty || !state.availableThinkingLevels.isEmpty {
-        chips(state)
-      }
+      .padding(.top, 14)
+      .padding(.horizontal, 12)
+      .padding(.bottom, 10)
+      .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
+      .contentShape(.rect(cornerRadius: 26))
+      .onTapGesture { focused = true }
     }
-    .padding(.horizontal)
+    .padding(.horizontal, 12)
     .padding(.top, 8)
     .padding(.bottom, 6)
     .frame(maxWidth: 760)
     .frame(maxWidth: .infinity)
+    .photosPicker(
+      isPresented: $showPhotos, selection: $picks, maxSelectionCount: ImageProcessing.maxImages,
+      matching: .images, preferredItemEncoding: .current)
     .onChange(of: picks) { _, items in load(items) }
+    .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) {
+      result in
+      if case .success(let urls) = result { loadFiles(urls) }
+    }
+    .fullScreenCover(isPresented: $showCamera) {
+      CameraPicker { data in add([data]) }
+        .ignoresSafeArea()
+    }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
     .sensoryFeedback(.impact(weight: .medium), trigger: stopped)
+  }
+
+  // MARK: - Toolbar
+
+  private func toolbar(_ state: ConversationState) -> some View {
+    HStack(spacing: 8) {
+      attachMenu
+      if !state.availableModels.isEmpty || !state.availableThinkingLevels.isEmpty {
+        modelMenu(state)
+      }
+      Spacer(minLength: 0)
+      if let percent = state.contextUsage?.percent {
+        ContextRing(percent: percent)
+      }
+      actionButton(streaming: state.streaming)
+    }
+    .frame(minHeight: control)
+  }
+
+  private var attachMenu: some View {
+    Menu {
+      Button("Photo Library", systemImage: "photo.on.rectangle") { showPhotos = true }
+      if UIImagePickerController.isSourceTypeAvailable(.camera) {
+        Button("Camera", systemImage: "camera") { showCamera = true }
+      }
+      Button("Files", systemImage: "folder") { showFiles = true }
+      if PastingTextView.pasteboardHasImages {
+        Button("Paste Image", systemImage: "doc.on.clipboard") { pasteFromMenu() }
+      }
+    } label: {
+      Image(systemName: "plus")
+        .font(.body.weight(.semibold))
+        .frame(width: control, height: control)
+        .background(Color(.tertiarySystemFill), in: .circle)
+        .contentShape(.circle)
+    }
+    .foregroundStyle(.primary)
+    .accessibilityLabel("Attach")
+  }
+
+  /// One button for the model and the effort ("Fake Model Medium"), with
+  /// one menu: a Model section and an Effort section.
+  private func modelMenu(_ state: ConversationState) -> some View {
+    let model = state.model?.label ?? "Model"
+    let effort = state.availableThinkingLevels.isEmpty ? nil : state.thinkingLevel.map(Self.effortLabel)
+    return Menu {
+      if !state.availableModels.isEmpty {
+        Section("Model") {
+          ForEach(state.availableModels, id: \.self) { option in
+            Button {
+              Task { await store.setModel(option) }
+            } label: {
+              if option.id == state.model?.id && option.provider == state.model?.provider {
+                Label(option.label, systemImage: "checkmark")
+              } else {
+                Text(option.label)
+              }
+            }
+          }
+        }
+      }
+      if !state.availableThinkingLevels.isEmpty {
+        Section("Effort") {
+          ForEach(state.availableThinkingLevels, id: \.self) { level in
+            Button {
+              Task { await store.setThinking(level) }
+            } label: {
+              if level == state.thinkingLevel {
+                Label(Self.effortLabel(level), systemImage: "checkmark")
+              } else {
+                Text(Self.effortLabel(level))
+              }
+            }
+          }
+        }
+      }
+    } label: {
+      ModelChip(model: model, effort: effort, height: control)
+    }
+    .tint(.primary)
+    .layoutPriority(-1)
+    .accessibilityLabel("Model and effort: \(model)\(effort.map { ", \($0)" } ?? "")")
+  }
+
+  static func effortLabel(_ level: String) -> String {
+    level == "xhigh" ? "Extra High" : level.capitalized
   }
 
   @ViewBuilder
@@ -77,120 +172,119 @@ struct ComposerView: View {
         stopped += 1
         Task { await store.abort() }
       } label: {
-        Image(systemName: "stop.fill")
-          .font(.body.weight(.semibold))
-          .frame(width: 36, height: 36)
+        CircleIcon(symbol: "stop.fill", fill: Color(.label), foreground: Color(.systemBackground), size: control)
       }
-      .buttonStyle(.glassProminent)
-      .tint(.red)
-      .clipShape(.circle)
+      .buttonStyle(.plain)
       .accessibilityLabel("Stop")
     } else if streaming {
       Menu {
         Button("Steer: Send at the Next Step", systemImage: "arrow.turn.down.right") { send(.steer) }
         Button("Follow Up: Send After the Turn", systemImage: "text.append") { send(.followUp) }
       } label: {
-        sendIcon
+        CircleIcon(symbol: "arrow.up", fill: Color.accentColor, foreground: .white, size: control)
       } primaryAction: {
         send(.followUp)
       }
-      .buttonStyle(.glassProminent)
-      .clipShape(.circle)
       .disabled(sending)
       .accessibilityLabel("Queue Message")
       .accessibilityHint("Touch and hold to steer instead")
     } else {
+      let enabled = hasContent && !sending
       Button {
         send(nil)
       } label: {
-        sendIcon
+        CircleIcon(
+          symbol: "arrow.up", fill: enabled ? Color.accentColor : Color(.tertiarySystemFill),
+          foreground: enabled ? .white : Color(.tertiaryLabel), size: control)
       }
-      .buttonStyle(.glassProminent)
-      .clipShape(.circle)
-      .disabled(!hasContent || sending)
+      .buttonStyle(.plain)
+      .disabled(!enabled)
       .accessibilityLabel("Send")
     }
   }
 
-  private var sendIcon: some View {
-    Image(systemName: "arrow.up")
-      .font(.body.weight(.semibold))
-      .frame(width: 36, height: 36)
-  }
+  // MARK: - Attachments
 
   private var attachments: some View {
     ScrollView(.horizontal, showsIndicators: false) {
-      HStack {
-        ForEach(images) { image in
+      HStack(spacing: 8) {
+        ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
           if let picture = UIImage(data: image.data) {
             Image(uiImage: picture)
               .resizable()
               .scaledToFill()
               .frame(width: 64, height: 64)
-              .clipShape(.rect(cornerRadius: 10))
+              .clipShape(.rect(cornerRadius: 12))
+              .overlay {
+                RoundedRectangle(cornerRadius: 12).stroke(.separator, lineWidth: 0.5)
+              }
               .overlay(alignment: .topTrailing) {
                 Button {
-                  images.removeAll { $0.id == image.id }
+                  withAnimation(.snappy) { images.removeAll { $0.id == image.id } }
                 } label: {
-                  Image(systemName: "xmark.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.6))
+                  Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(.black.opacity(0.6), in: .circle)
                 }
-                .padding(3)
-                .accessibilityLabel("Remove Photo")
+                .padding(4)
+                .accessibilityLabel("Remove Photo \(index + 1)")
               }
+              .accessibilityElement(children: .contain)
+              .accessibilityLabel("Attached image \(index + 1)")
           }
         }
+      }
+      .padding(.horizontal, 2)
+    }
+  }
+
+  /// Add images (pasted, picked, or taken), processed off the main actor.
+  private func add(_ datas: [Data]) {
+    Task {
+      let processed = await Task.detached(priority: .userInitiated) {
+        datas.compactMap { ImageProcessing.promptImage(from: $0) }
+      }.value
+      withAnimation(.snappy) {
+        images = Array((images + processed).prefix(ImageProcessing.maxImages))
       }
     }
   }
 
-  private func chips(_ state: ConversationState) -> some View {
-    HStack(spacing: 8) {
-      if !state.availableModels.isEmpty {
-        Menu {
-          ForEach(state.availableModels, id: \.self) { model in
-            Button {
-              Task { await store.setModel(model) }
-            } label: {
-              if model.id == state.model?.id && model.provider == state.model?.provider {
-                Label(model.label, systemImage: "checkmark")
-              } else {
-                Text(model.label)
-              }
-            }
-          }
-        } label: {
-          Label(state.model?.label ?? "Model", systemImage: "cpu")
-        }
+  private func pasteFromMenu() {
+    let providers = UIPasteboard.general.itemProviders
+    Task {
+      var datas: [Data] = []
+      for provider in providers {
+        if let data = await PastingTextView.imageData(from: provider) { datas.append(data) }
       }
-      if !state.availableThinkingLevels.isEmpty {
-        Menu {
-          Picker(
-            "Thinking",
-            selection: Binding(
-              get: { state.thinkingLevel ?? "" },
-              set: { level in Task { await store.setThinking(level) } })
-          ) {
-            ForEach(state.availableThinkingLevels, id: \.self) { level in
-              Text(level.capitalized).tag(level)
-            }
-          }
-        } label: {
-          Label((state.thinkingLevel ?? "Thinking").capitalized, systemImage: "brain")
-        }
-      }
-      Spacer()
-      if let percent = state.contextUsage?.percent {
-        Text("\(Int(percent))% context")
-          .monospacedDigit()
-          .foregroundStyle(.secondary)
-      }
+      add(datas)
     }
-    .font(.footnote)
-    .lineLimit(1)
-    .buttonStyle(.borderless)
   }
+
+  private func load(_ items: [PhotosPickerItem]) {
+    guard !items.isEmpty else { return }
+    picks = []
+    Task {
+      var datas: [Data] = []
+      for item in items {
+        if let data = try? await item.loadTransferable(type: Data.self) { datas.append(data) }
+      }
+      add(datas)
+    }
+  }
+
+  private func loadFiles(_ urls: [URL]) {
+    let datas = urls.compactMap { url -> Data? in
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+      return try? Data(contentsOf: url)
+    }
+    add(datas)
+  }
+
+  // MARK: - Send
 
   private func send(_ behavior: AgentAPI.StreamingBehavior?) {
     guard hasContent, !sending else { return }
@@ -211,77 +305,108 @@ struct ComposerView: View {
       sending = false
     }
   }
+}
 
-  private func load(_ items: [PhotosPickerItem]) {
-    guard !items.isEmpty else { return }
-    picks = []
-    Task {
-      for item in items {
-        guard let data = try? await item.loadTransferable(type: Data.self),
-          let jpeg = await Self.downscale(data)
-        else { continue }
-        images.append(PromptImage(mimeType: "image/jpeg", data: jpeg))
-      }
-    }
-  }
+/// A filled circle with a symbol: Send, Stop.
+private struct CircleIcon: View {
+  let symbol: String
+  let fill: Color
+  let foreground: Color
+  let size: CGFloat
 
-  /// A JPEG of at most 1600 points on the long side, so prompts stay small.
-  nonisolated static func downscale(_ data: Data) async -> Data? {
-    guard let image = UIImage(data: data) else { return nil }
-    let longest = max(image.size.width, image.size.height)
-    let scale = min(1, 1600 / max(longest, 1))
-    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-      image.draw(in: CGRect(origin: .zero, size: size))
-    }
-    return resized.jpegData(compressionQuality: 0.8)
+  var body: some View {
+    Image(systemName: symbol)
+      .font(.system(size: size * 0.45, weight: .bold))
+      .foregroundStyle(foreground)
+      .frame(width: size, height: size)
+      .background(fill, in: .circle)
+      .contentShape(.circle)
   }
 }
 
-/// The queued messages of the agent. A follow-up waits for the turn to
-/// end; a steer goes in at the next step. After a Stop, the queue holds
-/// until you resume it.
-struct PendingQueueView: View {
-  @Environment(ConversationStore.self) private var store
-  let pending: [PendingUserMessage]
+/// The model and effort button: the model name, then the effort in muted
+/// text. The model name truncates on a narrow screen, never the effort.
+private struct ModelChip: View {
+  let model: String
+  let effort: String?
+  let height: CGFloat
 
   var body: some View {
-    let held = pending.contains { $0.pendingId?.hasPrefix("held:") ?? false }
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Label(held ? "Queue on hold" : "Queued", systemImage: held ? "pause.circle" : "tray.full")
-          .font(.caption.weight(.semibold))
+    HStack(spacing: 5) {
+      Text(model)
+        .foregroundStyle(.primary)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      if let effort {
+        Text(effort)
           .foregroundStyle(.secondary)
-        Spacer()
-        if held {
-          Button("Resume") { Task { await store.resumeQueue() } }
-            .font(.caption.weight(.semibold))
-        }
-      }
-      ForEach(Array(pending.enumerated()), id: \.offset) { _, message in
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Image(systemName: message.streamingBehavior == "steer" ? "arrow.turn.down.right" : "text.append")
-            .foregroundStyle(.secondary)
-            .accessibilityLabel(message.streamingBehavior == "steer" ? "Steer" : "Follow-up")
-          Text(message.text ?? "")
-            .font(.subheadline)
-            .lineLimit(2)
-          Spacer(minLength: 4)
-          if message.pendingId != nil {
-            Button {
-              Task { await store.removePending(message) }
-            } label: {
-              Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Remove from Queue")
-          }
-        }
+          .lineLimit(1)
+          .fixedSize()
       }
     }
-    .padding(10)
-    .glassEffect(.regular, in: .rect(cornerRadius: 14))
+    .font(.footnote.weight(.medium))
+    .padding(.horizontal, 12)
+    .frame(height: height)
+    .background(Color(.tertiarySystemFill), in: .capsule)
+    .contentShape(.capsule)
+  }
+}
+
+/// The context use as a small ring.
+private struct ContextRing: View {
+  let percent: Double
+
+  var body: some View {
+    let fraction = min(max(percent / 100, 0), 1)
+    HStack(spacing: 4) {
+      ZStack {
+        Circle().stroke(Color(.tertiarySystemFill), lineWidth: 2.5)
+        Circle()
+          .trim(from: 0, to: max(fraction, 0.02))
+          .stroke(fraction > 0.8 ? Color.orange : Color.secondary, style: .init(lineWidth: 2.5, lineCap: .round))
+          .rotationEffect(.degrees(-90))
+      }
+      .frame(width: 14, height: 14)
+      Text("\(Int(percent.rounded()))%")
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.secondary)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Context used: \(Int(percent.rounded())) percent")
+  }
+}
+
+/// The camera, for one picture.
+private struct CameraPicker: UIViewControllerRepresentable {
+  let onPicture: (Data) -> Void
+  @Environment(\.dismiss) private var dismiss
+
+  func makeUIViewController(context: Context) -> UIImagePickerController {
+    let picker = UIImagePickerController()
+    picker.sourceType = .camera
+    picker.delegate = context.coordinator
+    return picker
+  }
+
+  func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+
+  func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+  final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    let parent: CameraPicker
+    init(parent: CameraPicker) { self.parent = parent }
+
+    func imagePickerController(
+      _ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+    ) {
+      if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) {
+        parent.onPicture(data)
+      }
+      parent.dismiss()
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+      parent.dismiss()
+    }
   }
 }

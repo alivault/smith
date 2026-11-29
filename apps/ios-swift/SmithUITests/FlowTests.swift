@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// End-to-end flows against a fake Smith (`scripts/fake-smith.mjs`). Run with
 ///
@@ -55,7 +56,7 @@ final class FlowTests: XCTestCase {
   /// Send while idle, queue a follow-up while it works, then stop.
   func testSendQueueAndStop() throws {
     let app = try launch(["-openAgent", ProcessInfo.processInfo.environment["SMITH_AGENT"] ?? "smith:s2"])
-    let field = app.textFields["Message"]
+    let field = app.textViews["Message"]
     XCTAssertTrue(field.waitForExistence(timeout: 15))
     field.tap()
     field.typeText("Answer slowly, no tools")
@@ -63,25 +64,26 @@ final class FlowTests: XCTestCase {
 
     let stop = app.buttons["Stop"]
     XCTAssertTrue(stop.waitForExistence(timeout: 15), "Stop shows while the agent works")
-    let queued = app.textFields["Queue a message"]
+    let queued = app.textViews["Queue a message"]
     XCTAssertTrue(queued.waitForExistence(timeout: 5))
     queued.tap()
     queued.typeText("Then summarize, no tools")
     app.buttons["Queue Message"].tap()
-    XCTAssertTrue(app.staticTexts["Then summarize, no tools"].waitForExistence(timeout: 10), "the queue shows")
-    app.swipeDown()  // hide the keyboard
+    let row = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label == %@", "Follow-up: Then summarize, no tools")
+    ).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 10), "the queue shows")
     shot("conversation-working")
 
     XCTAssertTrue(stop.waitForExistence(timeout: 5))
     stop.tap()
+    // After a Stop the queue is paused; Clear empties it.
+    let clear = app.buttons["Clear Queue"]
+    XCTAssertTrue(clear.waitForExistence(timeout: 15), "Stop pauses the queue")
+    clear.tap()
     XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 15), "Send comes back after Stop")
-    // After a Stop the queue is on hold; empty it for the next run.
-    let remove = app.buttons["Remove from Queue"].firstMatch
-    while remove.waitForExistence(timeout: 3) {
-      remove.tap()
-      sleep(1)
-    }
-    XCTAssertFalse(app.staticTexts["Then summarize, no tools"].exists, "the queue is empty")
+    let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row)
+    wait(for: [gone], timeout: 10)
   }
 
   /// Allow notifications, then an agent that finishes while you look at the
@@ -107,5 +109,53 @@ final class FlowTests: XCTestCase {
     let found = banner.waitForExistence(timeout: 30)
     shot("notification")
     XCTAssertTrue(found, "a notification banner shows")
+  }
+
+  private func picture(_ color: UIColor, size: CGSize = CGSize(width: 900, height: 600)) -> UIImage {
+    UIGraphicsImageRenderer(size: size).image { context in
+      color.setFill()
+      context.fill(CGRect(origin: .zero, size: size))
+    }
+  }
+
+  /// The Paste menu and ⌘V: images become attachments, text stays text.
+  func testPasteImagesAndText() throws {
+    let app = try launch(["-openAgent", ProcessInfo.processInfo.environment["SMITH_AGENT"] ?? "smith:s2"])
+    let field = app.textViews["Message"]
+    XCTAssertTrue(field.waitForExistence(timeout: 15))
+    field.tap()
+
+    // Two images from the Paste menu.
+    UIPasteboard.general.images = [picture(.systemTeal), picture(.systemPink)]
+    let paste = app.menuItems["Paste"]
+    field.press(forDuration: 1.2)
+    XCTAssertTrue(paste.waitForExistence(timeout: 5), "the edit menu offers Paste for an image")
+    paste.tap()
+    XCTAssertTrue(app.buttons["Remove Photo 2"].waitForExistence(timeout: 10), "two images are attached")
+    XCTAssertEqual(field.value as? String ?? "", "", "no text from an image paste")
+    shot("paste")
+
+    // Text still pastes as text.
+    UIPasteboard.general.string = "Pasted text"
+    field.press(forDuration: 1.2)
+    XCTAssertTrue(paste.waitForExistence(timeout: 5))
+    paste.tap()
+    expectation(for: NSPredicate(format: "value CONTAINS %@", "Pasted text"), evaluatedWith: field)
+    waitForExpectations(timeout: 5)
+    XCTAssertFalse(app.buttons["Remove Photo 3"].exists)
+
+    // One more image (a mixed board: the image goes in as an attachment).
+    UIPasteboard.general.image = picture(.systemYellow)
+    field.press(forDuration: 1.2)
+    XCTAssertTrue(paste.waitForExistence(timeout: 5))
+    paste.tap()
+    XCTAssertTrue(app.buttons["Remove Photo 3"].waitForExistence(timeout: 10), "a third image is attached")
+    XCTAssertEqual((field.value as? String)?.contains("Pasted text"), true, "the text stays")
+    // ⌘V on a hardware keyboard calls the same `paste(_:)`; XCUITest's
+    // typeKey does not reach the app with the simulator's software keyboard.
+
+    // Remove one image.
+    app.buttons["Remove Photo 1"].tap()
+    XCTAssertFalse(app.buttons["Remove Photo 3"].waitForExistence(timeout: 2))
   }
 }

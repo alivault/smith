@@ -37,6 +37,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Smith
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Smith connects to the Smith server on your Mac.
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Attach photos to a message for the agent.
+        INFOPLIST_KEY_NSCameraUsageDescription: Take a picture for a message to the agent.
   SmithTests:
     type: bundle.unit-test
     platform: iOS

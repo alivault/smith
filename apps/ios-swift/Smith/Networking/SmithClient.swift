@@ -193,6 +193,24 @@ nonisolated struct AgentAPI: Sendable {
 
   func startQueue() async throws { try await client.post("/api/pending-messages/start", query: query) }
 
+  /// Hold the queue while it changes, so no prompt goes out with old text.
+  /// True when it was paused before.
+  func holdQueue() async throws -> Bool {
+    struct Result: Decodable { var wasPaused: Bool? }
+    return try await client.post("/api/pending-messages/hold", query: query, as: Result.self).wasPaused ?? false
+  }
+
+  /// Write the queue again: `messages` in the new order (with new text or
+  /// lane), `removed` withdrawn. `resume` starts a held queue afterwards.
+  func reorderQueue(_ messages: [JSONValue], removed: [String] = [], resume: Bool) async throws {
+    try await client.post(
+      "/api/pending-messages/reorder",
+      [
+        "pendingMessages": .array(messages), "removedPendingIds": .array(removed.map { .string($0) }),
+        "resume": .bool(resume),
+      ], query: query)
+  }
+
   func answer(questionId: String, value: JSONValue) async throws {
     try await client.post(
       "/api/agent/answer", ["questionId": .string(questionId), "value": value, "images": .array([])],

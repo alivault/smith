@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Takes the README screenshots against a prepared fake Smith (see the README,
@@ -62,8 +63,9 @@ final class ScreenshotTests: XCTestCase {
     let thinking = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Thinking")).firstMatch
     XCTAssertTrue(thinking.waitForExistence(timeout: 10))
     settle(1)
-    thinking.tap()
     app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "bash")).firstMatch.tap()
+    settle(0.5)
+    if thinking.isHittable { thinking.tap() }
     settle(1)
     shot("conversation")
   }
@@ -81,12 +83,13 @@ final class ScreenshotTests: XCTestCase {
   }
 
   /// Ask the fake Smith directly, so the screenshot has no keyboard.
-  private func post(_ path: String, _ body: [String: String]) async throws {
+  @discardableResult
+  private func post(_ path: String, _ body: [String: String]) async throws -> Data {
     var request = URLRequest(url: URL(string: env["SMITH_SERVER"]! + path)!)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(body)
-    _ = try await URLSession.shared.data(for: request)
+    return try await URLSession.shared.data(for: request).0
   }
 
   func test5Working() async throws {
@@ -112,5 +115,72 @@ final class ScreenshotTests: XCTestCase {
       shot(sheet == "new" ? "new-agent" : sheet)
       app.terminate()
     }
+  }
+
+  private func picture(_ color: UIColor) -> UIImage {
+    let size = CGSize(width: 800, height: 600)
+    return UIGraphicsImageRenderer(size: size).image { context in
+      color.setFill()
+      context.fill(CGRect(origin: .zero, size: size))
+      UIColor.white.withAlphaComponent(0.5).setFill()
+      context.cgContext.fillEllipse(in: CGRect(x: 250, y: 150, width: 300, height: 300))
+    }
+  }
+
+  /// The composer with text, with several lines, and with pasted images.
+  func test7Composer() {
+    let app = launch(["-openAgent", agents[0]])
+    let field = app.textViews["Message"]
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
+    settle(1)
+    shot("composer-empty")
+    field.tap()
+    field.typeText("Explain how the cache expires entries")
+    settle(0.5)
+    shot("composer-text")
+    field.typeText("\nThen add a test for the TTL.\nUpdate the README.\nKeep the change small.")
+    settle(0.5)
+    shot("composer-multiline")
+    UIPasteboard.general.images = [picture(.systemTeal), picture(.systemIndigo)]
+    field.press(forDuration: 1.2)
+    let paste = app.menuItems["Paste"]
+    XCTAssertTrue(paste.waitForExistence(timeout: 5))
+    paste.tap()
+    XCTAssertTrue(app.buttons["Remove Photo 2"].waitForExistence(timeout: 10))
+    settle(0.5)
+    shot("composer-images")
+  }
+
+  /// The queue while the agent works (follow-ups and a job notice), Reorder,
+  /// and paused after Stop, with one row moved to Steer.
+  func test8Queue() async throws {
+    let query = "?context=shots-queue&agent=\(agents[1])"
+    try await post("/api/prompt" + query, ["message": "Do 6 slow steps, short"])
+    try await Task.sleep(for: .seconds(1))
+    for message in [
+      "Then add a test for the TTL and run it", "Update the README with the new option",
+      "[Job finished] npm test exited with code 0 after 3s.",
+    ] {
+      try await post("/api/prompt" + query, ["message": message, "streamingBehavior": "followUp"])
+    }
+    let app = launch(["-openAgent", agents[1]])
+    XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
+    settle(2)
+    shot("queue")
+    app.buttons["Reorder Queue"].tap()
+    settle(1)
+    shot("queue-reorder")
+    app.buttons["Done Reordering"].tap()
+    app.buttons["Stop"].tap()
+    XCTAssertTrue(app.buttons["Resume Queue"].waitForExistence(timeout: 10))
+    let row = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == %@", "Follow-up: Update the README with the new option")).firstMatch
+    row.swipeRight()
+    let steer = app.buttons["Steer Now"]
+    if steer.waitForExistence(timeout: 2) { steer.tap() }
+    settle(2)
+    shot("queue-paused")
+    app.buttons["Clear Queue"].tap()
+    settle(1)
   }
 }

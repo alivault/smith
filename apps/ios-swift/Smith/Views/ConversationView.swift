@@ -145,6 +145,7 @@ struct ConversationView: View {
             #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         })
     }
+    .accessibilityIdentifier("conversation")
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
     .scrollPosition($position)

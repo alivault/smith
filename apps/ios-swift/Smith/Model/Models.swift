@@ -340,9 +340,17 @@ nonisolated enum DeltaOperation: Sendable, Hashable, Decodable {
   }
 }
 
+nonisolated struct PendingImage: Codable, Sendable, Hashable {
+  var mimeType: String?
+  /// Base64 without a `data:` prefix.
+  var data: String?
+  var url: String?
+}
+
 nonisolated struct PendingUserMessage: Codable, Sendable, Hashable {
   var pendingId: String?
   var text: String?
+  var images: [PendingImage]?
   var queued: Bool?
   var streamingBehavior: String?
 }
