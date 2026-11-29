@@ -101,7 +101,39 @@ nonisolated struct ModelOption: Codable, Sendable, Hashable {
   var name: String?
   var reasoning: Bool?
 
-  var label: String { name ?? id }
+  var label: String { name?.isEmpty == false ? name! : id }
+  /// The provider's name for grouping, as on the web.
+  var group: String { provider?.isEmpty == false ? provider! : "Models" }
+
+  /// The first word and its space (as "Claude ") when every name starts
+  /// with it and is longer, or "". One name alone keeps its full text.
+  /// The same as `sharedFirstWord` in the web's `model-label.ts`.
+  static func sharedFirstWord(_ names: [String]) -> String {
+    guard names.count > 1, let first = names[0].split(separator: " ", omittingEmptySubsequences: false).first
+    else { return "" }
+    let prefix = "\(first) "
+    return names.allSatisfy { $0.hasPrefix(prefix) && $0.count > prefix.count } ? prefix : ""
+  }
+
+  /// For each provider, the family word that all its model names share.
+  static func familyPrefixes(_ models: [ModelOption]) -> [String: String] {
+    var names: [String: [String]] = [:]
+    for model in models { names[model.group, default: []].append(model.label) }
+    return names.mapValues(sharedFirstWord)
+  }
+
+  static func withoutPrefix(_ name: String, _ prefix: String) -> String {
+    !prefix.isEmpty && name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : name
+  }
+
+  /// The name without the family word, as "Opus 5.5" (the web's
+  /// `shortModelLabel`). The catalog's name wins when the model has none.
+  static func shortLabel(_ model: ModelOption?, in models: [ModelOption]) -> String {
+    guard let model else { return "Select model" }
+    let catalog = models.first { $0.id == model.id && $0.provider == model.provider }
+    let name = [model.name, catalog?.name].compactMap { $0 }.first { !$0.isEmpty } ?? model.id
+    return withoutPrefix(name, familyPrefixes(models)[model.group] ?? "")
+  }
 }
 
 nonisolated struct ConversationImage: Codable, Sendable, Hashable {

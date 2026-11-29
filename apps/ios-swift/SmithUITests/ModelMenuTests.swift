@@ -40,6 +40,8 @@ final class ModelMenuTests: XCTestCase {
   /// Open the chip's menu, then the submenu `name`, then pick `item`.
   private func pick(_ app: XCUIApplication, _ name: String, _ item: String) {
     let chip = chip(app)
+    // The chip is in the open composer (while you type).
+    if !chip.waitForExistence(timeout: 2) { app.textViews["composer"].tap() }
     XCTAssertTrue(chip.waitForExistence(timeout: 10))
     chip.tap()
     let submenu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
@@ -61,14 +63,14 @@ final class ModelMenuTests: XCTestCase {
 
   private func run(_ app: XCUIApplication) {
     pick(app, "Effort", "High")
-    expectChip(app, "Fake Model, High")
-    pick(app, "Model", "Fake Model Fast")
-    expectChip(app, "Fake Model Fast, High")
+    expectChip(app, "Opus 5.5, High")
+    pick(app, "Model", "Sonnet 5")
+    expectChip(app, "Sonnet 5, High")
     pick(app, "Effort", "Low")
-    expectChip(app, "Fake Model Fast, Low")
-    pick(app, "Model", "Fake Model")
+    expectChip(app, "Sonnet 5, Low")
+    pick(app, "Model", "Opus 5.5")
     pick(app, "Effort", "Medium")
-    expectChip(app, "Fake Model, Medium")
+    expectChip(app, "Opus 5.5, Medium")
   }
 
   func testSubmenusWhenIdle() throws {

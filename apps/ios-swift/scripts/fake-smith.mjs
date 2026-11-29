@@ -377,16 +377,17 @@ writeFileSync(
           models: [
             {
               id: "fake",
-              name: "Fake Model",
+              name: "Claude Opus 5.5",
               reasoning: true,
               input: ["text", "image"],
               contextWindow: 128000,
               maxTokens: 4096,
             },
-            // A second model, so that a model change can be tried.
+            // A second model, so that a model change can be tried. The names share
+            // "Claude ", which the app leaves out (as on the web).
             {
               id: "fake-fast",
-              name: "Fake Model Fast",
+              name: "Claude Sonnet 5",
               reasoning: true,
               input: ["text", "image"],
               contextWindow: 128000,
