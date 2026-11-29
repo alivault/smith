@@ -63,23 +63,6 @@ nonisolated enum Format {
     return "Done"
   }
 
-  /// The SF Symbol of a tool.
-  static func toolSymbol(_ name: String?) -> String {
-    switch name {
-    case "bash": "terminal"
-    case "read": "doc.text"
-    case "write": "square.and.pencil"
-    case "edit": "pencil"
-    case "grep", "find", "glob": "magnifyingglass"
-    case "ask_user": "questionmark.bubble"
-    case "web_search": "globe"
-    case "fetch_content": "arrow.down.doc"
-    case "spawn_subagent": "person.2"
-    case "todo": "checklist"
-    default: "wrench.and.screwdriver"
-    }
-  }
-
   /// Markdown as plain text, for one-line previews.
   static func plainText(_ markdown: String) -> String {
     var value = markdown

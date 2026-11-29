@@ -139,12 +139,12 @@ struct ToolRow: View {
       Button {
         withAnimation(.snappy) { expanded.toggle() }
       } label: {
+        // As on the web: no icon. The name (red when it failed), then the
+        // summary.
         HStack(spacing: 8) {
-          Image(systemName: Format.toolSymbol(block.name))
-            .foregroundStyle(block.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-            .frame(width: 18)
           Text(block.name ?? "tool")
             .fontWeight(.medium)
+            .foregroundStyle(block.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
           Text(Format.toolSummary(block))
             .font(.system(.subheadline, design: .monospaced))
             .foregroundStyle(.secondary)
@@ -153,8 +153,6 @@ struct ToolRow: View {
           Spacer(minLength: 4)
           if block.running {
             ProgressView().controlSize(.small)
-          } else if block.isError {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
           }
           Image(systemName: "chevron.right")
             .font(.caption2.weight(.semibold))
@@ -211,7 +209,7 @@ private struct DetailBox: View {
       .background(Color(.tertiarySystemBackground), in: .rect(cornerRadius: 8))
       .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
     }
-    .padding(.leading, 26)
+    .padding(.leading, 10)
   }
 }
 
