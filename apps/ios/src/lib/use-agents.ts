@@ -131,11 +131,11 @@ function useAgentsSource() {
   )
 
   useEffect(() => {
-    if (!server || !installId) {
-      setIndexes({})
-      setSidebar(EMPTY_SIDEBAR)
-      return
-    }
+    // A new server or machine: drop the last one's list.
+    setIndexes({})
+    setSidebar(EMPTY_SIDEBAR)
+    setServerProjects([])
+    if (!server || !installId) return
     setLoading(true)
     const context = contextIds(installId).list
     revisions.current = {}

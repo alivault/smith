@@ -17,7 +17,7 @@ import type { Health } from "@/lib/types"
 import { colors, type } from "@/ui/theme"
 
 export default function ConnectScreen() {
-  const { server, setServer } = useServer()
+  const { hub: server, setServer } = useServer()
   const navigation = useNavigation()
   const [input, setInput] = useState(server)
   const [checking, setChecking] = useState(false)
