@@ -175,7 +175,9 @@ final class AgentsStore {
       let status = AgentStatus(agent)
       next[agent.id] = status
       guard !first, let before = lastStatus[agent.id], before != status else { continue }
-      if status == .waiting || (before == .working && (status == .done || status == .idle)) {
+      // A finished turn is unread (.done) until you look; a turn of the
+      // agent on screen goes straight to .idle.
+      if status == .waiting || status == .done || (before == .working && status == .idle) {
         onChange?(agent, status)
       }
     }

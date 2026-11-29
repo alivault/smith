@@ -1,13 +1,13 @@
 #!/bin/sh
 # Build the app, install it in a simulator, and start it.
 #
-#   scripts/run-sim.sh ["iPhone 16 Pro"] [app arguments...]
+#   scripts/run-sim.sh ["iPhone 17 Pro"] [app arguments...]
 #
 # The device is a simulator name or UDID (`xcrun simctl list devices`).
-# For example: scripts/run-sim.sh "iPhone 16 Pro" -server http://127.0.0.1:3263
+# For example: scripts/run-sim.sh "iPhone 17 Pro" -server http://127.0.0.1:3263
 set -eu
 cd "$(dirname "$0")/.."
-device="${1:-iPhone 16 Pro}"
+device="${1:-iPhone 17 Pro}"
 [ $# -gt 0 ] && shift
 case "$device" in
   *-*-*-*-*) destination="platform=iOS Simulator,id=$device" ;;

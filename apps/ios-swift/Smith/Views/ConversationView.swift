@@ -137,6 +137,13 @@ struct ConversationView: View {
       .padding(.vertical, 12)
       .frame(maxWidth: 760)
       .frame(maxWidth: .infinity)
+      .contentShape(.rect)
+      // A tap on the conversation hides the keyboard, as in Messages.
+      .simultaneousGesture(
+        TapGesture().onEnded {
+          UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        })
     }
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.bottom, for: .sizeChanges)

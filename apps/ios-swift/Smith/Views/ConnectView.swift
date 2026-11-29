@@ -15,11 +15,11 @@ struct ConnectView: View {
       Form {
         Section {
           VStack(spacing: 12) {
-            Image(systemName: "hammer.fill")
-              .font(.system(size: 44, weight: .semibold))
-              .foregroundStyle(.tint)
+            Image("Logo")
+              .resizable()
               .frame(width: 84, height: 84)
-              .background(.tint.opacity(0.12), in: .rect(cornerRadius: 20))
+              .clipShape(.rect(cornerRadius: 19))
+              .accessibilityHidden(true)
             Text("Connect to the Smith server on your Mac. Use its Tailscale address on a phone.")
               .font(.callout)
               .foregroundStyle(.secondary)
@@ -112,11 +112,11 @@ struct SettingsView: View {
             }
           }
           LabeledContent("Status") {
-            Label(
-              agents.connected ? "Connected" : "Offline",
-              systemImage: agents.connected ? "checkmark.circle.fill" : "wifi.slash"
-            )
-            .foregroundStyle(agents.connected ? .green : .secondary)
+            HStack(spacing: 6) {
+              Image(systemName: agents.connected ? "checkmark.circle.fill" : "wifi.slash")
+                .foregroundStyle(agents.connected ? .green : .secondary)
+              Text(agents.connected ? "Connected" : "Offline")
+            }
           }
         }
         Section {

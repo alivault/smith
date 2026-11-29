@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1BAA881226B529A01ABA9C89 /* AgentsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B18FD0E3EACBE1B1C06F973 /* AgentsStore.swift */; };
 		1C42D602FBFC24ACB812664E /* MarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 901AEDA0E3802A4581BA6FDB /* MarkdownView.swift */; };
+		1D6155EE96E35DEC6EA33377 /* ScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5BFE8AA3C3D042DE2DA85A /* ScreenshotTests.swift */; };
 		2B1C49AB7FA4A15F19591483 /* ParsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23363ED719FA22A51AE733E7 /* ParsingTests.swift */; };
 		2CB7AABA4CCA7F4DEDF8F87D /* FlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 923A04974760AA2AF28CC924 /* FlowTests.swift */; };
 		3DC66D202A0CF6472639CD91 /* Question.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15BDD66F14F6706C777AE331 /* Question.swift */; };
@@ -81,6 +82,7 @@
 		A7103EB95E6C2DB0EC1CD2EF /* ConversationStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStateTests.swift; sourceTree = "<group>"; };
 		B58EC6F4377DF2289901583A /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
 		CC1E5758B6C2DE01298DC33C /* ConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectView.swift; sourceTree = "<group>"; };
+		EA5BFE8AA3C3D042DE2DA85A /* ScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTests.swift; sourceTree = "<group>"; };
 		F43F9EC6D17A9EC07D4028E7 /* QuestionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionCard.swift; sourceTree = "<group>"; };
 		F850A3871317AC7FB1548AA1 /* ConversationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -170,6 +172,7 @@
 			isa = PBXGroup;
 			children = (
 				923A04974760AA2AF28CC924 /* FlowTests.swift */,
+				EA5BFE8AA3C3D042DE2DA85A /* ScreenshotTests.swift */,
 			);
 			path = SmithUITests;
 			sourceTree = "<group>";
@@ -311,6 +314,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2CB7AABA4CCA7F4DEDF8F87D /* FlowTests.swift in Sources */,
+				1D6155EE96E35DEC6EA33377 /* ScreenshotTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

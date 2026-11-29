@@ -80,6 +80,10 @@ struct NewAgentView: View {
         if project == nil { project = agents.projects.first ?? Self.other }
         promptFocused = true
       }
+      .onChange(of: agents.projects) { _, projects in
+        // The list loaded after the sheet opened.
+        if project == Self.other && otherPath.isEmpty, let first = projects.first { project = first }
+      }
     }
   }
 
@@ -159,6 +163,7 @@ struct ArchivedView: View {
                 .foregroundStyle(.secondary)
             }
           }
+          .tint(.primary)
           .swipeActions {
             Button("Restore", systemImage: "arrow.uturn.backward") { restore(agent, open: false) }
               .tint(.blue)

@@ -187,11 +187,16 @@ private struct QuestionForm: View {
         case "boolean":
           Toggle(field.label, isOn: Binding(get: { binding.wrappedValue == "true" }, set: { binding.wrappedValue = $0 ? "true" : "false" }))
         case "select":
-          Picker(field.label, selection: binding) {
-            Text("Choose").tag("")
-            ForEach(field.options, id: \.self) { Text($0).tag($0) }
+          HStack {
+            Text(field.label + (field.required ? " *" : ""))
+            Spacer()
+            Picker(field.label, selection: binding) {
+              Text("Choose").tag("")
+              ForEach(field.options, id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
           }
-          .pickerStyle(.menu)
         default:
           VStack(alignment: .leading, spacing: 4) {
             Text(field.label + (field.required ? " *" : ""))

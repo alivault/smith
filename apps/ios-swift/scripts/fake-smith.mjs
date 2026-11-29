@@ -27,12 +27,7 @@
  * Stop it with Ctrl-C. The temporary folders stay in $TMPDIR/smith-ios-swift-*.
  */
 import { spawn } from "node:child_process"
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -344,7 +339,6 @@ const projects = ["smith-demo", "website"].map((name) => {
   writeFileSync(join(dir, "src/index.ts"), "export const answer = 42\n")
   return dir
 })
-
 
 // ---------------------------------------------------------------------------
 // Smith
