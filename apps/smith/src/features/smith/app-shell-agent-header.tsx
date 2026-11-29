@@ -422,9 +422,9 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
 })
 
 /**
- * On mobile, the sidebar is hidden, so its toggle shows the agent status:
- * a spinner when an agent works, and a dot when an agent is done and not
- * read. Agents on the shown machine and on the other machines of the hub
+ * On mobile, the sidebar is hidden, so its toggle shows the agent status in
+ * its corner: a small spinner when an agent works, a dot when an agent is
+ * done and not read, and the spinner around the dot for both. Agents on the shown machine and on the other machines of the hub
  * count.
  */
 function useSidebarAgentStatus(sidebarStore: AppShellSidebarStore) {

@@ -516,8 +516,8 @@ function SidebarTrigger({
   /** Show a dot on the button, for example for unread agents. */
   dot?: boolean
   /**
-   * Show a spinner in place of the icon, for example for working agents.
-   * With `dot`, the dot goes in the middle of the spinner.
+   * Show a small spinner in the corner of the button, for example for
+   * working agents. With `dot`, the spinner goes around the dot.
    */
   busy?: boolean
 }) {
@@ -537,9 +537,13 @@ function SidebarTrigger({
         }}
         {...props}
       >
+        <PanelLeftIcon />
         {busy ? (
-          <span className="relative flex size-4 items-center justify-center">
-            <Spinner size="md" aria-label="Agents working" />
+          <span
+            data-slot="sidebar-trigger-busy"
+            className="absolute top-0.5 right-0.5 flex size-3.5 items-center justify-center rounded-full bg-background"
+          >
+            <Spinner size="xs" aria-label="Agents working" />
             {dot ? (
               <span
                 data-slot="sidebar-trigger-dot"
@@ -547,10 +551,7 @@ function SidebarTrigger({
               />
             ) : null}
           </span>
-        ) : (
-          <PanelLeftIcon />
-        )}
-        {dot && !busy ? (
+        ) : dot ? (
           <span
             data-slot="sidebar-trigger-dot"
             className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-background"
