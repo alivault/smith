@@ -24,7 +24,12 @@ import {
   KeyboardAvoidingView,
   useReanimatedKeyboardAnimation,
 } from "react-native-keyboard-controller"
-import Animated, { useAnimatedStyle } from "react-native-reanimated"
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { apiPost } from "@/lib/api"
@@ -171,13 +176,70 @@ export default function ConversationScreen() {
     },
     [updateFollowing]
   )
+  // The first load: the list renders hidden behind a spinner, goes to the
+  // end, and shows when its content height has settled, so the reader
+  // sees no items pop in and no scroll jump. Later updates follow as usual.
+  const [ready, setReady] = useState(false)
+  const readyRef = useRef(false)
+  // The spinner fades in on the UI thread after a short delay: a quick
+  // open (switching agents) shows none, and a busy JS thread (rendering
+  // the first window) does not hold it back.
+  const spinnerOpacity = useSharedValue(0)
+  const spinnerStyle = useAnimatedStyle(() => ({
+    opacity: spinnerOpacity.value,
+  }))
+  const listOpacity = useSharedValue(0)
+  const listStyle = useAnimatedStyle(() => ({ opacity: listOpacity.value }))
+  const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const reveal = useCallback(() => {
+    if (readyRef.current) return
+    readyRef.current = true
+    clearTimeout(settleTimer.current)
+    listRef.current?.scrollToEnd({ animated: false })
+    spinnerOpacity.value = 0
+    // One frame for the scroll to land before the list shows.
+    requestAnimationFrame(() => {
+      setReady(true)
+      listOpacity.value = withTiming(1, { duration: 120 })
+    })
+  }, [listOpacity, spinnerOpacity])
+  useEffect(() => {
+    if (!loaded) {
+      readyRef.current = false
+      setReady(false)
+      listOpacity.value = 0
+      return
+    }
+    // Content that keeps changing (images, diagrams) does not hold the
+    // conversation back for long.
+    const timer = setTimeout(reveal, 1000)
+    return () => clearTimeout(timer)
+  }, [loaded, reveal, listOpacity])
+  useEffect(() => () => clearTimeout(settleTimer.current), [])
+  useEffect(() => {
+    if (ready) return
+    spinnerOpacity.value = 0
+    spinnerOpacity.value = withDelay(150, withTiming(1, { duration: 150 }))
+  }, [ready, spinnerOpacity])
+  const settle = useCallback(() => {
+    if (readyRef.current) return
+    following.current = true
+    listRef.current?.scrollToEnd({ animated: false })
+    clearTimeout(settleTimer.current)
+    settleTimer.current = setTimeout(reveal, 100)
+  }, [reveal])
+
   const follow = useCallback(() => {
+    if (!readyRef.current) {
+      settle()
+      return
+    }
     if (!following.current || !getPrefs().autoScroll) return
     // After the frame, so the list knows its new content height.
     requestAnimationFrame(() =>
       listRef.current?.scrollToEnd({ animated: false })
     )
-  }, [])
+  }, [settle])
 
   const title =
     state.title ?? params.title ?? state.firstMessage?.slice(0, 60) ?? "Agent"
@@ -660,76 +722,91 @@ export default function ConversationScreen() {
       >
         <Banner message={banner} onHide={() => setBanner(undefined)} />
         <MachineBanner />
-        {loaded ? (
-          <FlatList
-            ref={listRef}
-            data={items}
-            keyExtractor={(item, index) =>
-              item.itemKey ?? item.renderKey ?? String(index)
-            }
-            renderItem={({ item }) => <ConversationItemView item={item} />}
-            contentContainerStyle={styles.content}
-            onScroll={onScroll}
-            onScrollBeginDrag={() => {
-              dragging.current = true
-            }}
-            onScrollEndDrag={updateFollowing}
-            onMomentumScrollEnd={(event) => {
-              dragging.current = false
-              updateFollowing(event)
-            }}
-            scrollEventThrottle={32}
-            onContentSizeChange={follow}
-            onLayout={follow}
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            initialNumToRender={30}
-            maintainVisibleContentPosition={
-              conversation.loadingOlder ? { minIndexForVisible: 0 } : undefined
-            }
-            ListHeaderComponent={
-              conversation.earlierCount > 0 ? (
-                <Pressable
-                  style={styles.earlier}
-                  onPress={() => {
-                    following.current = false
-                    void conversation.loadEarlier()
-                  }}
-                  disabled={conversation.loadingOlder}
-                  accessibilityRole="button"
-                >
-                  {conversation.loadingOlder ? (
-                    <ActivityIndicator size="small" />
-                  ) : (
-                    <Text style={styles.earlierText}>
-                      Show {Math.min(50, conversation.earlierCount)} Earlier
-                      Messages
-                    </Text>
-                  )}
-                </Pressable>
-              ) : undefined
-            }
-            ListEmptyComponent={
-              <Text style={styles.history}>No messages yet.</Text>
-            }
-            ListFooterComponent={
-              state.streaming ? (
-                <View style={styles.working}>
-                  <ActivityIndicator size="small" />
-                  <Text style={styles.workingText}>
-                    {state.compacting
-                      ? "Compacting…"
-                      : (state.workingMessage ?? "Working…")}
-                  </Text>
-                </View>
-              ) : undefined
-            }
-          />
-        ) : (
-          <View style={styles.loading}>
-            <ActivityIndicator />
-          </View>
-        )}
+        <View style={styles.listArea}>
+          {loaded ? (
+            <Animated.View style={[styles.listArea, listStyle]}>
+              <FlatList
+                ref={listRef}
+                data={items}
+                keyExtractor={(item, index) =>
+                  item.itemKey ?? item.renderKey ?? String(index)
+                }
+                renderItem={({ item }) => <ConversationItemView item={item} />}
+                contentContainerStyle={styles.content}
+                onScroll={onScroll}
+                onScrollBeginDrag={() => {
+                  dragging.current = true
+                }}
+                onScrollEndDrag={updateFollowing}
+                onMomentumScrollEnd={(event) => {
+                  dragging.current = false
+                  updateFollowing(event)
+                }}
+                scrollEventThrottle={32}
+                onContentSizeChange={follow}
+                onLayout={follow}
+                keyboardDismissMode="interactive"
+                keyboardShouldPersistTaps="handled"
+                // The whole first window at once, so the list measures its
+                // full height before it shows.
+                initialNumToRender={Math.max(30, Math.min(items.length, 250))}
+                maintainVisibleContentPosition={
+                  conversation.loadingOlder
+                    ? { minIndexForVisible: 0 }
+                    : undefined
+                }
+                ListHeaderComponent={
+                  conversation.earlierCount > 0 ? (
+                    <Pressable
+                      style={styles.earlier}
+                      onPress={() => {
+                        following.current = false
+                        void conversation.loadEarlier()
+                      }}
+                      disabled={conversation.loadingOlder}
+                      accessibilityRole="button"
+                    >
+                      {conversation.loadingOlder ? (
+                        <ActivityIndicator size="small" />
+                      ) : (
+                        <Text style={styles.earlierText}>
+                          Show {Math.min(50, conversation.earlierCount)} Earlier
+                          Messages
+                        </Text>
+                      )}
+                    </Pressable>
+                  ) : undefined
+                }
+                ListEmptyComponent={
+                  ready ? (
+                    <Text style={styles.history}>No messages yet.</Text>
+                  ) : undefined
+                }
+                ListFooterComponent={
+                  state.streaming ? (
+                    <View style={styles.working}>
+                      <ActivityIndicator size="small" />
+                      <Text style={styles.workingText}>
+                        {state.compacting
+                          ? "Compacting…"
+                          : (state.workingMessage ?? "Working…")}
+                      </Text>
+                    </View>
+                  ) : undefined
+                }
+              />
+            </Animated.View>
+          ) : null}
+          {!ready ? (
+            <Animated.View
+              style={[styles.loading, spinnerStyle]}
+              pointerEvents="none"
+            >
+              <ActivityIndicator />
+              <Text style={styles.loadingText}>Loading agent…</Text>
+            </Animated.View>
+          ) : null}
+        </View>
         <Animated.View style={composerStyle}>
           {state.archived ? (
             <Text style={styles.archived}>
@@ -803,7 +880,18 @@ const styles = StyleSheet.create({
   headerTitle: { ...type.headline, color: colors.label },
   headerSubtitle: { ...type.caption, color: colors.secondaryLabel },
   content: { padding: 16, gap: 18 },
-  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+  listArea: { flex: 1 },
+  loading: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  loadingText: { ...type.subheadline, color: colors.secondaryLabel },
   history: {
     ...type.footnote,
     color: colors.secondaryLabel,

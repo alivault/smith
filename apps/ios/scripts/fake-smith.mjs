@@ -576,6 +576,24 @@ if (seed) {
     )
     await waitIdle()
   }
+  // A long conversation (30 turns), to test how an agent opens.
+  {
+    const cwd = projects[0]
+    const context = `seed-${Math.random().toString(36).slice(2)}`
+    await post(`/api/agent/new?context=${context}`, { cwd })
+    const first = await post(
+      `/api/prompt?context=${context}&agentKey=${encodeURIComponent(`draft:${cwd}`)}`,
+      { message: "Long conversation, part 1", draftCwd: cwd }
+    )
+    await waitIdle()
+    for (let part = 2; part <= 30; part += 1) {
+      await post(
+        `/api/prompt?context=${context}&agent=${encodeURIComponent(first.agentPath)}`,
+        { message: `Long conversation, part ${part}` }
+      )
+      await waitIdle()
+    }
+  }
 }
 
 console.log(`
