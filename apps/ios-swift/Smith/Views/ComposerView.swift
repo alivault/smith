@@ -124,41 +124,55 @@ struct ComposerView: View {
     .accessibilityLabel("Attach")
   }
 
-  /// One button for the model and the effort ("Fake Model Medium"), with
-  /// one menu: a Model section and an Effort section.
+  /// One button for the model and the effort ("Fake Model Medium"). Its
+  /// menu has two submenus, Model and Effort, each with the current value
+  /// under its name and a checkmark on it inside. Effort hides when the
+  /// model has no levels.
   private func modelMenu(_ state: ConversationState) -> some View {
     let model = state.model?.label ?? "Model"
     let effort = state.availableThinkingLevels.isEmpty ? nil : state.thinkingLevel.map(Self.effortLabel)
+    let modelSelection = Binding<ModelOption?>(
+      get: { state.model.flatMap { current in state.availableModels.first { Self.same($0, current) } } ?? state.model },
+      set: { option in
+        guard let option else { return }
+        Task { await store.setModel(option) }
+      })
+    let effortSelection = Binding<String>(
+      get: { state.thinkingLevel ?? "" },
+      set: { level in Task { await store.setThinking(level) } })
+    let groups = Self.providerGroups(state.availableModels)
     return Menu {
       if !state.availableModels.isEmpty {
-        Section("Model") {
-          ForEach(state.availableModels, id: \.self) { option in
-            Button {
-              Task { await store.setModel(option) }
-            } label: {
-              if option.id == state.model?.id && option.provider == state.model?.provider {
-                Label(option.label, systemImage: "checkmark")
-              } else {
-                Text(option.label)
+        Picker(selection: modelSelection) {
+          if groups.count > 1 && state.availableModels.count > 6 {
+            ForEach(groups, id: \.provider) { group in
+              Section(group.provider) {
+                ForEach(group.models, id: \.self) { option in
+                  Text(option.label).tag(Optional(option))
+                }
               }
             }
+          } else {
+            ForEach(state.availableModels, id: \.self) { option in
+              Text(option.label).tag(Optional(option))
+            }
           }
+        } label: {
+          Label("Model", systemImage: "cpu")
+          Text(model)
         }
+        .pickerStyle(.menu)
       }
       if !state.availableThinkingLevels.isEmpty {
-        Section("Effort") {
+        Picker(selection: effortSelection) {
           ForEach(state.availableThinkingLevels, id: \.self) { level in
-            Button {
-              Task { await store.setThinking(level) }
-            } label: {
-              if level == state.thinkingLevel {
-                Label(Self.effortLabel(level), systemImage: "checkmark")
-              } else {
-                Text(Self.effortLabel(level))
-              }
-            }
+            Text(Self.effortLabel(level)).tag(level)
           }
+        } label: {
+          Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
+          Text(effort ?? "")
         }
+        .pickerStyle(.menu)
       }
     } label: {
       ModelChip(model: model, effort: effort, height: control)
@@ -166,6 +180,24 @@ struct ComposerView: View {
     .tint(.primary)
     .layoutPriority(-1)
     .accessibilityLabel("Model and effort: \(model)\(effort.map { ", \($0)" } ?? "")")
+  }
+
+  static func same(_ left: ModelOption, _ right: ModelOption) -> Bool {
+    left.id == right.id && (left.provider == nil || right.provider == nil || left.provider == right.provider)
+  }
+
+  /// The models by provider, in the order of the list.
+  static func providerGroups(_ models: [ModelOption]) -> [(provider: String, models: [ModelOption])] {
+    var groups: [(provider: String, models: [ModelOption])] = []
+    for model in models {
+      let provider = model.provider ?? "Other"
+      if let index = groups.firstIndex(where: { $0.provider == provider }) {
+        groups[index].models.append(model)
+      } else {
+        groups.append((provider, [model]))
+      }
+    }
+    return groups
   }
 
   static func effortLabel(_ level: String) -> String {

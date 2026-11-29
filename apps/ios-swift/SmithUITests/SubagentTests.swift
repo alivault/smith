@@ -67,28 +67,28 @@ final class SubagentTests: XCTestCase {
     XCTAssertTrue(row(app, "Review the docs").waitForExistence(timeout: 5), "a parent with a waiting subagent is open")
     // "Run the tests" is open only while "Lint the code" works.
     let lint = row(app, "Lint the code")
-    if !lint.exists { app.buttons["Show 1 subagent"].tap() }
+    if !lint.exists { app.buttons["Show 1 subagent of Run the tests"].tap() }
     XCTAssertTrue(lint.waitForExistence(timeout: 5), "the subagent of a subagent shows")
     XCTAssertEqual(lint.identifier, "subagent-row")
 
-    app.buttons["Hide 4 subagents"].tap()
+    app.buttons["Hide 4 subagents of Plan the release"].tap()
     XCTAssertTrue(waitGone(row(app, "Review the docs")), "collapse hides the subagents")
-    XCTAssertTrue(app.buttons["Show 4 subagents"].exists)
+    XCTAssertTrue(app.buttons["Show 4 subagents of Plan the release"].exists)
 
     // The state stays after a new start.
     app.terminate()
     app = try launch()
     XCTAssertTrue(reveal(app, row(app, "Plan the release")))
-    XCTAssertTrue(app.buttons["Show 4 subagents"].waitForExistence(timeout: 5), "collapsed after a restart")
+    XCTAssertTrue(app.buttons["Show 4 subagents of Plan the release"].waitForExistence(timeout: 5), "collapsed after a restart")
     XCTAssertFalse(row(app, "Review the docs").exists)
 
-    app.buttons["Show 4 subagents"].tap()
+    app.buttons["Show 4 subagents of Plan the release"].tap()
     XCTAssertTrue(row(app, "Review the docs").waitForExistence(timeout: 5), "expand shows them again")
     // A nested parent collapses on its own.
-    app.buttons["Hide 1 subagent"].tap()
+    app.buttons["Hide 1 subagent of Run the tests"].tap()
     XCTAssertTrue(waitGone(row(app, "Lint the code")))
     XCTAssertTrue(row(app, "Review the docs").exists)
-    app.buttons["Show 1 subagent"].tap()
+    app.buttons["Show 1 subagent of Run the tests"].tap()
     XCTAssertTrue(row(app, "Lint the code").waitForExistence(timeout: 5))
 
     // A subagent whose parent is archived is a top-level row.
@@ -96,6 +96,27 @@ final class SubagentTests: XCTestCase {
     XCTAssertTrue(reveal(app, orphan))
     XCTAssertEqual(orphan.identifier, "agent-row")
     XCTAssertTrue((orphan.value as? String ?? "").contains("Subagent of an archived agent"))
+  }
+
+  private func menuItem(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+  }
+
+  /// Open More, then its Subagents submenu, until `title` shows in it.
+  private func openSubagents(_ app: XCUIApplication, showing title: String) {
+    let more = app.buttons["more-menu"]
+    XCTAssertTrue(more.waitForExistence(timeout: 10))
+    more.tap()
+    let submenu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subagents'")).firstMatch
+    XCTAssertTrue(submenu.waitForExistence(timeout: 5), "More has a Subagents submenu")
+    // A tap while the menu still opens or changes is lost: try again.
+    let item = menuItem(app, title)
+    for _ in 0..<3 where !item.exists {
+      Thread.sleep(forTimeInterval: 0.8)
+      if submenu.exists { submenu.tap() }
+      _ = item.waitForExistence(timeout: 3)
+    }
+    XCTAssertTrue(item.exists, "the submenu lists \(title)")
   }
 
   func testOpenSubagentBreadcrumbAndSubagentsMenu() throws {
@@ -107,16 +128,18 @@ final class SubagentTests: XCTestCase {
     XCTAssertTrue(breadcrumb.waitForExistence(timeout: 10), "a subagent shows its parent")
     breadcrumb.tap()
 
-    let menu = app.buttons["Subagents, 3"]
-    XCTAssertTrue(menu.waitForExistence(timeout: 10), "the parent lists its subagents")
-    XCTAssertTrue(app.navigationBars["Plan the release"].exists || app.staticTexts["Plan the release"].exists)
-    menu.tap()
-    let target = app.buttons["Run the tests"]
+    // The header has one More button; its Subagents submenu lists them.
+    XCTAssertTrue(app.navigationBars["Plan the release"].waitForExistence(timeout: 10))
+    openSubagents(app, showing: "Run the tests")
+    for title in ["Summarize the changes", "Review the docs"] {
+      XCTAssertTrue(menuItem(app, title).waitForExistence(timeout: 5), "the submenu lists \(title)")
+    }
+    let target = menuItem(app, "Run the tests")
     XCTAssertTrue(target.waitForExistence(timeout: 5))
     target.tap()
     XCTAssertTrue(
       app.buttons["Parent agent: Plan the release"].waitForExistence(timeout: 10), "the subagent opens")
-    XCTAssertTrue(app.buttons["Subagents, 1"].waitForExistence(timeout: 5), "it has its own subagent")
+    openSubagents(app, showing: "Lint the code")
   }
 
   func testSearchShowsSubagentsWithTheirParent() throws {
@@ -158,11 +181,24 @@ final class SubagentTests: XCTestCase {
     XCTAssertGreaterThan(review.frame.minY, pinnedHeader.frame.minY)
 
     // A swipe on a subagent row.
+    bringToMiddle(app, review)
     review.swipeRight()
     XCTAssertTrue(app.buttons["Mark as Unread"].waitForExistence(timeout: 3) || app.buttons["Mark as Read"].exists)
     review.swipeLeft()  // close the actions
     parent.swipeLeft()
     app.buttons["Unpin"].tap()
-    XCTAssertTrue(waitGone(pinnedHeader, timeout: 10))
+    // Pinned goes away, or (when other agents are pinned) the parent's
+    // actions offer Pin again.
+    if !waitGone(pinnedHeader, timeout: 5) {
+      let row = app.descendants(matching: .any).matching(
+        NSPredicate(format: "label == 'Plan the release' AND identifier == 'agent-row'")
+      ).firstMatch
+      for _ in 0..<6 where !row.waitForExistence(timeout: 1) {
+        app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+      }
+      bringToMiddle(app, row)
+      row.swipeLeft()
+      XCTAssertTrue(app.buttons["Pin"].waitForExistence(timeout: 3), "the parent is not pinned")
+    }
   }
 }

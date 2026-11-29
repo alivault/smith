@@ -12,7 +12,8 @@ nonisolated struct Health: Decodable, Sendable, Equatable {
   var apiContractVersion: Int?
 }
 
-nonisolated struct AgentJob: Codable, Sendable, Hashable {
+/// A job in an agent summary (the agent list).
+nonisolated struct AgentSummaryJob: Codable, Sendable, Hashable {
   var id: String?
   var name: String?
   var label: String?
@@ -36,7 +37,7 @@ nonisolated struct AgentSummary: Codable, Sendable, Hashable, Identifiable {
   var worktreeBranch: String?
   var needsInput: Bool?
   var waiting: String?
-  var jobs: [AgentJob]?
+  var jobs: [AgentSummaryJob]?
   /// Only in `/api/agents/archived`.
   var project: String?
   var archivedAt: String?
@@ -402,11 +403,14 @@ nonisolated enum ServerEvent: Sendable {
   case delta(ConversationDelta)
   case agents(AgentsEvent)
   case sidebarState(clientId: String?)
+  /// The Agent panel state of an agent changed.
+  case agentExtensions(agentId: String?)
   case other(String)
 
   private struct Head: Decodable {
     var type: String?
     var clientId: String?
+    var agentId: String?
   }
 
   /// Decode an event's `data`; nil for data that is not a JSON object with a type.
@@ -421,6 +425,7 @@ nonisolated enum ServerEvent: Sendable {
       case "conversation_delta": return .delta(try decoder.decode(ConversationDelta.self, from: data))
       case "agents": return .agents(try decoder.decode(AgentsEvent.self, from: data))
       case "sidebar_state": return .sidebarState(clientId: head.clientId)
+      case "agent_extensions": return .agentExtensions(agentId: head.agentId)
       default: return .other(type)
       }
     } catch {

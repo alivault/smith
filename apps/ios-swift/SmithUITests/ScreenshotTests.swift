@@ -33,7 +33,18 @@ final class ScreenshotTests: XCTestCase {
   private func shot(_ name: String) {
     let device = isPad ? "ipad" : "iphone"
     let file = "\(device)-\(name)\(env["SHOT_SUFFIX"] ?? "").png"
-    let data = XCUIScreen.main.screenshot().pngRepresentation
+    var image = XCUIScreen.main.screenshot().image
+    // In landscape the screenshot comes in portrait: turn it.
+    if XCUIDevice.shared.orientation == .landscapeLeft {
+      let size = CGSize(width: image.size.height, height: image.size.width)
+      let source = image
+      image = UIGraphicsImageRenderer(size: size).image { context in
+        context.cgContext.translateBy(x: size.width / 2, y: size.height / 2)
+        context.cgContext.rotate(by: .pi / 2)
+        source.draw(at: CGPoint(x: -source.size.width / 2, y: -source.size.height / 2))
+      }
+    }
+    guard let data = image.pngData() else { return }
     try? data.write(to: URL(fileURLWithPath: env["SCREENSHOT_DIR"]!).appendingPathComponent(file))
   }
 
@@ -197,12 +208,18 @@ final class ScreenshotTests: XCTestCase {
       ).firstMatch
     }
     let app = launch([])
-    guard row(app, "Plan the release").waitForExistence(timeout: 10) else {
+    XCTAssertTrue(app.staticTexts["smith-demo"].firstMatch.waitForExistence(timeout: 10))
+    // Newer agents (seed-extras.mjs) can push the tree below the screen.
+    for _ in 0..<6 where !row(app, "Plan the release").waitForExistence(timeout: 1) {
+      app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+    }
+    guard row(app, "Plan the release").exists else {
       XCTFail("Run scripts/seed-subagents.mjs on this server first.")
       return
     }
-    if app.buttons["Show 4 subagents"].exists { app.buttons["Show 4 subagents"].tap() }
-    if app.buttons["Show 1 subagent"].exists { app.buttons["Show 1 subagent"].tap() }
+    if app.buttons["Show 4 subagents of Plan the release"].exists { app.buttons["Show 4 subagents of Plan the release"].tap() }
+    let showLint = app.buttons["Show 1 subagent of Run the tests"]
+    if showLint.waitForExistence(timeout: 2) { showLint.tap() }
     // Bring the tree up when newer agents push it down.
     let parent = row(app, "Plan the release")
     // Drag in the margin beside the rows, slowly, so that it does not fling.
@@ -216,13 +233,18 @@ final class ScreenshotTests: XCTestCase {
       settle(1)
     }
     XCTAssertTrue(row(app, "Lint the code").waitForExistence(timeout: 5))
-    if isPad { row(app, "Review the docs").tap() }
+    if isPad {
+      for _ in 0..<3 where !row(app, "Review the docs").waitForExistence(timeout: 1) {
+        app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+      }
+      row(app, "Review the docs").tap()
+    }
     settle(2)
     shot("subagents")
-    app.buttons["Hide 4 subagents"].tap()
+    app.buttons["Hide 4 subagents of Plan the release"].tap()
     settle(1.5)
     shot("subagents-collapsed")
-    app.buttons["Show 4 subagents"].tap()
+    app.buttons["Show 4 subagents of Plan the release"].tap()
     settle(1)
 
     let child = row(app, "Review the docs")
@@ -232,11 +254,141 @@ final class ScreenshotTests: XCTestCase {
     settle(2)
     shot("subagent-conversation")
     app.buttons["Parent agent: Plan the release"].tap()
-    let menu = app.buttons["Subagents, 3"]
-    XCTAssertTrue(menu.waitForExistence(timeout: 10))
-    menu.tap()
-    XCTAssertTrue(app.buttons["Review the docs"].waitForExistence(timeout: 5))
+    let more = app.buttons["more-menu"]
+    XCTAssertTrue(more.waitForExistence(timeout: 10))
+    settle(1)
+    more.tap()
+    let submenu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subagents'")).firstMatch
+    XCTAssertTrue(submenu.waitForExistence(timeout: 5))
+    // A tap while the menu still opens or changes is lost: try again.
+    let item = app.buttons.matching(NSPredicate(format: "label == 'Review the docs'")).firstMatch
+    for _ in 0..<3 where !item.exists {
+      settle(1)
+      if submenu.exists { submenu.tap() }
+      _ = item.waitForExistence(timeout: 3)
+    }
+    XCTAssertTrue(item.exists)
     settle(1)
     shot("subagents-menu")
+  }
+
+  /// The agents of `scripts/seed-extras.mjs`:
+  /// `TEST_RUNNER_SHOT_EXTRAS=<long history>,<code samples>,<release plan>`.
+  private var extras: [String]? {
+    env["SHOT_EXTRAS"].map { $0.split(separator: ",").map(String.init) }
+  }
+
+  /// Drag the content until `element` is near `y` (a part of the screen height).
+  /// The drag holds at the end, so that the content does not fling.
+  private func bring(_ app: XCUIApplication, _ element: XCUIElement, to y: CGFloat) {
+    let height = app.frame.height
+    for _ in 0..<15 {
+      guard element.exists else {
+        app.swipeUp(velocity: .slow)
+        continue
+      }
+      let delta = element.frame.minY - height * y
+      if abs(delta) < 40 { return }
+      let step = max(-height * 0.4, min(height * 0.4, delta))
+      let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+      from.press(
+        forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -step)), withVelocity: .slow,
+        thenHoldForDuration: 0.3)
+    }
+  }
+
+  private func menuTap(_ app: XCUIApplication, _ prefix: String) {
+    let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    XCTAssertTrue(item.waitForExistence(timeout: 5), prefix)
+    settle(1)
+    item.tap()
+  }
+
+  /// Code blocks with highlighting, and older history as it loads.
+  func test10CodeAndHistory() throws {
+    guard let extras else { throw XCTSkip("Set TEST_RUNNER_SHOT_EXTRAS (scripts/seed-extras.mjs).") }
+    var app = launch(["-openAgent", extras[1]])
+    let block = app.descendants(matching: .any).matching(identifier: "code-block").firstMatch
+    XCTAssertTrue(block.waitForExistence(timeout: 10))
+    settle(1)
+    // The ts and swift blocks, then the diff block.
+    bring(app, app.staticTexts["ts"].firstMatch, to: 0.2)
+    settle(1.5)
+    shot("code")
+    bring(app, app.staticTexts["diff"].firstMatch, to: 0.3)
+    settle(1.5)
+    shot("code-diff")
+    app.terminate()
+
+    app = launch(["-openAgent", extras[0], "-historyDelay", "30"])
+    XCTAssertTrue(app.textViews["Message"].waitForExistence(timeout: 10))
+    settle(1)
+    let loading = app.descendants(matching: .any)["history-loading"]
+    // Up to the spinner, then below the bar with short drags.
+    for _ in 0..<40 where !(loading.exists && loading.frame.minY > app.frame.height * 0.15) {
+      app.swipeDown(velocity: loading.exists ? .slow : .fast)
+    }
+    settle(0.5)
+    shot("history-loading")
+  }
+
+  /// The More menu, the agent panel (a sheet on iPhone, an inspector on iPad),
+  /// a job's live output, and the model chip's submenus.
+  func test11AgentPanel() async throws {
+    guard let extras else { throw XCTSkip("Set TEST_RUNNER_SHOT_EXTRAS (scripts/seed-extras.mjs).") }
+    // Start a build when the seeded one ended.
+    if try await runningJobs(extras[2]).isEmpty {
+      let call =
+        #"call job_start {"command":"for i in $(seq 1 3600); do echo [build] compiled module $i; sleep 1; done","name":"Build"}"#
+      try await post("/api/prompt?context=shots-panel&agent=\(extras[2])", ["message": "Build again: \(call)"])
+    }
+    // iPad in landscape: the panel is an inspector beside the conversation.
+    if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let app = launch(["-openAgent", extras[2]])
+    let more = app.buttons["more-menu"]
+    XCTAssertTrue(more.waitForExistence(timeout: 10))
+    _ = await XCTWaiter.fulfillment(
+      of: [expectation(for: NSPredicate(format: "value CONTAINS 'running'"), evaluatedWith: more)], timeout: 15)
+    settle(2)
+    more.tap()
+    settle(1.5)
+    shot("more-menu")
+    menuTap(app, "Agent Panel")
+    XCTAssertTrue(app.staticTexts["Build the app"].waitForExistence(timeout: 10))
+    settle(2)
+    shot("agent-panel")
+    let job = app.descendants(matching: .any).matching(identifier: "panel-job").firstMatch
+    XCTAssertTrue(job.waitForExistence(timeout: 5))
+    job.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["job-output"].waitForExistence(timeout: 10))
+    settle(4)
+    shot("job-output")
+    // Back (iPhone) or Done (the sheet on iPad).
+    app.navigationBars["Build"].buttons.element(boundBy: 0).tap()
+    settle(1)
+    app.buttons["panel-done"].firstMatch.tap()
+    settle(1.5)
+
+    let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model and effort'")).firstMatch
+    XCTAssertTrue(chip.waitForExistence(timeout: 5))
+    chip.tap()
+    menuTap(app, "Model")
+    settle(1.5)
+    shot("model-menu")
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+    settle(1)
+    chip.tap()
+    menuTap(app, "Effort")
+    settle(1.5)
+    shot("effort-menu")
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+  }
+
+  private func runningJobs(_ agent: String) async throws -> [String] {
+    let url = URL(string: "\(env["SMITH_SERVER"]!)/api/agent/extensions?context=shots-panel&agent=\(agent)")!
+    let body = try JSONSerialization.jsonObject(with: try await URLSession.shared.data(from: url).0)
+    let jobs = ((body as? [String: Any])?["state"] as? [String: Any])?["jobs"] as? [[String: Any]] ?? []
+    return jobs.filter { $0["status"] as? String == "running" }.compactMap { $0["id"] as? String }
   }
 }

@@ -308,11 +308,15 @@ final class AgentsStore {
   }
 
   func restore(_ agent: AgentSummary) async throws {
+    try await restore(path: agent.path)
+  }
+
+  func restore(path: String) async throws {
     struct Result: Decodable {
       var path: String
       var project: String?
     }
-    let result = try await client.post("/api/agent/restore", ["path": .string(agent.path)], as: Result.self)
+    let result = try await client.post("/api/agent/restore", ["path": .string(path)], as: Result.self)
     if let project = result.project { await ensureProject(project) }
     await refresh()
   }

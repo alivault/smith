@@ -13,14 +13,34 @@ struct ConversationView: View {
   @State private var position = ScrollPosition(edge: .bottom)
   @State private var atBottom = true
   @State private var positioned = false
+  /// The scroll geometry, kept outside SwiftUI state (it changes each frame).
+  @State private var tracker = ScrollTracker()
   @State private var renaming = false
   @State private var newName = ""
+  @State private var showPanel = false
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @State private var width: CGFloat = 0
+  /// The panel shows beside the conversation only with room for both (an
+  /// iPad in landscape, or a wide window); else it is a sheet.
+  private var panelBeside: Bool { sizeClass == .regular && width >= 700 }
 
   var body: some View {
     Group {
       if let store {
-        content(store)
-          .environment(store)
+        // iPad with room: the panel is a column beside the conversation.
+        HStack(spacing: 0) {
+          content(store)
+          if showPanel && panelBeside {
+            Divider()
+              .ignoresSafeArea()
+            panelView(asColumn: true)
+              .frame(width: 340)
+              .background(Color(.systemGroupedBackground))
+              .transition(.move(edge: .trailing))
+          }
+        }
+        .animation(.default, value: showPanel && panelBeside)
+        .environment(store)
       } else {
         loading
       }
@@ -52,44 +72,8 @@ struct ConversationView: View {
           .frame(maxWidth: 260)
         }
       }
-      if let agent = agents.agent(path: agentPath) {
-        let children = agents.subagents(of: agent)
-        if !children.isEmpty {
-          ToolbarItem(placement: .primaryAction) {
-            Menu {
-              Section("Subagents") {
-                ForEach(children) { child in
-                  Button {
-                    onOpen(child.path)
-                  } label: {
-                    Label(child.displayTitle, systemImage: Self.symbol(for: AgentStatus(child)))
-                  }
-                }
-              }
-            } label: {
-              Label("Subagents", systemImage: "person.2")
-            }
-            .accessibilityLabel("Subagents, \(children.count)")
-          }
-        }
-      }
       ToolbarItem(placement: .primaryAction) {
-        Menu {
-          Button("Rename", systemImage: "pencil") {
-            newName = title
-            renaming = true
-          }
-          if let agent = agents.agent(path: agentPath) {
-            let pinned = agents.isPinned(agent)
-            Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") {
-              Task { await agents.togglePin(agent) }
-            }
-          }
-          Divider()
-          Button("Archive", systemImage: "archivebox", role: .destructive) { archive() }
-        } label: {
-          Label("Agent", systemImage: "ellipsis")
-        }
+        moreMenu
       }
     }
     .alert("Rename Agent", isPresented: $renaming) {
@@ -97,16 +81,79 @@ struct ConversationView: View {
       Button("Cancel", role: .cancel) {}
       Button("Rename") { rename() }
     }
+    // The width (with the panel column) decides between the column and a
+    // sheet.
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    .sheet(isPresented: Binding(get: { showPanel && !panelBeside }, set: { showPanel = $0 })) {
+      panelView(asColumn: false)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
     .task(id: agentPath) {
       let store = ConversationStore(
         client: app.client!, context: app.context(for: agentPath), agentPath: agentPath)
       self.store = store
       store.start()
+      // For screenshots and checks: `-openPanel YES` opens the Agent panel.
+      if UserDefaults.standard.bool(forKey: "openPanel") { showPanel = true }
     }
     .onDisappear { store?.stop() }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { store?.restart() }
     }
+  }
+
+  /// The panel: a column on iPad (with its own header row, not a navigation
+  /// bar), or a sheet with a navigation bar.
+  @ViewBuilder private func panelView(asColumn: Bool) -> some View {
+    if let store {
+      AgentPanelView(
+        asColumn: asColumn, onClose: { showPanel = false },
+        onOpen: { path in
+          showPanel = false
+          onOpen(path)
+        }
+      )
+      .environment(store)
+    } else {
+      ProgressView()
+    }
+  }
+
+  /// The More menu. It gets plain values and is `Equatable`, so a change
+  /// elsewhere (a list update while a subagent works) does not build the
+  /// menu again; an open menu that is built again loses taps.
+  private var moreMenu: some View {
+    let agent = agents.agent(path: agentPath)
+    let children = agent.map { agents.subagents(of: $0) } ?? []
+    let panel = store?.panel
+    let busy = (panel?.isBusy ?? false) || children.contains { AgentStatus($0) == .working }
+    return MoreMenu(
+      showPanel: showPanel, activity: panel?.activity, busy: busy,
+      children: children.map { MoreMenu.Child(path: $0.path, title: $0.displayTitle, status: AgentStatus($0)) },
+      pinned: agent.map { agents.isPinned($0) }, archived: store?.state.archived == true,
+      action: { action in
+        switch action {
+        case .panel: showPanel.toggle()
+        case .open(let path): onOpen(path)
+        case .rename:
+          newName = title
+          renaming = true
+        case .pin:
+          if let agent { Task { await agents.togglePin(agent) } }
+        case .unread:
+          if let agent {
+            Task {
+              await agents.setUnread(agent, true)
+              onArchived()
+            }
+          }
+        case .archive: archive()
+        case .restore: restore()
+        }
+      }
+    )
+    .equatable()
   }
 
   static func symbol(for status: AgentStatus) -> String {
@@ -119,6 +166,16 @@ struct ConversationView: View {
     }
   }
 
+  static func statusText(_ status: AgentStatus) -> String {
+    switch status {
+    case .working: "Working"
+    case .waiting: "Waits for your answer"
+    case .pending: "Pending"
+    case .done: "Unread"
+    case .idle: "Done"
+    }
+  }
+
   private var title: String {
     if let title = store?.state.title, !title.isEmpty { return title }
     return agents.agent(path: agentPath)?.displayTitle ?? "Agent"
@@ -128,6 +185,8 @@ struct ConversationView: View {
     ProgressView("Loading agent…")
       .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
+
+  // MARK: - Conversation
 
   @ViewBuilder
   private func content(_ store: ConversationStore) -> some View {
@@ -167,31 +226,92 @@ struct ConversationView: View {
     }
   }
 
+  /// Load the page before the first item. When it goes in, the content
+  /// grows above the rows on screen; the view moves down by the same height,
+  /// so the rows on screen do not move.
+  /// The load runs on its own task: it goes on when the spinner scrolls
+  /// out of view.
+  private func loadOlder(_ store: ConversationStore) {
+    // Not while a held row goes back to its place: the rows on screen are
+    // the new page's for a moment, and a second hold would keep those.
+    guard positioned, !store.loadingOlder, !store.state.atStart, !tracker.holding else { return }
+    Task { [tracker] in
+      await store.loadOlder {
+        // Just before the page goes in: hold the top row on screen where it is.
+        tracker.lockTopRow()
+        tracker.holding = tracker.lock != nil
+      }
+      guard let lock = tracker.lock else { return }
+      defer {
+        tracker.holding = false
+        tracker.lock = nil
+        // A short page can leave the spinner in view: load the next one.
+        if tracker.edgeShows { loadOlder(store) }
+      }
+      // First bring the held row into the lazy stack: scroll to it by ID,
+      // or, when that does not bring it, by the growth of the content. Then
+      // scroll by pixels to its old place, again while the stack measures
+      // the new rows around it.
+      position.scrollTo(id: lock.id, anchor: .top)
+      var missing = 0
+      // For 3 s, or until you scroll.
+      for _ in 0..<60 {
+        try? await Task.sleep(for: .seconds(0.05))
+        // Your own scroll ends the hold.
+        guard tracker.lock != nil else { return }
+        guard let frame = tracker.rows[lock.id] else {
+          missing += 1
+          if missing % 3 == 1 { position.scrollTo(y: lock.offset + tracker.height - lock.height) }
+          continue
+        }
+        let y = frame.minY + ScrollTracker.padding - lock.top
+        if abs(y - tracker.offset) > 0.5 {
+          position.scrollTo(y: y)
+        }
+      }
+    }
+  }
+
   private func messages(_ store: ConversationStore) -> some View {
     let state = store.state
-    let rows = Self.rows(state.items)
+    let rows = Self.rows(state.shown)
     return ScrollView {
       LazyVStack(alignment: .leading, spacing: 18) {
-        if state.historyOffset > 0 {
-          Text("\(state.historyOffset) earlier messages are on the Mac.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-        }
+        HistoryEdge(atStart: state.atStart, hasItems: !rows.isEmpty)
+          .onAppear {
+            tracker.edgeShows = true
+            loadOlder(store)
+          }
+          .onDisappear { tracker.edgeShows = false }
+          // A short page can leave the spinner in view: load the next one.
+          .onChange(of: state.firstLoadedIndex) {
+            if tracker.edgeShows { loadOlder(store) }
+          }
         ForEach(rows, id: \.id) { row in
           ConversationItemView(item: row.item, hideThinking: state.hideThinkingBlock)
+            .onGeometryChange(for: CGRect.self) { proxy in
+              proxy.frame(in: .named(ScrollTracker.space))
+            } action: { frame in
+              tracker.rows[row.id] = frame
+            }
+            .onDisappear { tracker.rows[row.id] = nil }
         }
         if state.streaming {
           WorkingIndicator(message: state.compacting ? "Compacting…" : state.workingMessage)
         }
-        if state.items.isEmpty && !state.streaming {
+        if state.items.isEmpty && !state.streaming && state.older.isEmpty {
           ContentUnavailableView(
             "No Messages", systemImage: "bubble.left",
             description: Text("Send a message to start."))
         }
       }
+      // Row frames in this space are places in the content: a scroll does
+      // not change them, only a change of the content above does.
+      // The rows are scroll targets: an older page holds a row by its ID.
+      .scrollTargetLayout()
+      .coordinateSpace(.named(ScrollTracker.space))
       .padding(.horizontal)
-      .padding(.vertical, 12)
+      .padding(.vertical, ScrollTracker.padding)
       .frame(maxWidth: 760)
       .frame(maxWidth: .infinity)
       .contentShape(.rect)
@@ -204,14 +324,34 @@ struct ConversationView: View {
     }
     .accessibilityIdentifier("conversation")
     .defaultScrollAnchor(.bottom, for: .initialOffset)
-    .defaultScrollAnchor(.bottom, for: .sizeChanges)
+    // One fixed anchor: new content below does not move the rows on screen.
+    // At the end, the view follows the end itself (below). A changing anchor
+    // made the lazy stack lay out again and again.
+    .defaultScrollAnchor(.top, for: .sizeChanges)
     .scrollPosition($position)
     .scrollDismissesKeyboard(.interactively)
-    .onScrollGeometryChange(for: Bool.self) { geometry in
-      geometry.contentOffset.y + geometry.containerSize.height
-        >= geometry.contentSize.height - geometry.contentInsets.bottom - 40
-    } action: { _, bottom in
-      atBottom = bottom
+    .onScrollPhaseChange { _, phase in
+      // A scroll of your own ends the hold on a row.
+      if phase == .interacting { tracker.lock = nil }
+    }
+    .onScrollGeometryChange(for: ScrollTracker.Geometry.self) { geometry in
+      // `scrollTo(y:)` counts from the top of the content, without the inset.
+      ScrollTracker.Geometry(
+        offset: geometry.contentOffset.y + geometry.contentInsets.top, height: geometry.contentSize.height,
+        container: geometry.containerSize.height, topInset: geometry.contentInsets.top,
+        bottomInset: geometry.contentInsets.bottom)
+    } action: { old, geometry in
+      tracker.offset = geometry.offset
+      tracker.height = geometry.height
+      tracker.visible = geometry.container - geometry.topInset - geometry.bottomInset
+      let bottom =
+        geometry.offset - geometry.topInset + geometry.container >= geometry.height - geometry.bottomInset - 40
+      // The keyboard or the composer changed the room: keep the end in view.
+      if atBottom && positioned && (old.container != geometry.container || old.bottomInset != geometry.bottomInset) {
+        position.scrollTo(edge: .bottom)
+        return
+      }
+      if bottom != atBottom { atBottom = bottom }
     }
     .onChange(of: state.items) {
       if atBottom && positioned { position.scrollTo(edge: .bottom) }
@@ -254,6 +394,8 @@ struct ConversationView: View {
     }
   }
 
+  // MARK: - Actions
+
   private func rename() {
     let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty, let store else { return }
@@ -278,6 +420,111 @@ struct ConversationView: View {
       }
     }
   }
+
+  private func restore() {
+    Task {
+      do {
+        try await agents.restore(path: agentPath)
+        store?.restart()
+      } catch {
+        store?.error = error.localizedDescription
+      }
+    }
+  }
+}
+
+/// The scroll geometry and where the rows on screen are. A reference, so a
+/// scroll does not draw the view again.
+///
+/// When an older page goes in above, the app holds the top row on screen:
+/// it scrolls to that row with an anchor that puts it where it was. The
+/// lazy stack first guesses the height of the new rows, so the app scrolls
+/// to the row again a few times while the stack measures them (until you
+/// scroll).
+@MainActor
+private final class ScrollTracker {
+  struct Geometry: Equatable {
+    var offset: CGFloat
+    var height: CGFloat
+    var container: CGFloat
+    var topInset: CGFloat
+    var bottomInset: CGFloat
+  }
+
+  /// A row held in place while a page goes in above it.
+  struct Lock {
+    var id: String
+    /// The row's top in the visible area.
+    var top: CGFloat
+    /// The offset and the content height when the hold started.
+    var offset: CGFloat
+    var height: CGFloat
+  }
+
+  nonisolated static let space = "conversation-content"
+  nonisolated static let padding: CGFloat = 12
+
+  var offset: CGFloat = 0
+  var height: CGFloat = 0
+  /// The height of the visible area (without the bars).
+  var visible: CGFloat = 0
+  /// True while the spinner at the top is in the lazy stack (near the view).
+  var edgeShows = false
+  /// The place and height of each row in the lazy stack (only rows in the
+  /// stack report).
+  var rows: [String: CGRect] = [:]
+  var lock: Lock?
+  /// True while the app scrolls a held row back to its place.
+  var holding = false
+
+  /// Hold the topmost row that starts on screen where it is.
+  func lockTopRow() {
+    // The first row that starts on screen and fits in it: rows above may
+    // leave the lazy stack and stop reporting.
+    let candidates = rows.compactMap { id, frame -> (String, CGFloat)? in
+      let top = frame.minY + Self.padding - offset
+      return top >= 0 && top < visible ? (id, top) : nil
+    }
+    guard let (id, top) = candidates.min(by: { $0.1 < $1.1 }) else { return }
+    lock = Lock(id: id, top: top, offset: offset, height: height)
+  }
+}
+
+/// The top of the conversation: a spinner while older messages load (it
+/// starts the load when it shows), or the start of the conversation.
+private struct HistoryEdge: View {
+  let atStart: Bool
+  let hasItems: Bool
+
+  var body: some View {
+    Group {
+      if atStart {
+        if hasItems {
+          HStack(spacing: 10) {
+            line
+            Text("Start of conversation")
+              .font(.caption)
+              .foregroundStyle(.tertiary)
+              .fixedSize()
+            line
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityIdentifier("conversation-start")
+        }
+      } else {
+        ProgressView()
+          .controlSize(.small)
+          .accessibilityLabel("Loading earlier messages")
+          .accessibilityIdentifier("history-loading")
+      }
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, 4)
+  }
+
+  private var line: some View {
+    Rectangle().fill(.quaternary).frame(height: 1)
+  }
 }
 
 struct WorkingIndicator: View {
@@ -291,5 +538,79 @@ struct WorkingIndicator: View {
         .foregroundStyle(.secondary)
     }
     .accessibilityElement(children: .combine)
+  }
+}
+
+private struct MoreMenu: View, Equatable {
+  struct Child: Equatable {
+    var path: String
+    var title: String
+    var status: AgentStatus
+  }
+
+  enum Action {
+    case panel, open(String), rename, pin, unread, archive, restore
+  }
+
+  let showPanel: Bool
+  let activity: String?
+  let busy: Bool
+  let children: [Child]
+  /// Nil when the agent is not in the list.
+  let pinned: Bool?
+  let archived: Bool
+  let action: (Action) -> Void
+
+  nonisolated static func == (lhs: MoreMenu, rhs: MoreMenu) -> Bool {
+    lhs.showPanel == rhs.showPanel && lhs.activity == rhs.activity && lhs.busy == rhs.busy
+      && lhs.children == rhs.children && lhs.pinned == rhs.pinned && lhs.archived == rhs.archived
+  }
+
+  var body: some View {
+    Menu {
+      Button {
+        action(.panel)
+      } label: {
+        // A title and a subtitle, as a menu item shows them.
+        Label(showPanel ? "Hide Agent Panel" : "Agent Panel", systemImage: "sidebar.right")
+        if let activity { Text(activity) }
+      }
+      .accessibilityLabel(
+        [showPanel ? "Hide Agent Panel" : "Agent Panel", activity].compactMap { $0 }.joined(separator: ", "))
+      if !children.isEmpty {
+        Menu {
+          ForEach(children, id: \.path) { child in
+            Button {
+              action(.open(child.path))
+            } label: {
+              Label(child.title, systemImage: ConversationView.symbol(for: child.status))
+              Text(ConversationView.statusText(child.status))
+            }
+          }
+        } label: {
+          Label("Subagents", systemImage: "person.2")
+          Text(children.count == 1 ? "1 subagent" : "\(children.count) subagents")
+        }
+        .accessibilityLabel("Subagents, \(children.count)")
+      }
+      Divider()
+      Button("Rename", systemImage: "pencil") { action(.rename) }
+      if let pinned {
+        Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") { action(.pin) }
+        Button("Mark as Unread", systemImage: "envelope.badge") { action(.unread) }
+      }
+      Divider()
+      if archived {
+        Button("Restore", systemImage: "arrow.uturn.backward") { action(.restore) }
+      } else {
+        Button("Archive", systemImage: "archivebox", role: .destructive) { action(.archive) }
+      }
+    } label: {
+      Label("More", systemImage: "ellipsis")
+    }
+    .badge(busy ? Text(" ") : nil)
+    .accessibilityLabel("More")
+    .accessibilityValue(busy ? (activity ?? "Something runs") : "")
+    .accessibilityIdentifier("more-menu")
   }
 }

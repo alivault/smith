@@ -25,8 +25,20 @@ nonisolated struct ConversationState: Sendable, Equatable {
   var availableModels: [ModelOption] = []
   var hideThinkingBlock = false
   var pending: [PendingUserMessage] = []
+  /// The index of the first item of the server's window (`items`).
   var historyOffset = 0
   var historyTotalCount = 0
+  /// Items before the window: older pages (`/api/agent/history`), and items
+  /// that the window left behind when it moved on. They end where the
+  /// window starts.
+  var older: [ConversationItem] = []
+
+  /// What the conversation shows: the older items, then the window.
+  var shown: [ConversationItem] { older + items }
+  /// The index of the first item that the app has.
+  var firstLoadedIndex: Int { max(0, historyOffset - older.count) }
+  /// True when the app has the first item of the conversation.
+  var atStart: Bool { firstLoadedIndex == 0 }
   var workingMessage: String?
   var contextUsage: ContextUsage?
 
@@ -39,8 +51,13 @@ nonisolated struct ConversationState: Sendable, Equatable {
 
   mutating func apply(_ sync: StateSync) -> Outcome {
     if sync.draft == true { return .applied }
+    let windowBefore = items
+    let offsetBefore = historyOffset
     if let items = sync.items {
-      if let id = sync.agentId { agentId = id }
+      if let id = sync.agentId, id != agentId {
+        older = []
+        agentId = id
+      }
       self.items = items
       loaded = true
       archived = sync.archived ?? false
@@ -63,7 +80,10 @@ nonisolated struct ConversationState: Sendable, Equatable {
     if let value = sync.availableModels { availableModels = value }
     if let value = sync.hideThinkingBlock { hideThinkingBlock = value }
     if let value = sync.pendingUserMessages { pending = value }
-    if let value = sync.historyOffset { historyOffset = value }
+    if let value = sync.historyOffset {
+      historyOffset = value
+      older = Self.keepOlder(older, window: windowBefore, from: offsetBefore, to: value)
+    }
     if let value = sync.historyTotalCount { historyTotalCount = value }
     if let value = sync.contextUsage { contextUsage = value }
     if let ui = sync.uiState { workingMessage = ui.workingMessage }
@@ -77,7 +97,36 @@ nonisolated struct ConversationState: Sendable, Equatable {
     return .applied
   }
 
+  /// Add an older page (`/api/agent/history` before `firstLoadedIndex`).
+  /// A page that does not reach the first loaded item does nothing; the
+  /// part of a page that the app has already is left out.
+  mutating func prepend(offset: Int, items page: [ConversationItem]) -> Bool {
+    let first = firstLoadedIndex
+    guard offset < first, offset + page.count >= first else { return false }
+    older = Array(page.prefix(first - offset)) + older
+    return true
+  }
+
   // MARK: - Pure operations
+
+  /// The older items after the window moved from `before` to `after`. When
+  /// it moves on, the items it leaves go to the end of the older items, so
+  /// the view keeps them; when it starts earlier, the older items it now
+  /// holds go.
+  static func keepOlder(_ older: [ConversationItem], window: [ConversationItem], from before: Int, to after: Int)
+    -> [ConversationItem]
+  {
+    if after > before {
+      let left = after - before
+      // A gap: the app did not have all items in between.
+      guard left <= window.count else { return [] }
+      return older + window.prefix(left)
+    }
+    if after < before {
+      return Array(older.dropLast(min(older.count, before - after)))
+    }
+    return older
+  }
 
   /// Splice a state sync patch into the items.
   static func applyPatch(_ items: [ConversationItem], _ patch: ItemsPatch) -> [ConversationItem] {

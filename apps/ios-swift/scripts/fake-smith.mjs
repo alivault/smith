@@ -15,8 +15,10 @@
  *   multi", "ask confirm", "ask form", "ask text") makes the agent ask you a
  *   question first (ask_user). A prompt with "steps" runs three slow tool
  *   steps first (to try steer and the queue; "slow" makes them longer, "5
- *   steps" sets the number), and "short" answers "Done.". No real model is
- *   used.
+ *   steps" sets the number), and "short" answers "Done.". "code samples"
+ *   answers with a code block in each language that the app colors.
+ *   "call <tool> {json}" (several with ";;") calls those tools. No real
+ *   model is used.
  * - Smith runs from this checkout (`apps/smith/bin/smith.mjs`; build the
  *   server first with `pnpm --filter @smith/server build`), with its own
  *   temporary data folder and Pi agent folder. It does not touch ~/.smith
@@ -90,6 +92,23 @@ export function greet(name: string) {
 | src/index.ts | 48 |
 
 See [the docs](https://smith.aliabbas.net) for more.`
+
+/** The answer of a prompt with "code samples": a block in each language. */
+const CODE_SAMPLES = [
+  "Code samples in the languages the app colors.",
+  '```ts\nimport { readFile } from "node:fs/promises"\n\n// Read the config, or use the default.\nexport async function loadConfig(path: string): Promise<Config> {\n  const text = await readFile(path, "utf8").catch(() => "{}")\n  return { port: 3141, ...JSON.parse(text) } as Config\n}\n```',
+  "```swift\n@MainActor\nfinal class Store: ObservableObject {\n  @Published var items: [String] = []\n\n  func load() async throws {\n    let (data, _) = try await URLSession.shared.data(from: url)\n    items = try JSONDecoder().decode([String].self, from: data)\n  }\n}\n```",
+  '```python\ndef fib(n: int) -> list[int]:\n    """The first n Fibonacci numbers."""\n    a, b = 0, 1\n    result = []\n    for _ in range(n):  # loop\n        result.append(a)\n        a, b = b, a + b\n    return result\n```',
+  '```bash\n#!/bin/sh\nset -eu\nfor file in "$@"; do\n  echo "Checking ${file}" && npm test -- "$file"\ndone\n```',
+  '```json\n{\n  "name": "smith",\n  "version": "3.2.2",\n  "private": true,\n  "port": 3141,\n  "tags": ["agent", null]\n}\n```',
+  "```yaml\nname: CI\non: [push]\njobs:\n  test:\n    runs-on: macos-15 # Apple silicon\n    steps:\n      - uses: actions/checkout@v4\n      - run: pnpm check\n```",
+  '```html\n<!-- The card -->\n<div class="card" data-id="42">\n  <h2>Smith &amp; agents</h2>\n  <a href="/docs">Docs</a>\n</div>\n```',
+  "```css\n.card:hover {\n  color: #ff6a00;\n  margin: 4px 8px; /* small */\n}\n@media (max-width: 600px) { .card { padding: 0.5rem; } }\n```",
+  '```go\npackage main\n\nimport "fmt"\n\nfunc main() {\n\tfor i := 0; i < 3; i++ {\n\t\tfmt.Println("hello", i)\n\t}\n}\n```',
+  '```rust\n#[derive(Debug)]\nstruct Point { x: i32, y: i32 }\n\nfn main() {\n    let p = Point { x: 1, y: 2 };\n    println!("{:?}", p); // print it\n}\n```',
+  "```diff\n--- a/src/index.ts\n+++ b/src/index.ts\n@@ -1,3 +1,3 @@\n export const answer = 42\n-export const port = 3000\n+export const port = 3141\n```",
+  "```markdown\n# Release notes\n\n- **New:** syntax colors in code blocks\n- See `README.md` and [the docs](https://smith.aliabbas.net)\n```",
+].join("\n\n")
 
 function lastMessage(messages) {
   return messages[messages.length - 1] ?? {}
@@ -282,11 +301,13 @@ async function answer(request, response) {
     )
     write(chunk(id, {}, "tool_calls"))
   } else {
-    const answer = /\bshort\b/i.test(userText)
-      ? "Done."
-      : /diagram/i.test(userText)
-        ? `${ANSWER}${DIAGRAM}`
-        : ANSWER
+    const answer = /code samples/i.test(userText)
+      ? CODE_SAMPLES
+      : /\bshort\b/i.test(userText)
+        ? "Done."
+        : /diagram/i.test(userText)
+          ? `${ANSWER}${DIAGRAM}`
+          : ANSWER
     const words = answer.split(/(?<=\s)/)
     for (const word of words) {
       if (closed) break

@@ -217,6 +217,42 @@ nonisolated struct AgentAPI: Sendable {
       query: query)
   }
 
+  nonisolated struct HistoryPage: Decodable, Sendable {
+    var offset: Int
+    var totalCount: Int?
+    var hasMoreBefore: Bool?
+    var items: [ConversationItem]
+  }
+
+  /// The items before index `before` (at most `limit`).
+  func history(before: Int, limit: Int) async throws -> HistoryPage {
+    try await client.get(
+      "/api/agent/history", query + [("before", String(before)), ("limit", String(limit))])
+  }
+
+  /// The Agent panel state: plan, jobs, timers and watches, subagents.
+  func extensions() async throws -> AgentPanelState {
+    struct Result: Decodable { var state: AgentPanelState }
+    let result: Result = try await client.get("/api/agent/extensions", query)
+    return result.state
+  }
+
+  /// The last lines of a job's output.
+  func jobLog(_ jobId: String, tail: Int = 2000) async throws -> String {
+    struct Result: Decodable { var text: String? }
+    let result: Result = try await client.get(
+      "/api/agent/job/log", query + [("jobId", jobId), ("tail", String(tail))])
+    return result.text ?? ""
+  }
+
+  func stopJob(_ jobId: String) async throws {
+    try await client.post("/api/agent/job/stop", ["jobId": .string(jobId)], query: query)
+  }
+
+  func cancelTimer(_ id: String) async throws {
+    try await client.post("/api/agent/timer/cancel", ["id": .string(id)], query: query)
+  }
+
   func rename(_ name: String) async throws {
     try await client.post("/api/agent/rename", ["path": .string(agentPath), "name": .string(name)], query: query)
   }

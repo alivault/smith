@@ -301,7 +301,9 @@ private struct Disclosure: View {
       .contentShape(.capsule)
     }
     .buttonStyle(.borderless)
-    .accessibilityLabel("\(row.expanded ? "Hide" : "Show") \(row.descendantCount) \(row.descendantCount == 1 ? "subagent" : "subagents")")
+    .accessibilityLabel(
+      "\(row.expanded ? "Hide" : "Show") \(row.descendantCount) \(row.descendantCount == 1 ? "subagent" : "subagents") of \(row.agent.displayTitle)"
+    )
   }
 }
 

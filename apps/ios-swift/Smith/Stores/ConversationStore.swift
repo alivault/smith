@@ -10,6 +10,11 @@ final class ConversationStore {
   private(set) var state = ConversationState()
   private(set) var connected = false
   var error: String?
+  /// The Agent panel state; nil until it loads.
+  private(set) var panel: AgentPanelState?
+  /// True while an older page loads.
+  private(set) var loadingOlder = false
+  @ObservationIgnored private var panelTask: Task<Void, Never>?
 
   let api: AgentAPI
   @ObservationIgnored private var streamTask: Task<Void, Never>?
@@ -27,13 +32,21 @@ final class ConversationStore {
       for await message in EventStream.open(url: url, resume: false) {
         guard let self else { return }
         switch message {
-        case .open: self.connected = true
+        case .open:
+          self.connected = true
+          self.refreshPanel()
         case .closed: self.connected = false
         case .connecting: break
         case .event(.stateSync(let sync)):
           if self.state.apply(sync) == .resync { self.restart() }
         case .event(.delta(let delta)):
           if self.state.apply(delta) == .resync { self.restart() }
+        case .event(.agentExtensions(let agentId)):
+          if agentId == nil || agentId == "*" || agentId == self.state.agentId
+            || "smith:\(agentId ?? "")" == self.api.agentPath
+          {
+            self.refreshPanel()
+          }
         case .event: break
         }
       }
@@ -41,6 +54,7 @@ final class ConversationStore {
   }
 
   func stop() {
+    panelTask?.cancel()
     streamTask?.cancel()
     streamTask = nil
     connected = false
@@ -50,6 +64,61 @@ final class ConversationStore {
   func restart() {
     stop()
     start()
+  }
+
+  // MARK: - History
+
+  /// The size of an older page, as on the web.
+  static let pageSize = 50
+
+  /// Load the page before the first item that the app has.
+  /// `willInsert` runs just before the page goes in.
+  func loadOlder(willInsert: () -> Void = {}) async {
+    guard !loadingOlder, state.loaded, !state.atStart else { return }
+    loadingOlder = true
+    defer { loadingOlder = false }
+    let before = state.firstLoadedIndex
+    // For checks: `-historyDelay 1.5` holds each page back, so a test can
+    // see the rows before and after it goes in.
+    let delay = UserDefaults.standard.double(forKey: "historyDelay")
+    if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+    do {
+      let page = try await api.history(before: before, limit: Self.pageSize)
+      // The window may have moved while the request ran.
+      guard state.firstLoadedIndex == before else { return }
+      willInsert()
+      _ = state.prepend(offset: page.offset, items: page.items)
+    } catch {
+      self.error = "Could not load earlier messages: \(error.localizedDescription)"
+    }
+  }
+
+  // MARK: - Agent panel
+
+  /// Read the Agent panel state again (coalesced: one request at a time).
+  func refreshPanel() {
+    panelTask?.cancel()
+    panelTask = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(150))
+      guard let self, !Task.isCancelled else { return }
+      if let state = try? await self.api.extensions(), !Task.isCancelled {
+        self.panel = state
+      }
+    }
+  }
+
+  func stopJob(_ id: String) async {
+    do {
+      try await api.stopJob(id)
+      refreshPanel()
+    } catch { self.error = error.localizedDescription }
+  }
+
+  func cancelTimer(_ id: String) async {
+    do {
+      try await api.cancelTimer(id)
+      refreshPanel()
+    } catch { self.error = error.localizedDescription }
   }
 
   // MARK: - Actions
