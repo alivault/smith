@@ -156,7 +156,9 @@ function SubagentRow({
               : undefined
           }
         >
-          <ItemTitle className="block truncate">{subagent.title}</ItemTitle>
+          <ItemTitle className="block max-w-full truncate">
+            {subagent.title}
+          </ItemTitle>
           <ItemDescription className="truncate">
             {subagentStatusText(subagent, now)}
           </ItemDescription>
