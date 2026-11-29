@@ -321,6 +321,17 @@ export default function ChangesScreen() {
             Branches…
           </Stack.Toolbar.MenuAction>
           <Stack.Toolbar.MenuAction
+            icon="arrow.triangle.pull"
+            onPress={() =>
+              router.push({
+                pathname: "/agent/[id]/create-pr",
+                params: { id: agentPath, cwd },
+              })
+            }
+          >
+            Create Pull Request…
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction
             icon="plus.circle"
             disabled={unstaged.length === 0}
             onPress={() =>

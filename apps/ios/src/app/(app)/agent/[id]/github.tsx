@@ -298,6 +298,19 @@ export default function GithubScreen() {
           </Stack.Toolbar.Menu>
         ) : null}
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
+          {tab === "prs" && repo.data?.viewerCanWrite !== false ? (
+            <Stack.Toolbar.MenuAction
+              icon="plus"
+              onPress={() =>
+                router.push({
+                  pathname: "/agent/[id]/create-pr",
+                  params: { id: agentPath, cwd },
+                })
+              }
+            >
+              Create Pull Request…
+            </Stack.Toolbar.MenuAction>
+          ) : null}
           {tab === "issues" && repo.data?.viewerCanWrite !== false ? (
             <Stack.Toolbar.MenuAction icon="plus" onPress={newIssue}>
               New Issue

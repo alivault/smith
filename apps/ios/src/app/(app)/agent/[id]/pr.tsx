@@ -1,7 +1,9 @@
 /**
  * A pull request: its state, branches, description, checks, files, reviews
  * and comments, and the web's actions (comment, review, merge, close or
- * reopen, draft or ready, rerun failed checks). Files open the diff.
+ * reopen, draft or ready, rerun failed checks), review threads (reply,
+ * resolve), and Check Out (switch the project, or a new worktree with a new
+ * agent). Files open the diff.
  */
 import * as Haptics from "@/lib/haptics"
 import { router, Stack, useLocalSearchParams } from "expo-router"
@@ -19,12 +21,14 @@ import {
 } from "react-native"
 
 import { relativeTime } from "@/lib/format"
+import { navigateToAgent } from "@/lib/layout"
 import { resultIcon, useGithub, type GhPr } from "@/lib/github"
 import { splitPath, useLoad } from "@/lib/workspace"
 import { CommentCard } from "@/ui/comment-card"
 import { StatusBadge } from "@/ui/git"
 import { GroupRow, GroupSection } from "@/ui/grouped"
 import { Markdown } from "@/ui/markdown"
+import { ThreadCard } from "@/ui/pr-thread"
 import { colors, type } from "@/ui/theme"
 
 function errorText(reason: unknown) {
@@ -141,6 +145,63 @@ export default function PullRequestScreen() {
     )
   }
 
+  // Check out the branch, as the web's Check Out dialog: switch the project
+  // (when it is clean and the branch is not in another worktree), or a new
+  // worktree with a new agent.
+  const checkout = async () => {
+    setBusy(true)
+    let info
+    try {
+      info = await api.checkoutInfo(number)
+    } catch (reason) {
+      Alert.alert("Could not check out", errorText(reason))
+      return
+    } finally {
+      setBusy(false)
+    }
+    const onBranch = info.current === info.branch
+    const blocked = info.dirty
+      ? `The project (${info.current || "detached"}) has uncommitted changes, so it cannot switch.`
+      : info.worktree
+        ? `${info.branch} is checked out in ${info.worktree}.`
+        : ""
+    const options = [
+      ...(onBranch || blocked ? [] : [`Switch the Project to ${info.branch}`]),
+      ...(info.worktree ? [] : ["New Worktree and Agent"]),
+      "Cancel",
+    ]
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: `Check Out #${number}`,
+        message: onBranch
+          ? `The project is on ${info.branch} already.`
+          : blocked ||
+            `Switch the project from ${info.current || "a detached HEAD"} to ${info.branch}, or work on it in a new worktree with a new agent.`,
+        options,
+        cancelButtonIndex: options.length - 1,
+      },
+      (index) => {
+        const choice = options[index]
+        if (!choice || choice === "Cancel") return
+        const mode = choice.startsWith("Switch") ? "switch" : "worktree"
+        void act("Check out", async () => {
+          const result = await api.checkout(number, mode)
+          if (result.note) Alert.alert("Checked out", result.note)
+          if (result.mode === "switch")
+            Alert.alert(
+              "Checked Out",
+              `The project is on ${result.branch} now.`
+            )
+          else if (result.agentPath)
+            navigateToAgent({
+              id: result.agentPath,
+              title: `PR #${number}`,
+            })
+        })
+      }
+    )
+  }
+
   const data = pr.data
   if (!data)
     return (
@@ -234,6 +295,14 @@ export default function PullRequestScreen() {
               onPress={() => void act("Rerun", () => api.rerunFailed(number))}
             >
               Rerun Failed Checks
+            </Stack.Toolbar.MenuAction>
+          ) : null}
+          {open ? (
+            <Stack.Toolbar.MenuAction
+              icon="arrow.down.circle"
+              onPress={() => void checkout()}
+            >
+              Check Out…
             </Stack.Toolbar.MenuAction>
           ) : null}
           <Stack.Toolbar.MenuAction
@@ -394,6 +463,29 @@ export default function PullRequestScreen() {
             )),
           ]}
         </GroupSection>
+
+        {data.threads.length > 0 ? (
+          <View style={styles.timeline}>
+            <Text style={styles.sectionHeader}>
+              {`REVIEW THREADS · ${data.threads.filter((thread) => !thread.isResolved).length} UNRESOLVED`}
+            </Text>
+            {data.threads.map((thread) => (
+              <ThreadCard
+                key={thread.id}
+                thread={thread}
+                canWrite
+                onReply={async (target, body) => {
+                  await api.replyToThread(target.id, body)
+                  pr.reload()
+                }}
+                onResolve={async (target, resolved) => {
+                  await api.resolveThread(target.id, resolved)
+                  pr.reload()
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
 
         {timeline.length > 0 ? (
           <View style={styles.timeline}>

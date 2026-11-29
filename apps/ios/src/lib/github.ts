@@ -58,6 +58,38 @@ export type GhComment = {
   url?: string
 }
 
+export type GhThread = {
+  id: string
+  isResolved: boolean
+  isOutdated?: boolean
+  path: string
+  line: number | null
+  startLine?: number | null
+  diffHunk?: string
+  comments: GhComment[]
+}
+
+/** What the Create Pull Request screen needs to know about the branch. */
+export type CreatePrInfo = {
+  branch: string
+  defaultBranch: string
+  bases: string[]
+  upstream: string
+  ahead: number
+  openPr: number | null
+  /** Why a pull request cannot be made now; empty when it can. */
+  reason: string
+}
+
+export type CheckoutInfo = {
+  root: string
+  current: string
+  branch: string
+  dirty: boolean
+  /** The worktree that has the branch, or empty. */
+  worktree: string
+}
+
 export type GhReview = {
   id: string
   author: string
@@ -90,13 +122,7 @@ export type GhPr = GhPrSummary & {
   reviews: GhReview[]
   comments: GhComment[]
   checkRuns: GhCheck[]
-  threads: Array<{
-    id: string
-    isResolved: boolean
-    path: string
-    line: number | null
-    comments: GhComment[]
-  }>
+  threads: GhThread[]
   files: Array<{
     path: string
     additions: number
@@ -208,6 +234,44 @@ export function githubApi(
       }>("/api/gh-pr/check-log", { number: String(number), check }).then(
         (r) => r.check
       ),
+    replyToThread: (threadId: string, body: string) =>
+      post("/api/gh-pr/thread-reply", { threadId, body }),
+    resolveThread: (threadId: string, resolved: boolean) =>
+      post<{ isResolved: boolean }>("/api/gh-pr/thread-resolve", {
+        threadId,
+        resolved,
+      }),
+    createPrInfo: () =>
+      get<{ info: CreatePrInfo }>("/api/gh-pr/create-info").then((r) => r.info),
+    /** A title and description from the commits (the model, or a guess). */
+    prText: (base: string) =>
+      post<{
+        title: string
+        body: string
+        source: "ai" | "heuristic"
+        reason?: string
+      }>("/api/gh-pr/text", { base }),
+    createPr: (input: {
+      base: string
+      title: string
+      body: string
+      draft: boolean
+    }) =>
+      post<{ url: string; number: number; branch: string }>(
+        "/api/gh-pr/create",
+        input
+      ),
+    checkoutInfo: (number: number) =>
+      get<{ info: CheckoutInfo }>("/api/gh-pr/checkout-info", {
+        number: String(number),
+      }).then((r) => r.info),
+    checkout: (number: number, mode: "switch" | "worktree") =>
+      post<{
+        mode: "switch" | "worktree"
+        branch: string
+        agentPath?: string
+        note?: string
+      }>("/api/gh-pr/checkout", { number, mode }),
     commentPr: (number: number, body: string) =>
       post("/api/gh-pr/comment", { number, body }),
     review: (

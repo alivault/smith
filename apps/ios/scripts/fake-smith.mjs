@@ -17,6 +17,10 @@
  *   temporary data folder and Pi agent folder. It does not touch ~/.smith
  *   or ~/.pi.
  * - Two demo projects get a few agents (unless --no-seed).
+ * - A third project, `pr-demo`, has a bare git remote and a fake GitHub
+ *   (`fake-gh.mjs`, first on Smith's PATH): pull request #1 with review
+ *   threads, and a pushed branch without a pull request. Other projects use
+ *   the real gh.
  * - `--root` uses the folders of an earlier run again, with their agents
  *   (no new seed).
  * - It is a launcher, like `bin/smith.mjs`: when Smith restarts (Settings,
@@ -24,8 +28,15 @@
  *
  * Stop it with Ctrl-C. The temporary folders stay in $TMPDIR/smith-ios-*.
  */
-import { spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
+import { execFileSync, spawn } from "node:child_process"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -339,6 +350,132 @@ const projects = ["smith-demo", "website"].map((name) => {
 })
 
 // ---------------------------------------------------------------------------
+// A fake GitHub for pr-demo
+
+const remotesDir = join(root, "remotes")
+const ghState = join(root, "fake-gh.json")
+const binDir = join(root, "bin")
+mkdirSync(binDir, { recursive: true })
+let realGh = ""
+try {
+  realGh = execFileSync("which", ["gh"], { encoding: "utf8" }).trim()
+} catch {
+  // No gh: the fake answers pr-demo only.
+}
+writeFileSync(
+  join(binDir, "gh"),
+  `#!/bin/sh\nexec "${process.execPath}" "${join(here, "fake-gh.mjs")}" "$@"\n`
+)
+chmodSync(join(binDir, "gh"), 0o755)
+
+const prDemo = join(root, "projects", "pr-demo")
+if (!existsSync(prDemo)) {
+  const bare = join(remotesDir, "pr-demo.git")
+  mkdirSync(remotesDir, { recursive: true })
+  const run = (cwd, ...gitArgs) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=iOS Tester",
+        "-c",
+        "user.email=ios@example.com",
+        ...gitArgs,
+      ],
+      { cwd, stdio: "ignore" }
+    )
+  run(root, "init", "--quiet", "--bare", "--initial-branch=main", bare)
+  mkdirSync(join(prDemo, "src"), { recursive: true })
+  run(prDemo, "init", "--quiet", "--initial-branch=main")
+  run(prDemo, "remote", "add", "origin", bare)
+  writeFileSync(join(prDemo, "README.md"), "# pr-demo\n\nA cache.\n")
+  writeFileSync(
+    join(prDemo, "src/cache.ts"),
+    "export const cache = new Map<string, string>()\n\nexport function get(key: string) {\n  return cache.get(key)\n}\n"
+  )
+  run(prDemo, "add", ".")
+  run(prDemo, "commit", "--quiet", "-m", "Add the cache")
+  run(prDemo, "push", "--quiet", "-u", "origin", "main")
+  run(prDemo, "checkout", "--quiet", "-b", "feature/ttl")
+  writeFileSync(
+    join(prDemo, "src/cache.ts"),
+    "export const cache = new Map<string, { value: string; at: number }>()\n\nexport function get(key: string, ttlMs = 60_000) {\n  const entry = cache.get(key)\n  if (!entry || Date.now() - entry.at > ttlMs) return undefined\n  return entry.value\n}\n"
+  )
+  run(prDemo, "commit", "--quiet", "-am", "Expire cache entries after a TTL")
+  run(prDemo, "push", "--quiet", "-u", "origin", "feature/ttl")
+  run(prDemo, "checkout", "--quiet", "main")
+  run(prDemo, "checkout", "--quiet", "-b", "feature/docs")
+  writeFileSync(
+    join(prDemo, "README.md"),
+    "# pr-demo\n\nA cache with a time to live.\n\n## Use\n\nCall `get(key)`.\n"
+  )
+  run(prDemo, "commit", "--quiet", "-am", "Document the cache")
+  run(prDemo, "push", "--quiet", "-u", "origin", "feature/docs")
+  run(bare, "update-ref", "refs/pull/1/head", "refs/heads/feature/ttl")
+  const at = new Date(Date.now() - 3600_000).toISOString()
+  const thread = (id, line, resolved, comments) => ({
+    id,
+    path: "src/cache.ts",
+    line,
+    isResolved: resolved,
+    diffHunk:
+      "@@ -1,5 +1,7 @@\n-export const cache = new Map<string, string>()\n+export const cache = new Map<string, { value: string; at: number }>()\n \n-export function get(key: string) {\n-  return cache.get(key)\n+export function get(key: string, ttlMs = 60_000) {\n+  const entry = cache.get(key)\n+  if (!entry || Date.now() - entry.at > ttlMs) return undefined",
+    comments: comments.map(([author, body], index) => ({
+      id: `${id}_c${index}`,
+      author,
+      body,
+      createdAt: at,
+    })),
+  })
+  writeFileSync(
+    ghState,
+    JSON.stringify(
+      {
+        prs: [
+          {
+            number: 1,
+            title: "Expire cache entries after a TTL",
+            body: "Entries older than the TTL are treated as missing.\n\n- `get()` takes `ttlMs`\n- The default is one minute",
+            state: "OPEN",
+            isDraft: false,
+            author: "octo-reviewer",
+            headRefName: "feature/ttl",
+            baseRefName: "main",
+            createdAt: at,
+            updatedAt: at,
+            comments: [
+              {
+                id: "IC_1",
+                author: { login: "octo-reviewer" },
+                body: "Ready for a look.",
+                createdAt: at,
+                url: "",
+              },
+            ],
+            reviews: [],
+            threads: [
+              thread("PRRT_kwDOfake001", 4, false, [
+                [
+                  "octo-reviewer",
+                  "Should a missing entry and an expired entry look the same to the caller?",
+                ],
+              ]),
+              thread("PRRT_kwDOfake002", 1, true, [
+                ["octo-reviewer", "Store the time with the value."],
+                ["ios-tester", "Done."],
+              ]),
+            ],
+          },
+        ],
+      },
+      null,
+      2
+    )
+  )
+}
+if (!projects.includes(prDemo)) projects.push(prDemo)
+
+// ---------------------------------------------------------------------------
 // Smith
 
 /** The exit code that asks a launcher to start Smith again. */
@@ -366,6 +503,10 @@ function startSmith() {
         PI_CODING_AGENT_DIR: agentDir,
         SMITH_HOME: dataDir,
         SMITH_SUPERVISED: "1",
+        PATH: `${binDir}:${process.env.PATH ?? ""}`,
+        FAKE_GH_REMOTES: remotesDir,
+        FAKE_GH_STATE: ghState,
+        REAL_GH: realGh,
       },
     }
   )
