@@ -123,7 +123,11 @@ final class ConversationStore {
 
   // MARK: - Actions
 
+  /// When this app last sent a message (the view puts it at the top).
+  var lastSendAt: Date?
+
   func send(_ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?) async throws {
+    lastSendAt = .now
     try await api.prompt(text, images: images, behavior: state.streaming ? (behavior ?? .followUp) : nil)
   }
 

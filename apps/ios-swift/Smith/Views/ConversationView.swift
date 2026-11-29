@@ -15,6 +15,10 @@ struct ConversationView: View {
   @State private var positioned = false
   /// The scroll geometry, kept outside SwiftUI state (it changes each frame).
   @State private var tracker = ScrollTracker()
+  /// Room below the end, so that the message you sent can sit at the top
+  /// while the reply is short (as on the web). It shrinks as the reply
+  /// grows.
+  @State private var reserve: CGFloat = 0
   @State private var renaming = false
   @State private var newName = ""
   @State private var showPanel = false
@@ -94,6 +98,9 @@ struct ConversationView: View {
         client: app.client!, context: app.context(for: agentPath), agentPath: agentPath)
       self.store = store
       store.start()
+      tracker.anchorID = nil
+      tracker.reserve = 0
+      reserve = 0
       // For screenshots and checks: `-openPanel YES` opens the Agent panel.
       if UserDefaults.standard.bool(forKey: "openPanel") { showPanel = true }
     }
@@ -274,6 +281,44 @@ struct ConversationView: View {
     }
   }
 
+  /// Put the row at the top of the view (under the bar), with room below
+  /// it, in a short animation.
+  private func anchor(_ id: String) {
+    tracker.anchorID = id
+    updateReserve()
+    tracker.anchoring = true
+    Task { @MainActor in
+      // One layout pass for the room below, then the scroll; then again
+      // when the room or the row changed meanwhile (until you scroll).
+      for delay in [0.06, 0.35, 0.35, 0.4] {
+        try? await Task.sleep(for: .seconds(delay))
+        guard tracker.anchoring, tracker.anchorID == id, let frame = tracker.rows[id] else { return }
+        let y = frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap
+        if abs(y - tracker.offset) > 1 {
+          // By ID: a pixel scroll lands in another place while the keyboard
+          // shows.
+          withAnimation(.smooth(duration: 0.3)) { position.scrollTo(id: id, anchor: .top) }
+        }
+      }
+      tracker.anchoring = false
+    }
+  }
+
+  private func updateReserve() {
+    let value = tracker.neededReserve()
+    guard abs(value - reserve) > 1 else { return }
+    tracker.reserve = value
+    reserve = value
+  }
+
+  /// Scroll to the last row (the room below goes away).
+  private func scrollToEnd() {
+    tracker.anchorID = nil
+    tracker.reserve = 0
+    reserve = 0
+    withAnimation { position.scrollTo(edge: .bottom) }
+  }
+
   private func messages(_ store: ConversationStore) -> some View {
     let state = store.state
     let rows = Self.rows(state.shown)
@@ -295,6 +340,7 @@ struct ConversationView: View {
               proxy.frame(in: .named(ScrollTracker.space))
             } action: { frame in
               tracker.rows[row.id] = frame
+              if row.id == tracker.anchorID { updateReserve() }
             }
             // The frame stays when a row leaves the stack: a row that comes
             // back at the same place does not report it again.
@@ -304,6 +350,15 @@ struct ConversationView: View {
         if state.streaming {
           WorkingIndicator(message: state.compacting ? "Compacting…" : state.workingMessage)
         }
+        // The room below the end (see `reserve`).
+        Color.clear
+          .frame(height: reserve)
+          .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .named(ScrollTracker.space)).minY
+          } action: { top in
+            tracker.endTop = top
+            updateReserve()
+          }
         if state.items.isEmpty && !state.streaming && state.older.isEmpty {
           ContentUnavailableView(
             "No Messages", systemImage: "bubble.left",
@@ -329,15 +384,18 @@ struct ConversationView: View {
     }
     .accessibilityIdentifier("conversation")
     .defaultScrollAnchor(.bottom, for: .initialOffset)
-    // One fixed anchor: new content below does not move the rows on screen.
-    // At the end, the view follows the end itself (below). A changing anchor
-    // made the lazy stack lay out again and again.
+    // One fixed anchor: new content below does not move the rows on screen,
+    // and the view does not follow the end (as on the web). A changing
+    // anchor made the lazy stack lay out again and again.
     .defaultScrollAnchor(.top, for: .sizeChanges)
     .scrollPosition($position)
     .scrollDismissesKeyboard(.interactively)
     .onScrollPhaseChange { _, phase in
       // A scroll of your own ends the hold on a row.
-      if phase == .interacting { tracker.lock = nil }
+      if phase == .interacting {
+        tracker.lock = nil
+        tracker.anchoring = false
+      }
     }
     .onScrollGeometryChange(for: ScrollTracker.Geometry.self) { geometry in
       // `scrollTo(y:)` counts from the top of the content, without the inset.
@@ -348,28 +406,35 @@ struct ConversationView: View {
     } action: { old, geometry in
       tracker.offset = geometry.offset
       tracker.height = geometry.height
-      tracker.visible = geometry.container - geometry.topInset - geometry.bottomInset
+      // The container is the room between the bars (and above the keyboard).
+      tracker.visible = geometry.container
+      // The end is the last row, not the room below it.
       let bottom =
-        geometry.offset - geometry.topInset + geometry.container >= geometry.height - geometry.bottomInset - 40
+        geometry.offset - geometry.topInset + geometry.container
+        >= geometry.height - tracker.reserve - geometry.bottomInset - 40
       // The keyboard or the composer changed the room: keep the end in view.
-      if atBottom && positioned && (old.container != geometry.container || old.bottomInset != geometry.bottomInset) {
+      // Not while a message you sent sits at the top.
+      if atBottom && positioned && tracker.anchorID == nil
+        && (old.container != geometry.container || old.bottomInset != geometry.bottomInset)
+      {
         position.scrollTo(edge: .bottom)
         return
       }
       if bottom != atBottom { atBottom = bottom }
     }
-    .onChange(of: state.items) {
-      if atBottom && positioned { position.scrollTo(edge: .bottom) }
-    }
-    .onChange(of: state.streaming) {
-      if atBottom && positioned {
-        withAnimation { position.scrollTo(edge: .bottom) }
-      }
+    .onChange(of: state.items) { old, new in
+      // A message you just sent goes to the top of the view: a new last
+      // user message, soon after a send from this app.
+      let last = Self.lastUserRowID(new)
+      guard positioned, let last, last != Self.lastUserRowID(old), let sent = store.lastSendAt,
+        Date.now.timeIntervalSince(sent) < 5, let id = Self.lastUserRowID(store.state.shown)
+      else { return }
+      anchor(id)
     }
     .overlay(alignment: .bottomTrailing) {
       if !atBottom && positioned {
         Button {
-          withAnimation { position.scrollTo(edge: .bottom) }
+          scrollToEnd()
         } label: {
           Image(systemName: "arrow.down")
             .font(.body.weight(.semibold))
@@ -390,6 +455,11 @@ struct ConversationView: View {
   }
 
   /// The items with unique IDs: the item key, or the position.
+  /// The row ID of the last user message (as `rows` makes it).
+  static func lastUserRowID(_ items: [ConversationItem]) -> String? {
+    rows(items).last { if case .user = $0.item { true } else { false } }?.id
+  }
+
   static func rows(_ items: [ConversationItem]) -> [Row] {
     var seen = Set<String>()
     return items.enumerated().map { index, item in
@@ -468,10 +538,26 @@ private final class ScrollTracker {
 
   nonisolated static let space = "conversation-content"
   nonisolated static let padding: CGFloat = 12
+  /// The gap above a message that sits at the top of the view.
+  nonisolated static let anchorGap: CGFloat = 8
+
+  /// The row of the message you sent last, which sits at the top.
+  var anchorID: String?
+  /// True while the view moves the anchored row to the top.
+  var anchoring = false
+  /// The top of the room below the last row, in the stack.
+  var endTop: CGFloat = 0
+  var reserve: CGFloat = 0
+
+  /// The room below the last row that lets the anchored row reach the top.
+  func neededReserve() -> CGFloat {
+    guard let anchorID, let frame = rows[anchorID] else { return 0 }
+    return max(0, visible - Self.anchorGap - Self.padding - (endTop - frame.minY))
+  }
 
   var offset: CGFloat = 0
   var height: CGFloat = 0
-  /// The height of the visible area (without the bars).
+  /// The height of the visible area (between the bars).
   var visible: CGFloat = 0
   /// True while the spinner at the top is in the lazy stack (near the view).
   var edgeShows = false
