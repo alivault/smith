@@ -4,17 +4,21 @@ A native iOS app for [Smith](../smith), built with Expo (React Native) and
 Expo Router. It connects to the Smith server on your Mac and talks to the
 same HTTP API and event stream as the web app.
 
-| Agents                                                | Conversation                                                  | Question                                                      |
-| ----------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
-| ![Agents](docs/screenshots/agents-dark.png)           | ![Conversation](docs/screenshots/conversation-dark.png)       | ![Question](docs/screenshots/question-form-dark.png)          |
-| **Agent panel**                                       | **Job output**                                                | **Browser handoff**                                           |
-| ![Agent panel](docs/screenshots/agent-panel-dark.png) | ![Job output](docs/screenshots/job-output-dark.png)           | ![Browser handoff](docs/screenshots/browser-handoff-dark.png) |
-| **Terminal**                                          | **File viewer**                                               | **Changes**                                                   |
-| ![Terminal](docs/screenshots/terminal-dark.png)       | ![File viewer](docs/screenshots/file-viewer-dark.png)         | ![Changes](docs/screenshots/changes-dark.png)                 |
-| **Machines**                                          | **Offline machine**                                           | **Server**                                                    |
-| ![Machines](docs/screenshots/machines-dark.png)       | ![Offline machine](docs/screenshots/machine-offline-dark.png) | ![Server](docs/screenshots/server-dark.png)                   |
-| **Settings**                                          | **iPad**                                                      | **iPad, light**                                               |
-| ![Settings](docs/screenshots/settings-dark.png)       | ![iPad](docs/screenshots/ipad-dark.png)                       | ![iPad, light](docs/screenshots/ipad-light.png)               |
+| Agents                                                     | Conversation                                                  | Question                                                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
+| ![Agents](docs/screenshots/agents-dark.png)                | ![Conversation](docs/screenshots/conversation-dark.png)       | ![Question](docs/screenshots/question-form-dark.png)          |
+| **Agent panel**                                            | **Job output**                                                | **Browser handoff**                                           |
+| ![Agent panel](docs/screenshots/agent-panel-dark.png)      | ![Job output](docs/screenshots/job-output-dark.png)           | ![Browser handoff](docs/screenshots/browser-handoff-dark.png) |
+| **Terminal**                                               | **File viewer**                                               | **Changes**                                                   |
+| ![Terminal](docs/screenshots/terminal-dark.png)            | ![File viewer](docs/screenshots/file-viewer-dark.png)         | ![Changes](docs/screenshots/changes-dark.png)                 |
+| **Machines**                                               | **Offline machine**                                           | **Server**                                                    |
+| ![Machines](docs/screenshots/machines-dark.png)            | ![Offline machine](docs/screenshots/machine-offline-dark.png) | ![Server](docs/screenshots/server-dark.png)                   |
+| **Settings**                                               | **iPad**                                                      | **iPad, light**                                               |
+| ![Settings](docs/screenshots/settings-dark.png)            | ![iPad](docs/screenshots/ipad-dark.png)                       | ![iPad, light](docs/screenshots/ipad-light.png)               |
+| **Line comments**                                          | **Waiting for the machine**                                   | **Mermaid diagram**                                           |
+| ![Line comments](docs/screenshots/line-comments-light.png) | ![Offline queue](docs/screenshots/offline-queue-light.png)    | ![Mermaid](docs/screenshots/mermaid-dark.png)                 |
+| **Commit search**                                          |                                                               |                                                               |
+| ![Commit search](docs/screenshots/commit-search-light.png) |                                                               |                                                               |
 
 More screenshots are in [docs/screenshots](docs/screenshots). The state of
 each web feature on iOS is in [PARITY.md](PARITY.md).
