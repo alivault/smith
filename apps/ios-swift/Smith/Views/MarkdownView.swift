@@ -55,43 +55,6 @@ struct MarkdownView: View {
   }
 }
 
-struct CodeBlockView: View {
-  let language: String
-  let code: String
-  @State private var copied = 0
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        Text(language.isEmpty ? "code" : language)
-          .font(.caption.weight(.medium))
-          .foregroundStyle(.secondary)
-        Spacer()
-        Button {
-          UIPasteboard.general.string = code
-          copied += 1
-        } label: {
-          Image(systemName: "doc.on.doc")
-            .font(.caption)
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel("Copy Code")
-      }
-      .padding(.horizontal, 12)
-      .padding(.top, 8)
-      ScrollView(.horizontal, showsIndicators: false) {
-        Text(code)
-          .font(.system(.footnote, design: .monospaced))
-          .textSelection(.enabled)
-          .fixedSize(horizontal: true, vertical: true)
-          .padding(12)
-      }
-    }
-    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
-    .sensoryFeedback(.success, trigger: copied)
-  }
-}
-
 private struct TableView: View {
   let header: [String]
   let rows: [[String]]
