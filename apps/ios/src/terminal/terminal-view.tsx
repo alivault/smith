@@ -38,6 +38,8 @@ export type TerminalHandle = {
   blur: () => void
   setFontSize: (size: number) => void
   clear: () => void
+  /** End the shell on the server (`/api/terminal/<id>/close`). */
+  close: () => Promise<void>
 }
 
 type ServerEvent =
@@ -65,6 +67,7 @@ type Props = {
   /** `job:<id>` for a job, or a key of the app's own shell tab. */
   clientKey: string
   readOnly?: boolean
+  fontSize?: number
   /** Ctrl is on: the next typed letter becomes a control character. */
   ctrl?: boolean
   onCtrlUsed?: () => void
@@ -90,6 +93,7 @@ export const TerminalView = forwardRef<TerminalHandle, Props>(
       query,
       clientKey,
       readOnly = false,
+      fontSize = 12,
       ctrl = false,
       onCtrlUsed,
       onStatus,
@@ -165,9 +169,24 @@ export const TerminalView = forwardRef<TerminalHandle, Props>(
         setFontSize: (value: number) =>
           toPage({ type: "fontSize", size: value }),
         clear: () => toPage({ type: "clear" }),
+        close: async () => {
+          const id = terminalId.current
+          if (!id) return
+          await apiPost(
+            server,
+            `/api/terminal/${encodeURIComponent(id)}/close`,
+            {},
+            query
+          )
+        },
       }),
-      [input, toPage]
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [input, toPage, server, JSON.stringify(query)]
     )
+
+    useEffect(() => {
+      toPage({ type: "fontSize", size: fontSize })
+    }, [fontSize, toPage])
 
     useEffect(() => {
       toPage({ type: "theme", dark: scheme !== "light" })
