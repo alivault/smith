@@ -4,10 +4,11 @@
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
+    "postinstall": "node scripts/build-terminal-html.mjs",
     "start": "expo start",
     "ios": "expo run:ios",
-    "typecheck": "tsc --noEmit",
-    "export": "expo export --platform ios --output-dir dist"
+    "typecheck": "node scripts/build-terminal-html.mjs && tsc --noEmit",
+    "export": "node scripts/build-terminal-html.mjs && expo export --platform ios --output-dir dist"
   },
   "dependencies": {
     "@expo/ui": "~57.0.26",
@@ -36,10 +37,13 @@
     "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
+    "react-native-webview": "13.16.1",
     "react-native-worklets": "0.10.1"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "@xterm/addon-fit": "~0.11.0",
+    "@xterm/xterm": "~6.0.0",
     "typescript": "~5.9.3"
   },
   "expo": {
