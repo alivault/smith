@@ -15,7 +15,12 @@ import {
 import { disabled } from "@expo/ui/swift-ui/modifiers"
 import type { SFSymbol } from "expo-symbols"
 import type { ReactNode } from "react"
-import type { StyleProp, ViewStyle } from "react-native"
+import {
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native"
 
 export type MenuItem = {
   title: string
@@ -135,32 +140,44 @@ function renderItems(items: MenuItem[]): ReactNode[] {
 }
 
 /**
- * A context menu (touch and hold) around a full-width row. `MenuView`
- * sizes its host to the content, so a row would lose its width; this host
- * takes the full width and only matches the height of the row.
+ * A menu around a full-width row: a context menu (touch and hold), or with
+ * `tap`, a menu that opens on a tap. `MenuView` sizes its host to the
+ * content, so a row would lose its width; this host takes the full width
+ * and only matches the height of the row. The SwiftUI host does not limit
+ * the width of its React content, so `width` sets it (by default the
+ * window width less the list margins).
  */
 export function ContextMenuRow({
   items,
   title,
+  tap = false,
+  width,
   children,
 }: {
   items: MenuItem[]
   title?: string
+  tap?: boolean
+  width?: number
   children: ReactNode
 }) {
+  const window = useWindowDimensions()
   const body = renderItems(items)
+  const content = title ? <Section title={title}>{body}</Section> : body
+  const trigger = (
+    <RNHostView matchContents={{ vertical: true }}>
+      <View style={{ width: width ?? window.width - 32 }}>{children}</View>
+    </RNHostView>
+  )
   return (
     <Host matchContents={{ vertical: true }} style={{ width: "100%" }}>
-      <ContextMenu>
-        <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}>
-            <>{children}</>
-          </RNHostView>
-        </ContextMenu.Trigger>
-        <ContextMenu.Items>
-          {title ? <Section title={title}>{body}</Section> : body}
-        </ContextMenu.Items>
-      </ContextMenu>
+      {tap ? (
+        <SwiftMenu label={trigger}>{content}</SwiftMenu>
+      ) : (
+        <ContextMenu>
+          <ContextMenu.Trigger>{trigger}</ContextMenu.Trigger>
+          <ContextMenu.Items>{content}</ContextMenu.Items>
+        </ContextMenu>
+      )}
     </Host>
   )
 }

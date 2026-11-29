@@ -303,7 +303,11 @@ export const AgentRow = memo(function AgentRow({
         </View>
       )}
     >
-      <ContextMenuRow items={menuItems(agent, pinned)} title={title}>
+      <ContextMenuRow
+        items={menuItems(agent, pinned)}
+        title={title}
+        width={width}
+      >
         <Pressable
           onPress={() => openAgent(agent)}
           style={({ pressed }) => [

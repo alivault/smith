@@ -15,7 +15,8 @@ export default function RootLayout() {
         <ServerProvider>
           <AgentsProvider>
             <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
-              <StatusBar style="auto" />
+              {/* "auto" misses a change of appearance while the app runs. */}
+              <StatusBar style={scheme === "dark" ? "light" : "dark"} />
               <Stack>
                 <Stack.Screen name="index" options={{ headerShown: false }} />
                 <Stack.Screen
@@ -36,6 +37,23 @@ export default function RootLayout() {
                     title: "",
                     headerBackButtonDisplayMode: "minimal",
                   }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/panel"
+                  options={{ title: "Agent", headerLargeTitle: false }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/job"
+                  options={{ title: "Job" }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/browser"
+                  options={{ title: "Browser" }}
+                />
+                <Stack.Screen name="agent/[id]/doc" options={{ title: "" }} />
+                <Stack.Screen
+                  name="agent/[id]/prompt"
+                  options={{ title: "System Prompt" }}
                 />
                 <Stack.Screen
                   name="agent/[id]/tree"

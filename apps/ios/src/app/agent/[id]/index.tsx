@@ -33,6 +33,7 @@ import type {
   UserItem,
 } from "@/lib/types"
 import { useConversation } from "@/lib/use-conversation"
+import { jobRunning, usePanel } from "@/lib/use-panel"
 import { Banner, type BannerMessage } from "@/ui/banner"
 import { Composer } from "@/ui/composer"
 import {
@@ -82,6 +83,13 @@ export default function ConversationScreen() {
     [respondUi]
   )
   const conversation = useConversation(agentPath, onUiRequest)
+  // What runs for the agent besides its turn: the badge of the panel button.
+  const panel = usePanel(agentPath).state
+  const panelActivity = panel
+    ? panel.jobs.filter(jobRunning).length +
+      panel.subagents.filter((agent) => agent.busy).length +
+      panel.timers.filter((timer) => timer.status === "pending").length
+    : 0
   const { state, items, loaded, connected, api } = conversation
   const headerHeight = useHeaderHeight()
   const insets = useSafeAreaInsets()
@@ -348,6 +356,20 @@ export default function ConversationScreen() {
         }}
       />
       <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          accessibilityLabel="Agent"
+          onPress={() =>
+            router.push({
+              pathname: "/agent/[id]/panel",
+              params: { id: agentPath },
+            })
+          }
+        >
+          <Stack.Toolbar.Icon sf="checklist" />
+          {panelActivity > 0 ? (
+            <Stack.Toolbar.Badge>{String(panelActivity)}</Stack.Toolbar.Badge>
+          ) : null}
+        </Stack.Toolbar.Button>
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
           <Stack.Toolbar.MenuAction icon="pencil" onPress={rename}>
             Rename
@@ -369,6 +391,17 @@ export default function ConversationScreen() {
             onPress={() => runCommand("clone", "")}
           >
             Clone
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction
+            icon="checklist"
+            onPress={() =>
+              router.push({
+                pathname: "/agent/[id]/panel",
+                params: { id: agentPath },
+              })
+            }
+          >
+            Agent Panel
           </Stack.Toolbar.MenuAction>
           <Stack.Toolbar.MenuAction
             icon="list.bullet.indent"

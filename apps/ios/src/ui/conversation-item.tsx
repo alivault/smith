@@ -22,7 +22,7 @@ import type {
 
 import { useConversationContext } from "./conversation-context"
 import { Markdown } from "./markdown"
-import { QuestionCard } from "./question-card"
+import { HandoffCard, isHandoff, QuestionCard } from "./question-card"
 import { colors, type } from "./theme"
 
 const TOOL_ICONS: Record<string, SFSymbol> = {
@@ -157,6 +157,8 @@ function BlockView({
     case "tool":
       return block.name === "ask_user" ? (
         <QuestionCard block={block} />
+      ) : isHandoff(block) ? (
+        <HandoffCard block={block} />
       ) : (
         <ToolRow block={block} />
       )

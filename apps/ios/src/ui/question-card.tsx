@@ -4,6 +4,7 @@
  * form (named fields). The answer goes to `/api/agent/answer`.
  */
 import * as Haptics from "expo-haptics"
+import { router, useLocalSearchParams } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useState } from "react"
 import {
@@ -379,6 +380,92 @@ function QuestionForm({
         disabled={disabled || !text.trim()}
         onPress={() => onAnswer(text.trim())}
       />
+    </View>
+  )
+}
+
+/** A `browser` handoff call: the agent waits for the user in its browser. */
+export function isHandoff(block: ToolBlock) {
+  return block.name === "browser" && argsOf(block).action === "handoff"
+}
+
+/**
+ * The card of a browser handoff: what the agent asks the user to do, a
+ * button that opens the agent's browser, and the answers.
+ */
+export function HandoffCard({ block }: { block: ToolBlock }) {
+  const { api } = useConversationContext()
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const details = (block.details ?? {}) as Details
+  const waiting = block.running && details.status !== "answered"
+  const reason = String(argsOf(block).text ?? "")
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string>()
+
+  const questionId = details.questionId ?? block.callId
+  const answer = async (value: string) => {
+    if (!questionId) return
+    setSending(true)
+    setError(undefined)
+    try {
+      await api.answer(questionId, value)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <View style={[styles.card, waiting && styles.cardWaiting]}>
+      <View style={styles.heading}>
+        <SymbolView
+          name="hand.raised"
+          size={16}
+          tintColor={waiting ? colors.tint : colors.secondaryLabel}
+        />
+        <Text
+          style={[
+            styles.headingText,
+            { color: waiting ? colors.tint : colors.secondaryLabel },
+          ]}
+        >
+          {waiting ? "The agent needs you in its browser" : "Browser handoff"}
+        </Text>
+      </View>
+      <Text style={styles.optionLabel}>{reason}</Text>
+      {waiting ? (
+        <>
+          <ChoiceButton
+            label="Open Browser"
+            prominent
+            onPress={() =>
+              router.push({
+                pathname: "/agent/[id]/browser",
+                params: { id: String(id) },
+              })
+            }
+          />
+          <View style={styles.buttonRow}>
+            <ChoiceButton
+              label="I Can't"
+              disabled={sending}
+              onPress={() => void answer("I can't do it")}
+            />
+            <ChoiceButton
+              label="Done"
+              disabled={sending}
+              onPress={() => void answer("Done")}
+            />
+          </View>
+        </>
+      ) : details.answer ? (
+        <View style={styles.answer}>
+          <Text style={styles.answerLabel}>Your answer</Text>
+          <Text style={styles.answerText}>{details.answer.text}</Text>
+        </View>
+      ) : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   )
 }
