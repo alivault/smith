@@ -23,6 +23,16 @@ struct ComposerTextView: UIViewRepresentable {
     view.isScrollEnabled = false
     view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     view.setContentHuggingPriority(.defaultHigh, for: .vertical)
+    // No QuickType bar (predictions, autocorrection) above the keyboard,
+    // and no shortcut bar on iPad: the keyboard stays small.
+    view.autocorrectionType = .no
+    view.spellCheckingType = .no
+    view.inlinePredictionType = .no
+    view.textContentType = nil
+    view.smartQuotesType = .no
+    view.smartDashesType = .no
+    view.inputAssistantItem.leadingBarButtonGroups = []
+    view.inputAssistantItem.trailingBarButtonGroups = []
     view.accessibilityIdentifier = "composer"
     view.onPasteImages = { onPasteImages($0) }
     return view
@@ -38,11 +48,22 @@ struct ComposerTextView: UIViewRepresentable {
       view.text = text
     }
     view.accessibilityLabel = placeholder
+    // One line (the collapsed composer): the first line of a draft, cut
+    // with "…".
+    let lines = maxLines == 1 ? 1 : 0
+    if view.textContainer.maximumNumberOfLines != lines {
+      view.textContainer.maximumNumberOfLines = lines
+      view.textContainer.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
+      view.invalidateIntrinsicContentSize()
+    }
     view.placeholder = placeholder
+    // Check again when the change runs: a tap on the field focuses it
+    // before the binding says so, and must not be undone.
+    let coordinator = context.coordinator
     if focused && !view.isFirstResponder && view.window != nil {
-      DispatchQueue.main.async { view.becomeFirstResponder() }
+      DispatchQueue.main.async { if coordinator.parent.focused { view.becomeFirstResponder() } }
     } else if !focused && view.isFirstResponder {
-      DispatchQueue.main.async { view.resignFirstResponder() }
+      DispatchQueue.main.async { if !coordinator.parent.focused { view.resignFirstResponder() } }
     }
   }
 

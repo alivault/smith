@@ -51,7 +51,7 @@ final class QueueFlowTests: XCTestCase {
   }
 
   private func queue(_ app: XCUIApplication, _ text: String) {
-    let field = app.textViews["Queue a message"]
+    let field = app.textViews["Queue a message…"]
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
     field.typeText(text)

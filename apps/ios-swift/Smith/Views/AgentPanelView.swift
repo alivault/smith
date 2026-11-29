@@ -451,7 +451,7 @@ private struct JobOutputView: View {
     }
     .navigationTitle(job?.name ?? "Output")
     .navigationBarTitleDisplayMode(.inline)
-    .safeAreaInset(edge: .top, spacing: 0) {
+    .safeAreaBar(edge: .top, spacing: 0) {
       if let job {
         HStack(spacing: 8) {
           if job.isRunning { ProgressView().controlSize(.mini) }

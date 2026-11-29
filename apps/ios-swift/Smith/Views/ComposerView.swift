@@ -19,6 +19,12 @@ struct ComposerView: View {
   @State private var focused = false
   @State private var showQueue = false
   @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
+  /// The round buttons of the collapsed composer.
+  @ScaledMetric(relativeTo: .body) private var capsuleControl: CGFloat = 40
+
+  /// Expanded (text, then a toolbar row) while you type or with
+  /// attachments; else one capsule row: +, the text, Send or Stop.
+  private var expanded: Bool { focused || !images.isEmpty }
 
   private var hasContent: Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty
@@ -41,25 +47,8 @@ struct ComposerView: View {
       if !state.pending.isEmpty {
         QueueView(open: $showQueue)
       }
-      VStack(alignment: .leading, spacing: 10) {
-        if !images.isEmpty {
-          attachments
-        }
-        ComposerTextView(
-          text: $text,
-          placeholder: state.waitsForAnswer ? "Type your answer…" : state.streaming ? "Queue a message" : "Message",
-          focused: $focused,
-          onPasteImages: add
-        )
-        .padding(.horizontal, 4)
-        toolbar(state)
-      }
-      .padding(.top, 14)
-      .padding(.horizontal, 12)
-      .padding(.bottom, 10)
-      .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
-      .contentShape(.rect(cornerRadius: 26))
-      .onTapGesture { focused = true }
+      composer(state)
+        .animation(.spring(duration: 0.3), value: expanded)
     }
     .padding(.horizontal, 12)
     .padding(.top, 8)
@@ -88,11 +77,52 @@ struct ComposerView: View {
     .sensoryFeedback(.impact(weight: .medium), trigger: stopped)
   }
 
+  // MARK: - Container
+
+  private func placeholder(_ state: ConversationState) -> String {
+    if state.waitsForAnswer { return expanded ? "Type your answer…" : "Answer…" }
+    if state.streaming { return "Queue a message…" }
+    return "Reply to Smith…"
+  }
+
+  /// One container for both looks. The text view keeps its place (and its
+  /// identity) in both, so the keyboard and the draft stay.
+  private func composer(_ state: ConversationState) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      if expanded && !images.isEmpty {
+        attachments
+      }
+      HStack(alignment: .center, spacing: 10) {
+        if !expanded {
+          attachMenu(size: capsuleControl)
+        }
+        ComposerTextView(
+          text: $text, placeholder: placeholder(state), focused: $focused,
+          maxLines: expanded ? 8 : 1, onPasteImages: add
+        )
+        .padding(.horizontal, expanded ? 4 : 0)
+        if !expanded {
+          actionButton(streaming: state.streaming, answers: state.waitsForAnswer, size: capsuleControl)
+        }
+      }
+      if expanded {
+        toolbar(state)
+          .transition(.opacity.combined(with: .move(edge: .bottom)))
+      }
+    }
+    .padding(.top, expanded ? 14 : 8)
+    .padding(.horizontal, expanded ? 12 : 8)
+    .padding(.bottom, expanded ? 10 : 8)
+    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: expanded ? 26 : (capsuleControl + 16) / 2))
+    .contentShape(.rect(cornerRadius: 26))
+    .onTapGesture { focused = true }
+  }
+
   // MARK: - Toolbar
 
   private func toolbar(_ state: ConversationState) -> some View {
     HStack(spacing: 8) {
-      attachMenu
+      attachMenu(size: control)
       if !state.availableModels.isEmpty || !state.availableThinkingLevels.isEmpty {
         ModelMenu(
           models: state.availableModels, current: state.model, levels: state.availableThinkingLevels,
@@ -108,12 +138,29 @@ struct ComposerView: View {
       if let percent = state.contextUsage?.percent {
         ContextRing(percent: percent)
       }
-      actionButton(streaming: state.streaming, answers: state.waitsForAnswer)
+      // Only while the keyboard is up (also: drag the conversation down,
+      // or tap it).
+      if focused {
+        Button {
+          focused = false
+        } label: {
+          Image(systemName: "keyboard.chevron.compact.down")
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .frame(width: control, height: control)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Hide Keyboard")
+        .transition(.opacity)
+      }
+      actionButton(streaming: state.streaming, answers: state.waitsForAnswer, size: control)
     }
     .frame(minHeight: control)
+    .animation(.default, value: focused)
   }
 
-  private var attachMenu: some View {
+  private func attachMenu(size: CGFloat) -> some View {
     Menu {
       Button("Photo Library", systemImage: "photo.on.rectangle") { showPhotos = true }
       if UIImagePickerController.isSourceTypeAvailable(.camera) {
@@ -126,7 +173,7 @@ struct ComposerView: View {
     } label: {
       Image(systemName: "plus")
         .font(.body.weight(.semibold))
-        .frame(width: control, height: control)
+        .frame(width: size, height: size)
         .background(Color(.tertiarySystemFill), in: .circle)
         .contentShape(.circle)
     }
@@ -142,7 +189,7 @@ struct ComposerView: View {
   static func providerGroups(_ models: [ModelOption]) -> [(provider: String, models: [ModelOption])] {
     var groups: [(provider: String, models: [ModelOption])] = []
     for model in models {
-      let provider = model.provider ?? "Other"
+      let provider = model.group
       if let index = groups.firstIndex(where: { $0.provider == provider }) {
         groups[index].models.append(model)
       } else {
@@ -157,14 +204,14 @@ struct ComposerView: View {
   }
 
   @ViewBuilder
-  private func actionButton(streaming: Bool, answers: Bool) -> some View {
+  private func actionButton(streaming: Bool, answers: Bool, size: CGFloat) -> some View {
     if answers && hasContent {
       // A question waits: Send answers it (a steer, which the server takes
       // as the answer), and nothing is queued.
       Button {
         send(.steer)
       } label: {
-        CircleIcon(symbol: "arrow.up", fill: Color.accentColor, foreground: .white, size: control)
+        CircleIcon(symbol: "arrow.up", fill: Color.accentColor, foreground: .white, size: size)
       }
       .buttonStyle(.plain)
       .disabled(sending)
@@ -174,18 +221,23 @@ struct ComposerView: View {
         stopped += 1
         Task { await store.abort() }
       } label: {
-        CircleIcon(symbol: "stop.fill", fill: Color(.label), foreground: Color(.systemBackground), size: control)
+        CircleIcon(symbol: "stop.fill", fill: Color(.label), foreground: Color(.systemBackground), size: size)
       }
       .buttonStyle(.plain)
       .accessibilityLabel("Stop")
     } else if streaming {
-      Menu {
+      // A button with a context menu, not a Menu with a primary action: in
+      // the scroll view's bar (`safeAreaBar`), a tap on such a Menu did
+      // nothing.
+      Button {
+        send(.followUp)
+      } label: {
+        CircleIcon(symbol: "arrow.up", fill: Color.accentColor, foreground: .white, size: size)
+      }
+      .buttonStyle(.plain)
+      .contextMenu {
         Button("Steer: Send at the Next Step", systemImage: "arrow.turn.down.right") { send(.steer) }
         Button("Follow Up: Send After the Turn", systemImage: "text.append") { send(.followUp) }
-      } label: {
-        CircleIcon(symbol: "arrow.up", fill: Color.accentColor, foreground: .white, size: control)
-      } primaryAction: {
-        send(.followUp)
       }
       .disabled(sending)
       .accessibilityLabel("Queue Message")
@@ -197,7 +249,7 @@ struct ComposerView: View {
       } label: {
         CircleIcon(
           symbol: "arrow.up", fill: enabled ? Color.accentColor : Color(.tertiarySystemFill),
-          foreground: enabled ? .white : Color(.tertiaryLabel), size: control)
+          foreground: enabled ? .white : Color(.tertiaryLabel), size: size)
       }
       .buttonStyle(.plain)
       .disabled(!enabled)
@@ -438,7 +490,7 @@ struct ModelMenu: View, Equatable {
       && lhs.height == rhs.height
   }
 
-  private var modelText: String { current?.label ?? "Model" }
+  private var modelText: String { current.map { ModelOption.shortLabel($0, in: models) } ?? "Model" }
   private var effortText: String? { levels.isEmpty ? nil : level.map(ComposerView.effortLabel) }
 
   var body: some View {
@@ -447,24 +499,20 @@ struct ModelMenu: View, Equatable {
       set: { option in if let option { setModel(option) } })
     let effortSelection = Binding<String>(get: { level ?? "" }, set: { setLevel($0) })
     let groups = ComposerView.providerGroups(models)
+    let prefixes = ModelOption.familyPrefixes(models)
     Menu {
       if !models.isEmpty {
+        // As on the web: a section for each provider, with the short names.
         Picker(selection: modelSelection) {
-          if groups.count > 1 && models.count > 6 {
-            ForEach(groups, id: \.provider) { group in
-              Section(group.provider) {
-                ForEach(group.models, id: \.self) { option in
-                  Text(option.label).tag(Optional(option))
-                }
+          ForEach(groups, id: \.provider) { group in
+            Section(group.provider) {
+              ForEach(group.models, id: \.self) { option in
+                Text(ModelOption.withoutPrefix(option.label, prefixes[group.provider] ?? "")).tag(Optional(option))
               }
-            }
-          } else {
-            ForEach(models, id: \.self) { option in
-              Text(option.label).tag(Optional(option))
             }
           }
         } label: {
-          Label("Model", systemImage: "cpu")
+          Text("Model")
           Text(modelText)
         }
         .pickerStyle(.menu)
@@ -475,7 +523,7 @@ struct ModelMenu: View, Equatable {
             Text(ComposerView.effortLabel(level)).tag(level)
           }
         } label: {
-          Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
+          Text("Effort")
           Text(effortText ?? "")
         }
         .pickerStyle(.menu)

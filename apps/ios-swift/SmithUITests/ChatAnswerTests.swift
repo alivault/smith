@@ -30,7 +30,7 @@ final class ChatAnswerTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["-noNotificationPrompt", "YES", "-server", server, "-openAgent", agent]
     app.launch()
-    XCTAssertTrue(app.textViews["Message"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.textViews["composer"].waitForExistence(timeout: 15))
 
     // A unique answer, so that the count below sees only this run.
     let answer = "Use SQLite \(Int(Date().timeIntervalSince1970) % 100000)"

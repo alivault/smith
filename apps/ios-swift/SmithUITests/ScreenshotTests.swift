@@ -142,7 +142,7 @@ final class ScreenshotTests: XCTestCase {
   /// The composer with text, with several lines, and with pasted images.
   func test7Composer() {
     let app = launch(["-openAgent", agents[0]])
-    let field = app.textViews["Message"]
+    let field = app.textViews["composer"]
     XCTAssertTrue(field.waitForExistence(timeout: 10))
     settle(1)
     shot("composer-empty")
@@ -322,7 +322,7 @@ final class ScreenshotTests: XCTestCase {
     app.terminate()
 
     app = launch(["-openAgent", extras[0], "-historyDelay", "30"])
-    XCTAssertTrue(app.textViews["Message"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["composer"].waitForExistence(timeout: 10))
     settle(1)
     let loading = app.descendants(matching: .any)["history-loading"]
     // Up to the spinner, then below the bar with short drags.
@@ -390,6 +390,29 @@ final class ScreenshotTests: XCTestCase {
     settle(1.5)
     shot("effort-menu")
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+  }
+
+  /// The closed composer over scrolled content (the soft edges under the
+  /// header and the composer, and the round Scroll to Bottom button), then
+  /// a draft in the closed composer.
+  func test12ComposerClosed() throws {
+    guard let extras else { throw XCTSkip("Set TEST_RUNNER_SHOT_EXTRAS (scripts/seed-extras.mjs).") }
+    let app = launch(["-openAgent", extras[1]])
+    let field = app.textViews["composer"]
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
+    settle(1)
+    bring(app, app.staticTexts["swift"].firstMatch, to: 0.35)
+    XCTAssertTrue(app.buttons["Scroll to Bottom"].waitForExistence(timeout: 5))
+    settle(1.5)
+    shot("composer-scrolled")
+    field.tap()
+    field.typeText("Explain how the cache expires entries\nThen add a test.")
+    app.buttons["Hide Keyboard"].tap()
+    settle(1.5)
+    shot("composer-draft")
+    field.tap()
+    settle(0.3)
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
   }
 
   private func runningJobs(_ agent: String) async throws -> [String] {

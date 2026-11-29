@@ -56,7 +56,7 @@ final class FlowTests: XCTestCase {
   /// Send while idle, queue a follow-up while it works, then stop.
   func testSendQueueAndStop() throws {
     let app = try launch(["-openAgent", ProcessInfo.processInfo.environment["SMITH_AGENT"] ?? "smith:s2"])
-    let field = app.textViews["Message"]
+    let field = app.textViews["composer"]
     XCTAssertTrue(field.waitForExistence(timeout: 15))
     field.tap()
     field.typeText("Answer slowly, no tools")
@@ -64,7 +64,7 @@ final class FlowTests: XCTestCase {
 
     let stop = app.buttons["Stop"]
     XCTAssertTrue(stop.waitForExistence(timeout: 15), "Stop shows while the agent works")
-    let queued = app.textViews["Queue a message"]
+    let queued = app.textViews["Queue a message…"]
     XCTAssertTrue(queued.waitForExistence(timeout: 5))
     queued.tap()
     queued.typeText("Then summarize, no tools")
@@ -122,7 +122,7 @@ final class FlowTests: XCTestCase {
   /// The Paste menu and ⌘V: images become attachments, text stays text.
   func testPasteImagesAndText() throws {
     let app = try launch(["-openAgent", ProcessInfo.processInfo.environment["SMITH_AGENT"] ?? "smith:s2"])
-    let field = app.textViews["Message"]
+    let field = app.textViews["composer"]
     XCTAssertTrue(field.waitForExistence(timeout: 15))
     field.tap()
 

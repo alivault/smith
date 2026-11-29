@@ -149,7 +149,7 @@ struct QueueDrawer: View {
           Button("Done") { dismiss() }
         }
       }
-      .safeAreaInset(edge: .bottom) {
+      .safeAreaBar(edge: .bottom) {
         if paused { pausedBar }
       }
       .navigationDestination(for: String.self) { id in

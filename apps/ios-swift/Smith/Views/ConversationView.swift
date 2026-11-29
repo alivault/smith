@@ -207,11 +207,6 @@ struct ConversationView: View {
         loading
       }
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      if state.loaded {
-        ComposerView()
-      }
-    }
     .onChange(of: state.loaded) { _, loaded in
       if loaded { placeAtEnd() }
     }
@@ -290,9 +285,14 @@ struct ConversationView: View {
     Task { @MainActor in
       // One layout pass for the room below, then the scroll; then again
       // when the room or the row changed meanwhile (until you scroll).
-      for delay in [0.06, 0.35, 0.35, 0.4] {
+      // The keyboard goes away and the composer closes meanwhile: keep
+      // going until both are done. A row that has not reported its frame
+      // yet is tried at the next step.
+      for delay in [0.06, 0.35, 0.35, 0.4, 0.4] {
         try? await Task.sleep(for: .seconds(delay))
-        guard tracker.anchoring, tracker.anchorID == id, let frame = tracker.rows[id] else { return }
+        guard tracker.anchoring, tracker.anchorID == id else { return }
+        updateReserve()
+        guard let frame = tracker.rows[id] else { continue }
         let y = frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap
         if abs(y - tracker.offset) > 1 {
           // By ID: a pixel scroll lands in another place while the keyboard
@@ -317,6 +317,22 @@ struct ConversationView: View {
     tracker.reserve = 0
     reserve = 0
     withAnimation { position.scrollTo(edge: .bottom) }
+  }
+
+  private var scrollToBottomButton: some View {
+    Button {
+      scrollToEnd()
+    } label: {
+      Image(systemName: "arrow.down")
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.primary)
+        .frame(width: 38, height: 38)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        .contentShape(.circle)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Scroll to Bottom")
   }
 
   private func messages(_ store: ConversationStore) -> some View {
@@ -371,6 +387,7 @@ struct ConversationView: View {
       .scrollTargetLayout()
       .coordinateSpace(.named(ScrollTracker.space))
       .padding(.horizontal)
+      .background { VerticalOnlyScroll() }
       .padding(.vertical, ScrollTracker.padding)
       .frame(maxWidth: 760)
       .frame(maxWidth: .infinity)
@@ -383,6 +400,24 @@ struct ConversationView: View {
         })
     }
     .accessibilityIdentifier("conversation")
+    .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+    // A bar, not a plain inset: the scroll view's soft edge (the progressive
+    // blur) goes under the composer and the queue line, as under the
+    // navigation bar.
+    .safeAreaBar(edge: .bottom, spacing: 0) {
+      ComposerView()
+        // A small round button in the middle, just above the composer (and
+        // the queue line), as in the Claude app. Above the bar, so that it
+        // does not change the bar's height.
+        .overlay(alignment: .top) {
+          if !atBottom && positioned {
+            scrollToBottomButton
+              .alignmentGuide(.top) { $0[.bottom] + 4 }
+              .transition(.opacity)
+          }
+        }
+        .animation(.easeInOut(duration: 0.2), value: !atBottom && positioned)
+    }
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     // One fixed anchor: new content below does not move the rows on screen,
     // and the view does not follow the end (as on the web). A changing
@@ -430,22 +465,6 @@ struct ConversationView: View {
         Date.now.timeIntervalSince(sent) < 5, let id = Self.lastUserRowID(store.state.shown)
       else { return }
       anchor(id)
-    }
-    .overlay(alignment: .bottomTrailing) {
-      if !atBottom && positioned {
-        Button {
-          scrollToEnd()
-        } label: {
-          Image(systemName: "arrow.down")
-            .font(.body.weight(.semibold))
-            .frame(width: 40, height: 40)
-        }
-        .buttonStyle(.glass)
-        .clipShape(.circle)
-        .padding()
-        .accessibilityLabel("Scroll to Bottom")
-        .transition(.scale.combined(with: .opacity))
-      }
     }
   }
 
