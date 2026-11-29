@@ -56,26 +56,26 @@ in the iOS app.
 
 ## Agents
 
-| Web feature                                             | iOS | Note                                                                                        |
-| ------------------------------------------------------- | --- | ------------------------------------------------------------------------------------------- |
-| Agents by project                                       | ✅  | Web sidebar order and rules (`src/lib/agent-list.ts`).                                      |
-| Working, waiting, pending, done, live jobs              | ✅  | Row icons; counts in the project headings.                                                  |
-| Views: by project, by state, split                      | ✅  | Header menu, View. "Projects and Agents" is the split view.                                 |
-| State filter                                            | ✅  | Header menu, Show; a bar shows the active filter. One filter for the list, not per project. |
-| Pins with subagent trees                                | ✅  | Shared sidebar state, so pins are the same on all devices.                                  |
-| Collapse projects and Pinned                            | ✅  | Shared sidebar state. State groups collapse on the device only (like the web).              |
-| "Show N more"                                           | ✅  | 5 rows, then 10 more; busy agents always show.                                              |
-| Subagents nested under parents                          | ✅  | And "Subagent of …" in the conversation header opens the parent.                            |
-| Rename, mark read or unread, move, copy ID              | ✅  | Touch and hold a row (native context menu).                                                 |
-| Archive, archive and remove worktree                    | ✅  | Swipe or context menu; asks when working subagents would lose their reports.                |
-| Archived agents, restore                                | ✅  | Header menu, Archived Agents; swipe to restore, or restore and open, or read.               |
-| Search titles                                           | ✅  | Search bar.                                                                                 |
-| Message search                                          | ✅  | Full-text search of all agents (`/api/machine/agent/search`), matches marked.               |
-| New agent with model, thinking, worktree                | ✅  | Draft on the server, like the web composer.                                                 |
-| Add project (path completion, folder search)            | ✅  | Header menu, Add Project.                                                                   |
-| Project menu: new agent, mark read, archive old, remove | ✅  | The "…" button of each project; Move Up and Move Down order the projects.                   |
-| Drag to reorder projects and pins                       | 🟡  | Move Up and Move Down in the project menu; no drag.                                         |
-| Per-project state filters                               | 🟡  | One filter for the whole list.                                                              |
+| Web feature                                             | iOS | Note                                                                                                                                   |
+| ------------------------------------------------------- | --- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Agents by project                                       | ✅  | Web sidebar order and rules (`src/lib/agent-list.ts`).                                                                                 |
+| Working, waiting, pending, done, live jobs              | ✅  | Row icons; counts in the project headings.                                                                                             |
+| Views: by project, by state, split                      | ✅  | Header menu, View. "Projects and Agents" is the split view.                                                                            |
+| State filter                                            | ✅  | Header menu, Show; a bar shows the active filter. One filter for the list, not per project.                                            |
+| Pins with subagent trees                                | ✅  | Shared sidebar state, so pins are the same on all devices.                                                                             |
+| Collapse projects and Pinned                            | ✅  | Shared sidebar state. State groups collapse on the device only (like the web).                                                         |
+| "Show N more"                                           | ✅  | 5 rows, then 10 more; busy agents always show.                                                                                         |
+| Subagents nested under parents                          | ✅  | And "Subagent of …" in the conversation header opens the parent.                                                                       |
+| Rename, mark read or unread, move, copy ID              | ✅  | Touch and hold a row (native context menu).                                                                                            |
+| Archive, archive and remove worktree                    | ✅  | Swipe or context menu; asks when working subagents would lose their reports.                                                           |
+| Archived agents, restore                                | ✅  | Header menu, Archived Agents; swipe to restore, or restore and open, or read.                                                          |
+| Search titles                                           | ✅  | Search bar.                                                                                                                            |
+| Message search                                          | ✅  | Full-text search of all agents (`/api/machine/agent/search`), matches marked.                                                          |
+| New agent with model, thinking, worktree                | ✅  | Draft on the server, like the web composer.                                                                                            |
+| Add project (path completion, folder search)            | ✅  | Header menu, Add Project.                                                                                                              |
+| Project menu: new agent, mark read, archive old, remove | ✅  | The "…" button of each project; Move Up and Move Down order the projects.                                                              |
+| Drag to reorder projects and pins                       | ✅  | Reorder Projects… (list menu, project menu) and Reorder Pins… (Pinned menu) drag rows; Move Up and Move Down stay in the project menu. |
+| Per-project state filters                               | 🟡  | One filter for the whole list.                                                                                                         |
 
 ## Agent panel
 
@@ -134,22 +134,22 @@ The app connects to one Smith, the hub. The hub shows its other machines
 (over SSH) and passes their API on (`/m/<id>/api/...`), so every screen
 works on a remote machine too.
 
-| Web feature                                | iOS | Note                                                                                                                   |
-| ------------------------------------------ | --- | ---------------------------------------------------------------------------------------------------------------------- |
-| Machines list: state, version, agents      | ✅  | Live from `/api/machines/events`. Waiting and working counts.                                                          |
-| Switch the shown machine                   | ✅  | The machine menu at the top left of the agents, or Show Agents. The title is the machine's name.                       |
-| Agents of all machines at once (sidebar)   | 🟡  | The web shows all machines in one sidebar; the app shows one machine at a time, with counts of the others in the menu. |
-| Offline, connecting, attention banner      | ✅  | On the agents and the conversation: the problem, the next try, Try Now. The hub answers from its offline cache.        |
-| Machine removed                            | ✅  | Banner with Open This Computer.                                                                                        |
-| Reconnect, rename, enable, disable, remove | ✅  | Touch and hold a machine, or its detail screen.                                                                        |
-| Problem detail and the command to fix it   | ✅  | Copy `smith machine reconnect` or `update`; Approve the Connection for a Tailscale check.                              |
-| Update a machine to the hub's version, all | ✅  | Update, Update All, with the update steps. Not tried on a live remote machine.                                         |
-| Add a machine                              | ✅  | As on the web: the `smith machine add` command to copy (SSH needs a terminal on the hub).                              |
-| Hide and order machines in the sidebar     | ⬜  | The app has no sidebar of machines.                                                                                    |
-| Server version, newer build on disk        | ✅  | The Server section of a machine, with release notes.                                                                   |
-| Restart the server                         | ✅  | Waits for the new process and tells the version.                                                                       |
-| Check for updates, install, channel, auto  | ✅  | Install with npm then restart; or the command to copy when Smith cannot update itself.                                 |
-| Hub address                                | ✅  | Server Address in the machine menu.                                                                                    |
+| Web feature                                | iOS | Note                                                                                                                                                                                          |
+| ------------------------------------------ | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Machines list: state, version, agents      | ✅  | Live from `/api/machines/events`. Waiting and working counts.                                                                                                                                 |
+| Switch the shown machine                   | ✅  | The machine menu at the top left of the agents, or Show Agents. The title is the machine's name.                                                                                              |
+| Agents of all machines at once (sidebar)   | 🟡  | The web shows all machines in one sidebar; the app shows one machine at a time, with counts of the others in the menu.                                                                        |
+| Offline, connecting, attention banner      | ✅  | On the agents and the conversation: the problem, the next try, Try Now. The hub answers from its offline cache.                                                                               |
+| Machine removed                            | ✅  | Banner with Open This Computer.                                                                                                                                                               |
+| Reconnect, rename, enable, disable, remove | ✅  | Touch and hold a machine, or its detail screen.                                                                                                                                               |
+| Problem detail and the command to fix it   | ✅  | Copy `smith machine reconnect` or `update`; Approve the Connection for a Tailscale check.                                                                                                     |
+| Update a machine to the hub's version, all | ✅  | Update, Update All, with the update steps. Not tried on a live remote machine.                                                                                                                |
+| Add a machine                              | ✅  | As on the web: the `smith machine add` command to copy (SSH needs a terminal on the hub).                                                                                                     |
+| Hide and order machines in the sidebar     | ✅  | Machines: Reorder (drag) and Hide in Menu; the machine menu follows the order and has Show Hidden Machine. Kept per device, as the web keeps them per browser. The shown machine never hides. |
+| Server version, newer build on disk        | ✅  | The Server section of a machine, with release notes.                                                                                                                                          |
+| Restart the server                         | ✅  | Waits for the new process and tells the version.                                                                                                                                              |
+| Check for updates, install, channel, auto  | ✅  | Install with npm then restart; or the command to copy when Smith cannot update itself.                                                                                                        |
+| Hub address                                | ✅  | Server Address in the machine menu.                                                                                                                                                           |
 
 ## Settings and platform
 

@@ -283,6 +283,11 @@ function useAgentsSource() {
         projects.splice(to, 0, project)
         return updateSidebar({ projects })
       },
+      /** The projects in a new order (the reorder sheet). */
+      setProjectOrder: (projects: string[]) => updateSidebar({ projects }),
+      /** The pins in a new order (the reorder sheet). */
+      setPinOrder: (pinnedAgentKeys: string[]) =>
+        updateSidebar({ pinnedAgentKeys }),
       /** Show the project of an agent that this device made. */
       ensureProject: async (project: string) => {
         const projects = visibleProjects(

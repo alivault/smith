@@ -1,7 +1,8 @@
 /**
  * The machines of the hub, like the web's Machines dialog: the state and
  * version of each, its agents, and the updates. Tap opens a machine; touch
- * and hold shows its actions. A machine is added on the hub, with SSH
+ * and hold shows its actions, also Hide in Menu (the web's "Hide in
+ * sidebar"). The list follows the user's order; Reorder changes it. A machine is added on the hub, with SSH
  * (`smith machine add user@host`), because SSH can ask for a password or a
  * host key there.
  */
@@ -23,9 +24,11 @@ import {
   machineCounts,
   machineStateColor,
   machineStatusText,
+  setMachineHidden,
   UPDATE_STEPS,
   useMachines,
   useOpenMachine,
+  useOrderedMachines,
   type MachineInfo,
 } from "@/lib/machines"
 import { LOCAL_MACHINE, useServer } from "@/lib/server"
@@ -44,6 +47,7 @@ export default function MachinesScreen() {
     useMachines()
   const { machineId } = useServer()
   const openMachine = useOpenMachine()
+  const ordered = useOrderedMachines()
   const behind = machines.filter((machine) =>
     canUpdateMachine(machine, hubVersion)
   )
@@ -133,6 +137,12 @@ export default function MachinesScreen() {
         ],
       },
       {
+        title: ordered.isHidden(machine) ? "Show in Menu" : "Hide in Menu",
+        icon: ordered.isHidden(machine) ? "eye" : "eye.slash",
+        hidden: machine.id === machineId,
+        onPress: () => setMachineHidden(machine.id, !ordered.isHidden(machine)),
+      },
+      {
         title: "Remove…",
         icon: "trash",
         destructive: true,
@@ -144,15 +154,27 @@ export default function MachinesScreen() {
 
   return (
     <>
-      {behind.length > 0 ? (
-        <Stack.Toolbar placement="right">
+      <Stack.Toolbar placement="right">
+        {behind.length > 0 ? (
           <Stack.Toolbar.Button
             onPress={() => void runUpdate(behind.map((m) => m.id))}
           >
             {`Update All (${behind.length})`}
           </Stack.Toolbar.Button>
-        </Stack.Toolbar>
-      ) : null}
+        ) : null}
+        {machines.length > 1 ? (
+          <Stack.Toolbar.Button
+            icon="arrow.up.arrow.down"
+            accessibilityLabel="Reorder Machines"
+            onPress={() =>
+              router.push({
+                pathname: "/reorder",
+                params: { kind: "machines" },
+              })
+            }
+          />
+        ) : null}
+      </Stack.Toolbar>
       <ScrollView
         style={styles.screen}
         contentInsetAdjustmentBehavior="automatic"
@@ -162,9 +184,9 @@ export default function MachinesScreen() {
         {loaded ? (
           <GroupSection
             header="Machines"
-            footer="Each machine runs its own Smith; its agents continue when this hub is offline. Touch and hold a machine for its actions."
+            footer="Each machine runs its own Smith; its agents continue when this hub is offline. Touch and hold a machine for its actions, or to hide it in the machine menu."
           >
-            {machines.map((machine) => (
+            {ordered.all.map((machine) => (
               <ContextMenuRow
                 key={machine.id}
                 title={machine.label}
@@ -173,6 +195,7 @@ export default function MachinesScreen() {
                 <MachineRow
                   machine={machine}
                   current={machine.id === machineId}
+                  hidden={ordered.isHidden(machine)}
                   onPress={() =>
                     router.push({
                       pathname: "/machine/[id]",
@@ -218,10 +241,12 @@ export default function MachinesScreen() {
 function MachineRow({
   machine,
   current,
+  hidden,
   onPress,
 }: {
   machine: MachineInfo
   current: boolean
+  hidden: boolean
   onPress: () => void
 }) {
   const counts = machineCounts(machine)
@@ -240,6 +265,7 @@ function MachineRow({
     counts.working ? `${counts.working} working` : "",
   ].filter(Boolean)
   if (agents.length) parts.push(agents.join(", "))
+  if (hidden) parts.push("Hidden in the machine menu")
   return (
     <GroupRow
       iconNode={

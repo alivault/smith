@@ -43,9 +43,10 @@ import { agentTitle, projectName, shortPath } from "@/lib/format"
 import {
   machineCounts,
   machineStateLabel,
+  setMachineHidden,
   useCurrentMachine,
-  useMachines,
   useOpenMachine,
+  useOrderedMachines,
 } from "@/lib/machines"
 import { setPrefs, usePrefs, type ListView } from "@/lib/prefs"
 import { LOCAL_MACHINE } from "@/lib/server"
@@ -115,7 +116,7 @@ export function AgentsList({ sidebar = false }: { sidebar?: boolean }) {
   const [localCollapsed, setLocalCollapsed] = useState<Record<string, true>>({})
   const now = useNow()
   const filter = prefs.statusFilter
-  const { machines } = useMachines()
+  const orderedMachines = useOrderedMachines()
   const {
     machine,
     machineId,
@@ -344,6 +345,13 @@ export function AgentsList({ sidebar = false }: { sidebar?: boolean }) {
           icon: "archivebox",
           onPress: () => router.push("/archived"),
         },
+        {
+          title: "Reorder Projects…",
+          icon: "arrow.up.arrow.down",
+          hidden: data.projects.length < 2,
+          onPress: () =>
+            router.push({ pathname: "/reorder", params: { kind: "projects" } }),
+        },
       ],
     },
   ]
@@ -353,7 +361,7 @@ export function AgentsList({ sidebar = false }: { sidebar?: boolean }) {
       title: "Show Agents On",
       inline: true,
       hidden: !multiple,
-      items: machines.map((entry) => {
+      items: orderedMachines.shown.map((entry) => {
         const counts = machineCounts(entry)
         const extra = [
           entry.state === "online" ? "" : machineStateLabel(entry),
@@ -368,6 +376,22 @@ export function AgentsList({ sidebar = false }: { sidebar?: boolean }) {
           onPress: () => openMachine(entry.id),
         }
       }),
+    },
+    {
+      title: "Show Hidden Machine",
+      icon: "eye",
+      hidden: orderedMachines.hidden.length === 0,
+      items: [
+        ...orderedMachines.hidden.map((entry) => ({
+          title: entry.label,
+          onPress: () => setMachineHidden(entry.id, false),
+        })),
+        {
+          title: "Show All",
+          hidden: orderedMachines.hidden.length < 2,
+          onPress: () => setPrefs({ hiddenMachines: [] }),
+        },
+      ],
     },
     {
       title: "",
@@ -759,6 +783,16 @@ function SectionHeader({
                 data.projects.indexOf(project) >= data.projects.length - 1,
               onPress: () => void actions.moveProject(project, 1),
             },
+            {
+              title: "Reorder Projects…",
+              icon: "arrow.up.arrow.down",
+              disabled: data.projects.length < 2,
+              onPress: () =>
+                router.push({
+                  pathname: "/reorder",
+                  params: { kind: "projects" },
+                }),
+            },
           ],
         },
         {
@@ -855,6 +889,27 @@ function SectionHeader({
           />
         ) : null}
       </Pressable>
+      {section.kind === "pinned" && section.total > 1 ? (
+        <Menu
+          items={[
+            {
+              title: "Reorder Pins…",
+              icon: "arrow.up.arrow.down",
+              onPress: () =>
+                router.push({ pathname: "/reorder", params: { kind: "pins" } }),
+            },
+          ]}
+          style={styles.sectionMenu}
+        >
+          <View accessibilityLabel="Pinned actions">
+            <SymbolView
+              name="ellipsis.circle"
+              size={22}
+              tintColor={colors.tint}
+            />
+          </View>
+        </Menu>
+      ) : null}
       {project ? (
         <Menu items={projectMenu} style={styles.sectionMenu}>
           <View accessibilityLabel={`Project actions for ${section.title}`}>

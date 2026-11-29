@@ -22,6 +22,7 @@ import { router } from "expo-router"
 import { AppState, type ColorValue } from "react-native"
 
 import { apiGet, apiPost, buildUrl } from "./api"
+import { getPrefs, setPrefs, usePrefs } from "./prefs"
 import { LOCAL_MACHINE, machineBase, useServer } from "./server"
 import { openEventStream } from "./sse"
 import { colors } from "@/ui/theme"
@@ -281,6 +282,44 @@ export function useMachines() {
 }
 
 /** The shown machine, when the hub lists it. */
+/** The machines in the order of the user; new machines in hub order last. */
+export function orderMachines(machines: MachineInfo[], order: string[]) {
+  const rank = (machine: MachineInfo, index: number) => {
+    const position = order.indexOf(machine.id)
+    return position < 0 ? order.length + index : position
+  }
+  return machines
+    .map((machine, index) => ({ machine, rank: rank(machine, index) }))
+    .sort((left, right) => left.rank - right.rank)
+    .map((entry) => entry.machine)
+}
+
+export function setMachineHidden(id: string, hidden: boolean) {
+  const rest = getPrefs().hiddenMachines.filter((entry) => entry !== id)
+  setPrefs({ hiddenMachines: hidden ? [...rest, id] : rest })
+}
+
+/**
+ * The machines of the menus, in the order of the user: `shown` without the
+ * hidden machines (the shown machine never hides), and `hidden`.
+ */
+export function useOrderedMachines() {
+  const { machines } = useMachines()
+  const { machineId } = useServer()
+  const { machineOrder, hiddenMachines } = usePrefs()
+  return useMemo(() => {
+    const ordered = orderMachines(machines, machineOrder)
+    const isHidden = (machine: MachineInfo) =>
+      machine.id !== machineId && hiddenMachines.includes(machine.id)
+    return {
+      all: ordered,
+      shown: ordered.filter((machine) => !isHidden(machine)),
+      hidden: ordered.filter(isHidden),
+      isHidden,
+    }
+  }, [machines, machineOrder, hiddenMachines, machineId])
+}
+
 export function useCurrentMachine() {
   const { machineId } = useServer()
   const { machines, loaded } = useMachines()

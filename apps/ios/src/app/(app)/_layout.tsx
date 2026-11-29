@@ -163,6 +163,7 @@ function Screens({ split = false }: { split?: boolean }) {
         name="text"
         options={{ presentation: "modal", title: "Select Text" }}
       />
+      <Stack.Screen name="reorder" options={{ title: "Reorder" }} />
       <Stack.Screen
         name="agent/[id]/create-pr"
         options={{ presentation: "modal", title: "Create Pull Request" }}

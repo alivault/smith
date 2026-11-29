@@ -37,6 +37,13 @@ export type Prefs = {
    * keeps the keys to attach to them again.
    */
   terminalTabs: Record<string, Array<{ key: string; title: string }>>
+  /**
+   * The machines in the order of the user, and the machines hidden from
+   * the machine menu, like the web's sidebar prefs (one copy per device;
+   * the web keeps one per browser).
+   */
+  machineOrder: string[]
+  hiddenMachines: string[]
 }
 
 const KEY = "smith.prefs"
@@ -53,6 +60,8 @@ const DEFAULTS: Prefs = {
   notifyQuestion: true,
   terminalFontSize: 12,
   terminalTabs: {},
+  machineOrder: [],
+  hiddenMachines: [],
 }
 
 let prefs: Prefs = DEFAULTS
