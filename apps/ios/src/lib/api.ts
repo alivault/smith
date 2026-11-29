@@ -109,6 +109,17 @@ export function apiPost<T>(
   })
 }
 
+export function apiDelete<T = { ok: boolean }>(
+  server: string,
+  path: string,
+  query?: Record<string, string | string[] | undefined>
+) {
+  return request<T>(buildUrl(server, path, query), {
+    method: "DELETE",
+    headers: { accept: "application/json" },
+  })
+}
+
 export function checkHealth(server: string) {
   return apiGet<Health>(server, "/api/system/health", undefined, 8_000)
 }

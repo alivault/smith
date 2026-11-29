@@ -14,6 +14,7 @@ import { AppState } from "react-native"
 import { agentApi } from "./agent-api"
 import { buildUrl } from "./api"
 import { applyDelta, applyPatch } from "./items"
+import { emitAgentExtensions } from "./events"
 import { agentContext, useServer } from "./server"
 import { openEventStream, type EventStream } from "./sse"
 import type {
@@ -178,6 +179,9 @@ export function useConversation(
           uiRef.current?.(event as UiRequest)
         } else if (event.type === "extension_ui_dismiss" && event.id) {
           uiRef.current?.({ type: "dismiss", id: event.id })
+        } else if (event.type === "agent_extensions") {
+          const change = event as { agentId?: string; kind?: string }
+          if (change.agentId) emitAgentExtensions(change.agentId, change.kind)
         }
       },
     })

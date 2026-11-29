@@ -2,7 +2,7 @@
  * The agent calls of the conversation screen. Each call names the viewer
  * context and the agent in the query, as the web client does.
  */
-import { apiGet, apiPost, buildUrl } from "./api"
+import { apiDelete, apiGet, apiPost, buildUrl } from "./api"
 import type { ConversationItem, PromptImage } from "./types"
 
 export type StreamingBehavior = "steer" | "followUp"
@@ -107,6 +107,52 @@ export function agentApi(server: string, context: string, agentPath: string) {
       }),
     setHideThinking: (hide: boolean) =>
       apiPost(server, "/api/settings/hide-thinking", { hide }),
+    // The Agent panel (`/api/agent/extensions` and its actions).
+    extensions: () =>
+      get<{ agentId: string; state: Record<string, unknown> }>(
+        "/api/agent/extensions"
+      ),
+    todo: (body: Record<string, unknown>) => post("/api/agent/todo", body),
+    stopJob: (jobId: string) => post("/api/agent/job/stop", { jobId }),
+    jobLog: (jobId: string, tail = 800) =>
+      get<{ text: string }>("/api/agent/job/log", {
+        jobId,
+        tail: String(tail),
+      }),
+    cancelTimer: (id: string) => post("/api/agent/timer/cancel", { id }),
+    stopAgent: (path: string) =>
+      apiPost(server, "/api/abort", {}, { context, agent: path }),
+    scratch: (id: string) =>
+      get<{ text: string }>("/api/agent/scratch", { id }),
+    deleteScratch: (id: string | "all") =>
+      apiDelete(
+        server,
+        "/api/agent/scratch",
+        id === "all" ? { ...query, all: "1" } : { ...query, id }
+      ),
+    instruction: (path: string) =>
+      get<{ text: string }>("/api/agent/instructions", { path }),
+    systemPrompt: () =>
+      get<{
+        sections: Array<{ id: string; title: string; text: string }>
+        tokens?: {
+          parts?: Record<string, { tokens: number }>
+          prompt?: { tokens: number }
+          tools?: {
+            total?: { tokens: number }
+            items?: Array<{ name: string; tokens: number }>
+          }
+          total?: { tokens: number }
+        }
+      }>("/api/agent/system-prompt"),
+    profiles: () =>
+      get<{
+        profiles: Array<{ name: string; description?: string }>
+        current: string
+      }>("/api/profiles"),
+    setProfile: (profile: string) => post("/api/agent/profile", { profile }),
+    browserSocketUrl: () =>
+      buildUrl(server.replace(/^http/, "ws"), "/api/browser/ws", query),
     imageUrl: (url: string) =>
       /^(data:|https?:)/.test(url) ? url : `${server}${url}`,
     uploadUrl: (name: string) =>
