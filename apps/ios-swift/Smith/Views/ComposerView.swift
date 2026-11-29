@@ -46,7 +46,9 @@ struct ComposerView: View {
           attachments
         }
         ComposerTextView(
-          text: $text, placeholder: state.streaming ? "Queue a message" : "Message", focused: $focused,
+          text: $text,
+          placeholder: state.waitsForAnswer ? "Type your answer…" : state.streaming ? "Queue a message" : "Message",
+          focused: $focused,
           onPasteImages: add
         )
         .padding(.horizontal, 4)
@@ -92,13 +94,21 @@ struct ComposerView: View {
     HStack(spacing: 8) {
       attachMenu
       if !state.availableModels.isEmpty || !state.availableThinkingLevels.isEmpty {
-        modelMenu(state)
+        ModelMenu(
+          models: state.availableModels, current: state.model, levels: state.availableThinkingLevels,
+          level: state.thinkingLevel, height: control,
+          setModel: { option in Task { await store.setModel(option) } },
+          setLevel: { level in Task { await store.setThinking(level) } }
+        )
+        .equatable()
+        // The model name truncates first, never the other controls.
+        .layoutPriority(-1)
       }
       Spacer(minLength: 0)
       if let percent = state.contextUsage?.percent {
         ContextRing(percent: percent)
       }
-      actionButton(streaming: state.streaming)
+      actionButton(streaming: state.streaming, answers: state.waitsForAnswer)
     }
     .frame(minHeight: control)
   }
@@ -124,64 +134,6 @@ struct ComposerView: View {
     .accessibilityLabel("Attach")
   }
 
-  /// One button for the model and the effort ("Fake Model Medium"). Its
-  /// menu has two submenus, Model and Effort, each with the current value
-  /// under its name and a checkmark on it inside. Effort hides when the
-  /// model has no levels.
-  private func modelMenu(_ state: ConversationState) -> some View {
-    let model = state.model?.label ?? "Model"
-    let effort = state.availableThinkingLevels.isEmpty ? nil : state.thinkingLevel.map(Self.effortLabel)
-    let modelSelection = Binding<ModelOption?>(
-      get: { state.model.flatMap { current in state.availableModels.first { Self.same($0, current) } } ?? state.model },
-      set: { option in
-        guard let option else { return }
-        Task { await store.setModel(option) }
-      })
-    let effortSelection = Binding<String>(
-      get: { state.thinkingLevel ?? "" },
-      set: { level in Task { await store.setThinking(level) } })
-    let groups = Self.providerGroups(state.availableModels)
-    return Menu {
-      if !state.availableModels.isEmpty {
-        Picker(selection: modelSelection) {
-          if groups.count > 1 && state.availableModels.count > 6 {
-            ForEach(groups, id: \.provider) { group in
-              Section(group.provider) {
-                ForEach(group.models, id: \.self) { option in
-                  Text(option.label).tag(Optional(option))
-                }
-              }
-            }
-          } else {
-            ForEach(state.availableModels, id: \.self) { option in
-              Text(option.label).tag(Optional(option))
-            }
-          }
-        } label: {
-          Label("Model", systemImage: "cpu")
-          Text(model)
-        }
-        .pickerStyle(.menu)
-      }
-      if !state.availableThinkingLevels.isEmpty {
-        Picker(selection: effortSelection) {
-          ForEach(state.availableThinkingLevels, id: \.self) { level in
-            Text(Self.effortLabel(level)).tag(level)
-          }
-        } label: {
-          Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
-          Text(effort ?? "")
-        }
-        .pickerStyle(.menu)
-      }
-    } label: {
-      ModelChip(model: model, effort: effort, height: control)
-    }
-    .tint(.primary)
-    .layoutPriority(-1)
-    .accessibilityLabel("Model and effort: \(model)\(effort.map { ", \($0)" } ?? "")")
-  }
-
   static func same(_ left: ModelOption, _ right: ModelOption) -> Bool {
     left.id == right.id && (left.provider == nil || right.provider == nil || left.provider == right.provider)
   }
@@ -205,8 +157,19 @@ struct ComposerView: View {
   }
 
   @ViewBuilder
-  private func actionButton(streaming: Bool) -> some View {
-    if streaming && !hasContent {
+  private func actionButton(streaming: Bool, answers: Bool) -> some View {
+    if answers && hasContent {
+      // A question waits: Send answers it (a steer, which the server takes
+      // as the answer), and nothing is queued.
+      Button {
+        send(.steer)
+      } label: {
+        CircleIcon(symbol: "arrow.up", fill: Color.accentColor, foreground: .white, size: control)
+      }
+      .buttonStyle(.plain)
+      .disabled(sending)
+      .accessibilityLabel("Send Answer")
+    } else if streaming && !hasContent {
       Button {
         stopped += 1
         Task { await store.abort() }
@@ -331,6 +294,9 @@ struct ComposerView: View {
     let sentImages = images
     text = ""
     images = []
+    // The keyboard goes away, so that the message you sent can sit at the
+    // top of the view with the reply under it.
+    focused = false
     sending = true
     sent += 1
     Task {
@@ -447,5 +413,77 @@ private struct CameraPicker: UIViewControllerRepresentable {
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
       parent.dismiss()
     }
+  }
+}
+
+/// One button for the model and the effort ("Fake Model Medium"). Its menu
+/// has two submenus, Model and Effort, each a menu picker with the current
+/// value under its name and a checkmark on it. Effort hides when the model
+/// has no levels.
+///
+/// It gets plain values and is `Equatable`: the composer draws again with
+/// each streamed word, and an open menu that is built again loses the tap
+/// that opens a submenu.
+struct ModelMenu: View, Equatable {
+  let models: [ModelOption]
+  let current: ModelOption?
+  let levels: [String]
+  let level: String?
+  let height: CGFloat
+  let setModel: (ModelOption) -> Void
+  let setLevel: (String) -> Void
+
+  nonisolated static func == (lhs: ModelMenu, rhs: ModelMenu) -> Bool {
+    lhs.models == rhs.models && lhs.current == rhs.current && lhs.levels == rhs.levels && lhs.level == rhs.level
+      && lhs.height == rhs.height
+  }
+
+  private var modelText: String { current?.label ?? "Model" }
+  private var effortText: String? { levels.isEmpty ? nil : level.map(ComposerView.effortLabel) }
+
+  var body: some View {
+    let modelSelection = Binding<ModelOption?>(
+      get: { current.flatMap { current in models.first { ComposerView.same($0, current) } } ?? current },
+      set: { option in if let option { setModel(option) } })
+    let effortSelection = Binding<String>(get: { level ?? "" }, set: { setLevel($0) })
+    let groups = ComposerView.providerGroups(models)
+    Menu {
+      if !models.isEmpty {
+        Picker(selection: modelSelection) {
+          if groups.count > 1 && models.count > 6 {
+            ForEach(groups, id: \.provider) { group in
+              Section(group.provider) {
+                ForEach(group.models, id: \.self) { option in
+                  Text(option.label).tag(Optional(option))
+                }
+              }
+            }
+          } else {
+            ForEach(models, id: \.self) { option in
+              Text(option.label).tag(Optional(option))
+            }
+          }
+        } label: {
+          Label("Model", systemImage: "cpu")
+          Text(modelText)
+        }
+        .pickerStyle(.menu)
+      }
+      if !levels.isEmpty {
+        Picker(selection: effortSelection) {
+          ForEach(levels, id: \.self) { level in
+            Text(ComposerView.effortLabel(level)).tag(level)
+          }
+        } label: {
+          Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
+          Text(effortText ?? "")
+        }
+        .pickerStyle(.menu)
+      }
+    } label: {
+      ModelChip(model: modelText, effort: effortText, height: height)
+    }
+    .tint(.primary)
+    .accessibilityLabel("Model and effort: \(modelText)\(effortText.map { ", \($0)" } ?? "")")
   }
 }

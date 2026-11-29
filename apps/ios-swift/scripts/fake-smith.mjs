@@ -225,11 +225,18 @@ async function answer(request, response) {
   }
 
   const ask = /\bask\b/i.test(userText)
-  const asked = messages.some((message) =>
-    (message.tool_calls ?? []).some(
-      (call) => call.function?.name === "ask_user"
-    )
+  // Asked in this turn (after the last user message), so a later prompt
+  // with "ask" asks again.
+  const lastUserIndex = messages.findLastIndex(
+    (message) => message.role === "user"
   )
+  const asked = messages
+    .slice(lastUserIndex + 1)
+    .some((message) =>
+      (message.tool_calls ?? []).some(
+        (call) => call.function?.name === "ask_user"
+      )
+    )
   if (ask && !asked) {
     const kind = /multi/i.test(userText)
       ? "multi"
@@ -371,6 +378,15 @@ writeFileSync(
             {
               id: "fake",
               name: "Fake Model",
+              reasoning: true,
+              input: ["text", "image"],
+              contextWindow: 128000,
+              maxTokens: 4096,
+            },
+            // A second model, so that a model change can be tried.
+            {
+              id: "fake-fast",
+              name: "Fake Model Fast",
               reasoning: true,
               input: ["text", "image"],
               contextWindow: 128000,

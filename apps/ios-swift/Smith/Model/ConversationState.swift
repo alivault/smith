@@ -39,6 +39,19 @@ nonisolated struct ConversationState: Sendable, Equatable {
   var firstLoadedIndex: Int { max(0, historyOffset - older.count) }
   /// True when the app has the first item of the conversation.
   var atStart: Bool { firstLoadedIndex == 0 }
+  /// True while an `ask_user` question waits for its answer. Then a
+  /// message from the composer answers it (as on the web: the server takes
+  /// a steer as the answer, with its images, and does not send it again).
+  var waitsForAnswer: Bool {
+    guard streaming else { return false }
+    for item in items.reversed() {
+      guard case .assistant(let assistant) = item else { continue }
+      for case .tool(let tool) in assistant.blocks.reversed() where tool.name == "ask_user" {
+        if Question(tool).status == .waiting { return true }
+      }
+    }
+    return false
+  }
   var workingMessage: String?
   var contextUsage: ContextUsage?
 
