@@ -30,7 +30,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { apiPost } from "@/lib/api"
 import { projectName } from "@/lib/format"
 import { setShownAgent } from "@/lib/notify"
-import { getPrefs } from "@/lib/prefs"
+import { useScreenKeyCommands, type KeyCommand } from "@/lib/key-commands"
+import { getPrefs, setPrefs, usePrefs } from "@/lib/prefs"
 import { useServer } from "@/lib/server"
 import type {
   AssistantItem,
@@ -46,7 +47,7 @@ import { queueOfflinePrompt } from "@/lib/offline-prompts"
 import { useCurrentMachine } from "@/lib/machines"
 import { showUiRequest } from "@/ui/ui-request"
 import { Banner, type BannerMessage } from "@/ui/banner"
-import { Composer } from "@/ui/composer"
+import { Composer, thinkingLabel } from "@/ui/composer"
 import {
   ConversationContext,
   type ConversationContextValue,
@@ -354,11 +355,144 @@ export default function ConversationScreen() {
     [api, state.hideThinkingBlock, openAgent, streaming]
   )
 
-  const openWorkspace = (screen: "terminal" | "files" | "changes" | "github") =>
+  const openWorkspace = (
+    screen: "terminal" | "files" | "changes" | "commits" | "github"
+  ) =>
     router.push({
       pathname: `/agent/[id]/${screen}`,
       params: { id: agentPath, ...(state.cwd ? { cwd: state.cwd } : {}) },
     })
+  const openPanel = () =>
+    router.push({ pathname: "/agent/[id]/panel", params: { id: agentPath } })
+
+  // The agent's keyboard commands, with the web's letters (⌘ for its
+  // Control). The composer adds Send and Stop.
+  const { hideToolCalls } = usePrefs()
+  const cycleThinking = (offset: number) => {
+    const levels = state.availableThinkingLevels
+    if (levels.length === 0) return
+    const index = levels.indexOf(state.thinkingLevel ?? "")
+    const next =
+      levels[(index + offset + levels.length) % levels.length] ?? levels[0]!
+    void api.setThinking(next).catch(() => undefined)
+    setBanner({ kind: "info", text: thinkingLabel(next) })
+  }
+  const agentCommands: KeyCommand[] = [
+    { id: "agent.rename", title: "Rename…", input: "e", run: rename },
+    {
+      id: "agent.fork",
+      title: "Fork…",
+      input: "f",
+      run: () => runCommand("fork", ""),
+    },
+    {
+      id: "agent.clone",
+      title: "Clone",
+      input: "",
+      run: () => runCommand("clone", ""),
+    },
+    {
+      id: "agent.compact",
+      title: "Compact Context",
+      input: "",
+      run: () => runCommand("compact", ""),
+    },
+    {
+      id: "agent.tree",
+      title: "Conversation Tree",
+      input: "",
+      run: () => runCommand("tree", ""),
+    },
+    {
+      id: "agent.thinking",
+      title: state.hideThinkingBlock ? "Show Thinking" : "Hide Thinking",
+      input: "t",
+      run: () =>
+        runCommand(
+          state.hideThinkingBlock ? "show-thinking" : "hide-thinking",
+          ""
+        ),
+    },
+    {
+      id: "agent.tools",
+      title: hideToolCalls ? "Show Tool Calls" : "Hide Tool Calls",
+      input: "o",
+      run: () => setPrefs({ hideToolCalls: !hideToolCalls }),
+    },
+    {
+      id: "agent.thinking-next",
+      title: "Next Thinking Level",
+      input: "r",
+      run: () => cycleThinking(1),
+    },
+    {
+      id: "agent.thinking-previous",
+      title: "Previous Thinking Level",
+      input: "r",
+      modifiers: ["shift", "command"],
+      run: () => cycleThinking(-1),
+    },
+    {
+      id: "agent.copy-id",
+      title: "Copy Agent ID",
+      input: "",
+      run: () =>
+        void Clipboard.setStringAsync(agentPath.replace(/^smith:/, "")),
+    },
+    {
+      id: "agent.archive",
+      title: "Archive…",
+      input: "delete",
+      modifiers: ["shift", "command"],
+      run: archive,
+    },
+  ].map((command) => ({ ...command, group: "Agent" }) as KeyCommand)
+  const workspaceCommands: KeyCommand[] = [
+    { id: "ws.panel", title: "Agent Panel", input: "a", run: openPanel },
+    {
+      id: "ws.files",
+      title: "Files",
+      input: "f",
+      run: () => openWorkspace("files"),
+    },
+    {
+      id: "ws.changes",
+      title: "Changes",
+      input: "g",
+      run: () => openWorkspace("changes"),
+    },
+    {
+      id: "ws.commits",
+      title: "Commits",
+      input: "h",
+      run: () => openWorkspace("commits"),
+    },
+  ]
+    .map(
+      (command) =>
+        ({
+          ...command,
+          modifiers: ["shift", "command"],
+          group: "Workspace",
+        }) as KeyCommand
+    )
+    .concat([
+      {
+        id: "ws.terminal",
+        title: "Terminal",
+        input: "j",
+        group: "Workspace",
+        run: () => openWorkspace("terminal"),
+      },
+      {
+        id: "ws.github",
+        title: "GitHub",
+        input: "",
+        group: "Workspace",
+        run: () => openWorkspace("github"),
+      },
+    ])
+  useScreenKeyCommands("agent", [...agentCommands, ...workspaceCommands])
 
   const subtitle = state.streaming
     ? state.compacting

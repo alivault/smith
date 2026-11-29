@@ -4,21 +4,25 @@ A native iOS app for [Smith](../smith), built with Expo (React Native) and
 Expo Router. It connects to the Smith server on your Mac and talks to the
 same HTTP API and event stream as the web app.
 
-| Agents                                                     | Conversation                                                  | Question                                                      |
-| ---------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
-| ![Agents](docs/screenshots/agents-dark.png)                | ![Conversation](docs/screenshots/conversation-dark.png)       | ![Question](docs/screenshots/question-form-dark.png)          |
-| **Agent panel**                                            | **Job output**                                                | **Browser handoff**                                           |
-| ![Agent panel](docs/screenshots/agent-panel-dark.png)      | ![Job output](docs/screenshots/job-output-dark.png)           | ![Browser handoff](docs/screenshots/browser-handoff-dark.png) |
-| **Terminal**                                               | **File viewer**                                               | **Changes**                                                   |
-| ![Terminal](docs/screenshots/terminal-dark.png)            | ![File viewer](docs/screenshots/file-viewer-dark.png)         | ![Changes](docs/screenshots/changes-dark.png)                 |
-| **Machines**                                               | **Offline machine**                                           | **Server**                                                    |
-| ![Machines](docs/screenshots/machines-dark.png)            | ![Offline machine](docs/screenshots/machine-offline-dark.png) | ![Server](docs/screenshots/server-dark.png)                   |
-| **Settings**                                               | **iPad**                                                      | **iPad, light**                                               |
-| ![Settings](docs/screenshots/settings-dark.png)            | ![iPad](docs/screenshots/ipad-dark.png)                       | ![iPad, light](docs/screenshots/ipad-light.png)               |
-| **Line comments**                                          | **Waiting for the machine**                                   | **Mermaid diagram**                                           |
-| ![Line comments](docs/screenshots/line-comments-light.png) | ![Offline queue](docs/screenshots/offline-queue-light.png)    | ![Mermaid](docs/screenshots/mermaid-dark.png)                 |
-| **Commit search**                                          |                                                               |                                                               |
-| ![Commit search](docs/screenshots/commit-search-light.png) |                                                               |                                                               |
+| Agents                                                     | Conversation                                                      | Question                                                      |
+| ---------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------- |
+| ![Agents](docs/screenshots/agents-dark.png)                | ![Conversation](docs/screenshots/conversation-dark.png)           | ![Question](docs/screenshots/question-form-dark.png)          |
+| **Agent panel**                                            | **Job output**                                                    | **Browser handoff**                                           |
+| ![Agent panel](docs/screenshots/agent-panel-dark.png)      | ![Job output](docs/screenshots/job-output-dark.png)               | ![Browser handoff](docs/screenshots/browser-handoff-dark.png) |
+| **Terminal**                                               | **File viewer**                                                   | **Changes**                                                   |
+| ![Terminal](docs/screenshots/terminal-dark.png)            | ![File viewer](docs/screenshots/file-viewer-dark.png)             | ![Changes](docs/screenshots/changes-dark.png)                 |
+| **Machines**                                               | **Offline machine**                                               | **Server**                                                    |
+| ![Machines](docs/screenshots/machines-dark.png)            | ![Offline machine](docs/screenshots/machine-offline-dark.png)     | ![Server](docs/screenshots/server-dark.png)                   |
+| **Settings**                                               | **iPad**                                                          | **iPad, light**                                               |
+| ![Settings](docs/screenshots/settings-dark.png)            | ![iPad](docs/screenshots/ipad-dark.png)                           | ![iPad, light](docs/screenshots/ipad-light.png)               |
+| **Line comments**                                          | **Waiting for the machine**                                       | **Mermaid diagram**                                           |
+| ![Line comments](docs/screenshots/line-comments-light.png) | ![Offline queue](docs/screenshots/offline-queue-light.png)        | ![Mermaid](docs/screenshots/mermaid-dark.png)                 |
+| **Commit search**                                          | **Create pull request**                                           | **Review threads**                                            |
+| ![Commit search](docs/screenshots/commit-search-light.png) | ![Create pull request](docs/screenshots/create-pr-light.png)      | ![Review threads](docs/screenshots/pr-threads-light.png)      |
+| **Reorder**                                                | **Browser file chooser**                                          | **iPad menu bar**                                             |
+| ![Reorder](docs/screenshots/reorder-light.png)             | ![Browser file chooser](docs/screenshots/browser-files-light.png) | ![iPad menu bar](docs/screenshots/ipad-menu-bar-dark.png)     |
+| **Commands (⌘K)**                                          |                                                                   |                                                               |
+| ![Commands](docs/screenshots/ipad-commands-dark.png)       |                                                                   |                                                               |
 
 More screenshots are in [docs/screenshots](docs/screenshots). The state of
 each web feature on iOS is in [PARITY.md](PARITY.md).
@@ -192,9 +196,10 @@ When the app comes back to the foreground, both streams connect again.
 
 See [PARITY.md](PARITY.md) for the full list. In short:
 
-- Creating pull requests and review threads.
-- Tool profile editing, keyboard shortcuts, and notifications while the
-  app is closed (use Smith's ntfy topic and the ntfy app).
+- Tool profile editing, and notifications while the app is closed (use
+  Smith's ntfy topic and the ntfy app).
+- Pull request writes (create, reply, resolve, checkout) are tested
+  against a fake `gh` only, not against GitHub.
 
 ## Decisions
 
@@ -361,3 +366,37 @@ See [PARITY.md](PARITY.md) for the full list. In short:
   several MB to the app for a feature that answers use rarely. Without a
   network, the card shows the source. The page posts its height, so the
   card fits the drawing.
+- **Pull requests through a fake `gh`**: creating a pull request, review
+  threads (reply, resolve), and checkout use the web's server endpoints,
+  so the server's own `git` and `gh` calls do the work. `fake-smith.mjs`
+  puts `scripts/fake-gh.mjs` first on Smith's `PATH` as `gh`, with a bare
+  git remote for the `pr-demo` project; the fake keeps its pull requests
+  and threads in `fake-gh.json`. It answers only for repositories under
+  `$FAKE_GH_REMOTES` and sends other calls to the real `gh`. The writes
+  were not tried against GitHub.
+- **The browser's file chooser with the iOS pickers**: when a page opens a
+  file input, the Browser screen shows a banner. Choose offers Photo
+  Library, Take Photo, and Files, and sends the files to the server's
+  browser as base64, as the web does with its file input.
+- **Machine order and hidden machines per device**: they are in the app's
+  preferences, as the web keeps them per browser. The machine menu and the
+  Machines screen follow the order; the machine on screen never hides.
+- **A Reorder sheet for drag and drop**: `react-native-reorderable-list`
+  (JavaScript only, on Reanimated) drags projects, pins, and machines in
+  one sheet. A drag in the agent list would fight with its swipe actions
+  and context menus, so the list keeps Move Up and Move Down in its menus.
+  Projects and pins save to the server's sidebar state, shared with the
+  web.
+- **Keyboard shortcuts in a local Expo module**: `modules/smith-key-commands`
+  (Swift) puts the commands of the shown screen in the iPad menu bar as
+  `UIKeyCommand`s, so holding ⌘ shows them with their titles, and sends
+  each press to JavaScript. It is in the repo, and autolinking finds it,
+  so `expo prebuild` keeps it. No maintained library does menu-bar
+  commands with titles on the New Architecture. Screens register their
+  commands with `useKeyCommands` and `useScreenKeyCommands`
+  (`lib/key-commands.ts`). The letters are the web's, with ⌘ in place of
+  its Control, because iPadOS apps use ⌘. ⌘C, ⌘X, and ⌘V stay with text
+  editing, so Archive is ⇧⌘⌫, and a key that the system menus use stays
+  with the system. The Commands palette (⌘K, or Commands… in the list
+  menu) lists the same commands, so they are also there without a
+  keyboard.

@@ -48,11 +48,16 @@ import {
   useOpenMachine,
   useOrderedMachines,
 } from "@/lib/machines"
+import {
+  openCommandPalette,
+  useKeyCommands,
+  type KeyCommand,
+} from "@/lib/key-commands"
 import { setPrefs, usePrefs, type ListView } from "@/lib/prefs"
 import { LOCAL_MACHINE } from "@/lib/server"
 import type { AgentSummary } from "@/lib/types"
 import { useAgents } from "@/lib/use-agents"
-import { AgentRow } from "@/ui/agent-row"
+import { AgentRow, openAgent } from "@/ui/agent-row"
 import { MachineBanner } from "@/ui/machine-banner"
 import { Menu, type MenuItem } from "@/ui/menu"
 import { colors, type } from "@/ui/theme"
@@ -256,6 +261,101 @@ export function AgentsList({ sidebar = false }: { sidebar?: boolean }) {
     return result
   }, [allAgents, data, query, filter, prefs.view, counts, localCollapsed])
 
+  // The app's keyboard commands, like the web's (⌘ for its Control). The
+  // list is mounted on iPad (the sidebar) and on iPhone (the root screen),
+  // so they work on every screen.
+  const shownAgents = sections.flatMap((section) =>
+    section.data.flatMap((item) => ("agent" in item ? [item.agent] : []))
+  )
+  const current = shownAgents.findIndex((agent) => agent.path === selectedId)
+  const step = (offset: number) => {
+    const next =
+      current < 0
+        ? offset > 0
+          ? shownAgents[0]
+          : shownAgents.at(-1)
+        : shownAgents[current + offset]
+    if (next) openAgent(next)
+  }
+  const appCommands: KeyCommand[] = [
+    {
+      id: "app.commands",
+      title: "Commands…",
+      input: "k",
+      group: "Agents",
+      hideInPalette: true,
+      run: openCommandPalette,
+    },
+    {
+      id: "app.new",
+      title: "New Agent",
+      input: "n",
+      group: "Agents",
+      run: () => router.push("/new-agent"),
+    },
+    {
+      id: "app.search",
+      title: "Search Messages",
+      input: "s",
+      group: "Agents",
+      run: () => router.push("/search"),
+    },
+    {
+      id: "app.add-project",
+      title: "Add Project…",
+      input: "d",
+      group: "Agents",
+      run: () => router.push("/add-project"),
+    },
+    {
+      id: "app.previous",
+      title: "Previous Agent",
+      input: "up",
+      modifiers: ["alternate", "command"],
+      group: "Agents",
+      run: () => step(-1),
+    },
+    {
+      id: "app.next",
+      title: "Next Agent",
+      input: "down",
+      modifiers: ["alternate", "command"],
+      group: "Agents",
+      run: () => step(1),
+    },
+    // ⌘1 to ⌘9: the agents in the order of the list, with their titles in
+    // the menu bar.
+    ...shownAgents.slice(0, 9).map((agent, index) => ({
+      id: `app.agent.${index + 1}`,
+      title: agentTitle(agent).slice(0, 48),
+      input: String(index + 1),
+      group: "Agents",
+      run: () => openAgent(agent),
+    })),
+    {
+      id: "app.settings",
+      title: "Settings…",
+      input: ",",
+      group: "Agents",
+      run: () => router.push("/settings"),
+    },
+    {
+      id: "app.machines",
+      title: "Machines…",
+      input: "",
+      group: "Agents",
+      run: () => router.push("/machines"),
+    },
+    {
+      id: "app.archived",
+      title: "Archived Agents",
+      input: "",
+      group: "Agents",
+      run: () => router.push("/archived"),
+    },
+  ]
+  useKeyCommands("agents", appCommands)
+
   const onRefresh = async () => {
     setRefreshing(true)
     await refresh()
@@ -330,6 +430,11 @@ export function AgentsList({ sidebar = false }: { sidebar?: boolean }) {
       title: "",
       inline: true,
       items: [
+        {
+          title: "Commands…",
+          icon: "command",
+          onPress: openCommandPalette,
+        },
         {
           title: "Search Messages",
           icon: "text.magnifyingglass",

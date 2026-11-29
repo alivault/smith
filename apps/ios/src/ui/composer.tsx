@@ -10,7 +10,7 @@ import * as Haptics from "@/lib/haptics"
 import { Image } from "expo-image"
 import * as ImagePicker from "expo-image-picker"
 import { SymbolView } from "expo-symbols"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   Alert,
   Pressable,
@@ -28,6 +28,7 @@ import {
   messageWithComments,
   useLineComments,
 } from "@/lib/line-comments"
+import { useScreenKeyCommands } from "@/lib/key-commands"
 import { isOfflineError } from "@/lib/offline-prompts"
 import type {
   ContextUsage,
@@ -217,6 +218,39 @@ export function Composer({
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
     await api.abort().catch(() => undefined)
   }
+
+  // ⌘Return sends (Return in the field makes a new line); with an empty
+  // field it puts the focus there, like the web's Control+Return. Esc
+  // stops the turn.
+  const inputRef = useRef<TextInput>(null)
+  useScreenKeyCommands("composer", [
+    {
+      id: "composer.send",
+      title: hasContent
+        ? working
+          ? "Queue Message"
+          : "Send Message"
+        : "Write a Message",
+      input: "return",
+      group: "Agent",
+      run: () => {
+        if (hasContent) void send()
+        else inputRef.current?.focus()
+      },
+    },
+    ...(working
+      ? [
+          {
+            id: "composer.stop",
+            title: "Stop",
+            input: "escape",
+            modifiers: [],
+            group: "Agent",
+            run: () => void stop(),
+          },
+        ]
+      : []),
+  ])
 
   const addImages = (assets: ImagePicker.ImagePickerAsset[]) => {
     const added = assets.flatMap((asset) =>
@@ -479,6 +513,7 @@ export function Composer({
         </Menu>
         <View style={styles.field}>
           <TextInput
+            ref={inputRef}
             style={styles.input}
             value={text}
             onChangeText={setText}

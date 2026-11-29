@@ -15,6 +15,18 @@ import {
 
 import { useIsSplit } from "@/lib/layout"
 
+/** The routes that show as a sheet or a modal (see their options below). */
+const PRESENTED = new Set([
+  "agent/[id]/tree",
+  "agent/[id]/fork",
+  "agent/[id]/create-pr",
+  "image",
+  "add-project",
+  "text",
+  "commands",
+  "new-agent",
+])
+
 export default function AppLayout() {
   const split = useIsSplit()
   if (!split) return <Screens />
@@ -29,15 +41,16 @@ function Screens({ split = false }: { split?: boolean }) {
   const insets = useSafeAreaInsets()
   return (
     <Stack
-      screenOptions={
-        split
+      screenOptions={({ route }) =>
+        // Sheets and modals lie over the whole window, not in the column.
+        split && !PRESENTED.has(route.name)
           ? {
               contentStyle: {
                 paddingLeft: insets.left,
                 paddingRight: insets.right,
               },
             }
-          : undefined
+          : {}
       }
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
@@ -164,6 +177,10 @@ function Screens({ split = false }: { split?: boolean }) {
         options={{ presentation: "modal", title: "Select Text" }}
       />
       <Stack.Screen name="reorder" options={{ title: "Reorder" }} />
+      <Stack.Screen
+        name="commands"
+        options={{ presentation: "modal", title: "Commands" }}
+      />
       <Stack.Screen
         name="agent/[id]/create-pr"
         options={{ presentation: "modal", title: "Create Pull Request" }}
