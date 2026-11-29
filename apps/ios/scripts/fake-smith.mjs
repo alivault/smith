@@ -3,6 +3,7 @@
  * Start an isolated Smith for the iOS app, with a fake model.
  *
  *   node scripts/fake-smith.mjs [--port 3197] [--host 127.0.0.1] [--no-seed]
+ *                               [--root $TMPDIR/smith-ios-XXXX]
  *
  * - A fake OpenAI-compatible model server answers each prompt: first a
  *   `bash` tool call (`ls`), then a markdown answer, streamed word by word.
@@ -15,6 +16,10 @@
  *   temporary data folder and Pi agent folder. It does not touch ~/.smith
  *   or ~/.pi.
  * - Two demo projects get a few agents (unless --no-seed).
+ * - `--root` uses the folders of an earlier run again, with their agents
+ *   (no new seed).
+ * - It is a launcher, like `bin/smith.mjs`: when Smith restarts (Settings,
+ *   Server, Restart), it exits with code 75, and this script starts it again.
  *
  * Stop it with Ctrl-C. The temporary folders stay in $TMPDIR/smith-ios-*.
  */
@@ -34,7 +39,8 @@ const option = (name, fallback) => {
 }
 const port = Number(option("port", "3197"))
 const host = option("host", "127.0.0.1")
-const seed = !args.includes("--no-seed")
+const reuse = option("root", "")
+const seed = !args.includes("--no-seed") && !reuse
 if ([3141, 3142, 3150].includes(port)) {
   console.error("Do not use port 3141, 3142, or 3150.")
   process.exit(1)
@@ -269,7 +275,9 @@ const modelPort = model.address().port
 // ---------------------------------------------------------------------------
 // Folders
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "smith-ios-")))
+const root = realpathSync(
+  reuse ? resolve(reuse) : mkdtempSync(join(tmpdir(), "smith-ios-"))
+)
 const dataDir = join(root, "data")
 const agentDir = join(root, "agent")
 mkdirSync(dataDir, { recursive: true })
@@ -307,6 +315,7 @@ writeFileSync(
 )
 const projects = ["smith-demo", "website"].map((name) => {
   const dir = join(root, "projects", name)
+  if (reuse) return dir
   mkdirSync(join(dir, "src"), { recursive: true })
   writeFileSync(join(dir, "README.md"), `# ${name}\n\nA demo project.\n`)
   writeFileSync(join(dir, "src/index.ts"), "export const answer = 42\n")
@@ -316,29 +325,45 @@ const projects = ["smith-demo", "website"].map((name) => {
 // ---------------------------------------------------------------------------
 // Smith
 
-const smith = spawn(
-  process.execPath,
-  [
-    smithBin,
-    "serve",
-    "--port",
-    String(port),
-    "--host",
-    host,
-    "--data-dir",
-    dataDir,
-    "--no-open",
-    "--no-pty-host",
-  ],
-  {
-    stdio: ["ignore", "inherit", "inherit"],
-    env: {
-      ...process.env,
-      PI_CODING_AGENT_DIR: agentDir,
-      SMITH_HOME: dataDir,
-    },
-  }
-)
+/** The exit code that asks a launcher to start Smith again. */
+const RESTART_EXIT_CODE = 75
+let smith
+function startSmith() {
+  smith = spawn(
+    process.execPath,
+    [
+      smithBin,
+      "serve",
+      "--port",
+      String(port),
+      "--host",
+      host,
+      "--data-dir",
+      dataDir,
+      "--no-open",
+      "--no-pty-host",
+    ],
+    {
+      stdio: ["ignore", "inherit", "inherit"],
+      env: {
+        ...process.env,
+        PI_CODING_AGENT_DIR: agentDir,
+        SMITH_HOME: dataDir,
+        SMITH_SUPERVISED: "1",
+      },
+    }
+  )
+  smith.on("exit", (code) => {
+    if (code === RESTART_EXIT_CODE) {
+      console.log("[fake-smith] Smith restarts")
+      startSmith()
+      return
+    }
+    console.log(`[fake-smith] Smith exited with ${code}`)
+    process.exit(code ?? 0)
+  })
+}
+startSmith()
 const stop = () => {
   smith.kill("SIGTERM")
   model.close()
@@ -346,10 +371,6 @@ const stop = () => {
 }
 process.on("SIGINT", stop)
 process.on("SIGTERM", stop)
-smith.on("exit", (code) => {
-  console.log(`[fake-smith] Smith exited with ${code}`)
-  process.exit(code ?? 0)
-})
 
 const url = `http://127.0.0.1:${port}`
 for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -402,6 +423,7 @@ if (seed) {
 
 console.log(`
 [fake-smith] Smith:    ${url}
+[fake-smith] root:     ${root}
 [fake-smith] data:     ${dataDir}
 [fake-smith] projects: ${projects.join(", ")}
 [fake-smith] ready`)
