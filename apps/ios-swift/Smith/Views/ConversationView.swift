@@ -259,9 +259,11 @@ struct ConversationView: View {
         try? await Task.sleep(for: .seconds(0.05))
         // Your own scroll ends the hold.
         guard tracker.lock != nil else { return }
-        guard let frame = tracker.rows[lock.id] else {
+        guard let frame = tracker.frame(lock.id) else {
           missing += 1
-          if missing % 3 == 1 { position.scrollTo(y: lock.offset + tracker.height - lock.height) }
+          // The ID scroll first; then also by the growth of the content.
+          if missing % 4 == 0 { position.scrollTo(id: lock.id, anchor: .top) }
+          if missing % 4 == 2 && missing > 8 { position.scrollTo(y: lock.offset + tracker.height - lock.height) }
           continue
         }
         let y = frame.minY + ScrollTracker.padding - lock.top
@@ -294,7 +296,10 @@ struct ConversationView: View {
             } action: { frame in
               tracker.rows[row.id] = frame
             }
-            .onDisappear { tracker.rows[row.id] = nil }
+            // The frame stays when a row leaves the stack: a row that comes
+            // back at the same place does not report it again.
+            .onAppear { tracker.inStack.insert(row.id) }
+            .onDisappear { tracker.inStack.remove(row.id) }
         }
         if state.streaming {
           WorkingIndicator(message: state.compacting ? "Compacting…" : state.workingMessage)
@@ -473,6 +478,13 @@ private final class ScrollTracker {
   /// The place and height of each row in the lazy stack (only rows in the
   /// stack report).
   var rows: [String: CGRect] = [:]
+  /// The rows in the lazy stack now (the others' frames may be old).
+  var inStack: Set<String> = []
+
+  /// The frame of a row in the stack.
+  func frame(_ id: String) -> CGRect? {
+    inStack.contains(id) ? rows[id] : nil
+  }
   var lock: Lock?
   /// True while the app scrolls a held row back to its place.
   var holding = false
@@ -482,10 +494,17 @@ private final class ScrollTracker {
     // The first row that starts on screen and fits in it: rows above may
     // leave the lazy stack and stop reporting.
     let candidates = rows.compactMap { id, frame -> (String, CGFloat)? in
+      guard inStack.contains(id) else { return nil }
       let top = frame.minY + Self.padding - offset
-      return top >= 0 && top < visible ? (id, top) : nil
+      // On screen, at least in part.
+      return top + frame.height > 0 && top < visible ? (id, top) : nil
     }
-    guard let (id, top) = candidates.min(by: { $0.1 < $1.1 }) else { return }
+    // The first row that starts on screen, or else the one that starts
+    // just above it.
+    let below = candidates.filter { $0.1 >= 0 }
+    guard
+      let (id, top) = below.min(by: { $0.1 < $1.1 }) ?? candidates.max(by: { $0.1 < $1.1 })
+    else { return }
     lock = Lock(id: id, top: top, offset: offset, height: height)
   }
 }

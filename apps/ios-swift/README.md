@@ -436,7 +436,10 @@ scripts/                 fake Smith, simulator run, screenshots
   it, and then by pixels to the row's old place, every 50 ms for 3 s while
   the stack measures the new rows. Corrections that followed each move of
   the row worked on iPhone but not on iPad, where the stack did not always
-  report the row again. Your own drag ends the hold. A page loads when the
+  report the row again. A row's frame stays known when it leaves the lazy
+  stack (with a set of the rows in the stack): a row that comes back at
+  the same place does not report its frame again, and without this the
+  app sometimes found no row to hold. Your own drag ends the hold. A page loads when the
   spinner comes into the lazy stack; no second page loads during a hold,
   and the next one loads after it when the spinner still shows.
 - **A small built-in tokenizer** (`Model/SyntaxHighlighter.swift`), not a
@@ -484,11 +487,6 @@ scripts/                 fake Smith, simulator run, screenshots
   the plan, and a new timer or watch.
 - Extension dialogs (`extension_ui_request`: confirm, select, input).
 - Push notifications when the app is closed (use Smith's ntfy topic).
-- Earlier messages: the held row stays in place for most pages, but the
-  UI test (`HistoryTests/testOlderPagesKeepThePositionWhileItStreams`, 6–7
-  pages) still fails now and then on a later page on iPhone and iPad: the
-  row moves by about a screen. It passed on iPad once and on iPhone in
-  earlier runs.
 - Syntax colors for other languages (they show as plain monospaced text).
 - Tested in the simulator only, not on a physical device. The UI test
   pastes with the Paste menu; XCUITest's `typeKey("v", .command)` does not

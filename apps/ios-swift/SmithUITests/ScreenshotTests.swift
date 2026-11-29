@@ -30,18 +30,19 @@ final class ScreenshotTests: XCTestCase {
     return app
   }
 
+  /// Set while the device is in landscape.
+  private var landscape = false
+
   private func shot(_ name: String) {
     let device = isPad ? "ipad" : "iphone"
     let file = "\(device)-\(name)\(env["SHOT_SUFFIX"] ?? "").png"
     var image = XCUIScreen.main.screenshot().image
-    // In landscape the screenshot comes in portrait: turn it.
-    if XCUIDevice.shared.orientation == .landscapeLeft {
-      let size = CGSize(width: image.size.height, height: image.size.width)
+    // In landscape the image has an orientation that `pngData()` drops:
+    // draw it once, so the file is in landscape too.
+    if landscape {
       let source = image
-      image = UIGraphicsImageRenderer(size: size).image { context in
-        context.cgContext.translateBy(x: size.width / 2, y: size.height / 2)
-        context.cgContext.rotate(by: .pi / 2)
-        source.draw(at: CGPoint(x: -source.size.width / 2, y: -source.size.height / 2))
+      image = UIGraphicsImageRenderer(size: source.size).image { _ in
+        source.draw(in: CGRect(origin: .zero, size: source.size))
       }
     }
     guard let data = image.pngData() else { return }
@@ -343,8 +344,14 @@ final class ScreenshotTests: XCTestCase {
       try await post("/api/prompt?context=shots-panel&agent=\(extras[2])", ["message": "Build again: \(call)"])
     }
     // iPad in landscape: the panel is an inspector beside the conversation.
-    if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
-    defer { XCUIDevice.shared.orientation = .portrait }
+    if isPad {
+      XCUIDevice.shared.orientation = .landscapeLeft
+      landscape = true
+    }
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      landscape = false
+    }
     let app = launch(["-openAgent", extras[2]])
     let more = app.buttons["more-menu"]
     XCTAssertTrue(more.waitForExistence(timeout: 10))

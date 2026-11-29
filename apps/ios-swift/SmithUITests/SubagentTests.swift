@@ -139,6 +139,11 @@ final class SubagentTests: XCTestCase {
     target.tap()
     XCTAssertTrue(
       app.buttons["Parent agent: Plan the release"].waitForExistence(timeout: 10), "the subagent opens")
+    // "Lint the code" works (400 slow steps): the menu must open while the
+    // list and the panel update.
+    let more = app.buttons["more-menu"]
+    let working = expectation(for: NSPredicate(format: "value CONTAINS 'working'"), evaluatedWith: more)
+    wait(for: [working], timeout: 15)
     openSubagents(app, showing: "Lint the code")
   }
 
