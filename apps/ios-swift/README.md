@@ -74,8 +74,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Conversation**: your messages as bubbles, the agent's answers as
   Markdown (headings, lists, quotes, tables, and code blocks). Thinking is
   collapsed. Tool calls are one-line rows; a tap
-  shows the arguments and the output. The answer streams live, and the view
-  follows the end while you are at the end. The conversation shows only
+  shows the arguments and the output. The answer streams live. As on the
+  web, a message you send moves to the top of the view (the keyboard goes
+  away), and the reply grows below it into reserved room; the view does not
+  follow the reply, and your own scroll stays where you put it. Scroll to
+  Bottom shows when the end is below the view. The conversation shows only
   when it is loaded and placed at its end ("Loading agent…" until then).
 - **Earlier messages**: the server sends the newest items; scroll up and a
   spinner at the top loads the page before (50 items,
@@ -171,7 +174,8 @@ It starts a fake OpenAI-compatible model and a Smith on
 A prompt with "slow" streams slowly (to try Stop and the queue), "think"
 streams a thinking block, "no tools" skips the `ls` tool call, and "ask"
 makes the model ask a question first (add "multi", "confirm", "text", or
-"form" for the other kinds). "code samples" answers with a code block in
+"form" for the other kinds; it asks again in a later turn). It has two
+models, Fake Model and Fake Model Fast. "code samples" answers with a code block in
 each language. It is adapted from `apps/ios/scripts/fake-smith.mjs`
 on the `ios-app` branch, without its fake GitHub.
 
@@ -217,6 +221,18 @@ TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 \
 xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   -only-testing:SmithUITests/SubagentTests test
+
+# The model chip's Model and Effort submenus open and pick (idle and while
+# a turn streams); a composer message answers an open question; a sent
+# message goes to the top and stays while the reply streams, your scroll
+# stays, a tool row does not move the view. Any agent of the fake:
+TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 TEST_RUNNER_MENU_AGENT=smith:s18 \
+xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+  -maximum-test-execution-time-allowance 400 \
+  -only-testing:SmithUITests/ModelMenuTests -only-testing:SmithUITests/ChatAnswerTests \
+  -only-testing:SmithUITests/ScrollBehaviorTests test
 
 # Earlier messages (scroll up while an answer streams: each page goes in
 # without a move, up to "Start of conversation", each message once), code
@@ -326,10 +342,23 @@ scripts/                 fake Smith, simulator run, screenshots
   view sits at its end (`defaultScrollAnchor(.bottom)` and two
   `scrollTo(edge: .bottom)` passes), then shows. A burst of simulator
   screenshots of a 90-message agent showed no partial frame and no jump.
-- **Follow the end** only while you are at the end
-  (`onScrollGeometryChange`); a "scroll to bottom" button shows otherwise.
+- **No following the end, as on the web** (the shadcn MessageScroller
+  defaults there: no auto-scroll, no peek of the previous item). When a
+  new user message comes in soon after a send from this app, the view
+  scrolls it to the top by ID (0.3 s), with room below the last row
+  (`reserve`: the visible height minus what is below the message), which
+  shrinks as the reply grows. The size-change anchor is the top, so new
+  text and tool rows below do not move the view. A pixel scroll landed in
+  the wrong place while the keyboard showed, so the keyboard goes away on
+  send and the scroll is by ID. Scroll to Bottom removes the room and goes
+  to the last row.
 - **Send while the agent works = follow-up**, the safe default; steer is in
   the Send button's menu (touch and hold).
+- **A message while a question waits answers it**, as on the web: the
+  composer says "Type your answer…", and Send (labeled Send Answer) sends a
+  steer, which the server takes as the answer of `ask_user`, with its
+  images, and does not send again. The card shows "You answered in chat";
+  nothing is queued.
 - **Queue changes go through the server's queue, as on the web.** Steer
   Now, Move to Follow-up, edit, and reorder hold the queue
   (`/api/pending-messages/hold`), write it again
@@ -387,7 +416,9 @@ scripts/                 fake Smith, simulator run, screenshots
   each a `Picker(.menu)`, which gives the checkmark and the current choice
   as the subtitle without custom rows. With more than 6 models from more
   than one provider, Model groups them by provider. Effort hides when the
-  model has no levels.
+  model has no levels. The menu is an `Equatable` view of plain values
+  (`ModelMenu`), so a streamed word does not build it again: on an iPhone
+  the Model submenu did not open while the composer drew again.
 - **Native look.** `NavigationSplitView` (sidebar on iPad, stack on iPhone),
   large titles, inset lists, system colors, SF Symbols, Liquid Glass for the
   composer and its buttons, `sensoryFeedback` haptics. The accent color is
