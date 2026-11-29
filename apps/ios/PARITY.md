@@ -130,11 +130,26 @@ menu.
 
 ## Machines and server
 
-| Web feature              | iOS | Note     |
-| ------------------------ | --- | -------- |
-| More than one machine    | ⬜  | Phase 6. |
-| Offline states           | ⬜  | Phase 6. |
-| Version, update, restart | ⬜  | Phase 6. |
+The app connects to one Smith, the hub. The hub shows its other machines
+(over SSH) and passes their API on (`/m/<id>/api/...`), so every screen
+works on a remote machine too.
+
+| Web feature                                | iOS | Note                                                                                                                   |
+| ------------------------------------------ | --- | ---------------------------------------------------------------------------------------------------------------------- |
+| Machines list: state, version, agents      | ✅  | Live from `/api/machines/events`. Waiting and working counts.                                                          |
+| Switch the shown machine                   | ✅  | The machine menu at the top left of the agents, or Show Agents. The title is the machine's name.                       |
+| Agents of all machines at once (sidebar)   | 🟡  | The web shows all machines in one sidebar; the app shows one machine at a time, with counts of the others in the menu. |
+| Offline, connecting, attention banner      | ✅  | On the agents and the conversation: the problem, the next try, Try Now. The hub answers from its offline cache.        |
+| Machine removed                            | ✅  | Banner with Open This Computer.                                                                                        |
+| Reconnect, rename, enable, disable, remove | ✅  | Touch and hold a machine, or its detail screen.                                                                        |
+| Problem detail and the command to fix it   | ✅  | Copy `smith machine reconnect` or `update`; Approve the Connection for a Tailscale check.                              |
+| Update a machine to the hub's version, all | ✅  | Update, Update All, with the update steps. Not tried on a live remote machine.                                         |
+| Add a machine                              | ✅  | As on the web: the `smith machine add` command to copy (SSH needs a terminal on the hub).                              |
+| Hide and order machines in the sidebar     | ⬜  | The app has no sidebar of machines.                                                                                    |
+| Server version, newer build on disk        | ✅  | The Server section of a machine, with release notes.                                                                   |
+| Restart the server                         | ✅  | Waits for the new process and tells the version.                                                                       |
+| Check for updates, install, channel, auto  | ✅  | Install with npm then restart; or the command to copy when Smith cannot update itself.                                 |
+| Hub address                                | ✅  | Server Address in the machine menu.                                                                                    |
 
 ## Settings and platform
 

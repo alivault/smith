@@ -4,11 +4,15 @@ A native iOS app for [Smith](../smith), built with Expo (React Native) and
 Expo Router. It connects to the Smith server on your Mac and talks to the
 same HTTP API and event stream as the web app.
 
-| Agents                                                | Conversation                                            | Question                                                      |
-| ----------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------- |
-| ![Agents](docs/screenshots/agents-dark.png)           | ![Conversation](docs/screenshots/conversation-dark.png) | ![Question](docs/screenshots/question-form-dark.png)          |
-| **Agent panel**                                       | **Job output**                                          | **Browser handoff**                                           |
-| ![Agent panel](docs/screenshots/agent-panel-dark.png) | ![Job output](docs/screenshots/job-output-dark.png)     | ![Browser handoff](docs/screenshots/browser-handoff-dark.png) |
+| Agents                                                | Conversation                                                  | Question                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
+| ![Agents](docs/screenshots/agents-dark.png)           | ![Conversation](docs/screenshots/conversation-dark.png)       | ![Question](docs/screenshots/question-form-dark.png)          |
+| **Agent panel**                                       | **Job output**                                                | **Browser handoff**                                           |
+| ![Agent panel](docs/screenshots/agent-panel-dark.png) | ![Job output](docs/screenshots/job-output-dark.png)           | ![Browser handoff](docs/screenshots/browser-handoff-dark.png) |
+| **Terminal**                                          | **File viewer**                                               | **Changes**                                                   |
+| ![Terminal](docs/screenshots/terminal-dark.png)       | ![File viewer](docs/screenshots/file-viewer-dark.png)         | ![Changes](docs/screenshots/changes-dark.png)                 |
+| **Machines**                                          | **Offline machine**                                           | **Server**                                                    |
+| ![Machines](docs/screenshots/machines-dark.png)       | ![Offline machine](docs/screenshots/machine-offline-dark.png) | ![Server](docs/screenshots/server-dark.png)                   |
 
 More screenshots are in [docs/screenshots](docs/screenshots). The state of
 each web feature on iOS is in [PARITY.md](PARITY.md).
@@ -68,6 +72,11 @@ each web feature on iOS is in [PARITY.md](PARITY.md).
     AI message), push, pull, branches, and the commits.
   - **GitHub**: pull requests (checks, files, reviews, merge), issues, and
     Actions runs with their logs.
+- **Machines**: the hub's other computers. Switch the shown machine from
+  the menu at the top left; all screens then work on it. See the state
+  and the problem of each, reconnect, rename, disable, remove, or update
+  it. A banner tells when the shown machine is offline.
+- **Server**: the version of a machine's Smith, restart, and updates.
 - **New agent**: pick a project (or type a folder path on your Mac), the
   model and thinking level, and optionally a new git worktree, then send
   the first prompt.
@@ -173,8 +182,7 @@ See [PARITY.md](PARITY.md) for the full list. In short:
 - Line comments on files, commit search, creating pull requests, and
   review threads.
 - Tool renderers (mermaid, vega) and tree labels.
-- Settings beyond the server address, more than one machine, and
-  notifications.
+- Settings beyond the server and the machines, and notifications.
 
 ## Decisions
 
@@ -279,3 +287,17 @@ See [PARITY.md](PARITY.md) for the full list. In short:
 - **GitHub writes are not tried on a live repository**: the tests used a
   public repository (`octocat/Hello-World`) read-only, so comment, review,
   merge, and close are built on the web's routes but not run.
+- **One machine at a time**: the web sidebar shows the agents of all
+  machines. On a phone, one list per machine is easier to read, so the app
+  shows the agents of one machine; the machine menu shows the others with
+  their waiting and working counts. The app keeps the shown machine.
+- **Remote machines through the hub**: the app changes only its base URL
+  to `<hub>/m/<machineId>`. The hub's proxy passes the API, the event
+  stream, and the WebSockets on, so no screen needs to know the machine.
+- **`fake-smith` is a launcher**: it sets `SMITH_SUPERVISED=1` and starts
+  Smith again on exit code 75, so Restart can be tried. `--root` uses the
+  folders of an earlier run again.
+- **No live remote machine in the tests**: a remote machine needs SSH to
+  another computer with its own Smith. The tests used unreachable SSH
+  targets for the offline, connecting, disabled, and removed states, and
+  the hub for the server section.
