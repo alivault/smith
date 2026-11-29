@@ -35,6 +35,7 @@ import type {
 import { onOpenFile } from "@/lib/events"
 import { useConversation } from "@/lib/use-conversation"
 import { jobRunning, usePanel } from "@/lib/use-panel"
+import { MachineBanner } from "@/ui/machine-banner"
 import { Banner, type BannerMessage } from "@/ui/banner"
 import { Composer } from "@/ui/composer"
 import {
@@ -506,6 +507,7 @@ export default function ConversationScreen() {
         keyboardVerticalOffset={headerHeight}
       >
         <Banner message={banner} onHide={() => setBanner(undefined)} />
+        <MachineBanner />
         {loaded ? (
           <FlatList
             ref={listRef}

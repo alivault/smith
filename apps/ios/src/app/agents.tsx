@@ -34,10 +34,19 @@ import {
   type StatusFilter,
 } from "@/lib/agent-list"
 import { agentTitle, projectName, shortPath } from "@/lib/format"
+import {
+  machineCounts,
+  machineStateLabel,
+  useCurrentMachine,
+  useMachines,
+  useOpenMachine,
+} from "@/lib/machines"
 import { setPrefs, usePrefs, type ListView } from "@/lib/prefs"
+import { LOCAL_MACHINE } from "@/lib/server"
 import type { AgentSummary } from "@/lib/types"
 import { useAgents } from "@/lib/use-agents"
 import { AgentRow } from "@/ui/agent-row"
+import { MachineBanner } from "@/ui/machine-banner"
 import { Menu, type MenuItem } from "@/ui/menu"
 import { colors, type } from "@/ui/theme"
 
@@ -92,6 +101,19 @@ export default function AgentsScreen() {
   const [localCollapsed, setLocalCollapsed] = useState<Record<string, true>>({})
   const now = useNow()
   const filter = prefs.statusFilter
+  const { machines } = useMachines()
+  const {
+    machine,
+    machineId,
+    multiple,
+    loaded: machinesLoaded,
+  } = useCurrentMachine()
+  const openMachine = useOpenMachine()
+  // A remote machine that is not online, or that the hub does not have.
+  const offline =
+    machineId !== LOCAL_MACHINE &&
+    machinesLoaded &&
+    (!machine || machine.state !== "online")
 
   const sections = useMemo<Section[]>(() => {
     const needle = query.trim().toLowerCase()
@@ -320,12 +342,52 @@ export default function AgentsScreen() {
         onChangeText={(event) => setQuery(event.nativeEvent.text)}
         onCancelButtonPress={() => setQuery("")}
       />
+      <Stack.Screen
+        options={{ title: multiple && machine ? machine.label : "Agents" }}
+      />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon="server.rack"
-          accessibilityLabel="Server"
-          onPress={() => router.push("/connect")}
-        />
+        <Stack.Toolbar.Menu
+          icon={multiple ? "desktopcomputer" : "server.rack"}
+          accessibilityLabel="Machines and Server"
+        >
+          {multiple ? (
+            <Stack.Toolbar.Menu inline title="Show Agents On">
+              {machines.map((entry) => {
+                const counts = machineCounts(entry)
+                const extra = [
+                  entry.state === "online" ? "" : machineStateLabel(entry),
+                  counts.waiting ? `${counts.waiting} waiting` : "",
+                  counts.working ? `${counts.working} working` : "",
+                ].filter(Boolean)
+                return (
+                  <Stack.Toolbar.MenuAction
+                    key={entry.id}
+                    isOn={entry.id === machineId}
+                    disabled={entry.state === "disabled"}
+                    subtitle={extra.join(" · ") || undefined}
+                    onPress={() => openMachine(entry.id)}
+                  >
+                    {entry.label}
+                  </Stack.Toolbar.MenuAction>
+                )
+              })}
+            </Stack.Toolbar.Menu>
+          ) : null}
+          <Stack.Toolbar.Menu inline title="">
+            <Stack.Toolbar.MenuAction
+              icon="desktopcomputer"
+              onPress={() => router.push("/machines")}
+            >
+              Machines…
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="server.rack"
+              onPress={() => router.push("/connect")}
+            >
+              Server Address…
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar.Menu>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="List Options">
@@ -401,7 +463,8 @@ export default function AgentsScreen() {
         }
         ListHeaderComponent={
           <>
-            {!connected && !loading ? (
+            <MachineBanner />
+            {!connected && !loading && !offline ? (
               <Text style={styles.banner}>
                 {error ?? "Connecting to Smith…"}
               </Text>
@@ -459,16 +522,20 @@ export default function AgentsScreen() {
                 tintColor={colors.secondaryLabel}
               />
               <Text style={styles.emptyTitle}>
-                {query ? "No Results" : filter ? "No Agents" : "No Agents"}
+                {query ? "No Results" : "No Agents"}
               </Text>
               <Text style={styles.emptyText}>
                 {query
                   ? `No agent title has “${query}”.`
                   : filter
                     ? "No agent has these states."
-                    : "Start an agent in a project on your Mac."}
+                    : offline
+                      ? machine
+                        ? `The app shows the agents of ${machine.label} when the hub connects to it.`
+                        : "Open this computer, or add the machine on the hub again."
+                      : "Start an agent in a project on your Mac."}
               </Text>
-              {query || filter ? null : (
+              {query || filter || offline ? null : (
                 <Pressable onPress={() => router.push("/new-agent")}>
                   <Text style={styles.emptyAction}>New Agent</Text>
                 </Pressable>

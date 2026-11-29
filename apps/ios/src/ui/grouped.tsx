@@ -102,7 +102,11 @@ export function GroupRow({
           <SymbolView
             name={icon}
             size={20}
-            tintColor={iconColor ?? (destructive ? colors.red : colors.tint)}
+            tintColor={
+              disabled
+                ? colors.tertiaryLabel
+                : (iconColor ?? (destructive ? colors.red : colors.tint))
+            }
           />
         </View>
       ) : null}
