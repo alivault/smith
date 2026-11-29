@@ -196,7 +196,7 @@ final class ScreenshotTests: XCTestCase {
         NSPredicate(format: "label == %@ AND (identifier == 'agent-row' OR identifier == 'subagent-row')", title)
       ).firstMatch
     }
-    var app = launch([])
+    let app = launch([])
     guard row(app, "Plan the release").waitForExistence(timeout: 10) else {
       XCTFail("Run scripts/seed-subagents.mjs on this server first.")
       return
@@ -205,9 +205,14 @@ final class ScreenshotTests: XCTestCase {
     if app.buttons["Show 1 subagent"].exists { app.buttons["Show 1 subagent"].tap() }
     // Bring the tree up when newer agents push it down.
     let parent = row(app, "Plan the release")
-    if !isPad, parent.frame.minY > 300 {
-      let from = parent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+    // Drag in the margin beside the rows, slowly, so that it does not fling.
+    let top = app.frame.height * 0.22
+    if !isPad, parent.frame.minY > top + 60 {
+      let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0))
+        .withOffset(CGVector(dx: 0, dy: parent.frame.minY))
+      from.press(
+        forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: top - parent.frame.minY)),
+        withVelocity: .slow, thenHoldForDuration: 0.3)
       settle(1)
     }
     XCTAssertTrue(row(app, "Lint the code").waitForExistence(timeout: 5))
@@ -220,8 +225,6 @@ final class ScreenshotTests: XCTestCase {
     app.buttons["Show 4 subagents"].tap()
     settle(1)
 
-    app.terminate()
-    app = launch([])
     let child = row(app, "Review the docs")
     XCTAssertTrue(child.waitForExistence(timeout: 10))
     child.tap()
