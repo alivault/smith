@@ -3,7 +3,7 @@
  * completions, or a name to search the folders (`/api/directory-search`),
  * like the web's Add Project dialog.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useEffect, useState } from "react"

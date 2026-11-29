@@ -3,7 +3,7 @@
  * choice (one option), multi (some options), confirm (yes or no), text, and
  * form (named fields). The answer goes to `/api/agent/answer`.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, useLocalSearchParams } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useState } from "react"

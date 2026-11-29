@@ -4,7 +4,7 @@
  * A file opens its diff; touch and hold for stage, discard, and open. The
  * screen loads again when the server says that the repository changed.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useEffect, useMemo, useState } from "react"

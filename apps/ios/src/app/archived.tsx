@@ -2,7 +2,7 @@
  * The archived agents (`/api/agents/archived`), newest archive first. Tap
  * an agent to restore it or to read it; swipe to restore.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useCallback, useEffect, useMemo, useState } from "react"

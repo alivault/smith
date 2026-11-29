@@ -5,7 +5,7 @@
  * viewer context (`/api/agent/new`), and its event stream sends the
  * draft's models.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack, useLocalSearchParams } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useEffect, useMemo, useRef, useState } from "react"

@@ -3,7 +3,7 @@
  * agent's folder, with a key bar above the keyboard. The shells live on
  * the server; a tab attaches to its shell again after the app closes.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { Stack } from "expo-router"
 import { useEffect, useMemo, useRef, useState } from "react"
 import {

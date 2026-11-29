@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react"
 import type { StatusFilter } from "./agent-list"
 
 export type ListView = "project" | "status" | "split"
+export type Theme = "auto" | "light" | "dark"
 
 export type Prefs = {
   /** By project, by state, or projects and agents (the web's "split"). */
@@ -19,6 +20,10 @@ export type Prefs = {
   showPreviews: boolean
   /** Hide the tool call rows in conversations. */
   hideToolCalls: boolean
+  /** Scroll to new messages while the user is at the end. */
+  autoScroll: boolean
+  /** The color scheme: the system's, or always light or dark. */
+  theme: Theme
   /** Haptic feedback on actions. */
   haptics: boolean
   /** Local notifications when an agent finishes or asks. */
@@ -41,6 +46,8 @@ const DEFAULTS: Prefs = {
   statusFilter: null,
   showPreviews: true,
   hideToolCalls: false,
+  autoScroll: true,
+  theme: "auto",
   haptics: true,
   notifyDone: true,
   notifyQuestion: true,

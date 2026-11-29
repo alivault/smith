@@ -6,7 +6,7 @@
  */
 import * as DocumentPicker from "expo-document-picker"
 import { FileSystemUploadType, uploadAsync } from "expo-file-system/legacy"
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { Image } from "expo-image"
 import * as ImagePicker from "expo-image-picker"
 import { SymbolView } from "expo-symbols"

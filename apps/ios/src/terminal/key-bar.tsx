@@ -4,7 +4,7 @@
  * rows of Blink and Termius.
  */
 import * as Clipboard from "expo-clipboard"
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { SymbolView, type SFSymbol } from "expo-symbols"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 

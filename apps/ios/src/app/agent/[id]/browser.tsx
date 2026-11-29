@@ -5,7 +5,7 @@
  * (to log in, or to solve a captcha), a banner shows its reason, and Done
  * or "I Can't" answers the agent.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { Stack, useLocalSearchParams } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useEffect, useRef, useState } from "react"

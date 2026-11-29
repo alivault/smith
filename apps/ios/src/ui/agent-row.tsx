@@ -4,7 +4,7 @@
  * to mark it read or unread, and touch and hold for all actions.
  */
 import * as Clipboard from "expo-clipboard"
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router } from "expo-router"
 import { SymbolView, type SFSymbol } from "expo-symbols"
 import { memo, useRef } from "react"

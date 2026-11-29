@@ -6,7 +6,7 @@
  * since it loaded. The viewer loads the file again when it changes.
  */
 import * as Clipboard from "expo-clipboard"
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { Stack, useLocalSearchParams } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useEffect, useMemo, useRef, useState } from "react"

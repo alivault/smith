@@ -3,7 +3,7 @@
  * jobs, timers and watches, subagents, browser, scratchpad, tool profile,
  * and instructions. It opens from the conversation header.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack, useLocalSearchParams } from "expo-router"
 import type { SFSymbol } from "expo-symbols"
 import { useEffect, useState } from "react"

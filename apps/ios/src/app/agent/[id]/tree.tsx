@@ -3,7 +3,7 @@
  * is marked; tap an earlier point to continue from there (the message goes
  * into the composer to edit).
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, useLocalSearchParams } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useEffect, useMemo, useState } from "react"
@@ -14,7 +14,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  View,
 } from "react-native"
 
 import { agentApi, type TreeNode } from "@/lib/agent-api"

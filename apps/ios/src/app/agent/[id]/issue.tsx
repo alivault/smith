@@ -2,7 +2,7 @@
  * A GitHub issue: its description and comments, with comment, close, and
  * reopen.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { Stack, useLocalSearchParams } from "expo-router"
 import { useState } from "react"
 import {

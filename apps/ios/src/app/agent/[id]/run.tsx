@@ -2,7 +2,7 @@
  * A GitHub Actions run: its jobs and their steps, a job's log, and rerun
  * or cancel.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack, useLocalSearchParams } from "expo-router"
 import { useState } from "react"
 import {

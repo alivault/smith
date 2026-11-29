@@ -3,7 +3,7 @@
  * and comments, and the web's actions (comment, review, merge, close or
  * reopen, draft or ready, rerun failed checks). Files open the diff.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack, useLocalSearchParams } from "expo-router"
 import { useState } from "react"
 import {

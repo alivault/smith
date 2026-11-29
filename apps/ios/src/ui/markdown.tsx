@@ -3,7 +3,7 @@
  * becomes a Text or a View. Code blocks and tables scroll sideways.
  */
 import * as Clipboard from "expo-clipboard"
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { SymbolView } from "expo-symbols"
 import * as WebBrowser from "expo-web-browser"
 import { Lexer, type Token, type Tokens } from "marked"

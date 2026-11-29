@@ -2,7 +2,7 @@
  * The branches of the agent's repository: switch to a local branch, check
  * out a remote branch (a local branch that tracks it), or make a new one.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack } from "expo-router"
 import { useMemo, useState } from "react"
 import {
