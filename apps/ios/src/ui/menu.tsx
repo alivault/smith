@@ -3,6 +3,16 @@
  * MenuView. Each item has a handler; submenus nest with `items`.
  */
 import { MenuView, type MenuAction } from "@expo/ui/community/menu"
+import {
+  Button,
+  ContextMenu,
+  Host,
+  Menu as SwiftMenu,
+  RNHostView,
+  Section,
+  Toggle,
+} from "@expo/ui/swift-ui"
+import { disabled } from "@expo/ui/swift-ui/modifiers"
 import type { SFSymbol } from "expo-symbols"
 import type { ReactNode } from "react"
 import type { StyleProp, ViewStyle } from "react-native"
@@ -77,5 +87,80 @@ export function Menu({
     >
       {children}
     </MenuView>
+  )
+}
+
+function renderItems(items: MenuItem[]): ReactNode[] {
+  return items.map((item, index) => {
+    if (item.hidden) return null
+    if (item.items) {
+      const children = renderItems(item.items)
+      return item.inline ? (
+        <Section key={index} title={item.title}>
+          {children}
+        </Section>
+      ) : (
+        <SwiftMenu
+          key={index}
+          label={item.title}
+          {...(item.icon ? { systemImage: item.icon } : {})}
+        >
+          {children}
+        </SwiftMenu>
+      )
+    }
+    const modifiers = item.disabled ? [disabled(true)] : undefined
+    if (item.checked !== undefined)
+      return (
+        <Toggle
+          key={index}
+          label={item.title}
+          {...(item.icon ? { systemImage: item.icon } : {})}
+          isOn={item.checked}
+          onIsOnChange={() => item.onPress?.()}
+          {...(modifiers ? { modifiers } : {})}
+        />
+      )
+    return (
+      <Button
+        key={index}
+        label={item.title}
+        {...(item.icon ? { systemImage: item.icon } : {})}
+        {...(item.destructive ? { role: "destructive" as const } : {})}
+        {...(modifiers ? { modifiers } : {})}
+        onPress={() => item.onPress?.()}
+      />
+    )
+  })
+}
+
+/**
+ * A context menu (touch and hold) around a full-width row. `MenuView`
+ * sizes its host to the content, so a row would lose its width; this host
+ * takes the full width and only matches the height of the row.
+ */
+export function ContextMenuRow({
+  items,
+  title,
+  children,
+}: {
+  items: MenuItem[]
+  title?: string
+  children: ReactNode
+}) {
+  const body = renderItems(items)
+  return (
+    <Host matchContents={{ vertical: true }} style={{ width: "100%" }}>
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <RNHostView matchContents={{ vertical: true }}>
+            <>{children}</>
+          </RNHostView>
+        </ContextMenu.Trigger>
+        <ContextMenu.Items>
+          {title ? <Section title={title}>{body}</Section> : body}
+        </ContextMenu.Items>
+      </ContextMenu>
+    </Host>
   )
 }

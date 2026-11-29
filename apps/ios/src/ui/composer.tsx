@@ -72,11 +72,11 @@ function commandsFor(skills: SkillOption[], hideThinking: boolean) {
   ]
 }
 
-function modelLabel(model?: ModelOption) {
+export function modelLabel(model?: ModelOption) {
   return model?.name ?? model?.id ?? "Model"
 }
 
-function thinkingLabel(level?: string) {
+export function thinkingLabel(level?: string) {
   if (!level) return "Thinking"
   return level === "off"
     ? "No thinking"

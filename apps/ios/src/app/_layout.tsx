@@ -65,6 +65,26 @@ export default function RootLayout() {
                   }}
                 />
                 <Stack.Screen
+                  name="search"
+                  options={{
+                    title: "Search Messages",
+                    headerBackButtonDisplayMode: "minimal",
+                  }}
+                />
+                <Stack.Screen
+                  name="archived"
+                  options={{
+                    title: "Archived Agents",
+                    headerLargeTitleEnabled: true,
+                    headerTransparent: true,
+                    headerBackButtonDisplayMode: "minimal",
+                  }}
+                />
+                <Stack.Screen
+                  name="add-project"
+                  options={{ presentation: "modal", title: "Add Project" }}
+                />
+                <Stack.Screen
                   name="text"
                   options={{ presentation: "modal", title: "Select Text" }}
                 />

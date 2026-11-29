@@ -303,11 +303,13 @@ export default function ConversationScreen() {
       : "Working…"
     : !connected && loaded
       ? "Reconnecting…"
-      : state.worktreeBranch
-        ? `${projectName(state.project ?? state.cwd ?? "")} · ⎇ ${state.worktreeBranch}`
-        : state.cwd
-          ? projectName(state.project ?? state.cwd)
-          : ""
+      : state.parentAgent
+        ? `↖ Subagent of ${state.parentAgent.title}`
+        : state.worktreeBranch
+          ? `${projectName(state.project ?? state.cwd ?? "")} · ⎇ ${state.worktreeBranch}`
+          : state.cwd
+            ? projectName(state.project ?? state.cwd)
+            : ""
 
   return (
     <ConversationContext.Provider value={contextValue}>
@@ -315,7 +317,24 @@ export default function ConversationScreen() {
         options={{
           title,
           headerTitle: () => (
-            <View style={styles.header}>
+            <Pressable
+              style={styles.header}
+              disabled={!state.parentAgent}
+              onPress={() => {
+                const parent = state.parentAgent
+                if (!parent) return
+                router.push({
+                  pathname: "/agent/[id]",
+                  params: { id: `smith:${parent.id}`, title: parent.title },
+                })
+              }}
+              accessibilityRole={state.parentAgent ? "button" : "header"}
+              accessibilityHint={
+                state.parentAgent
+                  ? `Opens the parent agent, ${state.parentAgent.title}`
+                  : undefined
+              }
+            >
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {title}
               </Text>
@@ -324,7 +343,7 @@ export default function ConversationScreen() {
                   {subtitle}
                 </Text>
               ) : null}
-            </View>
+            </Pressable>
           ),
         }}
       />

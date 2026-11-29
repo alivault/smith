@@ -25,6 +25,9 @@ export const colors = {
   green: PlatformColor("systemGreen"),
   orange: PlatformColor("systemOrange"),
   gray: PlatformColor("systemGray"),
+  indigo: PlatformColor("systemIndigo"),
+  yellow: PlatformColor("systemYellow"),
+  teal: PlatformColor("systemTeal"),
 }
 
 /** The iOS Dynamic Type styles at the default size. */
