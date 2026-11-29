@@ -1,5 +1,9 @@
 import * as React from "react"
-import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
+import {
+  emitSmithEvent,
+  openJobTerminal,
+  useSmithEvent,
+} from "@/features/smith/agent/events"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import { startSidebarSync } from "@/features/smith/sidebar-sync"
 import { focusShellSide, getShellLayout } from "@/hooks/use-shell-layout"
@@ -2647,6 +2651,16 @@ function useAppShellAgentWorkspaceView({
           toast.info("This machine has no terminals. Update Smith on it.")
           return
         }
+        if (isMobile) setCurrentTab("terminal")
+        else setTerminalPanelOpen(true)
+        return
+      case "open-job-terminal":
+        if (!terminalsAvailable) {
+          toast.info("This machine has no terminals. Update Smith on it.")
+          return
+        }
+        // The terminal panel shows the job's tab (`openJobTerminal`).
+        openJobTerminal(action.jobId)
         if (isMobile) setCurrentTab("terminal")
         else setTerminalPanelOpen(true)
         return

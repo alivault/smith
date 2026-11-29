@@ -70,6 +70,12 @@ export type SmithEventMap = {
   "smith:open-machines": Record<string, never>
   /** Ask to remove a machine from the hub. */
   "smith:remove-machine": { machineId: string }
+  /** Open the dialog that adds a machine (`machine-setup-dialog.tsx`). */
+  "smith:add-machine": Record<string, never>
+  /** Open the dialog that repairs the connection of a machine. */
+  "smith:repair-machine": { machineId: string }
+  /** Open the dialog that moves a project folder of a machine. */
+  "smith:move-project": { machineId: string; project: string }
   /** Open the dialog that imports cookies from the user's browser. */
   "smith:open-cookie-import": { machineId: string }
   /** Open the resources dialog of the shown machine. */

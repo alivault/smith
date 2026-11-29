@@ -27,6 +27,7 @@ import {
   ArchiveIcon,
   CommandIcon,
   EllipsisIcon,
+  ServerIcon,
   SettingsIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -117,7 +118,12 @@ import {
   useGroupStatusFilter,
   type CollapsedProjectStore,
 } from "@/features/smith/sidebar-view-state"
-import { openJobTerminal, useSmithEvent } from "@/features/smith/agent/events"
+import {
+  emitSmithEvent,
+  openJobTerminal,
+  useSmithEvent,
+} from "@/features/smith/agent/events"
+import { openAddMachine } from "@/features/smith/machine-setup-dialog"
 import {
   SidebarAgentJobDots,
   SidebarAgentJobsContext,
@@ -477,6 +483,8 @@ type AppSidebarProps = {
   onDeleteOldAgentsInProject?: (project: string) => void
   onMarkAgentsRead?: (entries: Array<AgentListEntry>) => void
   onRemoveProject?: (project: string) => void
+  /** Move the project folder to a new path (`move-project-dialog.tsx`). */
+  onMoveProject?: (project: string) => void
   onReorderProjects?: (nextProjects: Array<string>) => void
   onOpenArchivedAgents?: () => void
   /** Archived agents with a running job, by project. */
@@ -1449,6 +1457,8 @@ type ProjectAgentGroupProps = {
   onDeleteOldAgentsInProject?: (project: string) => void
   onMarkAgentsRead?: (entries: Array<AgentListEntry>) => void
   onRemoveProject?: (project: string) => void
+  /** Move the project folder to a new path (`move-project-dialog.tsx`). */
+  onMoveProject?: (project: string) => void
   /** Archived agents of the project with a running job. */
   archivedJobAgents?: number
   onOpenArchivedJobs?: (project: string) => void
@@ -1651,6 +1661,7 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
   onDeleteOldAgentsInProject,
   onMarkAgentsRead,
   onRemoveProject,
+  onMoveProject,
   archivedJobAgents = 0,
   onOpenArchivedJobs,
 }: ProjectAgentGroupProps) {
@@ -1766,7 +1777,8 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
       onCreateAgentInProject ||
       onDeleteOldAgentsInProject ||
       onMarkAgentsRead ||
-      onRemoveProject
+      onRemoveProject ||
+      onMoveProject
     )
 
   const projectHeader = (
@@ -1881,6 +1893,11 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
                 Mark all as read
               </DropdownMenuItem>
             ) : null}
+            {onMoveProject ? (
+              <DropdownMenuItem onClick={() => onMoveProject(project)}>
+                Move project…
+              </DropdownMenuItem>
+            ) : null}
             {onRemoveProject ? (
               <DropdownMenuItem
                 variant="destructive"
@@ -1941,6 +1958,11 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
                   onClick={markAgentsRead}
                 >
                   Mark all as read
+                </ContextMenuItem>
+              ) : null}
+              {onMoveProject ? (
+                <ContextMenuItem onClick={() => onMoveProject(project)}>
+                  Move project…
                 </ContextMenuItem>
               ) : null}
               {onRemoveProject ? (
@@ -2520,6 +2542,15 @@ function AppSidebarHeader({
                 {formatShortcutLabel(appShortcut(","))}
               </DropdownMenuShortcut>
             </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                if (isMobile) setOpenMobile(false)
+                openAddMachine()
+              }}
+            >
+              <ServerIcon />
+              Add Machine…
+            </DropdownMenuItem>
             <SmithVersionMenuItems />
           </DropdownMenuContent>
         </DropdownMenu>
@@ -2929,8 +2960,16 @@ function useOtherMachineSidebar(machine: MachineInfo) {
     stores.collapsed.remove(project)
     setStoredProjects(projectList.filter((entry) => entry !== project))
   }
+  const moveProject = (project: string) => {
+    if (isMobile) setOpenMobile(false)
+    emitSmithEvent("smith:move-project", { machineId: machine.id, project })
+  }
   const projectActions: SidebarProjectActions = online
-    ? { onCreateAgentInProject: createAgent, onRemoveProject: removeProject }
+    ? {
+        onCreateAgentInProject: createAgent,
+        onRemoveProject: removeProject,
+        onMoveProject: moveProject,
+      }
     : {}
   const dialogs = (
     <>
@@ -3134,6 +3173,7 @@ type SidebarProjectActions = Pick<
   | "onDeleteOldAgentsInProject"
   | "onMarkAgentsRead"
   | "onRemoveProject"
+  | "onMoveProject"
 >
 
 const AGENT_ACTION_NAMES = [
@@ -3151,6 +3191,7 @@ const PROJECT_ACTION_NAMES = [
   "onDeleteOldAgentsInProject",
   "onMarkAgentsRead",
   "onRemoveProject",
+  "onMoveProject",
 ] as const satisfies ReadonlyArray<keyof SidebarProjectActions>
 
 /** The agents of one machine, for the agent list of the split layout. */
@@ -3434,6 +3475,7 @@ function SplitProjectRow({
     onDeleteOldAgentsInProject,
     onMarkAgentsRead,
     onRemoveProject,
+    onMoveProject,
   } = actions
   const markAgentsRead = () => {
     onMarkAgentsRead?.(projectUnreadAgents(store.state, project))
@@ -3444,7 +3486,8 @@ function SplitProjectRow({
       onCreateAgentInProject ||
       onDeleteOldAgentsInProject ||
       onMarkAgentsRead ||
-      onRemoveProject
+      onRemoveProject ||
+      onMoveProject
     )
   const menuItems = [
     onCreateAgentInProject
@@ -3464,6 +3507,12 @@ function SplitProjectRow({
           label: "Mark all as read",
           disabled: !hasUnreadAgents,
           onClick: markAgentsRead,
+        }
+      : null,
+    onMoveProject
+      ? {
+          label: "Move project…",
+          onClick: () => onMoveProject(project),
         }
       : null,
     onRemoveProject
@@ -4289,6 +4338,10 @@ function useAppSidebarView({
     onDeleteOldAgentsInProject,
     onMarkAgentsRead,
     onRemoveProject: onRemoveProject ? removeProject : undefined,
+    onMoveProject: (project: string) => {
+      if (isMobile) setOpenMobile(false)
+      emitSmithEvent("smith:move-project", { machineId, project })
+    },
   }
   // In the split layout, the window draws the agents of this machine with
   // the agents of the other machines.
@@ -4569,6 +4622,9 @@ function useAppSidebarView({
                                           onRemoveProject
                                             ? removeProject
                                             : undefined
+                                        }
+                                        onMoveProject={
+                                          projectActions.onMoveProject
                                         }
                                         archivedJobAgents={
                                           archivedJobAgents?.[project]
