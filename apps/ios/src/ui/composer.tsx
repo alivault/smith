@@ -22,6 +22,7 @@ import {
 } from "react-native"
 
 import type { AgentApi, StreamingBehavior } from "@/lib/agent-api"
+import { isOfflineError } from "@/lib/offline-prompts"
 import type {
   ContextUsage,
   ModelOption,
@@ -98,6 +99,7 @@ export function Composer({
   onPresetUsed,
   onSent,
   onCommand,
+  onOffline,
 }: {
   api: AgentApi
   working: boolean
@@ -114,6 +116,11 @@ export function Composer({
   onPresetUsed?: () => void
   onSent?: () => void
   onCommand: (name: string, args: string) => void
+  /**
+   * Keep a prompt that could not go out because the phone or the machine
+   * is offline; it goes out when the machine is back.
+   */
+  onOffline?: (message: string, images: PromptImage[]) => void
 }) {
   const [text, setText] = useState("")
   const [images, setImages] = useState<PromptImage[]>([])
@@ -170,6 +177,10 @@ export function Composer({
       )
       onSent?.()
     } catch (reason) {
+      if (onOffline && isOfflineError(reason)) {
+        onOffline(message, sentImages)
+        return
+      }
       setText(message)
       setImages(sentImages)
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)

@@ -340,3 +340,11 @@ See [PARITY.md](PARITY.md) for the full list. In short:
   under the floating sidebar. The navigation bar follows the column's
   safe area, React Native content does not, so a safe area provider in the
   column measures it and each screen's content gets it as padding.
+- **Offline prompts in a file**: a prompt that fails with a network error
+  or the hub's 503 (machine not online) goes to
+  `offline-prompts.json` in the app's document folder, not the keychain,
+  because it can have images. `OfflinePromptSender` in the root layout
+  sends the queue in order when the machine list shows the machine online,
+  when the app comes back to the front, and every 15 s while prompts wait.
+  A prompt that the server refuses is dropped with an alert that shows its
+  text, as the web drops it with a toast.

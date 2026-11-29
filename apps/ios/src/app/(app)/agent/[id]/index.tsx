@@ -42,6 +42,8 @@ import { onOpenFile } from "@/lib/events"
 import { useConversation } from "@/lib/use-conversation"
 import { jobRunning, usePanel } from "@/lib/use-panel"
 import { MachineBanner } from "@/ui/machine-banner"
+import { queueOfflinePrompt } from "@/lib/offline-prompts"
+import { useCurrentMachine } from "@/lib/machines"
 import { showUiRequest } from "@/ui/ui-request"
 import { Banner, type BannerMessage } from "@/ui/banner"
 import { Composer } from "@/ui/composer"
@@ -50,6 +52,7 @@ import {
   type ConversationContextValue,
 } from "@/ui/conversation-context"
 import { ConversationItemView } from "@/ui/conversation-item"
+import { OfflineQueue } from "@/ui/offline-queue"
 import { PendingQueue } from "@/ui/pending-queue"
 import { colors, type } from "@/ui/theme"
 
@@ -75,7 +78,8 @@ export default function ConversationScreen() {
     draft?: string
   }>()
   const agentPath = String(params.id)
-  const { server, machineId } = useServer()
+  const { server, hub, machineId } = useServer()
+  const { machine } = useCurrentMachine()
   const [banner, setBanner] = useState<BannerMessage>()
   // No notification for the agent that the user reads.
   useFocusEffect(
@@ -599,6 +603,10 @@ export default function ConversationScreen() {
             </Text>
           ) : (
             <>
+              <OfflineQueue
+                agentPath={agentPath}
+                machineLabel={machine?.label ?? "the machine"}
+              />
               <PendingQueue
                 api={api}
                 pending={state.pending}
@@ -627,6 +635,24 @@ export default function ConversationScreen() {
                   following.current = true
                 }}
                 onCommand={runCommand}
+                onOffline={(message, images) => {
+                  void Haptics.notificationAsync(
+                    Haptics.NotificationFeedbackType.Warning
+                  )
+                  queueOfflinePrompt({
+                    hub,
+                    machineId,
+                    agentPath,
+                    message,
+                    images: images.map(({ mimeType, data }) => ({
+                      mimeType,
+                      data,
+                    })),
+                    clientRequestId: `${Date.now().toString(36)}-${Math.random()
+                      .toString(36)
+                      .slice(2, 8)}`,
+                  })
+                }}
               />
             </>
           )}

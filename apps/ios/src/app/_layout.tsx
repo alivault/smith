@@ -1,11 +1,12 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router"
 import { useEffect } from "react"
-import { Appearance, useColorScheme } from "react-native"
+import { Alert, Appearance, useColorScheme } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { KeyboardProvider } from "react-native-keyboard-controller"
 
 import { MachinesProvider } from "@/lib/machines"
 import { AgentNotifications } from "@/lib/notify"
+import { OfflinePromptSender } from "@/lib/offline-prompts"
 import { usePrefs } from "@/lib/prefs"
 import { ServerProvider } from "@/lib/server"
 import { AgentsProvider } from "@/lib/use-agents"
@@ -28,6 +29,14 @@ export default function RootLayout() {
           <MachinesProvider>
             <AgentsProvider>
               <AgentNotifications />
+              <OfflinePromptSender
+                onRefused={(item, error) =>
+                  Alert.alert(
+                    "A Waiting Message Was Not Sent",
+                    `${error instanceof Error ? error.message : String(error)}\n\n${item.message}`
+                  )
+                }
+              />
               <ThemeProvider
                 value={scheme === "dark" ? DarkTheme : DefaultTheme}
               >
