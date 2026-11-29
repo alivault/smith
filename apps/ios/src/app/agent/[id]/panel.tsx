@@ -29,6 +29,8 @@ import {
   type TodoItem,
   type TodoStatus,
 } from "@/lib/use-panel"
+import { onGitChanged } from "@/lib/events"
+import { useLoad, useWorkspace } from "@/lib/workspace"
 import { GroupRow, GroupSection } from "@/ui/grouped"
 import { ContextMenuRow } from "@/ui/menu"
 import { colors, type } from "@/ui/theme"
@@ -117,6 +119,21 @@ export default function PanelScreen() {
     Array<{ name: string; description?: string }>
   >([])
   const now = useNow(Boolean(state?.timers.some((t) => t.status === "pending")))
+  const workspace = useWorkspace()
+  const git = useLoad(() => workspace.api.status(), [workspace.api])
+  useEffect(
+    () =>
+      onGitChanged((cwd) => {
+        if (cwd === workspace.cwd) git.reload()
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspace.cwd]
+  )
+  const openWorkspace = (screen: "terminal" | "files" | "changes" | "github") =>
+    router.push({
+      pathname: `/agent/[id]/${screen}`,
+      params: { id: agentPath, cwd: workspace.cwd },
+    })
 
   useEffect(() => {
     void api
@@ -243,6 +260,38 @@ export default function PanelScreen() {
           />
         }
       >
+        <GroupSection header="Workspace">
+          <GroupRow
+            icon="terminal"
+            title="Terminal"
+            chevron
+            onPress={() => openWorkspace("terminal")}
+          />
+          <GroupRow
+            icon="folder"
+            title="Files"
+            chevron
+            onPress={() => openWorkspace("files")}
+          />
+          <GroupRow
+            icon="arrow.triangle.branch"
+            title="Changes"
+            {...(git.data?.gitStatus?.inline
+              ? { detail: git.data.gitStatus.inline }
+              : git.data && !git.data.gitStatus
+                ? { detail: "No git" }
+                : {})}
+            chevron
+            onPress={() => openWorkspace("changes")}
+          />
+          <GroupRow
+            icon="chevron.left.forwardslash.chevron.right"
+            title="GitHub"
+            chevron
+            onPress={() => openWorkspace("github")}
+          />
+        </GroupSection>
+
         <GroupSection
           header={
             state.todo.length > 0

@@ -3,7 +3,7 @@ import * as Haptics from "expo-haptics"
 import { router, Stack, useLocalSearchParams } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
 import * as WebBrowser from "expo-web-browser"
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -32,6 +32,7 @@ import type {
   UiRequest,
   UserItem,
 } from "@/lib/types"
+import { onOpenFile } from "@/lib/events"
 import { useConversation } from "@/lib/use-conversation"
 import { jobRunning, usePanel } from "@/lib/use-panel"
 import { Banner, type BannerMessage } from "@/ui/banner"
@@ -91,6 +92,35 @@ export default function ConversationScreen() {
       panel.timers.filter((timer) => timer.status === "pending").length
     : 0
   const { state, items, loaded, connected, api } = conversation
+
+  // The agent's open_file: a banner that opens the file. The web opens it
+  // in the side panel; on a phone, a new screen would take the reader away.
+  const opened = useRef(new Set<string>())
+  useEffect(
+    () =>
+      onOpenFile((event) => {
+        if (opened.current.has(event.callId)) return
+        opened.current.add(event.callId)
+        const name = event.path.split("/").pop() ?? event.path
+        setBanner({
+          kind: "info",
+          text: `The agent shows you ${name}${event.line ? `, line ${event.line}` : ""}.`,
+          onPress: () =>
+            router.push({
+              pathname: "/agent/[id]/file",
+              params: {
+                id: agentPath,
+                cwd: event.cwd,
+                path: event.path,
+                ...(event.line ? { line: String(event.line) } : {}),
+                ...(event.endLine ? { endLine: String(event.endLine) } : {}),
+                ...(event.note ? { note: event.note } : {}),
+              },
+            }),
+        })
+      }),
+    [agentPath]
+  )
   const headerHeight = useHeaderHeight()
   const insets = useSafeAreaInsets()
   const listRef = useRef<FlatList<ConversationItem>>(null)
@@ -305,6 +335,12 @@ export default function ConversationScreen() {
     [api, state.hideThinkingBlock, openAgent, streaming]
   )
 
+  const openWorkspace = (screen: "terminal" | "files" | "changes" | "github") =>
+    router.push({
+      pathname: `/agent/[id]/${screen}`,
+      params: { id: agentPath, ...(state.cwd ? { cwd: state.cwd } : {}) },
+    })
+
   const subtitle = state.streaming
     ? state.compacting
       ? "Compacting…"
@@ -392,17 +428,43 @@ export default function ConversationScreen() {
           >
             Clone
           </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction
-            icon="checklist"
-            onPress={() =>
-              router.push({
-                pathname: "/agent/[id]/panel",
-                params: { id: agentPath },
-              })
-            }
-          >
-            Agent Panel
-          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.Menu inline title="Workspace">
+            <Stack.Toolbar.MenuAction
+              icon="checklist"
+              onPress={() =>
+                router.push({
+                  pathname: "/agent/[id]/panel",
+                  params: { id: agentPath },
+                })
+              }
+            >
+              Agent Panel
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="terminal"
+              onPress={() => openWorkspace("terminal")}
+            >
+              Terminal
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="folder"
+              onPress={() => openWorkspace("files")}
+            >
+              Files
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="arrow.triangle.branch"
+              onPress={() => openWorkspace("changes")}
+            >
+              Changes
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="chevron.left.forwardslash.chevron.right"
+              onPress={() => openWorkspace("github")}
+            >
+              GitHub
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
           <Stack.Toolbar.MenuAction
             icon="list.bullet.indent"
             onPress={() => runCommand("tree", "")}

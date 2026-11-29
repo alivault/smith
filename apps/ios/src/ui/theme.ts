@@ -2,7 +2,12 @@
  * iOS system colors and text styles, so the app follows light and dark mode,
  * Increase Contrast, and the system tint like a native app.
  */
-import { PlatformColor, StyleSheet, type TextStyle } from "react-native"
+import {
+  DynamicColorIOS,
+  PlatformColor,
+  StyleSheet,
+  type TextStyle,
+} from "react-native"
 
 export const colors = {
   label: PlatformColor("label"),
@@ -28,6 +33,13 @@ export const colors = {
   indigo: PlatformColor("systemIndigo"),
   yellow: PlatformColor("systemYellow"),
   teal: PlatformColor("systemTeal"),
+  /** Lines that a link or `open_file` marks. */
+  markFill: DynamicColorIOS({ light: "#FFF3B8", dark: "#4A3F0F" }),
+  /** Diff lines, like Xcode's comparison view. */
+  addedFill: DynamicColorIOS({ light: "#E3F7E5", dark: "#16341C" }),
+  removedFill: DynamicColorIOS({ light: "#FCE5E3", dark: "#3E1A17" }),
+  addedText: DynamicColorIOS({ light: "#1C7C2C", dark: "#7BD88F" }),
+  removedText: DynamicColorIOS({ light: "#B42318", dark: "#FF8A80" }),
 }
 
 /** The iOS Dynamic Type styles at the default size. */

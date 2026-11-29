@@ -1,4 +1,5 @@
 import { Image } from "expo-image"
+import { router, useLocalSearchParams } from "expo-router"
 import { SymbolView, type SFSymbol } from "expo-symbols"
 import { memo, useState } from "react"
 import {
@@ -159,6 +160,8 @@ function BlockView({
         <QuestionCard block={block} />
       ) : isHandoff(block) ? (
         <HandoffCard block={block} />
+      ) : block.name === "open_file" && !block.isError && !block.running ? (
+        <OpenFileCard block={block} />
       ) : (
         <ToolRow block={block} />
       )
@@ -266,6 +269,75 @@ function toolOutputText(block: ToolBlock) {
 
 const MAX_OUTPUT_LINES = 400
 
+/**
+ * The agent's `open_file` call: the file and lines it shows the user, and
+ * its note. A tap opens the file at those lines.
+ */
+function OpenFileCard({ block }: { block: ToolBlock }) {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const details = (block.details ?? {}) as {
+    cwd?: string
+    path?: string
+    line?: number
+    endLine?: number
+    note?: string
+  }
+  const args = (
+    block.args && typeof block.args === "object" ? block.args : {}
+  ) as { path?: string; note?: string }
+  const path = details.path ?? args.path ?? ""
+  const name = path.split("/").pop() ?? path
+  const lines = details.line
+    ? details.endLine && details.endLine !== details.line
+      ? `Lines ${details.line}–${details.endLine}`
+      : `Line ${details.line}`
+    : undefined
+  const note = details.note ?? args.note
+  return (
+    <Pressable
+      onPress={() =>
+        router.push({
+          pathname: "/agent/[id]/file",
+          params: {
+            id: String(id),
+            ...(details.cwd ? { cwd: details.cwd } : {}),
+            path,
+            ...(details.line ? { line: String(details.line) } : {}),
+            ...(details.endLine ? { endLine: String(details.endLine) } : {}),
+            ...(note ? { note } : {}),
+          },
+        })
+      }
+      style={({ pressed }) => [styles.fileCard, pressed && { opacity: 0.6 }]}
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${path}${lines ? `, ${lines}` : ""}`}
+    >
+      <SymbolView name="doc.text" size={20} tintColor={colors.tint} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={styles.fileName} numberOfLines={1}>
+          {name}
+        </Text>
+        <Text style={styles.fileMeta} numberOfLines={1}>
+          {[lines, path !== name ? path : undefined]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+        {note ? (
+          <Text style={styles.fileNote} numberOfLines={3}>
+            {note}
+          </Text>
+        ) : null}
+      </View>
+      <SymbolView
+        name="chevron.right"
+        size={13}
+        weight="semibold"
+        tintColor={colors.tertiaryLabel}
+      />
+    </Pressable>
+  )
+}
+
 function ToolRow({ block }: { block: ToolBlock }) {
   const [open, setOpen] = useState(false)
   const name = block.name ?? "tool"
@@ -372,6 +444,18 @@ const styles = StyleSheet.create({
     paddingLeft: 10,
   },
   errorText: { ...type.body, color: colors.red },
+  fileCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    marginVertical: 4,
+    borderRadius: 14,
+    backgroundColor: colors.secondaryBackground,
+  },
+  fileName: { ...type.subheadline, fontWeight: "600", color: colors.label },
+  fileMeta: { ...type.caption, color: colors.secondaryLabel },
+  fileNote: { ...type.footnote, color: colors.label, marginTop: 2 },
   compactRow: {
     flexDirection: "row",
     alignItems: "center",

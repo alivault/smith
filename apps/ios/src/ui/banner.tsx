@@ -9,6 +9,8 @@ import { colors, type } from "./theme"
 export type BannerMessage = {
   text: string
   kind: "info" | "success" | "warning" | "error"
+  /** A tap does this, then hides the banner. */
+  onPress?: () => void
 }
 
 const ICONS: Record<BannerMessage["kind"], SFSymbol> = {
@@ -46,9 +48,12 @@ export function Banner({
       pointerEvents="box-none"
     >
       <Pressable
-        onPress={onHide}
+        onPress={() => {
+          message.onPress?.()
+          onHide()
+        }}
         style={styles.banner}
-        accessibilityRole="alert"
+        accessibilityRole={message.onPress ? "button" : "alert"}
       >
         <SymbolView
           name={ICONS[message.kind]}
@@ -58,6 +63,14 @@ export function Banner({
         <Text style={styles.text} numberOfLines={3}>
           {message.text}
         </Text>
+        {message.onPress ? (
+          <SymbolView
+            name="chevron.right"
+            size={12}
+            weight="semibold"
+            tintColor={colors.tertiaryLabel}
+          />
+        ) : null}
       </Pressable>
     </Animated.View>
   )

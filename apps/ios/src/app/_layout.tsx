@@ -1,5 +1,4 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router"
-import { StatusBar } from "expo-status-bar"
 import { useColorScheme } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { KeyboardProvider } from "react-native-keyboard-controller"
@@ -15,8 +14,6 @@ export default function RootLayout() {
         <ServerProvider>
           <AgentsProvider>
             <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
-              {/* "auto" misses a change of appearance while the app runs. */}
-              <StatusBar style={scheme === "dark" ? "light" : "dark"} />
               <Stack>
                 <Stack.Screen name="index" options={{ headerShown: false }} />
                 <Stack.Screen
@@ -54,6 +51,46 @@ export default function RootLayout() {
                 <Stack.Screen
                   name="agent/[id]/prompt"
                   options={{ title: "System Prompt" }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/terminal"
+                  options={{ title: "Terminal" }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/files"
+                  options={{ title: "Files" }}
+                />
+                <Stack.Screen name="agent/[id]/file" options={{ title: "" }} />
+                <Stack.Screen
+                  name="agent/[id]/changes"
+                  options={{ title: "Changes", headerLargeTitle: false }}
+                />
+                <Stack.Screen name="agent/[id]/diff" options={{ title: "" }} />
+                <Stack.Screen
+                  name="agent/[id]/commit"
+                  options={{ title: "Commit" }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/branches"
+                  options={{ title: "Branches" }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/github"
+                  options={{ title: "GitHub" }}
+                />
+                <Stack.Screen name="agent/[id]/pr" options={{ title: "" }} />
+                <Stack.Screen
+                  name="agent/[id]/pr-diff"
+                  options={{ title: "Changes" }}
+                />
+                <Stack.Screen name="agent/[id]/issue" options={{ title: "" }} />
+                <Stack.Screen
+                  name="agent/[id]/run"
+                  options={{ title: "Run" }}
+                />
+                <Stack.Screen
+                  name="agent/[id]/run-log"
+                  options={{ title: "Log" }}
                 />
                 <Stack.Screen
                   name="agent/[id]/tree"

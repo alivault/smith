@@ -142,8 +142,51 @@ export function GroupRow({
   )
 }
 
+/**
+ * A row of a long inset grouped list in a FlatList, where a GroupSection
+ * would render all rows at once: it rounds the first and the last row and
+ * draws the separators itself.
+ */
+export function GroupListRow({
+  first,
+  last,
+  children,
+}: {
+  first: boolean
+  last: boolean
+  children: ReactNode
+}) {
+  return (
+    <View
+      style={[
+        styles.listRow,
+        first && styles.listFirst,
+        last && styles.listLast,
+      ]}
+    >
+      {first ? null : <View style={styles.separator} />}
+      {children}
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   section: { marginTop: 22 },
+  listRow: {
+    marginHorizontal: 16,
+    overflow: "hidden",
+    backgroundColor: colors.secondaryGroupedBackground,
+  },
+  listFirst: {
+    marginTop: 16,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+  },
+  listLast: {
+    marginBottom: 8,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+  },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
