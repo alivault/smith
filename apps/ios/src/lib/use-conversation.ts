@@ -14,7 +14,12 @@ import { AppState } from "react-native"
 import { agentApi } from "./agent-api"
 import { buildUrl } from "./api"
 import { applyDelta, applyPatch } from "./items"
-import { emitAgentExtensions } from "./events"
+import {
+  emitAgentExtensions,
+  emitGitChanged,
+  emitOpenFile,
+  type OpenFileEvent,
+} from "./events"
 import { agentContext, useServer } from "./server"
 import { openEventStream, type EventStream } from "./sse"
 import type {
@@ -182,6 +187,13 @@ export function useConversation(
         } else if (event.type === "agent_extensions") {
           const change = event as { agentId?: string; kind?: string }
           if (change.agentId) emitAgentExtensions(change.agentId, change.kind)
+        } else if (event.type === "git_changed") {
+          const change = event as { cwd?: string; repositoryRoot?: string }
+          if (change.cwd) emitGitChanged(change.cwd, change.repositoryRoot)
+        } else if (event.type === "open_file") {
+          const open = event as OpenFileEvent
+          if (open.path && (!open.agentId || open.agentId === currentId))
+            emitOpenFile(open)
         }
       },
     })

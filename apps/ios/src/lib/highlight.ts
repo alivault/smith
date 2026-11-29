@@ -28,14 +28,30 @@ const TOKEN_COLORS: Record<string, ColorValue> = {
 
 const cache = new Map<string, Token[] | null>()
 
-function decode(text: string) {
-  return text
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#x27;/g, "'")
-    .replace(/&amp;/g, "&")
+const NAMED: Record<string, string> = {
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  amp: "&",
+  nbsp: "\u00a0",
+}
+
+/** The text of HTML: named and numeric (`&#60;`, `&#x3C;`) entities. */
+export function decode(text: string) {
+  return text.replace(
+    /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
+    (entity, name: string) => {
+      if (name[0] === "#") {
+        const code =
+          name[1] === "x" || name[1] === "X"
+            ? parseInt(name.slice(2), 16)
+            : parseInt(name.slice(1), 10)
+        return Number.isFinite(code) ? String.fromCodePoint(code) : entity
+      }
+      return NAMED[name.toLowerCase()] ?? entity
+    }
+  )
 }
 
 /** The tokens of Shiki HTML: one span per token, one `.line` span per line. */

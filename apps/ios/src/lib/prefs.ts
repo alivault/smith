@@ -24,6 +24,14 @@ export type Prefs = {
   /** Local notifications when an agent finishes or asks. */
   notifyDone: boolean
   notifyQuestion: boolean
+  /** The font size of terminals. */
+  terminalFontSize: number
+  /**
+   * The shell tabs of each agent (by agent path): a key for the server
+   * (`clientKey`) and a title. The terminals stay on the server; the app
+   * keeps the keys to attach to them again.
+   */
+  terminalTabs: Record<string, Array<{ key: string; title: string }>>
 }
 
 const KEY = "smith.prefs"
@@ -36,6 +44,8 @@ const DEFAULTS: Prefs = {
   haptics: true,
   notifyDone: true,
   notifyQuestion: true,
+  terminalFontSize: 12,
+  terminalTabs: {},
 }
 
 let prefs: Prefs = DEFAULTS
