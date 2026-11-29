@@ -120,9 +120,41 @@ async function answer(request, response) {
     }
   }
 
+  // "call <tool> {json}" (several with ";;") makes the model call those
+  // tools in turn, one per step, then answer.
+  const directives = [
+    ...userText.matchAll(/call ([a-z_]+) (\{.*?\})(?=\s*(?:;;|$))/gs),
+  ]
+  const lastUser = messages.map((message) => message.role).lastIndexOf("user")
+  const done = messages
+    .slice(lastUser + 1)
+    .filter((message) => message.role === "tool").length
+  if (directives.length > 0 && done < directives.length) {
+    const [, name, json] = directives[done]
+    await sleep(200)
+    write(
+      chunk(id, {
+        tool_calls: [
+          {
+            index: 0,
+            id: `call_${Date.now()}`,
+            type: "function",
+            function: { name, arguments: json },
+          },
+        ],
+      })
+    )
+    write(chunk(id, {}, "tool_calls"))
+    write("data: [DONE]\n\n")
+    response.end()
+    return
+  }
+
   const ask = /\bask\b/i.test(userText)
   const asked = messages.some((message) =>
-    (message.tool_calls ?? []).some((call) => call.function?.name === "ask_user")
+    (message.tool_calls ?? []).some(
+      (call) => call.function?.name === "ask_user"
+    )
   )
   if (ask && !asked) {
     const kind = /multi/i.test(userText)
@@ -153,7 +185,12 @@ async function answer(request, response) {
               { name: "name", label: "Project name", required: true },
               { name: "port", label: "Port", type: "number" },
               { name: "tests", label: "Add tests", type: "boolean" },
-              { name: "db", label: "Database", type: "select", options: ["SQLite", "Postgres"] },
+              {
+                name: "db",
+                label: "Database",
+                type: "select",
+                options: ["SQLite", "Postgres"],
+              },
             ],
           }
         : {}),
