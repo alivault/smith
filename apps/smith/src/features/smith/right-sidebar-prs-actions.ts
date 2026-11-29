@@ -4,6 +4,7 @@
  * browser until it is sent), and a POST helper that loads the pull request
  * again after a write.
  */
+import { smithQueryKeys } from "@/features/smith/query-keys"
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
@@ -49,6 +50,10 @@ export function usePrPost(viewerContextId: string, cwd: string) {
         }),
         queryClient.invalidateQueries({
           queryKey: ["smith", "gh-branch-prs", viewerContextId],
+        }),
+        // The repository holds the open counts of the segment control.
+        queryClient.invalidateQueries({
+          queryKey: smithQueryKeys.ghRepo(viewerContextId, cwd),
         }),
       ]),
     [queryClient, viewerContextId, cwd]

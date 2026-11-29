@@ -242,6 +242,9 @@ export type GhRepo =
       /** False when the repository has its issues off. */
       issuesEnabled?: boolean
       defaultBranch?: string
+      /** Open issues and open pull requests; missing on older servers. */
+      openIssues?: number
+      openPullRequests?: number
     }
   | { available: false; reason: string }
 

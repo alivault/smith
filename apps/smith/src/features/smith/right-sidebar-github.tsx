@@ -163,9 +163,11 @@ export function GitHubPanel({
           >
             <ToggleGroupItem value="issues" className="flex-1">
               Issues
+              <SegmentCount count={repo?.openIssues} />
             </ToggleGroupItem>
             <ToggleGroupItem value="prs" className="flex-1">
               Pull Requests
+              <SegmentCount count={repo?.openPullRequests} />
             </ToggleGroupItem>
             {actionsAvailable ? (
               <ToggleGroupItem value="actions" className="flex-1">
@@ -189,5 +191,15 @@ export function GitHubPanel({
         )}
       </div>
     </div>
+  )
+}
+
+/** The number of open items next to a segment's name, as the Changes tab. */
+function SegmentCount({ count }: { count: number | undefined }) {
+  if (!count) return null
+  return (
+    <span className="text-xs font-normal text-muted-foreground tabular-nums">
+      {count}
+    </span>
   )
 }
