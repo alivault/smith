@@ -506,6 +506,20 @@ export default function ChangesScreen() {
                   ? `Commits · ${changes.data.commitsTotal}`
                   : "Commits"
               }
+              trailing={
+                <Pressable
+                  hitSlop={8}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/agent/[id]/commits",
+                      params: { id: agentPath, cwd },
+                    })
+                  }
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.headerAction}>Search</Text>
+                </Pressable>
+              }
             >
               {[
                 ...changes.data.commits.map(commitRow),

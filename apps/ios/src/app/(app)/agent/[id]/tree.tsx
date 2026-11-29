@@ -1,7 +1,8 @@
 /**
  * The conversation tree: every message of every branch. The current branch
  * is marked; tap an earlier point to continue from there (the message goes
- * into the composer to edit).
+ * into the composer to edit). Touch and hold a message to label it, as a
+ * bookmark; the label shows in the tree.
  */
 import * as Haptics from "@/lib/haptics"
 import { router, useLocalSearchParams } from "expo-router"
@@ -14,11 +15,14 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
+  View,
 } from "react-native"
 
 import { agentApi, type TreeNode } from "@/lib/agent-api"
 import { plainText } from "@/lib/format"
 import { agentContext, useServer } from "@/lib/server"
+import { ContextMenuRow } from "@/ui/menu"
 import { colors, type } from "@/ui/theme"
 
 type Row = {
@@ -26,6 +30,7 @@ type Row = {
   depth: number
   role: string
   text: string
+  label?: string
   onPath: boolean
   leaf: boolean
 }
@@ -64,17 +69,17 @@ function flatten(nodes: TreeNode[], leafId: string | null | undefined): Row[] {
         ?.map((call) => call.name)
         .filter(Boolean)
       const text =
-        node.label ??
-        (entry.message?.text?.trim() ||
-          (tools?.length ? `Used ${tools.join(", ")}` : "") ||
-          entry.summary ||
-          entry.text ||
-          entry.type)
+        entry.message?.text?.trim() ||
+        (tools?.length ? `Used ${tools.join(", ")}` : "") ||
+        entry.summary ||
+        entry.text ||
+        entry.type
       rows.push({
         id: entry.id,
         depth,
         role,
         text: plainText(text).slice(0, 200),
+        label: node.label || entry.label || undefined,
         onPath: path.has(entry.id),
         leaf: entry.id === leafId,
       })
@@ -94,6 +99,7 @@ export default function TreeScreen() {
     [server, installId, id]
   )
   const [rows, setRows] = useState<Row[]>()
+  const window = useWindowDimensions()
 
   useEffect(() => {
     api
@@ -132,6 +138,32 @@ export default function TreeScreen() {
       ]
     )
 
+  const setLabel = (row: Row, label?: string) =>
+    void api
+      .setTreeLabel(row.id, label?.trim() || undefined)
+      .then((result) => {
+        void Haptics.selectionAsync()
+        setRows(flatten(result.nodes ?? [], result.leafId))
+      })
+      .catch((reason: unknown) =>
+        Alert.alert(
+          "Could not change the label",
+          reason instanceof Error ? reason.message : String(reason)
+        )
+      )
+
+  const editLabel = (row: Row) =>
+    Alert.prompt(
+      row.label ? "Change Label" : "Add Label",
+      "A label marks this point in the tree.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Save", onPress: (value?: string) => setLabel(row, value) },
+      ],
+      "plain-text",
+      row.label ?? ""
+    )
+
   if (!rows) return <ActivityIndicator style={{ marginTop: 80 }} />
 
   return (
@@ -146,34 +178,75 @@ export default function TreeScreen() {
       )}
       getItemLayout={(_, index) => ({ length: 64, offset: 64 * index, index })}
       renderItem={({ item }) => (
-        <Pressable
-          onPress={() => go(item)}
-          style={({ pressed }) => [
-            styles.row,
-            { paddingLeft: 16 + Math.min(item.depth, 6) * 14 },
-            pressed && styles.pressed,
+        <ContextMenuRow
+          width={window.width}
+          items={[
+            {
+              title: "Continue From Here",
+              icon: "arrow.uturn.backward",
+              hidden: item.leaf,
+              onPress: () => go(item),
+            },
+            {
+              title: item.label ? "Change Label…" : "Add Label…",
+              icon: "bookmark",
+              onPress: () => editLabel(item),
+            },
+            {
+              title: "Remove Label",
+              icon: "bookmark.slash",
+              destructive: true,
+              hidden: !item.label,
+              onPress: () => setLabel(item),
+            },
           ]}
         >
-          <SymbolView
-            name={
-              item.leaf
-                ? "smallcircle.filled.circle.fill"
-                : item.role === "user"
-                  ? "person.crop.circle"
-                  : item.role === "assistant"
-                    ? "sparkle"
-                    : "circle.dotted"
-            }
-            size={16}
-            tintColor={item.onPath ? colors.tint : colors.tertiaryLabel}
-          />
-          <Text
-            style={[styles.text, !item.onPath && styles.offPath]}
-            numberOfLines={2}
+          <Pressable
+            onPress={() => go(item)}
+            style={({ pressed }) => [
+              styles.row,
+              { paddingLeft: 16 + Math.min(item.depth, 6) * 14 },
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`${item.label ? `${item.label}, ` : ""}${item.text}`}
+            accessibilityHint="Continue from here. Touch and hold for labels."
           >
-            {item.text}
-          </Text>
-        </Pressable>
+            <SymbolView
+              name={
+                item.leaf
+                  ? "smallcircle.filled.circle.fill"
+                  : item.role === "user"
+                    ? "person.crop.circle"
+                    : item.role === "assistant"
+                      ? "sparkle"
+                      : "circle.dotted"
+              }
+              size={16}
+              tintColor={item.onPath ? colors.tint : colors.tertiaryLabel}
+            />
+            <View style={styles.body}>
+              {item.label ? (
+                <View style={styles.label}>
+                  <SymbolView
+                    name="bookmark.fill"
+                    size={11}
+                    tintColor={colors.orange}
+                  />
+                  <Text style={styles.labelText} numberOfLines={1}>
+                    {item.label}
+                  </Text>
+                </View>
+              ) : null}
+              <Text
+                style={[styles.text, !item.onPath && styles.offPath]}
+                numberOfLines={item.label ? 1 : 2}
+              >
+                {item.text}
+              </Text>
+            </View>
+          </Pressable>
+        </ContextMenuRow>
       )}
       ListEmptyComponent={<Text style={styles.empty}>No messages yet.</Text>}
     />
@@ -192,7 +265,15 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.separator,
   },
   pressed: { backgroundColor: colors.fill },
-  text: { ...type.subheadline, color: colors.label, flex: 1 },
+  body: { flex: 1, gap: 2 },
+  label: { flexDirection: "row", alignItems: "center", gap: 4 },
+  labelText: {
+    ...type.caption,
+    fontWeight: "600",
+    color: colors.orange,
+    flexShrink: 1,
+  },
+  text: { ...type.subheadline, color: colors.label },
   offPath: { color: colors.secondaryLabel },
   empty: {
     ...type.footnote,

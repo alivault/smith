@@ -99,6 +99,10 @@ function Screens({ split = false }: { split?: boolean }) {
       <Stack.Screen name="agent/[id]/diff" options={{ title: "" }} />
       <Stack.Screen name="agent/[id]/commit" options={{ title: "Commit" }} />
       <Stack.Screen
+        name="agent/[id]/commits"
+        options={{ title: "Search Commits" }}
+      />
+      <Stack.Screen
         name="agent/[id]/branches"
         options={{ title: "Branches" }}
       />

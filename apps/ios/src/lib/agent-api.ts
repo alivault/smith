@@ -98,6 +98,12 @@ export function agentApi(server: string, context: string, agentPath: string) {
       ),
     tree: () =>
       get<{ nodes: TreeNode[]; leafId?: string | null }>("/api/agent/tree"),
+    /** Set or clear (no label) the label of a tree entry; returns the tree. */
+    setTreeLabel: (entryId: string, label?: string) =>
+      post<{ nodes: TreeNode[]; leafId?: string | null }>(
+        "/api/agent/tree/label",
+        { entryId, ...(label ? { label } : {}) }
+      ),
     navigate: (targetId: string) =>
       post<{ editorText?: string }>("/api/agent/tree", { targetId }),
     history: (before: number, limit = 50) =>

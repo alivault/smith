@@ -37,7 +37,7 @@ in the iOS app.
 | Fork from a message                            | ✅  | Sheet with the user messages; the new agent gets the message in its composer.                                                                         |
 | Clone                                          | ✅  |                                                                                                                                                       |
 | Conversation tree (navigate branches)          | ✅  | Sheet; jump puts the message back in the composer.                                                                                                    |
-| Tree labels                                    | ⬜  |                                                                                                                                                       |
+| Tree labels                                    | ✅  | Touch and hold a message in the tree: Add, Change, or Remove Label.                                                                                   |
 | Edit and resend a message                      | ✅  | Long-press a user message, Edit (tree jump).                                                                                                          |
 | Copy message, select text                      | ✅  | Long-press menu; Select Text sheet.                                                                                                                   |
 | ask_user cards (choice, multi, confirm, form)  | ✅  | Inline card; answered cards show the answer.                                                                                                          |
@@ -120,7 +120,7 @@ menu.
 | Branches: switch, create, check out remote   | ✅  | Search; a remote branch makes a tracking branch.                                                                    |
 | Commits: list, files, diff                   | ✅  | "Show More" loads 30 more.                                                                                          |
 | Commit actions                               | 🟡  | Copy hash, revert, cherry-pick, tag, reset. Not squash, drop, or rebase.                                            |
-| Commit search                                | ⬜  | The API call is in `lib/workspace.ts`; no screen yet.                                                               |
+| Commit search                                | ✅  | Changes, Commits, Search: by message, code, author, or file.                                                        |
 | GitHub pull requests: list, filter, search   | ✅  | Open, mine, review requested.                                                                                       |
 | Pull request detail                          | ✅  | State, branches, description, checks, files and diffs, reviews and comments.                                        |
 | Pull request actions                         | 🟡  | Comment, review, merge, draft or ready, close or reopen, rerun failed checks. Not tried on a live repository.       |
