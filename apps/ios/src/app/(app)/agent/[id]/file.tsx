@@ -15,6 +15,7 @@ import {
   Alert,
   FlatList,
   Image,
+  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -25,8 +26,10 @@ import {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller"
 
 import { useHighlight, type Token } from "@/lib/highlight"
+import { addLineComment, lineCommentSnippet } from "@/lib/line-comments"
 import { useServer } from "@/lib/server"
 import { languageOf, useWorkspace, type ProjectFile } from "@/lib/workspace"
+import { LineCommentsBar, promptLineComment } from "@/ui/line-comments"
 import { Markdown } from "@/ui/markdown"
 import { colors, type } from "@/ui/theme"
 
@@ -54,7 +57,7 @@ export default function FileScreen() {
   }>()
   const path = String(params.path)
   const name = path.split("/").pop() ?? path
-  const { api } = useWorkspace()
+  const { agentPath, api } = useWorkspace()
   const { server } = useServer()
   const [file, setFile] = useState<ProjectFile>()
   const [error, setError] = useState<string>()
@@ -161,6 +164,27 @@ export default function FileScreen() {
 
   const markdown = /\.mdx?$/i.test(path)
 
+  // Comment on a line for the next message; in the marked range (from
+  // open_file), on the whole range.
+  const comment = (number: number, inRange: boolean) => {
+    const start = inRange && startLine ? startLine : number
+    const end = inRange && endLine ? endLine : number
+    const text = content.split("\n").slice(start - 1, end)
+    const reference =
+      end > start ? `${name}:L${start}-L${end}` : `${name}:L${start}`
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+    promptLineComment(reference, text.join("\n"), (value) =>
+      addLineComment(agentPath, {
+        kind: "file",
+        path,
+        startLine: start,
+        endLine: end,
+        snippet: lineCommentSnippet(text),
+        text: value,
+      })
+    )
+  }
+
   const row = ({ item }: { item: number }) => {
     const number = item + 1
     const marked =
@@ -168,7 +192,16 @@ export default function FileScreen() {
       number >= startLine &&
       number <= (endLine ?? startLine)
     return (
-      <View style={[styles.line, marked && styles.marked]}>
+      <Pressable
+        onLongPress={() => comment(number, marked)}
+        delayLongPress={350}
+        style={({ pressed }) => [
+          styles.line,
+          marked && styles.marked,
+          pressed && styles.pressedLine,
+        ]}
+        accessibilityHint="Touch and hold to comment on this line"
+      >
         <Text style={styles.number}>{String(number).padStart(gutter)}</Text>
         <Text style={[styles.code, !wrap && styles.noWrap]}>
           {(lines[item] ?? []).map((token, index) =>
@@ -182,7 +215,7 @@ export default function FileScreen() {
           )}
           {lines[item]?.length ? "" : " "}
         </Text>
-      </View>
+      </Pressable>
     )
   }
 
@@ -356,13 +389,15 @@ export default function FileScreen() {
           {textList}
         </ScrollView>
       )}
+      {!editing ? <LineCommentsBar agentPath={agentPath} /> : null}
     </>
   )
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingVertical: 8, paddingBottom: 60 },
+  content: { paddingVertical: 8, paddingBottom: 96 },
+  pressedLine: { backgroundColor: colors.fill },
   center: {
     flex: 1,
     alignItems: "center",

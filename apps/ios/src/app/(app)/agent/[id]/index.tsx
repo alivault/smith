@@ -614,6 +614,7 @@ export default function ConversationScreen() {
               />
               <Composer
                 api={api}
+                agentPath={agentPath}
                 working={state.streaming}
                 disabled={!loaded}
                 model={state.model}

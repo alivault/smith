@@ -22,6 +22,12 @@ import {
 } from "react-native"
 
 import type { AgentApi, StreamingBehavior } from "@/lib/agent-api"
+import {
+  addLineComment,
+  clearLineComments,
+  messageWithComments,
+  useLineComments,
+} from "@/lib/line-comments"
 import { isOfflineError } from "@/lib/offline-prompts"
 import type {
   ContextUsage,
@@ -30,6 +36,7 @@ import type {
   SkillOption,
 } from "@/lib/types"
 
+import { ComposerComments } from "./line-comments"
 import { Menu, type MenuItem } from "./menu"
 import { colors, type } from "./theme"
 
@@ -86,6 +93,7 @@ export function thinkingLabel(level?: string) {
 
 export function Composer({
   api,
+  agentPath,
   working,
   disabled,
   model,
@@ -102,6 +110,8 @@ export function Composer({
   onOffline,
 }: {
   api: AgentApi
+  /** The agent: its line comments go with the message. */
+  agentPath: string
   working: boolean
   disabled?: boolean
   model?: ModelOption
@@ -133,7 +143,9 @@ export function Composer({
     onPresetUsed?.()
   }, [presetText, onPresetUsed])
 
-  const hasContent = text.trim().length > 0 || images.length > 0
+  const comments = useLineComments(agentPath)
+  const hasContent =
+    text.trim().length > 0 || images.length > 0 || comments.length > 0
   const showStop = working && !hasContent
 
   const commands = useMemo(
@@ -158,6 +170,7 @@ export function Composer({
     if (
       command &&
       images.length === 0 &&
+      comments.length === 0 &&
       BUILTIN_COMMANDS.some((builtin) => builtin.name === command[1])
     ) {
       setText("")
@@ -165,24 +178,31 @@ export function Composer({
       return
     }
     const sentImages = images
+    const sentComments = comments
+    const prompt = messageWithComments(message, sentComments)
+    clearLineComments(agentPath)
     setSending(true)
     setText("")
     setImages([])
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
     try {
       await api.prompt(
-        message,
+        prompt,
         sentImages,
         working ? (behavior ?? "followUp") : undefined
       )
       onSent?.()
     } catch (reason) {
       if (onOffline && isOfflineError(reason)) {
-        onOffline(message, sentImages)
+        onOffline(prompt, sentImages)
         return
       }
       setText(message)
       setImages(sentImages)
+      for (const comment of sentComments) {
+        const { id: _id, ...rest } = comment
+        addLineComment(agentPath, rest)
+      }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
       Alert.alert(
         "Could not send",
@@ -404,6 +424,8 @@ export function Composer({
           </Menu>
         ) : null}
       </View>
+
+      <ComposerComments agentPath={agentPath} />
 
       {images.length > 0 || uploading > 0 ? (
         <ScrollView

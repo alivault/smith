@@ -5,6 +5,7 @@
 import { useMemo } from "react"
 import {
   FlatList,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -107,11 +108,14 @@ export function DiffView({
   wrap = true,
   header,
   showMeta = false,
+  onLongPressLine,
 }: {
   patch: string
   wrap?: boolean
   header?: React.ReactElement | null
   showMeta?: boolean
+  /** Touch and hold a line of code (added, removed, or context). */
+  onLongPressLine?: (line: DiffLine) => void
 }) {
   const lines = useMemo(
     () => parseDiff(patch).filter((line) => showMeta || line.kind !== "meta"),
@@ -143,11 +147,15 @@ export function DiffView({
       return <Text style={styles.meta}>{item.text}</Text>
     const sign = item.kind === "add" ? "+" : item.kind === "remove" ? "−" : " "
     return (
-      <View
-        style={[
+      <Pressable
+        disabled={!onLongPressLine}
+        onLongPress={() => onLongPressLine?.(item)}
+        delayLongPress={350}
+        style={({ pressed }) => [
           styles.line,
           item.kind === "add" && { backgroundColor: colors.addedFill },
           item.kind === "remove" && { backgroundColor: colors.removedFill },
+          pressed && { opacity: 0.6 },
         ]}
       >
         <Text style={styles.number}>
@@ -174,7 +182,7 @@ export function DiffView({
         <Text style={[styles.code, !wrap && styles.noWrap]}>
           {item.text || " "}
         </Text>
-      </View>
+      </Pressable>
     )
   }
 

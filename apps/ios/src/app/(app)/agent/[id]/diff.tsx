@@ -9,7 +9,9 @@ import { useState } from "react"
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native"
 
 import { fileState, useLoad, useWorkspace } from "@/lib/workspace"
-import { diffStats, DiffView, parseDiff } from "@/ui/git"
+import { addLineComment } from "@/lib/line-comments"
+import { diffStats, DiffView, parseDiff, type DiffLine } from "@/ui/git"
+import { LineCommentsBar, promptLineComment } from "@/ui/line-comments"
 import { colors, type } from "@/ui/theme"
 
 export default function DiffScreen() {
@@ -50,6 +52,30 @@ export default function DiffScreen() {
           reason instanceof Error ? reason.message : String(reason)
         )
       )
+
+  // Comment on a line for the next message, as in the web's diff.
+  const comment = (line: DiffLine) => {
+    const removed = line.kind === "remove"
+    const lineNumber = removed ? line.oldNumber : line.newNumber
+    if (lineNumber === undefined) return
+    const side = removed ? "deletions" : "additions"
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+    promptLineComment(
+      `${name}:L${lineNumber} (${removed ? "old" : "new"})`,
+      line.text,
+      (text) =>
+        addLineComment(agentPath, {
+          kind: "diff",
+          path,
+          lineNumber,
+          side,
+          source: params.commit
+            ? params.commit.slice(0, 7)
+            : "working tree changes",
+          text,
+        })
+    )
+  }
 
   return (
     <>
@@ -135,7 +161,11 @@ export default function DiffScreen() {
       </Stack.Toolbar>
       {diff.data ? (
         diff.data.patch.trim() ? (
-          <DiffView patch={diff.data.patch} wrap={wrap} />
+          <DiffView
+            patch={diff.data.patch}
+            wrap={wrap}
+            onLongPressLine={comment}
+          />
         ) : (
           <View style={styles.center}>
             <Text style={styles.empty}>
@@ -154,6 +184,7 @@ export default function DiffScreen() {
           )}
         </View>
       )}
+      <LineCommentsBar agentPath={agentPath} />
     </>
   )
 }

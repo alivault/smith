@@ -188,9 +188,8 @@ When the app comes back to the foreground, both streams connect again.
 
 See [PARITY.md](PARITY.md) for the full list. In short:
 
-- Line comments on files, commit search, creating pull requests, and
-  review threads.
-- Tool renderers (mermaid, vega) and tree labels.
+- Creating pull requests and review threads.
+- Tool renderers (mermaid, vega).
 - Tool profile editing, keyboard shortcuts, and notifications while the
   app is closed (use Smith's ntfy topic and the ntfy app).
 
@@ -348,3 +347,8 @@ See [PARITY.md](PARITY.md) for the full list. In short:
   when the app comes back to the front, and every 15 s while prompts wait.
   A prompt that the server refuses is dropped with an alert that shows its
   text, as the web drops it with a toast.
+- **Line comments in memory, in the web's format**: a comment on a line of
+  a file or a diff stays in memory for its agent until the next message,
+  like the web's composer. `lib/line-comments.ts` copies the web's prompt
+  format (`buildComposerPromptMessage`), so the agent gets the same text
+  from both apps.
