@@ -79,15 +79,25 @@ in the iOS app.
 
 ## Agent panel
 
-| Web feature              | iOS | Note     |
-| ------------------------ | --- | -------- |
-| Todo list                | ⬜  | Phase 4. |
-| Jobs with live output    | ⬜  | Phase 4. |
-| Timers and watches       | ⬜  | Phase 4. |
-| Subagents                | ⬜  | Phase 4. |
-| Browser handoffs         | ⬜  | Phase 4. |
-| Instructions and profile | ⬜  | Phase 4. |
-| Scratch                  | ⬜  | Phase 4. |
+The panel is a screen: the checklist button in the conversation header (its
+badge counts running jobs, working subagents, and pending timers), or
+"Agent Panel" in the "…" menu.
+
+| Web feature                         | iOS | Note                                                                                                    |
+| ----------------------------------- | --- | ------------------------------------------------------------------------------------------------------- |
+| Todo list: show, progress           | ✅  | Status icons, notes, "N of M done".                                                                     |
+| Todo list: add, edit, status, clear | ✅  | Tap moves an item on; touch and hold for every status, Edit, Remove. Add and Clear Done in the heading. |
+| Jobs: list, status                  | ✅  | Running, waits for input, exit code, stopped, lost.                                                     |
+| Jobs: live output                   | ✅  | xterm.js in a WebView on the job's terminal socket, with ANSI colors and replay after a reconnect.      |
+| Jobs: input, stop                   | ✅  | Type into a running job (key bar with Esc, Tab, Ctrl, arrows, paste); Stop asks first.                  |
+| Timers and watches                  | ✅  | Live countdown, repeat, runs; tap to cancel.                                                            |
+| Subagents                           | ✅  | Working, waiting, needs input; open, or touch and hold to stop.                                         |
+| Browser: live view                  | ✅  | JPEG frames; tap clicks, drag scrolls, pinch zooms; address bar, back, forward, reload, tabs, typing.   |
+| Browser: handoff                    | ✅  | A banner in the browser and a card in the conversation, with Open Browser, Done, and I Can't.           |
+| Browser: file chooser, drop files   | ⬜  | The page's file dialog is not answered from iOS yet.                                                    |
+| Scratchpad                          | ✅  | List, read (in chunks, for large entries), copy, share, delete one, clear all.                          |
+| Tool profile                        | ✅  | Native menu of the server's profiles.                                                                   |
+| Instructions and system prompt      | ✅  | Instruction files (Markdown), prompt sections with token counts, and tool token counts.                 |
 
 ## Workspace
 

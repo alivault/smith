@@ -4,9 +4,11 @@ A native iOS app for [Smith](../smith), built with Expo (React Native) and
 Expo Router. It connects to the Smith server on your Mac and talks to the
 same HTTP API and event stream as the web app.
 
-| Agents                                      | Conversation                                            | Question                                             |
-| ------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------- |
-| ![Agents](docs/screenshots/agents-dark.png) | ![Conversation](docs/screenshots/conversation-dark.png) | ![Question](docs/screenshots/question-form-dark.png) |
+| Agents                                                | Conversation                                            | Question                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------- |
+| ![Agents](docs/screenshots/agents-dark.png)           | ![Conversation](docs/screenshots/conversation-dark.png) | ![Question](docs/screenshots/question-form-dark.png)          |
+| **Agent panel**                                       | **Job output**                                          | **Browser handoff**                                           |
+| ![Agent panel](docs/screenshots/agent-panel-dark.png) | ![Job output](docs/screenshots/job-output-dark.png)     | ![Browser handoff](docs/screenshots/browser-handoff-dark.png) |
 
 More screenshots are in [docs/screenshots](docs/screenshots). The state of
 each web feature on iOS is in [PARITY.md](PARITY.md).
@@ -46,6 +48,16 @@ each web feature on iOS is in [PARITY.md](PARITY.md).
 - **Questions**: `ask_user` questions (choices, several choices, yes or
   no, text, and forms) are cards in the conversation. Other agent requests
   (confirm, select, input, notices) are native alerts and banners.
+- **Agent panel** (the checklist button in the conversation header; its
+  badge counts what runs): the plan (add, edit, and move items on), the
+  background jobs with their live output in a terminal (type into a job,
+  stop it), timers and watches (cancel), subagents (open, stop), the
+  scratchpad, the tool profile, the instruction files, and the system
+  prompt with token counts.
+- **Agent browser**: the agent's browser live. Tap to click, drag to
+  scroll, pinch to zoom, type with the keyboard button, and go to an
+  address. When the agent hands off (to log in, for example), the
+  conversation shows a card: open the browser, then tap Done or I Can't.
 - **New agent**: pick a project (or type a folder path on your Mac), the
   model and thinking level, and optionally a new git worktree, then send
   the first prompt.
@@ -106,6 +118,10 @@ pnpm typecheck                    # tsc --noEmit
 pnpm export                       # expo export --platform ios (bundles the app)
 ```
 
+Both first run `scripts/build-terminal-html.mjs` (also the `postinstall`
+script). It writes `src/terminal/terminal-html.generated.ts`: the terminal
+page with xterm.js inlined. The file is not in git.
+
 The root `pnpm check` does not include this app.
 
 ## Authentication
@@ -144,8 +160,7 @@ When the app comes back to the foreground, both streams connect again.
 
 See [PARITY.md](PARITY.md) for the full list. In short:
 
-- Terminals, files, git review, and the agent panel (todo, jobs, timers,
-  subagents).
+- Terminals, files, and git review.
 - Tool renderers (mermaid, vega) and tree labels.
 - Settings beyond the server address, more than one machine, and
   notifications.
@@ -207,3 +222,29 @@ See [PARITY.md](PARITY.md) for the full list. In short:
 - **Fake model tools**: `scripts/fake-smith.mjs` calls any tool from a
   prompt (`call <tool> {json}`), to test subagents, jobs, and todos
   without a real model.
+- **Terminals with xterm.js in a WebView** (`src/terminal/`): the same
+  terminal as the web, so colors, cursor moves, and full-screen programs
+  work. The WebView only draws; the app holds the terminal WebSocket and
+  sends input, so the protocol code is in TypeScript and the page has no
+  network access. xterm.js is inlined into the page at install time, so
+  the app needs no CDN.
+- **A key bar for terminals**: Esc, Tab, Ctrl (for the next key), arrows,
+  `|`, `~`, `/`, `-`, ^C, ^D, and paste, above the keyboard, like Blink
+  and Termius. The iOS keyboard has none of these.
+- **The Agent panel is a screen**, not a side panel: a phone has no room
+  for both. The conversation's header button shows a badge with the count
+  of running jobs, working subagents, and pending timers, so you see that
+  work goes on without opening it.
+- **Todo taps**: a tap moves an item on (to do, in progress, done), and
+  touch and hold gives every status, Edit, and Remove. The web uses a
+  status menu; a tap is faster on a phone.
+- **The browser view zooms natively** (a `ScrollView` with
+  `maximumZoomScale`): the agent's page is desktop size. Touch points come
+  in the image's own coordinates, so clicks land in the right place at any
+  zoom. When zoomed in, one finger pans the view; at 1×, it scrolls the
+  page.
+- **Browser address**: a bare `localhost`, IP, or `.local` address opens
+  with http, others with https.
+- **Status bar**: an explicit light or dark style from `useColorScheme`,
+  because `style="auto"` did not follow a change of appearance while the
+  app ran.
