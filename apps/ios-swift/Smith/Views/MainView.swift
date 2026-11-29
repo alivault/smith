@@ -1,0 +1,71 @@
+import SwiftUI
+
+/// The agent list and the open conversation: a sidebar on iPad, a stack on
+/// iPhone.
+struct MainView: View {
+  @Environment(AppModel.self) private var app
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var agents: AgentsStore
+  @State private var selection: String?
+  @State private var columns = NavigationSplitViewVisibility.all
+  @State private var showNewAgent = false
+  @State private var showSettings = false
+  @State private var showArchived = false
+
+  init(client: SmithClient, listContext: String) {
+    _agents = State(initialValue: AgentsStore(client: client, context: listContext))
+  }
+
+  var body: some View {
+    NavigationSplitView(columnVisibility: $columns) {
+      AgentListView(
+        selection: $selection, showNewAgent: $showNewAgent, showSettings: $showSettings,
+        showArchived: $showArchived)
+    } detail: {
+      if let selection {
+        ConversationView(agentPath: selection, onArchived: { self.selection = nil })
+          .id(selection)
+      } else {
+        ContentUnavailableView(
+          "No Agent Selected", systemImage: "bubble.left.and.text.bubble.right",
+          description: Text("Choose an agent, or start a new one."))
+      }
+    }
+    .environment(agents)
+    .sheet(isPresented: $showNewAgent) {
+      NewAgentView { path in selection = path }
+        .environment(agents)
+    }
+    .sheet(isPresented: $showSettings) {
+      SettingsView()
+        .environment(agents)
+    }
+    .sheet(isPresented: $showArchived) {
+      ArchivedView { path in selection = path }
+        .environment(agents)
+    }
+    .task {
+      agents.onChange = { agent, status in Notifier.shared.notify(agent, status: status) }
+      Notifier.shared.onOpen = { path in selection = path }
+      agents.start()
+      await app.refreshHealth()
+      applyLaunchArguments()
+    }
+    .onChange(of: selection) { _, path in Notifier.shared.visibleAgentPath = path }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { agents.restart() }
+    }
+  }
+
+  /// For screenshots and checks: `-openAgent smith:s2`, `-openSheet new|settings|archived`.
+  private func applyLaunchArguments() {
+    let defaults = UserDefaults.standard
+    if let path = defaults.string(forKey: "openAgent") { selection = path }
+    switch defaults.string(forKey: "openSheet") {
+    case "new": showNewAgent = true
+    case "settings": showSettings = true
+    case "archived": showArchived = true
+    default: break
+    }
+  }
+}

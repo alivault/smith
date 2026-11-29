@@ -1,0 +1,205 @@
+import Foundation
+
+nonisolated struct APIError: LocalizedError, Sendable, Equatable {
+  var status: Int
+  var message: String
+  var errorDescription: String? { message }
+}
+
+/// HTTP calls to one Smith server. Smith has no app token: a Smith on
+/// 127.0.0.1 takes requests for a loopback or Tailscale (`*.ts.net`) host;
+/// the network controls who can reach it (`apps/smith/server/src/security.ts`).
+/// A native client sends no `Origin` header, so the cross-origin check does
+/// not apply.
+nonisolated struct SmithClient: Sendable, Hashable {
+  let base: URL
+
+  init(base: URL) { self.base = base }
+
+  /// A server URL from what the user typed: adds http(s) when it is missing
+  /// and drops a trailing slash.
+  static func normalize(_ input: String) -> URL? {
+    var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty else { return nil }
+    if value.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) == nil {
+      let local =
+        value.range(
+          of: "^(localhost|127\\.|10\\.|192\\.168\\.|\\[?::1)", options: [.regularExpression, .caseInsensitive])
+        != nil
+      value = (local ? "http://" : "https://") + value
+    }
+    while value.hasSuffix("/") { value.removeLast() }
+    guard let url = URL(string: value), url.host() != nil else { return nil }
+    return url
+  }
+
+  func url(_ path: String, _ query: [(String, String)] = []) -> URL {
+    var components = URLComponents(url: base, resolvingAgainstBaseURL: false)!
+    components.path = (components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path) + path
+    if !query.isEmpty {
+      components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+      // `+` means a space to many servers; encode it.
+      components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    }
+    return components.url!
+  }
+
+  private static let session: URLSession = {
+    let configuration = URLSessionConfiguration.default
+    configuration.timeoutIntervalForRequest = 20
+    configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    return URLSession(configuration: configuration)
+  }()
+
+  private func send<T: Decodable>(_ request: URLRequest, as: T.Type) async throws -> T {
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await Self.session.data(for: request)
+    } catch let error as URLError where error.code == .timedOut {
+      throw APIError(status: 0, message: "The server did not answer in time.")
+    } catch {
+      throw APIError(status: 0, message: error.localizedDescription)
+    }
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    let failure = try? JSONDecoder().decode(Failure.self, from: data)
+    if !(200..<300).contains(status) || failure?.ok == false {
+      throw APIError(status: status, message: failure?.error ?? "HTTP \(status)")
+    }
+    do {
+      return try JSONDecoder().decode(T.self, from: data)
+    } catch {
+      if failure == nil {
+        throw APIError(status: status, message: "The server did not answer with JSON. Is this a Smith server?")
+      }
+      throw APIError(status: status, message: "Unexpected answer: \(error.localizedDescription)")
+    }
+  }
+
+  func get<T: Decodable>(_ path: String, _ query: [(String, String)] = [], timeout: TimeInterval? = nil)
+    async throws -> T
+  {
+    var request = URLRequest(url: url(path, query))
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    if let timeout { request.timeoutInterval = timeout }
+    return try await send(request, as: T.self)
+  }
+
+  func post(_ path: String, _ body: [String: JSONValue] = [:], query: [(String, String)] = []) async throws {
+    _ = try await post(path, body, query: query, as: OK.self)
+  }
+
+  func post<T: Decodable>(
+    _ path: String, _ body: [String: JSONValue] = [:], query: [(String, String)] = [], as: T.Type
+  ) async throws -> T {
+    var request = URLRequest(url: url(path, query))
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(body)
+    return try await send(request, as: T.self)
+  }
+
+  private struct Failure: Decodable {
+    var ok: Bool?
+    var error: String?
+  }
+
+  /// The answer of a call that returns only `{ ok: true }`.
+  nonisolated struct OK: Decodable, Sendable {}
+
+  // MARK: - Calls
+
+  func health() async throws -> Health {
+    try await get("/api/system/health", timeout: 8)
+  }
+
+  func sidebarState() async throws -> SidebarState {
+    try await get("/api/sidebar-state")
+  }
+
+  func projectIndexes(_ projects: [String]) async throws -> [String: ProjectIndex] {
+    struct Result: Decodable { var projectIndexes: [String: ProjectIndex] }
+    let result: Result = try await get("/api/project-agents-indexes", projects.map { ("project", $0) })
+    return result.projectIndexes
+  }
+
+  func archivedAgents() async throws -> [AgentSummary] {
+    struct Result: Decodable { var agents: [AgentSummary] }
+    let result: Result = try await get("/api/agents/archived")
+    return result.agents
+  }
+
+  func eventsURL(context: String, agent: String? = nil) -> URL {
+    var query = [("context", context)]
+    if let agent { query.append(("agent", agent)) }
+    return url("/events", query)
+  }
+
+  /// A server path (`/api/agent-image/...`) as a URL.
+  func resource(_ path: String) -> URL? {
+    if path.hasPrefix("http://") || path.hasPrefix("https://") || path.hasPrefix("data:") {
+      return URL(string: path)
+    }
+    return URL(string: base.absoluteString + path)
+  }
+}
+
+/// An image to send with a prompt: base64 data without a `data:` prefix.
+nonisolated struct PromptImage: Sendable, Hashable, Identifiable {
+  let id = UUID()
+  var mimeType: String
+  var data: Data
+}
+
+/// The calls of one conversation. Each names the viewer context and the
+/// agent in the query, as the web client does.
+nonisolated struct AgentAPI: Sendable {
+  let client: SmithClient
+  let context: String
+  let agentPath: String
+
+  private var query: [(String, String)] { [("context", context), ("agent", agentPath)] }
+
+  enum StreamingBehavior: String, Sendable { case steer, followUp }
+
+  func prompt(_ message: String, images: [PromptImage] = [], behavior: StreamingBehavior? = nil) async throws {
+    var body: [String: JSONValue] = [
+      "message": .string(message),
+      "images": .array(
+        images.map {
+          .object(["mimeType": .string($0.mimeType), "data": .string($0.data.base64EncodedString())])
+        }),
+      "clientRequestId": .string(UUID().uuidString.lowercased()),
+    ]
+    if let behavior { body["streamingBehavior"] = .string(behavior.rawValue) }
+    try await client.post("/api/prompt", body, query: query)
+  }
+
+  func abort() async throws { try await client.post("/api/abort", query: query) }
+
+  func setModel(_ model: ModelOption) async throws {
+    try await client.post(
+      "/api/model", ["provider": .string(model.provider ?? ""), "modelId": .string(model.id)], query: query)
+  }
+
+  func setThinking(_ level: String) async throws {
+    try await client.post("/api/thinking", ["level": .string(level)], query: query)
+  }
+
+  func removePending(_ pendingId: String) async throws {
+    try await client.post("/api/pending-message/remove", ["pendingId": .string(pendingId)], query: query)
+  }
+
+  func startQueue() async throws { try await client.post("/api/pending-messages/start", query: query) }
+
+  func answer(questionId: String, value: JSONValue) async throws {
+    try await client.post(
+      "/api/agent/answer", ["questionId": .string(questionId), "value": value, "images": .array([])],
+      query: query)
+  }
+
+  func rename(_ name: String) async throws {
+    try await client.post("/api/agent/rename", ["path": .string(agentPath), "name": .string(name)], query: query)
+  }
+}

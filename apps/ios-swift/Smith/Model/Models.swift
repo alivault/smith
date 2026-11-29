@@ -1,0 +1,434 @@
+import Foundation
+
+// The parts of the Smith API that the app uses. They follow the server
+// (`apps/smith/server/src/core/items.ts`) and the web client
+// (`apps/smith/src/lib/smith/index.ts`).
+
+nonisolated struct Health: Decodable, Sendable, Equatable {
+  var ok: Bool
+  var version: String
+  var phase: String?
+  var serverProtocolVersion: Int?
+  var apiContractVersion: Int?
+}
+
+nonisolated struct AgentJob: Codable, Sendable, Hashable {
+  var id: String?
+  var name: String?
+  var label: String?
+  var state: String?
+}
+
+nonisolated struct AgentSummary: Codable, Sendable, Hashable, Identifiable {
+  var path: String
+  var id: String
+  var cwd: String?
+  var name: String?
+  var title: String?
+  var modified: String?
+  var lastUserMessageAt: String?
+  var lastMessageAt: String?
+  var lastMessagePreview: String?
+  var messageCount: Int?
+  var streaming: Bool?
+  var unread: Bool?
+  var parent: String?
+  var worktreeBranch: String?
+  var needsInput: Bool?
+  var waiting: String?
+  var jobs: [AgentJob]?
+  /// Only in `/api/agents/archived`.
+  var project: String?
+  var archivedAt: String?
+
+  var isStreaming: Bool { streaming ?? false }
+  var isUnread: Bool { unread ?? false }
+  var needsAnswer: Bool { needsInput ?? false }
+
+  var displayTitle: String {
+    let title = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if !title.isEmpty { return title }
+    let name = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? "New Agent" : name
+  }
+
+  /// The key of the agent in the shared sidebar state (pins).
+  var pinKey: String { path.isEmpty ? "id:\(id)" : "path:\(path)" }
+
+  /// The time of the last activity, for the list.
+  var activity: Date? {
+    SmithDate.parse(lastMessageAt ?? lastUserMessageAt ?? modified)
+  }
+}
+
+nonisolated struct ProjectIndex: Codable, Sendable, Hashable {
+  var project: String
+  var totalCount: Int?
+  var revision: String
+  var agents: [AgentSummary]
+}
+
+nonisolated struct ProjectState: Codable, Sendable, Hashable {
+  var path: String
+  var totalCount: Int?
+  var revision: String
+}
+
+nonisolated struct AgentsEvent: Decodable, Sendable {
+  var projects: [String]?
+  var projectStates: [ProjectState]?
+}
+
+nonisolated struct SidebarState: Codable, Sendable, Equatable {
+  var projects: [String] = []
+  var pinnedAgentKeys: [String] = []
+  var initialized: Bool = false
+
+  init() {}
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    projects = try container.decodeIfPresent([String].self, forKey: .projects) ?? []
+    pinnedAgentKeys = try container.decodeIfPresent([String].self, forKey: .pinnedAgentKeys) ?? []
+    initialized = try container.decodeIfPresent(Bool.self, forKey: .initialized) ?? false
+  }
+}
+
+nonisolated struct ModelOption: Codable, Sendable, Hashable {
+  var id: String
+  var provider: String?
+  var name: String?
+  var reasoning: Bool?
+
+  var label: String { name ?? id }
+}
+
+nonisolated struct ConversationImage: Codable, Sendable, Hashable {
+  var mimeType: String?
+  var url: String
+}
+
+// MARK: - Conversation items
+
+nonisolated struct TextBlock: Codable, Sendable, Hashable {
+  var blockKey: String?
+  var text: String
+  var isError: Bool?
+}
+
+nonisolated struct ThinkingBlock: Codable, Sendable, Hashable {
+  var blockKey: String?
+  var text: String
+  var summaryLabel: String?
+}
+
+nonisolated struct ToolBlock: Codable, Sendable, Hashable {
+  var blockKey: String?
+  var callId: String?
+  var name: String?
+  var args: JSONValue?
+  var output: String
+  var details: JSONValue?
+  var images: [ConversationImage]?
+  var isError: Bool
+  var running: Bool
+
+  init(
+    blockKey: String? = nil, callId: String? = nil, name: String? = nil, args: JSONValue? = nil,
+    output: String = "", details: JSONValue? = nil, images: [ConversationImage]? = nil,
+    isError: Bool = false, running: Bool = false
+  ) {
+    self.blockKey = blockKey
+    self.callId = callId
+    self.name = name
+    self.args = args
+    self.output = output
+    self.details = details
+    self.images = images
+    self.isError = isError
+    self.running = running
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    blockKey = try container.decodeIfPresent(String.self, forKey: .blockKey)
+    callId = try container.decodeIfPresent(String.self, forKey: .callId)
+    name = try container.decodeIfPresent(String.self, forKey: .name)
+    args = try container.decodeIfPresent(JSONValue.self, forKey: .args)
+    output = try container.decodeIfPresent(String.self, forKey: .output) ?? ""
+    details = try container.decodeIfPresent(JSONValue.self, forKey: .details)
+    images = try container.decodeIfPresent([ConversationImage].self, forKey: .images)
+    isError = try container.decodeIfPresent(Bool.self, forKey: .isError) ?? false
+    running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
+  }
+}
+
+nonisolated struct CompactionBlock: Codable, Sendable, Hashable {
+  var blockKey: String?
+  var summary: String
+  var tokensBefore: Double?
+}
+
+nonisolated enum AssistantBlock: Sendable, Hashable, Codable {
+  case text(TextBlock)
+  case thinking(ThinkingBlock)
+  case tool(ToolBlock)
+  case compaction(CompactionBlock)
+  /// A block type that this app does not know; kept so patches still fit.
+  case other(type: String, blockKey: String?)
+
+  private enum Keys: String, CodingKey { case type, blockKey }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: Keys.self)
+    let type = try container.decodeIfPresent(String.self, forKey: .type) ?? ""
+    switch type {
+    case "text": self = .text(try TextBlock(from: decoder))
+    case "thinking": self = .thinking(try ThinkingBlock(from: decoder))
+    case "tool": self = .tool(try ToolBlock(from: decoder))
+    case "compaction": self = .compaction(try CompactionBlock(from: decoder))
+    default:
+      self = .other(type: type, blockKey: try container.decodeIfPresent(String.self, forKey: .blockKey))
+    }
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: Keys.self)
+    switch self {
+    case .text(let block):
+      try container.encode("text", forKey: .type)
+      try block.encode(to: encoder)
+    case .thinking(let block):
+      try container.encode("thinking", forKey: .type)
+      try block.encode(to: encoder)
+    case .tool(let block):
+      try container.encode("tool", forKey: .type)
+      try block.encode(to: encoder)
+    case .compaction(let block):
+      try container.encode("compaction", forKey: .type)
+      try block.encode(to: encoder)
+    case .other(let type, let blockKey):
+      try container.encode(type, forKey: .type)
+      try container.encodeIfPresent(blockKey, forKey: .blockKey)
+    }
+  }
+
+  var blockKey: String? {
+    switch self {
+    case .text(let block): block.blockKey
+    case .thinking(let block): block.blockKey
+    case .tool(let block): block.blockKey
+    case .compaction(let block): block.blockKey
+    case .other(_, let blockKey): blockKey
+    }
+  }
+}
+
+nonisolated struct UserItem: Codable, Sendable, Hashable {
+  var itemKey: String?
+  var renderKey: String?
+  var text: String
+  var images: [ConversationImage]?
+  var queued: Bool?
+}
+
+nonisolated struct AssistantItem: Codable, Sendable, Hashable {
+  var itemKey: String?
+  var renderKey: String?
+  var blocks: [AssistantBlock]
+  var streaming: Bool?
+  var done: Bool?
+  var model: ModelOption?
+  var startedAt: Double?
+  var endedAt: Double?
+
+  var isStreaming: Bool { streaming ?? false }
+}
+
+nonisolated enum ConversationItem: Sendable, Hashable, Codable {
+  case user(UserItem)
+  case assistant(AssistantItem)
+  /// An item kind that this app does not know.
+  case other(kind: String, itemKey: String?)
+
+  private enum Keys: String, CodingKey { case kind, itemKey }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: Keys.self)
+    let kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? ""
+    switch kind {
+    case "user": self = .user(try UserItem(from: decoder))
+    case "assistant": self = .assistant(try AssistantItem(from: decoder))
+    default:
+      self = .other(kind: kind, itemKey: try container.decodeIfPresent(String.self, forKey: .itemKey))
+    }
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: Keys.self)
+    switch self {
+    case .user(let item):
+      try container.encode("user", forKey: .kind)
+      try item.encode(to: encoder)
+    case .assistant(let item):
+      try container.encode("assistant", forKey: .kind)
+      try item.encode(to: encoder)
+    case .other(let kind, let itemKey):
+      try container.encode(kind, forKey: .kind)
+      try container.encodeIfPresent(itemKey, forKey: .itemKey)
+    }
+  }
+
+  var key: String? {
+    switch self {
+    case .user(let item): item.renderKey ?? item.itemKey
+    case .assistant(let item): item.renderKey ?? item.itemKey
+    case .other(_, let itemKey): itemKey
+    }
+  }
+}
+
+nonisolated struct ItemsPatch: Codable, Sendable, Hashable {
+  var previousLength: Int
+  var start: Int
+  var deleteCount: Int
+  var items: [ConversationItem]
+}
+
+nonisolated enum DeltaOperation: Sendable, Hashable, Decodable {
+  case replaceItem(AssistantItem)
+  case appendBlock(contentIndex: Int, blockKey: String, blockType: String, delta: String)
+  case replaceBlock(contentIndex: Int, block: AssistantBlock)
+  case updateTool(callId: String, output: String?, details: JSONValue??, isError: Bool?, running: Bool)
+  case unknown(String)
+
+  private enum Keys: String, CodingKey {
+    case op, item, contentIndex, blockKey, blockType, delta, block, callId, output, details, isError,
+      running
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: Keys.self)
+    let op = try container.decode(String.self, forKey: .op)
+    switch op {
+    case "replaceItem":
+      self = .replaceItem(try container.decode(AssistantItem.self, forKey: .item))
+    case "appendBlock":
+      self = .appendBlock(
+        contentIndex: try container.decodeIfPresent(Int.self, forKey: .contentIndex) ?? 0,
+        blockKey: try container.decode(String.self, forKey: .blockKey),
+        blockType: try container.decode(String.self, forKey: .blockType),
+        delta: try container.decode(String.self, forKey: .delta))
+    case "replaceBlock":
+      self = .replaceBlock(
+        contentIndex: try container.decodeIfPresent(Int.self, forKey: .contentIndex) ?? 0,
+        block: try container.decode(AssistantBlock.self, forKey: .block))
+    case "updateTool":
+      // `details` present (also as null) replaces the details; absent keeps them.
+      let details: JSONValue?? =
+        container.contains(.details)
+        ? .some(try container.decodeIfPresent(JSONValue.self, forKey: .details) ?? .null) : .none
+      self = .updateTool(
+        callId: try container.decode(String.self, forKey: .callId),
+        output: try container.decodeIfPresent(String.self, forKey: .output),
+        details: details,
+        isError: try container.decodeIfPresent(Bool.self, forKey: .isError),
+        running: try container.decodeIfPresent(Bool.self, forKey: .running) ?? false)
+    default:
+      self = .unknown(op)
+    }
+  }
+}
+
+nonisolated struct PendingUserMessage: Codable, Sendable, Hashable {
+  var pendingId: String?
+  var text: String?
+  var queued: Bool?
+  var streamingBehavior: String?
+}
+
+nonisolated struct UIStateInfo: Codable, Sendable, Hashable {
+  var title: String?
+  var workingMessage: String?
+}
+
+nonisolated struct ContextUsage: Codable, Sendable, Hashable {
+  var tokens: Double?
+  var contextWindow: Double?
+  var percent: Double?
+}
+
+nonisolated struct StateSync: Decodable, Sendable {
+  var agentId: String?
+  var agentFile: String?
+  var agentName: String?
+  var archived: Bool?
+  var firstMessage: String?
+  var cwd: String?
+  var project: String?
+  var draft: Bool?
+  var streaming: Bool?
+  var compacting: Bool?
+  var items: [ConversationItem]?
+  var itemsPatch: ItemsPatch?
+  var historyOffset: Int?
+  var historyTotalCount: Int?
+  var pendingUserMessages: [PendingUserMessage]?
+  var model: ModelOption?
+  var thinkingLevel: String?
+  var availableThinkingLevels: [String]?
+  var availableModels: [ModelOption]?
+  var hideThinkingBlock: Bool?
+  var contextUsage: ContextUsage?
+  var uiState: UIStateInfo?
+}
+
+nonisolated struct ConversationDelta: Decodable, Sendable {
+  var agentId: String?
+  var operations: [DeltaOperation]
+}
+
+/// One event of a Smith event stream (`/events`).
+nonisolated enum ServerEvent: Sendable {
+  case stateSync(StateSync)
+  case delta(ConversationDelta)
+  case agents(AgentsEvent)
+  case sidebarState(clientId: String?)
+  case other(String)
+
+  private struct Head: Decodable {
+    var type: String?
+    var clientId: String?
+  }
+
+  /// Decode an event's `data`; nil for data that is not a JSON object with a type.
+  static func decode(_ data: Data) -> ServerEvent? {
+    let decoder = JSONDecoder()
+    guard let head = try? decoder.decode(Head.self, from: data), let type = head.type else {
+      return nil
+    }
+    do {
+      switch type {
+      case "state_sync": return .stateSync(try decoder.decode(StateSync.self, from: data))
+      case "conversation_delta": return .delta(try decoder.decode(ConversationDelta.self, from: data))
+      case "agents": return .agents(try decoder.decode(AgentsEvent.self, from: data))
+      case "sidebar_state": return .sidebarState(clientId: head.clientId)
+      default: return .other(type)
+      }
+    } catch {
+      return .other(type)
+    }
+  }
+}
+
+// MARK: - Dates
+
+nonisolated enum SmithDate {
+  static func parse(_ value: String?) -> Date? {
+    guard let value, !value.isEmpty else { return nil }
+    if let date = try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+      return date
+    }
+    return try? Date(value, strategy: Date.ISO8601FormatStyle())
+  }
+}

@@ -1,0 +1,202 @@
+import Foundation
+
+/// The state of one agent's conversation, kept up to date from its event
+/// stream. The stream starts with a `state_sync` with all items. Then
+/// `conversation_delta` events stream the answer, and each `state_sync`
+/// brings a patch (`itemsPatch`) against the items the app has. The server
+/// keeps a copy of what each client holds
+/// (`apps/smith/server/src/core/client-items.ts`), so the operations here must
+/// do exactly what that copy does, or the next patch does not fit.
+nonisolated struct ConversationState: Sendable, Equatable {
+  var items: [ConversationItem] = []
+  /// True after the first full `state_sync`.
+  var loaded = false
+  var agentId: String?
+  var title: String?
+  var firstMessage: String?
+  var cwd: String?
+  var project: String?
+  var streaming = false
+  var compacting = false
+  var archived = false
+  var model: ModelOption?
+  var thinkingLevel: String?
+  var availableThinkingLevels: [String] = []
+  var availableModels: [ModelOption] = []
+  var hideThinkingBlock = false
+  var pending: [PendingUserMessage] = []
+  var historyOffset = 0
+  var historyTotalCount = 0
+  var workingMessage: String?
+  var contextUsage: ContextUsage?
+
+  enum Outcome: Equatable {
+    /// The state changed (or the event was not for this agent).
+    case applied
+    /// The event does not fit the items: connect again for all items.
+    case resync
+  }
+
+  mutating func apply(_ sync: StateSync) -> Outcome {
+    if sync.draft == true { return .applied }
+    if let items = sync.items {
+      if let id = sync.agentId { agentId = id }
+      self.items = items
+      loaded = true
+      archived = sync.archived ?? false
+    } else if let id = sync.agentId, let current = agentId, id != current {
+      return .applied
+    } else if let patch = sync.itemsPatch {
+      guard patch.previousLength == items.count else { return .resync }
+      items = Self.applyPatch(items, patch)
+    }
+    if let value = sync.archived { archived = value }
+    if let value = sync.streaming { streaming = value }
+    if let value = sync.compacting { compacting = value }
+    if let value = sync.agentName { title = value }
+    if let value = sync.firstMessage { firstMessage = value }
+    if let value = sync.cwd { cwd = value }
+    if let value = sync.project { project = value }
+    if let value = sync.model { model = value }
+    if let value = sync.thinkingLevel { thinkingLevel = value }
+    if let value = sync.availableThinkingLevels { availableThinkingLevels = value }
+    if let value = sync.availableModels { availableModels = value }
+    if let value = sync.hideThinkingBlock { hideThinkingBlock = value }
+    if let value = sync.pendingUserMessages { pending = value }
+    if let value = sync.historyOffset { historyOffset = value }
+    if let value = sync.historyTotalCount { historyTotalCount = value }
+    if let value = sync.contextUsage { contextUsage = value }
+    if let ui = sync.uiState { workingMessage = ui.workingMessage }
+    return .applied
+  }
+
+  mutating func apply(_ delta: ConversationDelta) -> Outcome {
+    if let id = delta.agentId, let current = agentId, id != current { return .applied }
+    guard let next = Self.applyDelta(items, delta.operations) else { return .resync }
+    items = next
+    return .applied
+  }
+
+  // MARK: - Pure operations
+
+  /// Splice a state sync patch into the items.
+  static func applyPatch(_ items: [ConversationItem], _ patch: ItemsPatch) -> [ConversationItem] {
+    let start = max(0, min(patch.start, items.count))
+    let deleteCount = max(0, min(patch.deleteCount, items.count - start))
+    var next = items
+    next.replaceSubrange(start..<(start + deleteCount), with: patch.items)
+    return next
+  }
+
+  /// The items after the delta operations; nil for an unknown operation.
+  static func applyDelta(_ items: [ConversationItem], _ operations: [DeltaOperation])
+    -> [ConversationItem]?
+  {
+    var streamingIndex: Int?
+    for index in items.indices.reversed() {
+      if case .assistant(let item) = items[index], item.isStreaming {
+        streamingIndex = index
+        break
+      }
+    }
+    var assistant: AssistantItem
+    if let streamingIndex, case .assistant(let item) = items[streamingIndex] {
+      assistant = item
+    } else {
+      assistant = AssistantItem(
+        itemKey: "streaming", renderKey: "streaming", blocks: [], streaming: true, done: false)
+    }
+    var touched = false
+    var next = items
+
+    for operation in operations {
+      switch operation {
+      case .updateTool(let callId, let output, let details, let isError, let running):
+        if streamingIndex != nil || touched,
+          let blocks = updateTool(
+            assistant.blocks, callId: callId, output: output, details: details, isError: isError,
+            running: running)
+        {
+          assistant.blocks = blocks
+          touched = true
+          continue
+        }
+        for index in next.indices.reversed() where index != streamingIndex {
+          guard case .assistant(var item) = next[index],
+            let blocks = updateTool(
+              item.blocks, callId: callId, output: output, details: details, isError: isError,
+              running: running)
+          else { continue }
+          item.blocks = blocks
+          next[index] = .assistant(item)
+          break
+        }
+      case .replaceItem(let item):
+        touched = true
+        assistant = item
+      case .appendBlock(let contentIndex, let blockKey, let blockType, let delta):
+        touched = true
+        let before = assistant.blocks.first { $0.blockKey == blockKey }
+        var text = ""
+        switch (before, blockType) {
+        case (.text(let block)?, "text"): text = block.text
+        case (.thinking(let block)?, "thinking"): text = block.text
+        default: break
+        }
+        text += delta
+        let block: AssistantBlock =
+          blockType == "text"
+          ? .text(TextBlock(blockKey: blockKey, text: text))
+          : .thinking(ThinkingBlock(blockKey: blockKey, text: text))
+        assistant.blocks = place(assistant.blocks, block: block, at: contentIndex)
+      case .replaceBlock(let contentIndex, let block):
+        touched = true
+        assistant.blocks = place(assistant.blocks, block: block, at: contentIndex)
+      case .unknown:
+        return nil
+      }
+    }
+
+    if touched {
+      assistant.streaming = true
+      assistant.done = false
+      if let streamingIndex {
+        next[streamingIndex] = .assistant(assistant)
+      } else {
+        next.append(.assistant(assistant))
+      }
+    }
+    return next
+  }
+
+  private static func updateTool(
+    _ blocks: [AssistantBlock], callId: String, output: String?, details: JSONValue??,
+    isError: Bool?, running: Bool
+  ) -> [AssistantBlock]? {
+    guard
+      let index = blocks.firstIndex(where: {
+        if case .tool(let tool) = $0 { return tool.callId == callId }
+        return false
+      }), case .tool(var tool) = blocks[index]
+    else { return nil }
+    if let output { tool.output = output }
+    if case .some(let value) = details { tool.details = value == .null ? nil : value }
+    if let isError { tool.isError = isError }
+    tool.running = running
+    var next = blocks
+    next[index] = .tool(tool)
+    return next
+  }
+
+  private static func place(_ blocks: [AssistantBlock], block: AssistantBlock, at contentIndex: Int)
+    -> [AssistantBlock]
+  {
+    var next = blocks
+    if let index = blocks.firstIndex(where: { $0.blockKey == block.blockKey }) {
+      next[index] = block
+    } else {
+      next.insert(block, at: max(0, min(contentIndex, next.count)))
+    }
+    return next
+  }
+}

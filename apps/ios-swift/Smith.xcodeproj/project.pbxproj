@@ -1,0 +1,567 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1BAA881226B529A01ABA9C89 /* AgentsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B18FD0E3EACBE1B1C06F973 /* AgentsStore.swift */; };
+		1C42D602FBFC24ACB812664E /* MarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 901AEDA0E3802A4581BA6FDB /* MarkdownView.swift */; };
+		2B1C49AB7FA4A15F19591483 /* ParsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23363ED719FA22A51AE733E7 /* ParsingTests.swift */; };
+		3DC66D202A0CF6472639CD91 /* Question.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15BDD66F14F6706C777AE331 /* Question.swift */; };
+		45BC0817206CAAC325A8846E /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48F682AB9564B8D6289BE27A /* ConversationView.swift */; };
+		545B63B39E25B39FE7B2C218 /* Notifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = B58EC6F4377DF2289901583A /* Notifier.swift */; };
+		5D5336C3CFC1C4E9B41D3EDB /* SmithClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB4965801FCE282D59C402F /* SmithClient.swift */; };
+		64A7881D7B3CA1973A1D91D9 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94024FB9633CAF7F05751280 /* ComposerView.swift */; };
+		6C5FDFC110ADCF61AF62CE9B /* ConversationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F850A3871317AC7FB1548AA1 /* ConversationStore.swift */; };
+		784542A7C8D5F5C3EBBEF237 /* ItemViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EB3ABA5A062A35DBD7D3F91 /* ItemViews.swift */; };
+		8879135F0F4F366402227053 /* EventStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7692B792A7434A1D71F7D120 /* EventStream.swift */; };
+		8A3368E738F9BE353778DAA4 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3671D57080AB38390C41EB5C /* MainView.swift */; };
+		8BC1C27A21DBF71628F872E6 /* ConversationStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7103EB95E6C2DB0EC1CD2EF /* ConversationStateTests.swift */; };
+		8C8B57B98E84F6096849FD16 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017B299297609A179D62EA24 /* JSONValue.swift */; };
+		90A68C6869E0176BAE930FBB /* ConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1E5758B6C2DE01298DC33C /* ConnectView.swift */; };
+		99CA307D5903C9E68B0103AE /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416596BE8A9A0E224F26803D /* AppModel.swift */; };
+		B10D1DAFD35EF1284F5FA910 /* ConversationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EE18FECD4D37BBAE1D890D0 /* ConversationState.swift */; };
+		B9C1A608F90CB97FF0816875 /* QuestionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F43F9EC6D17A9EC07D4028E7 /* QuestionCard.swift */; };
+		BF3F72AE4A8AFDE40C1F00F7 /* Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F236D5196260291F0C7F3C /* Markdown.swift */; };
+		CB8D3DF4D1DC6F0A7CE29A2D /* SmithApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C11513C5A49F0E7D29F49B7 /* SmithApp.swift */; };
+		CD2041B99E512145E5DB744C /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54140FC4621F686B7F0BCBE2 /* Format.swift */; };
+		E13AE605C6301092F7AD2B48 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E31C2B5565A3B2EAC627D37 /* Models.swift */; };
+		E281F6A264E9A07F5C30B527 /* NewAgentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10215EC2B92081944350A3B0 /* NewAgentView.swift */; };
+		F104B4416CDDC80E032BF0E5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 61E6BB6472C2E7F8287F8072 /* Assets.xcassets */; };
+		FE7844E2174F013B9F122E57 /* AgentListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D156406AA5D8DC71B968352 /* AgentListView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		8A3D9D8C714FCCC1B46CB278 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 334CCF77861472D680B33A50 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C6CDF1A038BC959A71FD6A51;
+			remoteInfo = Smith;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		017B299297609A179D62EA24 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
+		10215EC2B92081944350A3B0 /* NewAgentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewAgentView.swift; sourceTree = "<group>"; };
+		15BDD66F14F6706C777AE331 /* Question.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Question.swift; sourceTree = "<group>"; };
+		23363ED719FA22A51AE733E7 /* ParsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParsingTests.swift; sourceTree = "<group>"; };
+		2BB4965801FCE282D59C402F /* SmithClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmithClient.swift; sourceTree = "<group>"; };
+		2EB3ABA5A062A35DBD7D3F91 /* ItemViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemViews.swift; sourceTree = "<group>"; };
+		3671D57080AB38390C41EB5C /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
+		3D156406AA5D8DC71B968352 /* AgentListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListView.swift; sourceTree = "<group>"; };
+		416596BE8A9A0E224F26803D /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		48F682AB9564B8D6289BE27A /* ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationView.swift; sourceTree = "<group>"; };
+		4B18FD0E3EACBE1B1C06F973 /* AgentsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentsStore.swift; sourceTree = "<group>"; };
+		4C85F36420AEDD4E43328558 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		54140FC4621F686B7F0BCBE2 /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
+		61E6BB6472C2E7F8287F8072 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6C11513C5A49F0E7D29F49B7 /* SmithApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmithApp.swift; sourceTree = "<group>"; };
+		6E31C2B5565A3B2EAC627D37 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		755A1DB320FE811482A1DF69 /* SmithTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SmithTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7692B792A7434A1D71F7D120 /* EventStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventStream.swift; sourceTree = "<group>"; };
+		89F236D5196260291F0C7F3C /* Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Markdown.swift; sourceTree = "<group>"; };
+		8EE18FECD4D37BBAE1D890D0 /* ConversationState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationState.swift; sourceTree = "<group>"; };
+		901AEDA0E3802A4581BA6FDB /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
+		94024FB9633CAF7F05751280 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
+		A1DC802F89CF9389BEA26DF7 /* Smith.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Smith.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7103EB95E6C2DB0EC1CD2EF /* ConversationStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStateTests.swift; sourceTree = "<group>"; };
+		B58EC6F4377DF2289901583A /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
+		CC1E5758B6C2DE01298DC33C /* ConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectView.swift; sourceTree = "<group>"; };
+		F43F9EC6D17A9EC07D4028E7 /* QuestionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionCard.swift; sourceTree = "<group>"; };
+		F850A3871317AC7FB1548AA1 /* ConversationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStore.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		167D4690C1465A50625AEEE6 /* Stores */ = {
+			isa = PBXGroup;
+			children = (
+				4B18FD0E3EACBE1B1C06F973 /* AgentsStore.swift */,
+				416596BE8A9A0E224F26803D /* AppModel.swift */,
+				F850A3871317AC7FB1548AA1 /* ConversationStore.swift */,
+				B58EC6F4377DF2289901583A /* Notifier.swift */,
+			);
+			path = Stores;
+			sourceTree = "<group>";
+		};
+		4C379A2EA2D33B05372D60BD /* Smith */ = {
+			isa = PBXGroup;
+			children = (
+				61E6BB6472C2E7F8287F8072 /* Assets.xcassets */,
+				4C85F36420AEDD4E43328558 /* Info.plist */,
+				6C11513C5A49F0E7D29F49B7 /* SmithApp.swift */,
+				61DEF141D8D5C161018456E5 /* Model */,
+				E3FD12F0A9A0526CAE8D7345 /* Networking */,
+				167D4690C1465A50625AEEE6 /* Stores */,
+				79BC0E155021F13637ADFE15 /* Support */,
+				C77FB2E2CA3BFE9A1C0D2656 /* Views */,
+			);
+			path = Smith;
+			sourceTree = "<group>";
+		};
+		61DEF141D8D5C161018456E5 /* Model */ = {
+			isa = PBXGroup;
+			children = (
+				8EE18FECD4D37BBAE1D890D0 /* ConversationState.swift */,
+				017B299297609A179D62EA24 /* JSONValue.swift */,
+				89F236D5196260291F0C7F3C /* Markdown.swift */,
+				6E31C2B5565A3B2EAC627D37 /* Models.swift */,
+				15BDD66F14F6706C777AE331 /* Question.swift */,
+			);
+			path = Model;
+			sourceTree = "<group>";
+		};
+		79BC0E155021F13637ADFE15 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				54140FC4621F686B7F0BCBE2 /* Format.swift */,
+			);
+			path = Support;
+			sourceTree = "<group>";
+		};
+		A43430AC5DDB774913AC9B75 /* SmithTests */ = {
+			isa = PBXGroup;
+			children = (
+				A7103EB95E6C2DB0EC1CD2EF /* ConversationStateTests.swift */,
+				23363ED719FA22A51AE733E7 /* ParsingTests.swift */,
+			);
+			path = SmithTests;
+			sourceTree = "<group>";
+		};
+		C77FB2E2CA3BFE9A1C0D2656 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				3D156406AA5D8DC71B968352 /* AgentListView.swift */,
+				94024FB9633CAF7F05751280 /* ComposerView.swift */,
+				CC1E5758B6C2DE01298DC33C /* ConnectView.swift */,
+				48F682AB9564B8D6289BE27A /* ConversationView.swift */,
+				2EB3ABA5A062A35DBD7D3F91 /* ItemViews.swift */,
+				3671D57080AB38390C41EB5C /* MainView.swift */,
+				901AEDA0E3802A4581BA6FDB /* MarkdownView.swift */,
+				10215EC2B92081944350A3B0 /* NewAgentView.swift */,
+				F43F9EC6D17A9EC07D4028E7 /* QuestionCard.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		E3FD12F0A9A0526CAE8D7345 /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				7692B792A7434A1D71F7D120 /* EventStream.swift */,
+				2BB4965801FCE282D59C402F /* SmithClient.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
+		E7E3871B4AD775E59F77AE48 = {
+			isa = PBXGroup;
+			children = (
+				4C379A2EA2D33B05372D60BD /* Smith */,
+				A43430AC5DDB774913AC9B75 /* SmithTests */,
+				EE43ED7FCAC0A9D4E710CAD4 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		EE43ED7FCAC0A9D4E710CAD4 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A1DC802F89CF9389BEA26DF7 /* Smith.app */,
+				755A1DB320FE811482A1DF69 /* SmithTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C6CDF1A038BC959A71FD6A51 /* Smith */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 48675F02F6012984A5A8328E /* Build configuration list for PBXNativeTarget "Smith" */;
+			buildPhases = (
+				9F8DE0080FFB047D8FE51B4A /* Sources */,
+				31BBF31FB4BC132F7E7187ED /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Smith;
+			packageProductDependencies = (
+			);
+			productName = Smith;
+			productReference = A1DC802F89CF9389BEA26DF7 /* Smith.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D8B6BC0D9007F388BE2965D1 /* SmithTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7D09A20D522051CC02C250BA /* Build configuration list for PBXNativeTarget "SmithTests" */;
+			buildPhases = (
+				BFA0396C432C5C0E48B058D6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C1424BE044489B82A2C5F3E9 /* PBXTargetDependency */,
+			);
+			name = SmithTests;
+			packageProductDependencies = (
+			);
+			productName = SmithTests;
+			productReference = 755A1DB320FE811482A1DF69 /* SmithTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		334CCF77861472D680B33A50 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					C6CDF1A038BC959A71FD6A51 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					D8B6BC0D9007F388BE2965D1 = {
+						DevelopmentTeam = "";
+					};
+				};
+			};
+			buildConfigurationList = 00940A05C5FAD8521CC2FE43 /* Build configuration list for PBXProject "Smith" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = E7E3871B4AD775E59F77AE48;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = EE43ED7FCAC0A9D4E710CAD4 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C6CDF1A038BC959A71FD6A51 /* Smith */,
+				D8B6BC0D9007F388BE2965D1 /* SmithTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		31BBF31FB4BC132F7E7187ED /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F104B4416CDDC80E032BF0E5 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		9F8DE0080FFB047D8FE51B4A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FE7844E2174F013B9F122E57 /* AgentListView.swift in Sources */,
+				1BAA881226B529A01ABA9C89 /* AgentsStore.swift in Sources */,
+				99CA307D5903C9E68B0103AE /* AppModel.swift in Sources */,
+				64A7881D7B3CA1973A1D91D9 /* ComposerView.swift in Sources */,
+				90A68C6869E0176BAE930FBB /* ConnectView.swift in Sources */,
+				B10D1DAFD35EF1284F5FA910 /* ConversationState.swift in Sources */,
+				6C5FDFC110ADCF61AF62CE9B /* ConversationStore.swift in Sources */,
+				45BC0817206CAAC325A8846E /* ConversationView.swift in Sources */,
+				8879135F0F4F366402227053 /* EventStream.swift in Sources */,
+				CD2041B99E512145E5DB744C /* Format.swift in Sources */,
+				784542A7C8D5F5C3EBBEF237 /* ItemViews.swift in Sources */,
+				8C8B57B98E84F6096849FD16 /* JSONValue.swift in Sources */,
+				8A3368E738F9BE353778DAA4 /* MainView.swift in Sources */,
+				BF3F72AE4A8AFDE40C1F00F7 /* Markdown.swift in Sources */,
+				1C42D602FBFC24ACB812664E /* MarkdownView.swift in Sources */,
+				E13AE605C6301092F7AD2B48 /* Models.swift in Sources */,
+				E281F6A264E9A07F5C30B527 /* NewAgentView.swift in Sources */,
+				545B63B39E25B39FE7B2C218 /* Notifier.swift in Sources */,
+				3DC66D202A0CF6472639CD91 /* Question.swift in Sources */,
+				B9C1A608F90CB97FF0816875 /* QuestionCard.swift in Sources */,
+				CB8D3DF4D1DC6F0A7CE29A2D /* SmithApp.swift in Sources */,
+				5D5336C3CFC1C4E9B41D3EDB /* SmithClient.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BFA0396C432C5C0E48B058D6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8BC1C27A21DBF71628F872E6 /* ConversationStateTests.swift in Sources */,
+				2B1C49AB7FA4A15F19591483 /* ParsingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C1424BE044489B82A2C5F3E9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C6CDF1A038BC959A71FD6A51 /* Smith */;
+			targetProxy = 8A3D9D8C714FCCC1B46CB278 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		176FEBE8F38ECFF269DBBFD6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = net.aliabbas.smith.native.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Smith.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Smith";
+			};
+			name = Release;
+		};
+		283828CF76094E85379D0303 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Smith/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Smith;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Smith connects to the Smith server on your Mac.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Attach photos to a message for the agent.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = net.aliabbas.smith.native;
+				PRODUCT_NAME = Smith;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		3DBA4A62066550603106012D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		756627E6334E849F1077A839 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Smith/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Smith;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Smith connects to the Smith server on your Mac.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Attach photos to a message for the agent.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = net.aliabbas.smith.native;
+				PRODUCT_NAME = Smith;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		916F3733E2DD09D8A4F964C0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		CE6893C1A7E69DBF83B53A4B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = net.aliabbas.smith.native.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Smith.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Smith";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		00940A05C5FAD8521CC2FE43 /* Build configuration list for PBXProject "Smith" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3DBA4A62066550603106012D /* Debug */,
+				916F3733E2DD09D8A4F964C0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		48675F02F6012984A5A8328E /* Build configuration list for PBXNativeTarget "Smith" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				283828CF76094E85379D0303 /* Debug */,
+				756627E6334E849F1077A839 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		7D09A20D522051CC02C250BA /* Build configuration list for PBXNativeTarget "SmithTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CE6893C1A7E69DBF83B53A4B /* Debug */,
+				176FEBE8F38ECFF269DBBFD6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 334CCF77861472D680B33A50 /* Project object */;
+}
