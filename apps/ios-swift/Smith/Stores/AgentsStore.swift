@@ -15,7 +15,30 @@ final class AgentsStore {
     var id: String
     var title: String
     var subtitle: String?
-    var agents: [AgentSummary]
+    var rows: [AgentTreeRow]
+  }
+
+  /// Parents that you opened or closed (agent ID → open); the rest follow
+  /// the default (open when a subagent works or waits). Kept on the device.
+  private(set) var expandedOverrides: [String: Bool] =
+    (UserDefaults.standard.dictionary(forKey: "agentTreeExpanded") as? [String: Bool]) ?? [:]
+
+  func setExpanded(_ row: AgentTreeRow, _ expanded: Bool) {
+    expandedOverrides[row.agent.id] = expanded
+    // Keep the list short: only agents that the server still has.
+    let ids = Set(allAgents.map(\.id))
+    expandedOverrides = expandedOverrides.filter { ids.contains($0.key) }
+    UserDefaults.standard.set(expandedOverrides, forKey: "agentTreeExpanded")
+  }
+
+  /// The direct subagents of an agent.
+  func subagents(of agent: AgentSummary) -> [AgentSummary] {
+    AgentOrder.sorted(allAgents.filter { $0.parent == agent.id && $0.id != agent.id })
+  }
+
+  func parent(of agent: AgentSummary) -> AgentSummary? {
+    guard let parent = agent.parent, parent != agent.id else { return nil }
+    return allAgents.first { $0.id == parent }
   }
 
   private(set) var indexes: [String: ProjectIndex] = [:]
@@ -73,28 +96,72 @@ final class AgentsStore {
 
   func sections(search: String) -> [Section] {
     let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
-    func matches(_ agent: AgentSummary) -> Bool {
-      guard !needle.isEmpty else { return true }
-      return agent.displayTitle.lowercased().contains(needle)
-        || (agent.lastMessagePreview ?? "").lowercased().contains(needle)
-        || Format.projectName(agent.cwd ?? "").lowercased().contains(needle)
-    }
-    let pinnedKeys = Set(sidebar.pinnedAgentKeys)
+    let all = allAgents
+    let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let overrides = expandedOverrides
+    let isExpanded = { (agent: AgentSummary, fallback: Bool) in overrides[agent.id] ?? fallback }
     var byKey: [String: AgentSummary] = [:]
-    for agent in allAgents { byKey[agent.pinKey] = agent }
+    for agent in all { byKey[agent.pinKey] = agent }
+    let pinnedKeys = Set(sidebar.pinnedAgentKeys)
+
+    // Search: a flat list of the matches, subagents with their parent's name.
+    if !needle.isEmpty {
+      func matches(_ agent: AgentSummary) -> Bool {
+        agent.displayTitle.lowercased().contains(needle)
+          || (agent.lastMessagePreview ?? "").lowercased().contains(needle)
+          || Format.projectName(agent.cwd ?? "").lowercased().contains(needle)
+      }
+      func row(_ agent: AgentSummary) -> AgentTreeRow {
+        AgentTreeRow(
+          agent: agent, depth: 0, descendantCount: 0, expanded: false, orphan: false, hiddenStatus: nil,
+          parentTitle: agent.parent.flatMap { byId[$0]?.displayTitle })
+      }
+      var result: [Section] = []
+      let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }.filter(matches)
+      if !pinned.isEmpty { result.append(Section(id: "pinned", title: "Pinned", rows: pinned.map(row))) }
+      for project in projects {
+        let agents = AgentOrder.sorted(
+          (indexes[project]?.agents ?? []).filter { !pinnedKeys.contains($0.pinKey) && matches($0) })
+        if agents.isEmpty { continue }
+        result.append(
+          Section(
+            id: project, title: Format.projectName(project), subtitle: Format.shortPath(project),
+            rows: agents.map(row)))
+      }
+      return result
+    }
+
+    // Pinned: each pinned agent with its subtree. A pinned agent under a
+    // pinned parent shows only in that parent's tree.
+    let children = AgentTree.children(of: all)
+    var pinnedTree = Set<String>()
+    let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }
+    let pinnedIds = Set(pinned.map(\.id))
+    let pinnedRoots = pinned.filter { agent in
+      var seen: Set<String> = [agent.id]
+      var parent = agent.parent.flatMap { byId[$0] }
+      while let current = parent, seen.insert(current.id).inserted {
+        if pinnedIds.contains(current.id) { return false }
+        parent = current.parent.flatMap { byId[$0] }
+      }
+      return true
+    }
+    for root in pinnedRoots {
+      pinnedTree.insert(root.id)
+      for agent in AgentTree.descendants(of: root.id, children: children) { pinnedTree.insert(agent.id) }
+    }
     var result: [Section] = []
-    let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }.filter(matches)
-    if !pinned.isEmpty {
-      result.append(Section(id: "pinned", title: "Pinned", agents: pinned))
+    if !pinnedRoots.isEmpty {
+      let rows = AgentTree.rows(
+        roots: pinnedRoots, members: all, all: all, drawUnreached: false, isExpanded: isExpanded)
+      result.append(Section(id: "pinned", title: "Pinned", rows: rows))
     }
     for project in projects {
-      let agents = AgentOrder.sorted(
-        (indexes[project]?.agents ?? []).filter { !pinnedKeys.contains($0.pinKey) && matches($0) })
-      if agents.isEmpty && !needle.isEmpty { continue }
+      let members = (indexes[project]?.agents ?? []).filter { !pinnedTree.contains($0.id) }
+      let rows = AgentTree.rows(
+        roots: AgentTree.roots(of: members), members: members, all: all, isExpanded: isExpanded)
       result.append(
-        Section(
-          id: project, title: Format.projectName(project), subtitle: Format.shortPath(project),
-          agents: agents))
+        Section(id: project, title: Format.projectName(project), subtitle: Format.shortPath(project), rows: rows))
     }
     return result
   }

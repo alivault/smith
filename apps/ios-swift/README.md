@@ -5,29 +5,35 @@ SwiftUI. It talks to a Smith server over its HTTP API and its event stream
 (Server-Sent Events). It has the main features only; the React Native app on
 the `ios-app` branch (`apps/ios`) has full parity.
 
-|                             | Light                                                     | Dark                                                     |
-| --------------------------- | --------------------------------------------------------- | -------------------------------------------------------- |
-| Agents                      | ![](docs/screenshots/iphone-agents-light.png)             | ![](docs/screenshots/iphone-agents-dark.png)             |
-| Conversation                | ![](docs/screenshots/iphone-conversation-light.png)       | ![](docs/screenshots/iphone-conversation-dark.png)       |
-| Composer                    | ![](docs/screenshots/iphone-composer-empty-light.png)     | ![](docs/screenshots/iphone-composer-empty-dark.png)     |
-| Composer, text              | ![](docs/screenshots/iphone-composer-text-light.png)      | ![](docs/screenshots/iphone-composer-text-dark.png)      |
-| Composer, several lines     | ![](docs/screenshots/iphone-composer-multiline-light.png) | ![](docs/screenshots/iphone-composer-multiline-dark.png) |
-| Composer, pasted images     | ![](docs/screenshots/iphone-composer-images-light.png)    | ![](docs/screenshots/iphone-composer-images-dark.png)    |
-| Working: Stop and the queue | ![](docs/screenshots/iphone-working-light.png)            | ![](docs/screenshots/iphone-working-dark.png)            |
-| Queue while it works        | ![](docs/screenshots/iphone-queue-light.png)              | ![](docs/screenshots/iphone-queue-dark.png)              |
-| Queue, reorder              | ![](docs/screenshots/iphone-queue-reorder-light.png)      | ![](docs/screenshots/iphone-queue-reorder-dark.png)      |
-| Queue paused after Stop     | ![](docs/screenshots/iphone-queue-paused-light.png)       | ![](docs/screenshots/iphone-queue-paused-dark.png)       |
-| Question (choice)           | ![](docs/screenshots/iphone-question-light.png)           | ![](docs/screenshots/iphone-question-dark.png)           |
-| Question (form)             | ![](docs/screenshots/iphone-question-form-light.png)      | ![](docs/screenshots/iphone-question-form-dark.png)      |
-| New agent                   | ![](docs/screenshots/iphone-new-agent-light.png)          | ![](docs/screenshots/iphone-new-agent-dark.png)          |
-| Archived                    | ![](docs/screenshots/iphone-archived-light.png)           | ![](docs/screenshots/iphone-archived-dark.png)           |
-| Settings                    | ![](docs/screenshots/iphone-settings-light.png)           | ![](docs/screenshots/iphone-settings-dark.png)           |
-| Connect                     | ![](docs/screenshots/iphone-connect-light.png)            | ![](docs/screenshots/iphone-connect-dark.png)            |
+|                              | Light                                                        | Dark                                                        |
+| ---------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| Agents                       | ![](docs/screenshots/iphone-agents-light.png)                | ![](docs/screenshots/iphone-agents-dark.png)                |
+| Subagents                    | ![](docs/screenshots/iphone-subagents-light.png)             | ![](docs/screenshots/iphone-subagents-dark.png)             |
+| Subagents, parent closed     | ![](docs/screenshots/iphone-subagents-collapsed-light.png)   | ![](docs/screenshots/iphone-subagents-collapsed-dark.png)   |
+| Subagent and its parent link | ![](docs/screenshots/iphone-subagent-conversation-light.png) | ![](docs/screenshots/iphone-subagent-conversation-dark.png) |
+| Parent's Subagents menu      | ![](docs/screenshots/iphone-subagents-menu-light.png)        | ![](docs/screenshots/iphone-subagents-menu-dark.png)        |
+| Conversation                 | ![](docs/screenshots/iphone-conversation-light.png)          | ![](docs/screenshots/iphone-conversation-dark.png)          |
+| Composer                     | ![](docs/screenshots/iphone-composer-empty-light.png)        | ![](docs/screenshots/iphone-composer-empty-dark.png)        |
+| Composer, text               | ![](docs/screenshots/iphone-composer-text-light.png)         | ![](docs/screenshots/iphone-composer-text-dark.png)         |
+| Composer, several lines      | ![](docs/screenshots/iphone-composer-multiline-light.png)    | ![](docs/screenshots/iphone-composer-multiline-dark.png)    |
+| Composer, pasted images      | ![](docs/screenshots/iphone-composer-images-light.png)       | ![](docs/screenshots/iphone-composer-images-dark.png)       |
+| Working: Stop and the queue  | ![](docs/screenshots/iphone-working-light.png)               | ![](docs/screenshots/iphone-working-dark.png)               |
+| Queue while it works         | ![](docs/screenshots/iphone-queue-light.png)                 | ![](docs/screenshots/iphone-queue-dark.png)                 |
+| Queue, reorder               | ![](docs/screenshots/iphone-queue-reorder-light.png)         | ![](docs/screenshots/iphone-queue-reorder-dark.png)         |
+| Queue paused after Stop      | ![](docs/screenshots/iphone-queue-paused-light.png)          | ![](docs/screenshots/iphone-queue-paused-dark.png)          |
+| Question (choice)            | ![](docs/screenshots/iphone-question-light.png)              | ![](docs/screenshots/iphone-question-dark.png)              |
+| Question (form)              | ![](docs/screenshots/iphone-question-form-light.png)         | ![](docs/screenshots/iphone-question-form-dark.png)         |
+| New agent                    | ![](docs/screenshots/iphone-new-agent-light.png)             | ![](docs/screenshots/iphone-new-agent-dark.png)             |
+| Archived                     | ![](docs/screenshots/iphone-archived-light.png)              | ![](docs/screenshots/iphone-archived-dark.png)              |
+| Settings                     | ![](docs/screenshots/iphone-settings-light.png)              | ![](docs/screenshots/iphone-settings-dark.png)              |
+| Connect                      | ![](docs/screenshots/iphone-connect-light.png)               | ![](docs/screenshots/iphone-connect-dark.png)               |
 
 On iPad, the agent list is a sidebar next to the conversation:
 
 ![](docs/screenshots/ipad-agents-light.png)
 ![](docs/screenshots/ipad-agents-dark.png)
+![](docs/screenshots/ipad-subagents-light.png)
+![](docs/screenshots/ipad-subagents-dark.png)
 
 More iPad screens are in [docs/screenshots](docs/screenshots).
 
@@ -43,6 +49,14 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   updates from the event stream. Swipe or touch and hold a row to pin,
   mark as read or unread, rename, or archive. Archived agents (in the More
   menu) can be restored.
+- **Subagents** show under their parent, one step in for each level, with a
+  turn arrow, the same state dot, and a smaller title. A parent has a count
+  and a chevron to open or close its subagents; a closed parent shows a
+  spinner when a hidden subagent works and an orange dot when one waits for
+  you. A subagent whose parent is archived shows at the top level with
+  "Subagent". Search lists the matching subagents flat, with "in <parent>".
+  In a conversation, a subagent shows a link to its parent above the title,
+  and a parent has a Subagents menu.
 - **Conversation**: your messages as bubbles, the agent's answers as
   Markdown (headings, lists, quotes, tables, and code blocks that scroll
   sideways). Thinking is collapsed. Tool calls are one-line rows; a tap
@@ -157,6 +171,16 @@ TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 \
 xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   -only-testing:SmithUITests/FlowTests -only-testing:SmithUITests/QueueFlowTests test
+
+# Subagents: open by default, close and open (also after a restart), a
+# nested parent, an orphan, open a subagent, its parent link, the parent's
+# Subagents menu, search with the parent's name, a pinned parent's tree.
+# Make the tree first (two levels; working, waiting, and done subagents):
+node scripts/seed-subagents.mjs http://127.0.0.1:3263 <project folder>
+TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 \
+xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -only-testing:SmithUITests/SubagentTests test
 ```
 
 The UI tests skip when `TEST_RUNNER_SMITH_SERVER` is not set. Use any
@@ -169,6 +193,7 @@ On a fresh fake Smith:
 
 ```sh
 scripts/prepare-screenshots.sh http://127.0.0.1:3263      # prints TEST_RUNNER_SHOT_AGENTS=…
+node scripts/seed-subagents.mjs http://127.0.0.1:3263 <smith-demo folder>
 TEST_RUNNER_SHOT_AGENTS=… scripts/screenshots.sh http://127.0.0.1:3263 <iphone-udid> <ipad-udid>
 ```
 
@@ -311,12 +336,34 @@ scripts/                 fake Smith, simulator run, screenshots
 - **Bundle ID** `net.aliabbas.smith.native`, so it can sit next to the React
   Native app (`net.aliabbas.smith`) on one device.
 
+- **Subagent tree like the web's** (`pinned-agent-tree.ts`): a subagent
+  sits under its parent in the parent's group. A pinned parent takes its
+  subtree into Pinned, and those rows leave the project; a pinned subagent
+  under a pinned parent shows only in the parent's tree. Agents in a parent
+  loop show at the top level. Indent stops at 4 levels.
+- **Open or closed is kept per agent on the device** (`UserDefaults`, only
+  for agents that still exist). Without a choice, a parent is open when a
+  subagent in its subtree works or waits, else closed. The count is the
+  whole subtree.
+- **The disclosure is a small capsule button in the row**, not a List
+  `DisclosureGroup`: the row keeps its tap (open the agent), swipes, and
+  menu, and the button has its own target. VoiceOver reads the subagent
+  count and state, and the button says "Show/Hide N subagents".
+- **Search is flat**: matching subagents show without their tree, with
+  "in <parent>", so a match never hides under a closed parent.
+- **Parent link above the title** (a `principal` toolbar item) instead of a
+  back-stack change: on iPhone and iPad it replaces the open agent, like a
+  tap in the list.
+- **`seed-subagents.mjs` makes the tree through the fake model's
+  `call spawn_subagent {json}`**. The fake reads trigger words ("slow
+  steps", "ask") anywhere in a prompt, so the goals of nested subagents
+  hold them as `\u` escapes, and the parent does not act on them itself.
+
 ## Not done
 
 - Terminals, files, git review, pull requests, multiple machines, and
   settings beyond the server address (by design for this version).
-- Subagent nesting in the list (subagents show as normal rows), project
-  collapse, and project reorder.
+- Project collapse and project reorder.
 - Loading earlier history: the server sends the newest 100 items; the app
   says how many earlier messages are on the Mac but does not fetch them
   (`/api/agent/history`).

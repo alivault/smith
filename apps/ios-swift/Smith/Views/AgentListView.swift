@@ -23,13 +23,16 @@ struct AgentListView: View {
       }
       ForEach(sections) { section in
         Section {
-          if section.agents.isEmpty {
+          if section.rows.isEmpty {
             Text("No agents")
               .foregroundStyle(.secondary)
               .font(.subheadline)
           }
-          ForEach(section.agents) { agent in
-            AgentRow(agent: agent, showProject: section.id == "pinned")
+          ForEach(section.rows) { row in
+            let agent = row.agent
+            AgentRow(row: row, showProject: section.id == "pinned") { expanded in
+              withAnimation(.snappy(duration: 0.25)) { agents.setExpanded(row, expanded) }
+            }
               .tag(agent.path)
               .swipeActions(edge: .trailing) {
                 Button(role: .destructive) {
@@ -52,7 +55,7 @@ struct AgentListView: View {
           }
         }
       }
-      if !search.isEmpty && sections.allSatisfy(\.agents.isEmpty) {
+      if !search.isEmpty && sections.allSatisfy(\.rows.isEmpty) {
         ContentUnavailableView.search(text: search)
       }
       Section {
@@ -182,18 +185,28 @@ struct AgentListView: View {
 }
 
 struct AgentRow: View {
-  let agent: AgentSummary
+  let row: AgentTreeRow
   var showProject = false
+  var onToggle: ((Bool) -> Void)?
+
+  private var agent: AgentSummary { row.agent }
+  private var nested: Bool { row.depth > 0 }
 
   var body: some View {
     let status = AgentStatus(agent)
-    HStack(alignment: .firstTextBaseline, spacing: 10) {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      if nested {
+        Image(systemName: "arrow.turn.down.right")
+          .font(.caption2.weight(.semibold))
+          .foregroundStyle(.tertiary)
+          .accessibilityHidden(true)
+      }
       StatusIndicator(status: status)
         .frame(width: 14)
       VStack(alignment: .leading, spacing: 3) {
         HStack(alignment: .firstTextBaseline) {
           Text(agent.displayTitle)
-            .font(.body.weight(status == .done ? .semibold : .regular))
+            .font((nested ? Font.subheadline : .body).weight(status == .done ? .semibold : .regular))
             .lineLimit(1)
           Spacer(minLength: 4)
           TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -205,20 +218,32 @@ struct AgentRow: View {
         }
         if let subtitle {
           Text(subtitle)
-            .font(.subheadline)
+            .font(nested ? .footnote : .subheadline)
             .foregroundStyle(status == .waiting ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            .lineLimit(2)
+            .lineLimit(nested ? 1 : 2)
+            .padding(.trailing, row.hasChildren ? 64 : 0)
         }
       }
+      .frame(minHeight: row.hasChildren ? 40 : nil, alignment: .top)
+      .accessibilityElement(children: .combine)
+      .accessibilityLabel(agent.displayTitle)
+      .accessibilityValue(accessibilityValue(status))
+      .accessibilityIdentifier(nested ? "subagent-row" : "agent-row")
     }
-    .padding(.vertical, 2)
-    .accessibilityElement(children: .combine)
-    .accessibilityValue(statusLabel(status))
+    .overlay(alignment: .bottomTrailing) {
+      if row.hasChildren, let onToggle {
+        Disclosure(row: row) { onToggle(!row.expanded) }
+      }
+    }
+    .padding(.vertical, nested ? 0 : 2)
+    .padding(.leading, CGFloat(max(row.depth - 1, 0)) * 16)
   }
 
   private var subtitle: String? {
     var parts: [String] = []
-    if showProject, let cwd = agent.cwd { parts.append(Format.projectName(cwd)) }
+    if row.orphan { parts.append("Subagent") }
+    if let parent = row.parentTitle { parts.append("in \(parent)") }
+    if showProject, let cwd = agent.cwd, !nested { parts.append(Format.projectName(cwd)) }
     switch AgentStatus(agent) {
     case .waiting: parts.append("Waits for your answer")
     case .pending: parts.append(agent.waiting ?? "Waiting")
@@ -228,14 +253,55 @@ struct AgentRow: View {
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
   }
 
-  private func statusLabel(_ status: AgentStatus) -> String {
+  private func accessibilityValue(_ status: AgentStatus) -> String {
+    var parts: [String] = []
     switch status {
-    case .waiting: "Waiting for you"
-    case .working: "Working"
-    case .pending: "Pending"
-    case .done: "Unread"
-    case .idle: ""
+    case .waiting: parts.append("Waiting for you")
+    case .working: parts.append("Working")
+    case .pending: parts.append("Pending")
+    case .done: parts.append("Unread")
+    case .idle: break
     }
+    if nested { parts.append("Subagent") }
+    if row.orphan { parts.append("Subagent of an archived agent") }
+    if let parent = row.parentTitle { parts.append("in \(parent)") }
+    if row.hasChildren {
+      parts.append(
+        "\(row.descendantCount) \(row.descendantCount == 1 ? "subagent" : "subagents"), \(row.expanded ? "shown" : "hidden")")
+    }
+    return parts.joined(separator: ", ")
+  }
+}
+
+/// The subagent count of a parent, with a chevron; a collapsed parent also
+/// shows when a hidden subagent works or waits.
+private struct Disclosure: View {
+  let row: AgentTreeRow
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 4) {
+        if row.hiddenStatus == .waiting {
+          Circle().fill(.orange).frame(width: 7, height: 7)
+        } else if row.hiddenStatus == .working {
+          ProgressView().controlSize(.mini)
+        }
+        Text("\(row.descendantCount)")
+          .monospacedDigit()
+        Image(systemName: "chevron.right")
+          .font(.caption2.weight(.bold))
+          .rotationEffect(.degrees(row.expanded ? 90 : 0))
+      }
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(.secondary)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 3)
+      .background(Color(.tertiarySystemFill), in: .capsule)
+      .contentShape(.capsule)
+    }
+    .buttonStyle(.borderless)
+    .accessibilityLabel("\(row.expanded ? "Hide" : "Show") \(row.descendantCount) \(row.descendantCount == 1 ? "subagent" : "subagents")")
   }
 }
 

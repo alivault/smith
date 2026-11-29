@@ -23,7 +23,8 @@ struct MainView: View {
         showArchived: $showArchived)
     } detail: {
       if let selection {
-        ConversationView(agentPath: selection, onArchived: { self.selection = nil })
+        ConversationView(
+          agentPath: selection, onArchived: { self.selection = nil }, onOpen: { self.selection = $0 })
           .id(selection)
       } else {
         ContentUnavailableView(

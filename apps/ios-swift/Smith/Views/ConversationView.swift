@@ -6,6 +6,8 @@ struct ConversationView: View {
   @Environment(\.scenePhase) private var scenePhase
   let agentPath: String
   var onArchived: () -> Void
+  /// Open another agent (the parent or a subagent).
+  var onOpen: (String) -> Void = { _ in }
 
   @State private var store: ConversationStore?
   @State private var position = ScrollPosition(edge: .bottom)
@@ -26,6 +28,51 @@ struct ConversationView: View {
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
+      if let agent = agents.agent(path: agentPath), let parent = agents.parent(of: agent) {
+        ToolbarItem(placement: .principal) {
+          VStack(spacing: 1) {
+            Button {
+              onOpen(parent.path)
+            } label: {
+              HStack(spacing: 3) {
+                Image(systemName: "arrow.turn.left.up")
+                Text(parent.displayTitle).lineLimit(1)
+              }
+              .font(.caption.weight(.medium))
+              .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Parent agent: \(parent.displayTitle)")
+            .accessibilityHint("Opens the parent agent")
+            Text(title)
+              .font(.headline)
+              .lineLimit(1)
+              .accessibilityAddTraits(.isHeader)
+          }
+          .frame(maxWidth: 260)
+        }
+      }
+      if let agent = agents.agent(path: agentPath) {
+        let children = agents.subagents(of: agent)
+        if !children.isEmpty {
+          ToolbarItem(placement: .primaryAction) {
+            Menu {
+              Section("Subagents") {
+                ForEach(children) { child in
+                  Button {
+                    onOpen(child.path)
+                  } label: {
+                    Label(child.displayTitle, systemImage: Self.symbol(for: AgentStatus(child)))
+                  }
+                }
+              }
+            } label: {
+              Label("Subagents", systemImage: "person.2")
+            }
+            .accessibilityLabel("Subagents, \(children.count)")
+          }
+        }
+      }
       ToolbarItem(placement: .primaryAction) {
         Menu {
           Button("Rename", systemImage: "pencil") {
@@ -59,6 +106,16 @@ struct ConversationView: View {
     .onDisappear { store?.stop() }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { store?.restart() }
+    }
+  }
+
+  static func symbol(for status: AgentStatus) -> String {
+    switch status {
+    case .working: "ellipsis.circle"
+    case .waiting: "questionmark.circle"
+    case .pending: "clock"
+    case .done: "circle.fill"
+    case .idle: "checkmark.circle"
     }
   }
 

@@ -183,4 +183,46 @@ final class ScreenshotTests: XCTestCase {
     app.buttons["Clear Queue"].tap()
     settle(1)
   }
+
+  /// The subagent tree (`scripts/seed-subagents.mjs`): the list open and
+  /// collapsed, a subagent with its parent link, and the parent's Subagents menu.
+  func test9Subagents() {
+    func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+      app.descendants(matching: .any).matching(
+        NSPredicate(format: "label == %@ AND (identifier == 'agent-row' OR identifier == 'subagent-row')", title)
+      ).firstMatch
+    }
+    var app = launch([])
+    guard row(app, "Plan the release").waitForExistence(timeout: 10) else {
+      XCTFail("Run scripts/seed-subagents.mjs on this server first.")
+      return
+    }
+    if app.buttons["Show 4 subagents"].exists { app.buttons["Show 4 subagents"].tap() }
+    if app.buttons["Show 1 subagent"].exists { app.buttons["Show 1 subagent"].tap() }
+    XCTAssertTrue(row(app, "Lint the code").waitForExistence(timeout: 5))
+    if isPad { row(app, "Review the docs").tap() }
+    settle(2)
+    shot("subagents")
+    app.buttons["Hide 4 subagents"].tap()
+    settle(1.5)
+    shot("subagents-collapsed")
+    app.buttons["Show 4 subagents"].tap()
+    settle(1)
+
+    app.terminate()
+    app = launch([])
+    let child = row(app, "Review the docs")
+    XCTAssertTrue(child.waitForExistence(timeout: 10))
+    child.tap()
+    XCTAssertTrue(app.buttons["Parent agent: Plan the release"].waitForExistence(timeout: 10))
+    settle(2)
+    shot("subagent-conversation")
+    app.buttons["Parent agent: Plan the release"].tap()
+    let menu = app.buttons["Subagents, 3"]
+    XCTAssertTrue(menu.waitForExistence(timeout: 10))
+    menu.tap()
+    XCTAssertTrue(app.buttons["Review the docs"].waitForExistence(timeout: 5))
+    settle(1)
+    shot("subagents-menu")
+  }
 }
