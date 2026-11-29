@@ -6,7 +6,7 @@
  * host key there.
  */
 import * as Clipboard from "expo-clipboard"
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import {

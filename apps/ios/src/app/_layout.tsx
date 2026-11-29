@@ -1,20 +1,28 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router"
-import { useColorScheme } from "react-native"
+import { useEffect } from "react"
+import { Appearance, useColorScheme } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { KeyboardProvider } from "react-native-keyboard-controller"
 
 import { MachinesProvider } from "@/lib/machines"
+import { AgentNotifications } from "@/lib/notify"
+import { usePrefs } from "@/lib/prefs"
 import { ServerProvider } from "@/lib/server"
 import { AgentsProvider } from "@/lib/use-agents"
 
 export default function RootLayout() {
   const scheme = useColorScheme()
+  const { theme } = usePrefs()
+  useEffect(() => {
+    Appearance.setColorScheme(theme === "auto" ? "unspecified" : theme)
+  }, [theme])
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
         <ServerProvider>
           <MachinesProvider>
             <AgentsProvider>
+              <AgentNotifications />
               <ThemeProvider
                 value={scheme === "dark" ? DarkTheme : DefaultTheme}
               >
@@ -32,6 +40,13 @@ export default function RootLayout() {
                     }}
                   />
                   <Stack.Screen name="machine/[id]" options={{ title: "" }} />
+                  <Stack.Screen
+                    name="settings/index"
+                    options={{
+                      title: "Settings",
+                      headerLargeTitleEnabled: true,
+                    }}
+                  />
                   <Stack.Screen
                     name="agents"
                     options={{

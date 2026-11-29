@@ -3,7 +3,7 @@
  * agents ("split"). Pinned agents come first. The header menu picks the
  * view and the state filter; each project has its own menu.
  */
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
@@ -381,10 +381,10 @@ export default function AgentsScreen() {
               Machines…
             </Stack.Toolbar.MenuAction>
             <Stack.Toolbar.MenuAction
-              icon="server.rack"
-              onPress={() => router.push("/connect")}
+              icon="gear"
+              onPress={() => router.push("/settings")}
             >
-              Server Address…
+              Settings…
             </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
         </Stack.Toolbar.Menu>

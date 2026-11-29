@@ -4,7 +4,7 @@
  * restart, and self-update, like the web's Settings, Server page).
  */
 import * as Clipboard from "expo-clipboard"
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router, Stack, useLocalSearchParams } from "expo-router"
 import * as WebBrowser from "expo-web-browser"
 import { useCallback, useEffect, useMemo, useState } from "react"

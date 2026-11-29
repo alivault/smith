@@ -12,6 +12,7 @@ import {
 } from "react-native"
 
 import { toolSummary } from "@/lib/format"
+import { usePrefs } from "@/lib/prefs"
 import type {
   AssistantBlock,
   AssistantItem,
@@ -140,6 +141,7 @@ function BlockView({
   streaming: boolean
 }) {
   const { hideThinking } = useConversationContext()
+  const { hideToolCalls } = usePrefs()
   switch (block.type) {
     case "text":
       return block.text.trim() ? (
@@ -162,7 +164,7 @@ function BlockView({
         <HandoffCard block={block} />
       ) : block.name === "open_file" && !block.isError && !block.running ? (
         <OpenFileCard block={block} />
-      ) : (
+      ) : hideToolCalls ? null : (
         <ToolRow block={block} />
       )
     case "compaction":

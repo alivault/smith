@@ -17,7 +17,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import * as Haptics from "expo-haptics"
+import * as Haptics from "@/lib/haptics"
 import { router } from "expo-router"
 import { AppState, type ColorValue } from "react-native"
 
@@ -44,6 +44,7 @@ export type MachineAgentSummary = {
   unread?: boolean
   parent?: string
   lastMessageAt?: number
+  lastMessagePreview?: string
 }
 
 export type MachineInfo = {

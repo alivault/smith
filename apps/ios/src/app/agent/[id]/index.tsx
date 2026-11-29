@@ -1,8 +1,12 @@
 import * as Clipboard from "expo-clipboard"
-import * as Haptics from "expo-haptics"
-import { router, Stack, useLocalSearchParams } from "expo-router"
+import * as Haptics from "@/lib/haptics"
+import {
+  router,
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+} from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
-import * as WebBrowser from "expo-web-browser"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActionSheetIOS,
@@ -25,6 +29,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { apiPost } from "@/lib/api"
 import { projectName } from "@/lib/format"
+import { setShownAgent } from "@/lib/notify"
+import { getPrefs } from "@/lib/prefs"
 import { useServer } from "@/lib/server"
 import type {
   AssistantItem,
@@ -36,6 +42,7 @@ import { onOpenFile } from "@/lib/events"
 import { useConversation } from "@/lib/use-conversation"
 import { jobRunning, usePanel } from "@/lib/use-panel"
 import { MachineBanner } from "@/ui/machine-banner"
+import { showUiRequest } from "@/ui/ui-request"
 import { Banner, type BannerMessage } from "@/ui/banner"
 import { Composer } from "@/ui/composer"
 import {
@@ -68,8 +75,15 @@ export default function ConversationScreen() {
     draft?: string
   }>()
   const agentPath = String(params.id)
-  const { server } = useServer()
+  const { server, machineId } = useServer()
   const [banner, setBanner] = useState<BannerMessage>()
+  // No notification for the agent that the user reads.
+  useFocusEffect(
+    useCallback(() => {
+      setShownAgent(machineId, agentPath)
+      return () => setShownAgent(machineId)
+    }, [machineId, agentPath])
+  )
   const respondUi = useCallback(
     (id: string, body: Record<string, unknown>) =>
       void apiPost(server, `/api/ui/${encodeURIComponent(id)}`, body).catch(
@@ -153,7 +167,7 @@ export default function ConversationScreen() {
     [updateFollowing]
   )
   const follow = useCallback(() => {
-    if (!following.current) return
+    if (!following.current || !getPrefs().autoScroll) return
     // After the frame, so the list knows its new content height.
     requestAnimationFrame(() =>
       listRef.current?.scrollToEnd({ animated: false })
@@ -620,102 +634,6 @@ export default function ConversationScreen() {
       </KeyboardAvoidingView>
     </ConversationContext.Provider>
   )
-}
-
-/** Show a dialog that the server asks for, and send the answer back. */
-function showUiRequest(
-  request: UiRequest,
-  respond: (id: string, body: Record<string, unknown>) => void,
-  setBanner: (message: BannerMessage) => void
-) {
-  const title = request.title ?? "Smith"
-  const options = (request.options ?? []).map((option) =>
-    typeof option === "string"
-      ? { value: option, label: option }
-      : { value: option.value, label: option.label ?? option.value }
-  )
-  switch (request.method) {
-    case "notify":
-      setBanner({
-        text: request.message ?? request.title ?? "",
-        kind:
-          request.notifyType === "error"
-            ? "error"
-            : request.notifyType === "warning"
-              ? "warning"
-              : request.notifyType === "success"
-                ? "success"
-                : "info",
-      })
-      return
-    case "confirm":
-      Alert.alert(title, request.message, [
-        {
-          text: "Cancel",
-          style: "cancel",
-          onPress: () => respond(request.id, { confirmed: false }),
-        },
-        { text: "OK", onPress: () => respond(request.id, { confirmed: true }) },
-      ])
-      return
-    case "select":
-    case "auth_select":
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          title,
-          ...(request.message ? { message: request.message } : {}),
-          options: [...options.map((option) => option.label), "Cancel"],
-          cancelButtonIndex: options.length,
-        },
-        (index) => {
-          const option = options[index]
-          respond(
-            request.id,
-            option ? { value: option.value } : { cancelled: true }
-          )
-        }
-      )
-      return
-    case "auth":
-      if (request.authUrl) void WebBrowser.openBrowserAsync(request.authUrl)
-      Alert.prompt(
-        title,
-        request.message ??
-          "Finish the sign-in in the browser, then paste the code if one is shown.",
-        [
-          {
-            text: "Cancel",
-            style: "cancel",
-            onPress: () => respond(request.id, { cancelled: true }),
-          },
-          {
-            text: "Done",
-            onPress: (value?: string) =>
-              respond(request.id, value ? { value } : { confirmed: true }),
-          },
-        ]
-      )
-      return
-    default:
-      Alert.prompt(
-        title,
-        request.message,
-        [
-          {
-            text: "Cancel",
-            style: "cancel",
-            onPress: () => respond(request.id, { cancelled: true }),
-          },
-          {
-            text: "OK",
-            onPress: (value?: string) =>
-              respond(request.id, { value: value ?? "" }),
-          },
-        ],
-        "plain-text",
-        request.prefill ?? ""
-      )
-  }
 }
 
 const styles = StyleSheet.create({

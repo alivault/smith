@@ -92,13 +92,21 @@ export function GroupRow({
       onLongPress={onLongPress}
       disabled={disabled || (!onPress && !onLongPress)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      // A row with a control (a switch) is not one element: VoiceOver
+      // reads the title and then the control.
+      accessible={!accessory || Boolean(onPress || onLongPress)}
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={onPress && disabled ? { disabled: true } : undefined}
     >
       {iconNode ? (
         <View style={styles.icon}>{iconNode}</View>
       ) : icon ? (
-        <View style={styles.icon}>
+        <View
+          style={styles.icon}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
           <SymbolView
             name={icon}
             size={20}

@@ -19,9 +19,13 @@ import { colors, type } from "@/ui/theme"
 
 /** Timestamps and ANSI colors out of a log line. */
 function clean(line: string) {
-  return line
-    .replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z ?/, "")
-    .replace(/\u001b\[[0-9;]*m/g, "")
+  return (
+    line
+      .replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z ?/, "")
+      // ANSI colors.
+      // oxlint-disable-next-line no-control-regex
+      .replace(/\u001b\[[0-9;]*m/g, "")
+  )
 }
 
 export default function RunLogScreen() {
@@ -91,7 +95,7 @@ export default function RunLogScreen() {
               style={[
                 styles.line,
                 /error|fail/i.test(item) && { color: colors.removedText },
-                /^##\[group\]/.test(item) && styles.group,
+                item.startsWith("##[group]") && styles.group,
               ]}
               selectable
             >
