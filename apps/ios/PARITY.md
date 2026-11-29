@@ -101,14 +101,32 @@ badge counts running jobs, working subagents, and pending timers), or
 
 ## Workspace
 
-| Web feature           | iOS | Note     |
-| --------------------- | --- | -------- |
-| Terminals             | ⬜  | Phase 5. |
-| Project files         | ⬜  | Phase 5. |
-| Git changes and diff  | ⬜  | Phase 5. |
-| Git commit, branch    | ⬜  | Phase 5. |
-| open_file             | ⬜  | Phase 5. |
-| GitHub PRs and issues | ⬜  | Phase 5. |
+Open from the Agent screen (Workspace section) or the conversation's "…"
+menu.
+
+| Web feature                                  | iOS | Note                                                                                                                |
+| -------------------------------------------- | --- | ------------------------------------------------------------------------------------------------------------------- |
+| Terminal tabs (shells in the agent's folder) | ✅  | xterm.js; new, rename, close tabs; replay after a reconnect; key bar (Esc, Tab, Ctrl, arrows, ^C, paste).           |
+| Terminal font size, clear                    | ✅  | In the "…" menu; the size is kept per device.                                                                       |
+| Project files: browse, search                | ✅  | One folder per screen, folders first; search over all paths. Pull to refresh.                                       |
+| File viewer                                  | ✅  | Line numbers, syntax colors, wrap toggle, Markdown preview, images (pinch to zoom), copy, share. Reloads on change. |
+| File editor                                  | ✅  | Plain text editor; the save fails when the file changed on the Mac.                                                 |
+| open_file                                    | ✅  | A card in the conversation and a banner when it comes in; opens at the lines, marked, with the note.                |
+| Line comments on files                       | ⬜  | The web can comment on lines for the agent; not on iOS yet.                                                         |
+| Git status, changes, diff                    | ✅  | Staged and not staged, status badges, unified diff with line numbers. Live updates from `git_changed`.              |
+| Stage, unstage, discard                      | ✅  | One file (touch and hold, or the diff's menu) or all.                                                               |
+| Commit, commit and push                      | ✅  | Message, AI message (sparkles), include unstaged changes.                                                           |
+| Push, pull                                   | ✅  | In the "…" menu; shows git's output.                                                                                |
+| Branches: switch, create, check out remote   | ✅  | Search; a remote branch makes a tracking branch.                                                                    |
+| Commits: list, files, diff                   | ✅  | "Show More" loads 30 more.                                                                                          |
+| Commit actions                               | 🟡  | Copy hash, revert, cherry-pick, tag, reset. Not squash, drop, or rebase.                                            |
+| Commit search                                | ⬜  | The API call is in `lib/workspace.ts`; no screen yet.                                                               |
+| GitHub pull requests: list, filter, search   | ✅  | Open, mine, review requested.                                                                                       |
+| Pull request detail                          | ✅  | State, branches, description, checks, files and diffs, reviews and comments.                                        |
+| Pull request actions                         | 🟡  | Comment, review, merge, draft or ready, close or reopen, rerun failed checks. Not tried on a live repository.       |
+| Create a pull request, threads, checkout     | ⬜  | The web's create dialog, review threads, PR checkout and clean-up are not on iOS.                                   |
+| GitHub issues                                | 🟡  | List, filter, search, detail, comment, close or reopen, new issue (title only). Writes not tried live; no labels.   |
+| GitHub Actions runs                          | ✅  | Runs, jobs and steps, job log, rerun, cancel.                                                                       |
 
 ## Machines and server
 

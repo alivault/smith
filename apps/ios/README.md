@@ -58,6 +58,16 @@ each web feature on iOS is in [PARITY.md](PARITY.md).
   scroll, pinch to zoom, type with the keyboard button, and go to an
   address. When the agent hands off (to log in, for example), the
   conversation shows a card: open the browser, then tap Done or I Can't.
+- **Workspace** (the Agent screen, or "…" in the conversation):
+  - **Terminal**: shells in the agent's folder, in tabs, with a key bar for
+    Esc, Tab, Ctrl, and the arrows.
+  - **Files**: browse and search the project, read a file with syntax
+    colors, or edit and save it. The agent's `open_file` shows a card and
+    a banner, and opens the file at the marked lines.
+  - **Changes**: the git status, diffs, stage and discard, commit (with an
+    AI message), push, pull, branches, and the commits.
+  - **GitHub**: pull requests (checks, files, reviews, merge), issues, and
+    Actions runs with their logs.
 - **New agent**: pick a project (or type a folder path on your Mac), the
   model and thinking level, and optionally a new git worktree, then send
   the first prompt.
@@ -160,7 +170,8 @@ When the app comes back to the foreground, both streams connect again.
 
 See [PARITY.md](PARITY.md) for the full list. In short:
 
-- Terminals, files, and git review.
+- Line comments on files, commit search, creating pull requests, and
+  review threads.
 - Tool renderers (mermaid, vega) and tree labels.
 - Settings beyond the server address, more than one machine, and
   notifications.
@@ -245,6 +256,26 @@ See [PARITY.md](PARITY.md) for the full list. In short:
   page.
 - **Browser address**: a bare `localhost`, IP, or `.local` address opens
   with http, others with https.
-- **Status bar**: an explicit light or dark style from `useColorScheme`,
-  because `style="auto"` did not follow a change of appearance while the
-  app ran.
+- **Workspace screens per agent**: the routes are under
+  `agent/[id]/` (terminal, files, file, changes, diff, commit, branches,
+  github, pr, issue, run), so each one knows its agent and folder. The
+  folder comes as a route value, or from the agent list.
+- **Terminal tabs per device**: as on the web, where each browser window
+  has its own tabs, a tab is a key (`clientKey`) that the app keeps; the
+  shell stays on the Mac and the tab attaches to it again.
+- **The file editor is a plain text field**, not a code editor: iOS has
+  no CodeMirror, and a WebView editor would lose the native keyboard,
+  selection, and Dynamic Type. The viewer has the syntax colors.
+- **`open_file` shows a banner, not the file**: the web opens it in the
+  side panel; on a phone a new screen would take the user away from the
+  conversation. The banner and the card open it.
+- **Highlight entities**: Shiki writes `<` as `&#x3C;`; the app now decodes
+  every numeric entity (this also fixed code blocks with generics in the
+  conversation).
+- **No explicit status bar style**: iOS 13 and later choose light or dark
+  text from the appearance by themselves. An explicit style from
+  `useColorScheme` was wrong after the appearance changed while the app
+  was in the background.
+- **GitHub writes are not tried on a live repository**: the tests used a
+  public repository (`octocat/Hello-World`) read-only, so comment, review,
+  merge, and close are built on the web's routes but not run.
