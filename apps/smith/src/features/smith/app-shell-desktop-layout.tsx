@@ -23,7 +23,6 @@ import {
 } from "@/features/smith/app-shell-right-sidebar-state"
 import { MachineConnectionBanner } from "@/features/smith/machines"
 import { JobFocusWatcher } from "@/features/smith/agent/job-state"
-import { TodoTabProgress } from "@/features/smith/agent/todo"
 import {
   applyStoreAction,
   setStoreField,
@@ -123,7 +122,6 @@ function AppShellTabsList({
       </TabsTrigger>
       <TabsTrigger value="agent" className={mobileTabTriggerClassName}>
         Agent
-        <TodoTabProgress agentId={agentId} viewerContextId={viewerContextId} />
       </TabsTrigger>
       {browserAvailable ? (
         <TabsTrigger value="browser" className={mobileTabTriggerClassName}>

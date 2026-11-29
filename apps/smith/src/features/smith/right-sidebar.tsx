@@ -77,7 +77,6 @@ import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
 import { usePreviewAddress } from "@/features/smith/agent/browser-preview"
 import { GitHubPanel } from "@/features/smith/right-sidebar-github"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
-import { TodoTabProgress } from "@/features/smith/agent/todo"
 import type { GitCommitDiffMode, GitCommitDiffResponse } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -1213,12 +1212,6 @@ export function RightSidebar({
           onReorderCommitDiffs={reorderCommitDiffs}
           onReorderFiles={onReorderFiles}
           agentBusy={agentBusy}
-          agentTabExtra={
-            <TodoTabProgress
-              agentId={agentId}
-              viewerContextId={viewerContextId}
-            />
-          }
           reviewTabExtra={
             <GitChangesTabCount
               viewerContextId={viewerContextId}

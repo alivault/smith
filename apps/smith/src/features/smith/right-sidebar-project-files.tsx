@@ -1468,7 +1468,6 @@ export function RightSidebarTabStrip({
   onReorderCommitDiffs,
   onReorderFiles,
   agentBusy = false,
-  agentTabExtra,
   reviewTabExtra,
   showAgent = false,
   showBrowser = false,
@@ -1505,7 +1504,6 @@ export function RightSidebarTabStrip({
   /** Show a dot on the Agent tab while the agent has live work there. */
   agentBusy?: boolean
   /** Shown after the Agent tab label, for example the plan progress. */
-  agentTabExtra?: React.ReactNode
   /** Shown after the Changes tab label, for example the changed file count. */
   reviewTabExtra?: React.ReactNode
   showAgent?: boolean
@@ -1649,7 +1647,6 @@ export function RightSidebarTabStrip({
       {showIssues ? renderTab({ label: "GitHub", value: "issues" }) : null}
       {showAgent
         ? renderTab({
-            extra: agentTabExtra,
             indicator: agentBusy ? "The agent has live work" : undefined,
             label: "Agent",
             value: "agent",
