@@ -17,6 +17,7 @@ import { useEffect, useRef } from "react"
 import { AppState } from "react-native"
 
 import { plainText } from "./format"
+import { navigateToAgent } from "./layout"
 import { useMachines, type MachineInfo } from "./machines"
 import { getPrefs } from "./prefs"
 import { useServer } from "./server"
@@ -106,10 +107,7 @@ function useNotificationTaps() {
       }
       if (!data.agentPath) return
       const go = () =>
-        router.navigate({
-          pathname: "/agent/[id]",
-          params: { id: data.agentPath!, title: data.title ?? "" },
-        })
+        navigateToAgent({ id: data.agentPath!, title: data.title ?? "" })
       if (data.machineId && data.machineId !== current.current) {
         void setMachine(data.machineId).then(() => {
           router.dismissTo("/agents")

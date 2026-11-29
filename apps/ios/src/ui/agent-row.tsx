@@ -5,7 +5,6 @@
  */
 import * as Clipboard from "expo-clipboard"
 import * as Haptics from "@/lib/haptics"
-import { router } from "expo-router"
 import { SymbolView, type SFSymbol } from "expo-symbols"
 import { memo, useRef } from "react"
 import {
@@ -29,6 +28,7 @@ import {
   projectName,
   relativeTime,
 } from "@/lib/format"
+import { navigateToAgent } from "@/lib/layout"
 import type { AgentSummary } from "@/lib/types"
 import { useAgents } from "@/lib/use-agents"
 
@@ -175,10 +175,7 @@ export function useAgentActions() {
 }
 
 export function openAgent(agent: AgentSummary) {
-  router.push({
-    pathname: "/agent/[id]",
-    params: { id: agent.path, title: agentTitle(agent) },
-  })
+  navigateToAgent({ id: agent.path, title: agentTitle(agent) })
 }
 
 function SwipeButton({
@@ -217,6 +214,8 @@ type Props = {
   showProject?: boolean
   /** The width of the list; the window width when it is not known. */
   listWidth?: number
+  /** The agent that the detail column shows (iPad sidebar). */
+  selected?: boolean
 }
 
 export const AgentRow = memo(function AgentRow({
@@ -229,6 +228,7 @@ export const AgentRow = memo(function AgentRow({
   showPreview = true,
   showProject = false,
   listWidth,
+  selected = false,
 }: Props) {
   const window = useWindowDimensions()
   // The context menu host does not limit the width of its content.
@@ -313,9 +313,11 @@ export const AgentRow = memo(function AgentRow({
           style={({ pressed }) => [
             styles.row,
             { width },
+            selected && styles.selected,
             pressed && styles.pressed,
           ]}
           accessibilityRole="button"
+          accessibilityState={selected ? { selected: true } : undefined}
           accessibilityLabel={`${title}${state ? `, ${state}` : ""}`}
           accessibilityHint="Swipe for actions; touch and hold for more"
         >
@@ -413,6 +415,7 @@ const styles = StyleSheet.create({
     paddingLeft: 6,
   },
   pressed: { backgroundColor: colors.fill },
+  selected: { backgroundColor: colors.selectedFill },
   status: { width: 28, alignItems: "center", paddingTop: 15 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 2 },
   liveDot: { width: 7, height: 7, borderRadius: 4 },

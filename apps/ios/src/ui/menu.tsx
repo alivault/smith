@@ -24,6 +24,8 @@ import {
 
 export type MenuItem = {
   title: string
+  /** A second line under the title. */
+  subtitle?: string
   icon?: SFSymbol
   checked?: boolean
   destructive?: boolean
@@ -46,6 +48,7 @@ function toActions(
     return {
       id,
       title: item.title,
+      ...(item.subtitle ? { subtitle: item.subtitle } : {}),
       ...(item.icon ? { image: item.icon } : {}),
       ...(item.checked !== undefined
         ? { state: item.checked ? ("on" as const) : ("off" as const) }

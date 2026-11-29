@@ -2,9 +2,13 @@
  * The agents, like the web sidebar: by project, by state, or projects and
  * agents ("split"). Pinned agents come first. The header menu picks the
  * view and the state filter; each project has its own menu.
+ *
+ * On iPhone it is the Agents screen, with the stack's header (toolbar and
+ * search bar). On iPad it is the sidebar column of the split view
+ * (`sidebar`), outside the stack, so it draws its own header.
  */
 import * as Haptics from "@/lib/haptics"
-import { router, Stack } from "expo-router"
+import { router, Stack, useGlobalSearchParams, usePathname } from "expo-router"
 import { SymbolView } from "expo-symbols"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
@@ -15,8 +19,10 @@ import {
   SectionList,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import {
   agentKey,
@@ -89,12 +95,20 @@ function errorText(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason)
 }
 
-export default function AgentsScreen() {
+export function AgentsList({ sidebar = false }: { sidebar?: boolean }) {
   const { data, allAgents, loading, error, connected, refresh, actions } =
     useAgents()
   const prefs = usePrefs()
   const [query, setQuery] = useState("")
   const [refreshing, setRefreshing] = useState(false)
+  // The agent of the detail column, to mark it in the sidebar.
+  const pathname = usePathname()
+  const globalParams = useGlobalSearchParams<{ id?: string }>()
+  const selectedId = pathname.startsWith("/agent/")
+    ? String(globalParams.id ?? "")
+    : undefined
+  /** The width of the list: the sidebar column on iPad. */
+  const [listWidth, setListWidth] = useState<number>()
   /** "Show N more" per group, for this session (like the web). */
   const [counts, setCounts] = useState<Record<string, number>>({})
   /** Collapsed state groups: local, like the web's page state. */
@@ -334,6 +348,212 @@ export default function AgentsScreen() {
     },
   ]
 
+  const machineMenu: MenuItem[] = [
+    {
+      title: "Show Agents On",
+      inline: true,
+      hidden: !multiple,
+      items: machines.map((entry) => {
+        const counts = machineCounts(entry)
+        const extra = [
+          entry.state === "online" ? "" : machineStateLabel(entry),
+          counts.waiting ? `${counts.waiting} waiting` : "",
+          counts.working ? `${counts.working} working` : "",
+        ].filter(Boolean)
+        return {
+          title: entry.label,
+          subtitle: extra.join(" · ") || undefined,
+          checked: entry.id === machineId,
+          disabled: entry.state === "disabled",
+          onPress: () => openMachine(entry.id),
+        }
+      }),
+    },
+    {
+      title: "",
+      inline: true,
+      items: [
+        {
+          title: "Machines…",
+          icon: "desktopcomputer",
+          onPress: () => router.push("/machines"),
+        },
+        {
+          title: "Settings…",
+          icon: "gear",
+          onPress: () => router.push("/settings"),
+        },
+      ],
+    },
+  ]
+  const title = multiple && machine ? machine.label : "Agents"
+
+  const list = (
+    <SectionList
+      style={styles.list}
+      onLayout={(event) => setListWidth(event.nativeEvent.layout.width)}
+      contentInsetAdjustmentBehavior="automatic"
+      sections={sections}
+      keyExtractor={(item, index) =>
+        "agent" in item ? item.agent.id : `project:${item.project}:${index}`
+      }
+      stickySectionHeadersEnabled={false}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+      }
+      renderSectionHeader={({ section }) => (
+        <SectionHeader
+          section={section}
+          onToggle={() => toggleSection(section)}
+        />
+      )}
+      renderSectionFooter={({ section }) =>
+        section.hidden > 0 ||
+        (section.total > INITIAL_COUNT &&
+          (counts[section.key] ?? INITIAL_COUNT) > INITIAL_COUNT &&
+          !section.collapsed) ? (
+          <Pressable
+            onPress={() =>
+              setCounts((current) => ({
+                ...current,
+                [section.key]:
+                  section.hidden > 0
+                    ? (current[section.key] ?? INITIAL_COUNT) + MORE_COUNT
+                    : INITIAL_COUNT,
+              }))
+            }
+            style={styles.more}
+          >
+            <Text style={styles.moreText}>
+              {section.hidden > 0
+                ? `Show ${Math.min(MORE_COUNT, section.hidden)} More`
+                : "Show Less"}
+            </Text>
+          </Pressable>
+        ) : null
+      }
+      renderItem={({ item, index, section }) =>
+        "agent" in item ? (
+          <AgentRow
+            agent={item.agent}
+            depth={item.depth}
+            now={now}
+            first={index === 0}
+            last={index === section.data.length - 1}
+            pinned={data.pinnedKeys.includes(agentKey(item.agent))}
+            showPreview={prefs.showPreviews}
+            showProject={section.kind !== "project" && item.depth === 0}
+            listWidth={listWidth}
+            selected={sidebar && selectedId === item.agent.path}
+          />
+        ) : (
+          <ProjectRow
+            project={item.project}
+            first={index === 0}
+            last={index === section.data.length - 1}
+          />
+        )
+      }
+      ListHeaderComponent={
+        <>
+          <MachineBanner />
+          {!connected && !loading && !offline ? (
+            <Text style={styles.banner}>{error ?? "Connecting to Smith…"}</Text>
+          ) : null}
+          {filter ? (
+            <View style={styles.filterBar}>
+              <SymbolView
+                name="line.3.horizontal.decrease.circle.fill"
+                size={18}
+                tintColor={colors.tint}
+              />
+              <Text style={styles.filterText} numberOfLines={1}>
+                {filter.map((item) => STATUS_LABELS[item]).join(", ")}
+              </Text>
+              <Pressable
+                onPress={() => setPrefs({ statusFilter: null })}
+                hitSlop={10}
+                accessibilityLabel="Show all agents"
+              >
+                <SymbolView
+                  name="xmark.circle.fill"
+                  size={18}
+                  tintColor={colors.tertiaryLabel}
+                />
+              </Pressable>
+            </View>
+          ) : null}
+          {query.trim() ? (
+            <Pressable
+              style={styles.searchMessages}
+              onPress={() =>
+                router.push({ pathname: "/search", params: { q: query } })
+              }
+            >
+              <SymbolView
+                name="text.magnifyingglass"
+                size={18}
+                tintColor={colors.tint}
+              />
+              <Text style={styles.searchMessagesText} numberOfLines={1}>
+                Search messages for “{query.trim()}”
+              </Text>
+            </Pressable>
+          ) : null}
+        </>
+      }
+      ListEmptyComponent={
+        loading ? (
+          <ActivityIndicator style={styles.empty} />
+        ) : (
+          <View style={styles.empty}>
+            <SymbolView
+              accessibilityElementsHidden
+              name="bubble.left.and.text.bubble.right"
+              size={44}
+              tintColor={colors.secondaryLabel}
+            />
+            <Text style={styles.emptyTitle}>
+              {query ? "No Results" : "No Agents"}
+            </Text>
+            <Text style={styles.emptyText}>
+              {query
+                ? `No agent title has “${query}”.`
+                : filter
+                  ? "No agent has these states."
+                  : offline
+                    ? machine
+                      ? `The app shows the agents of ${machine.label} when the hub connects to it.`
+                      : "Open this computer, or add the machine on the hub again."
+                    : "Start an agent in a project on your Mac."}
+            </Text>
+            {query || filter || offline ? null : (
+              <Pressable onPress={() => router.push("/new-agent")}>
+                <Text style={styles.emptyAction}>New Agent</Text>
+              </Pressable>
+            )}
+          </View>
+        )
+      }
+      ListFooterComponent={<View style={{ height: 24 }} />}
+    />
+  )
+
+  if (sidebar)
+    return (
+      <View style={styles.sidebar}>
+        <SidebarHeader
+          title={title}
+          machineIcon={multiple ? "desktopcomputer" : "server.rack"}
+          machineMenu={machineMenu}
+          headerMenu={headerMenu}
+          query={query}
+          onQuery={setQuery}
+        />
+        {list}
+      </View>
+    )
+
   return (
     <>
       <Stack.SearchBar
@@ -342,51 +562,13 @@ export default function AgentsScreen() {
         onChangeText={(event) => setQuery(event.nativeEvent.text)}
         onCancelButtonPress={() => setQuery("")}
       />
-      <Stack.Screen
-        options={{ title: multiple && machine ? machine.label : "Agents" }}
-      />
+      <Stack.Screen options={{ title }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Menu
           icon={multiple ? "desktopcomputer" : "server.rack"}
-          accessibilityLabel="Machines and Server"
+          accessibilityLabel="Machines and Settings"
         >
-          {multiple ? (
-            <Stack.Toolbar.Menu inline title="Show Agents On">
-              {machines.map((entry) => {
-                const counts = machineCounts(entry)
-                const extra = [
-                  entry.state === "online" ? "" : machineStateLabel(entry),
-                  counts.waiting ? `${counts.waiting} waiting` : "",
-                  counts.working ? `${counts.working} working` : "",
-                ].filter(Boolean)
-                return (
-                  <Stack.Toolbar.MenuAction
-                    key={entry.id}
-                    isOn={entry.id === machineId}
-                    disabled={entry.state === "disabled"}
-                    subtitle={extra.join(" · ") || undefined}
-                    onPress={() => openMachine(entry.id)}
-                  >
-                    {entry.label}
-                  </Stack.Toolbar.MenuAction>
-                )
-              })}
-            </Stack.Toolbar.Menu>
-          ) : null}
-          <Stack.Toolbar.Menu inline title="">
-            <Stack.Toolbar.MenuAction
-              icon="desktopcomputer"
-              onPress={() => router.push("/machines")}
-            >
-              Machines…
-            </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction
-              icon="gear"
-              onPress={() => router.push("/settings")}
-            >
-              Settings…
-            </Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
+          {toolbarMenuItems(machineMenu)}
         </Stack.Toolbar.Menu>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
@@ -399,153 +581,96 @@ export default function AgentsScreen() {
           onPress={() => router.push("/new-agent")}
         />
       </Stack.Toolbar>
-      <SectionList
-        style={styles.list}
-        contentInsetAdjustmentBehavior="automatic"
-        sections={sections}
-        keyExtractor={(item, index) =>
-          "agent" in item ? item.agent.id : `project:${item.project}:${index}`
-        }
-        stickySectionHeadersEnabled={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
-        renderSectionHeader={({ section }) => (
-          <SectionHeader
-            section={section}
-            onToggle={() => toggleSection(section)}
-          />
-        )}
-        renderSectionFooter={({ section }) =>
-          section.hidden > 0 ||
-          (section.total > INITIAL_COUNT &&
-            (counts[section.key] ?? INITIAL_COUNT) > INITIAL_COUNT &&
-            !section.collapsed) ? (
-            <Pressable
-              onPress={() =>
-                setCounts((current) => ({
-                  ...current,
-                  [section.key]:
-                    section.hidden > 0
-                      ? (current[section.key] ?? INITIAL_COUNT) + MORE_COUNT
-                      : INITIAL_COUNT,
-                }))
-              }
-              style={styles.more}
-            >
-              <Text style={styles.moreText}>
-                {section.hidden > 0
-                  ? `Show ${Math.min(MORE_COUNT, section.hidden)} More`
-                  : "Show Less"}
-              </Text>
-            </Pressable>
-          ) : null
-        }
-        renderItem={({ item, index, section }) =>
-          "agent" in item ? (
-            <AgentRow
-              agent={item.agent}
-              depth={item.depth}
-              now={now}
-              first={index === 0}
-              last={index === section.data.length - 1}
-              pinned={data.pinnedKeys.includes(agentKey(item.agent))}
-              showPreview={prefs.showPreviews}
-              showProject={section.kind !== "project" && item.depth === 0}
-            />
-          ) : (
-            <ProjectRow
-              project={item.project}
-              first={index === 0}
-              last={index === section.data.length - 1}
-            />
-          )
-        }
-        ListHeaderComponent={
-          <>
-            <MachineBanner />
-            {!connected && !loading && !offline ? (
-              <Text style={styles.banner}>
-                {error ?? "Connecting to Smith…"}
-              </Text>
-            ) : null}
-            {filter ? (
-              <View style={styles.filterBar}>
-                <SymbolView
-                  name="line.3.horizontal.decrease.circle.fill"
-                  size={18}
-                  tintColor={colors.tint}
-                />
-                <Text style={styles.filterText} numberOfLines={1}>
-                  {filter.map((item) => STATUS_LABELS[item]).join(", ")}
-                </Text>
-                <Pressable
-                  onPress={() => setPrefs({ statusFilter: null })}
-                  hitSlop={10}
-                  accessibilityLabel="Show all agents"
-                >
-                  <SymbolView
-                    name="xmark.circle.fill"
-                    size={18}
-                    tintColor={colors.tertiaryLabel}
-                  />
-                </Pressable>
-              </View>
-            ) : null}
-            {query.trim() ? (
-              <Pressable
-                style={styles.searchMessages}
-                onPress={() =>
-                  router.push({ pathname: "/search", params: { q: query } })
-                }
-              >
-                <SymbolView
-                  name="text.magnifyingglass"
-                  size={18}
-                  tintColor={colors.tint}
-                />
-                <Text style={styles.searchMessagesText} numberOfLines={1}>
-                  Search messages for “{query.trim()}”
-                </Text>
-              </Pressable>
-            ) : null}
-          </>
-        }
-        ListEmptyComponent={
-          loading ? (
-            <ActivityIndicator style={styles.empty} />
-          ) : (
-            <View style={styles.empty}>
-              <SymbolView
-                name="bubble.left.and.text.bubble.right"
-                size={44}
-                tintColor={colors.secondaryLabel}
-              />
-              <Text style={styles.emptyTitle}>
-                {query ? "No Results" : "No Agents"}
-              </Text>
-              <Text style={styles.emptyText}>
-                {query
-                  ? `No agent title has “${query}”.`
-                  : filter
-                    ? "No agent has these states."
-                    : offline
-                      ? machine
-                        ? `The app shows the agents of ${machine.label} when the hub connects to it.`
-                        : "Open this computer, or add the machine on the hub again."
-                      : "Start an agent in a project on your Mac."}
-              </Text>
-              {query || filter || offline ? null : (
-                <Pressable onPress={() => router.push("/new-agent")}>
-                  <Text style={styles.emptyAction}>New Agent</Text>
-                </Pressable>
-              )}
-            </View>
-          )
-        }
-        ListFooterComponent={<View style={{ height: 24 }} />}
-      />
+      {list}
     </>
+  )
+}
+
+/**
+ * The header of the iPad sidebar: the machine menu, the list options, New
+ * Agent, the title, and a search field. The sidebar is not in a stack, so
+ * it has no navigation bar of its own.
+ */
+function SidebarHeader({
+  title,
+  machineIcon,
+  machineMenu,
+  headerMenu,
+  query,
+  onQuery,
+}: {
+  title: string
+  machineIcon: "desktopcomputer" | "server.rack"
+  machineMenu: MenuItem[]
+  headerMenu: MenuItem[]
+  query: string
+  onQuery: (query: string) => void
+}) {
+  const insets = useSafeAreaInsets()
+  return (
+    <View style={[styles.sidebarHeader, { paddingTop: insets.top + 6 }]}>
+      <View style={styles.sidebarButtons}>
+        <Menu items={machineMenu}>
+          <View
+            style={styles.sidebarButton}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel="Machines and Settings"
+          >
+            <SymbolView name={machineIcon} size={20} tintColor={colors.tint} />
+          </View>
+        </Menu>
+        <View style={{ flex: 1 }} />
+        <Menu items={headerMenu}>
+          <View
+            style={styles.sidebarButton}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel="List Options"
+          >
+            <SymbolView
+              name="ellipsis.circle"
+              size={22}
+              tintColor={colors.tint}
+            />
+          </View>
+        </Menu>
+        <Pressable
+          style={styles.sidebarButton}
+          onPress={() => router.push("/new-agent")}
+          accessibilityRole="button"
+          accessibilityLabel="New Agent"
+        >
+          <SymbolView
+            name="square.and.pencil"
+            size={21}
+            tintColor={colors.tint}
+          />
+        </Pressable>
+      </View>
+      <Text style={styles.sidebarTitle} accessibilityRole="header">
+        {title}
+      </Text>
+      <View style={styles.searchField}>
+        <SymbolView
+          name="magnifyingglass"
+          size={16}
+          tintColor={colors.secondaryLabel}
+        />
+        <TextInput
+          style={styles.searchInput}
+          value={query}
+          onChangeText={onQuery}
+          placeholder="Search"
+          placeholderTextColor={colors.secondaryLabel}
+          autoCapitalize="none"
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+          returnKeyType="search"
+          accessibilityLabel="Search agents"
+        />
+      </View>
+    </View>
   )
 }
 
@@ -555,7 +680,7 @@ export default function AgentsScreen() {
  */
 function toolbarMenuItems(items: MenuItem[]): ReactNode[] {
   return items.map((item, index) =>
-    item.items ? (
+    item.items && item.hidden ? null : item.items ? (
       <Stack.Toolbar.Menu
         key={index}
         title={item.title}
@@ -569,6 +694,7 @@ function toolbarMenuItems(items: MenuItem[]): ReactNode[] {
         key={index}
         {...(item.icon ? { icon: item.icon } : {})}
         isOn={item.checked}
+        subtitle={item.subtitle}
         destructive={item.destructive}
         disabled={item.disabled}
         onPress={() => item.onPress?.()}
@@ -823,6 +949,31 @@ function ProjectRow({
 
 const styles = StyleSheet.create({
   list: { flex: 1, backgroundColor: colors.groupedBackground },
+  sidebar: { flex: 1, backgroundColor: colors.groupedBackground },
+  sidebarHeader: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    gap: 6,
+    backgroundColor: colors.groupedBackground,
+  },
+  sidebarButtons: { flexDirection: "row", alignItems: "center", gap: 4 },
+  sidebarButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sidebarTitle: { ...type.largeTitle, color: colors.label },
+  searchField: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.fill,
+  },
+  searchInput: { ...type.body, color: colors.label, flex: 1 },
   banner: {
     ...type.footnote,
     color: colors.secondaryLabel,

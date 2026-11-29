@@ -34,6 +34,8 @@ export const colors = {
   yellow: PlatformColor("systemYellow"),
   teal: PlatformColor("systemTeal"),
   /** Lines that a link or `open_file` marks. */
+  /** The selected row of a sidebar: the tint, light. */
+  selectedFill: DynamicColorIOS({ light: "#D6E7FF", dark: "#1C3A66" }),
   markFill: DynamicColorIOS({ light: "#FFF3B8", dark: "#4A3F0F" }),
   /** Diff lines, like Xcode's comparison view. */
   addedFill: DynamicColorIOS({ light: "#E3F7E5", dark: "#16341C" }),
