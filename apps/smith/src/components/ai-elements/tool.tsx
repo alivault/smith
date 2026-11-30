@@ -10,12 +10,8 @@ import {
   TraceTitle,
 } from "@/components/ui/trace"
 import { traceStatus } from "@/components/ai-elements/status-icon"
-import { TitleTooltip } from "@/components/ui/tooltip"
-import {
-  formatClockTime,
-  formatDuration,
-  useSecondClock,
-} from "@/lib/smith/duration"
+import { Elapsed } from "@/components/ai-elements/elapsed"
+import { toolDurationTitle } from "@/lib/smith/duration"
 import { cn } from "@/lib/utils"
 
 /**
@@ -38,39 +34,8 @@ function Tool({
   )
 }
 
-/** How long a call ran, or runs: it counts up while `endedAt` is absent. */
-function ToolDuration({
-  endedAt,
-  running,
-  startedAt,
-}: {
-  endedAt?: number
-  running: boolean
-  startedAt: number
-}) {
-  const title =
-    endedAt === undefined
-      ? `Started ${formatClockTime(startedAt)}`
-      : `Started ${formatClockTime(startedAt)} · Ended ${formatClockTime(endedAt)}`
-  return (
-    <TitleTooltip title={title}>
-      <TraceDescription data-tool-duration="true">
-        {running ? (
-          <RunningDuration startedAt={startedAt} />
-        ) : (
-          formatDuration((endedAt ?? startedAt) - startedAt)
-        )}
-      </TraceDescription>
-    </TitleTooltip>
-  )
-}
-
-function RunningDuration({ startedAt }: { startedAt: number }) {
-  const now = useSecondClock()
-  return formatDuration(now - startedAt)
-}
-
 function ToolHeader({
+  callStartedAt,
   children,
   endedAt,
   isError = false,
@@ -80,6 +45,11 @@ function ToolHeader({
   summary,
   summaryClassName,
 }: {
+  /**
+   * When the model started to write the call, in epoch milliseconds. The
+   * time counts from here: writing the arguments, then running.
+   */
+  callStartedAt?: number
   /** Trailing facts, as the line counts of an edit. */
   children?: React.ReactNode
   /** When the result arrived, in epoch milliseconds. */
@@ -87,14 +57,16 @@ function ToolHeader({
   isError?: boolean
   label: React.ReactNode
   running?: boolean
-  /** When the call started, in epoch milliseconds. Without it, no time shows. */
+  /** When the call started to run, in epoch milliseconds. */
   startedAt?: number
   summary?: React.ReactNode
   summaryClassName?: string
 }) {
-  // A call that ended without a result (stopped, interrupted) has no end.
-  const showDuration =
-    startedAt !== undefined && (running || endedAt !== undefined)
+  // The whole call: from when the model started to write it. Without a
+  // start, no time shows. A call that ended without a result (stopped,
+  // interrupted) has no end.
+  const start = callStartedAt ?? startedAt
+  const end = running ? undefined : endedAt
   return (
     <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
       <TraceLine status={traceStatus(running, isError)}>
@@ -105,11 +77,16 @@ function ToolHeader({
           <TraceSummary className={summaryClassName}>{summary}</TraceSummary>
         ) : null}
         {children ? <TraceDescription>{children}</TraceDescription> : null}
-        {showDuration ? (
-          <ToolDuration
-            endedAt={running ? undefined : endedAt}
-            running={running}
-            startedAt={startedAt}
+        {start !== undefined && (running || end !== undefined) ? (
+          <Elapsed
+            data-tool-duration="true"
+            endedAt={end}
+            startedAt={start}
+            title={toolDurationTitle({
+              callStartedAt,
+              endedAt: end,
+              startedAt,
+            })}
           />
         ) : null}
       </TraceLine>

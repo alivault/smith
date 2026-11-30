@@ -172,7 +172,9 @@ function sameAssistantBlockPayload(
       return (
         right.type === "thinking" &&
         left.text === right.text &&
-        (left.summaryLabel || "") === (right.summaryLabel || "")
+        (left.summaryLabel || "") === (right.summaryLabel || "") &&
+        left.startedAt === right.startedAt &&
+        left.endedAt === right.endedAt
       )
     case "tool":
       return (
@@ -185,6 +187,7 @@ function sameAssistantBlockPayload(
         sameConversationImages(left.images, right.images) &&
         Boolean(left.isError) === Boolean(right.isError) &&
         Boolean(left.running) === Boolean(right.running) &&
+        left.callStartedAt === right.callStartedAt &&
         left.startedAt === right.startedAt &&
         left.endedAt === right.endedAt
       )
@@ -193,7 +196,9 @@ function sameAssistantBlockPayload(
         right.type === "compaction" &&
         left.summary === right.summary &&
         left.tokensBefore === right.tokensBefore &&
-        left.estimatedTokensAfter === right.estimatedTokensAfter
+        left.estimatedTokensAfter === right.estimatedTokensAfter &&
+        left.startedAt === right.startedAt &&
+        left.endedAt === right.endedAt
       )
     default:
       return false
@@ -596,26 +601,23 @@ export function applyConversationDelta(
       const blockIndex = assistant.blocks.findIndex(
         (block) => block.blockKey === operation.blockKey
       )
-      const nextBlock =
-        operation.blockType === "text"
-          ? ({
-              type: "text",
-              blockKey: operation.blockKey,
-              text:
-                (blockIndex >= 0 &&
-                assistant.blocks[blockIndex]?.type === "text"
-                  ? assistant.blocks[blockIndex].text
-                  : "") + operation.delta,
-            } satisfies AssistantBlock)
-          : ({
-              type: "thinking",
-              blockKey: operation.blockKey,
-              text:
-                (blockIndex >= 0 &&
-                assistant.blocks[blockIndex]?.type === "thinking"
-                  ? assistant.blocks[blockIndex].text
-                  : "") + operation.delta,
-            } satisfies AssistantBlock)
+      const before = blockIndex >= 0 ? assistant.blocks[blockIndex] : undefined
+      // The block keeps its other fields (times, label): only the text grows.
+      const nextBlock: AssistantBlock =
+        before?.type === operation.blockType &&
+        (before.type === "text" || before.type === "thinking")
+          ? { ...before, text: before.text + operation.delta }
+          : operation.blockType === "text"
+            ? {
+                type: "text",
+                blockKey: operation.blockKey,
+                text: operation.delta,
+              }
+            : {
+                type: "thinking",
+                blockKey: operation.blockKey,
+                text: operation.delta,
+              }
       const blocks = [...assistant.blocks]
       if (blockIndex >= 0) {
         blocks[blockIndex] = nextBlock
@@ -1016,6 +1018,12 @@ export function mergeAssistantBlocksForStreaming(options: {
             : {}),
           isError: previousTool.isError || block.isError,
           running: previousTool.running === false ? false : block.running,
+          ...((block.callStartedAt ?? previousTool.callStartedAt) !== undefined
+            ? {
+                callStartedAt:
+                  block.callStartedAt ?? previousTool.callStartedAt,
+              }
+            : {}),
           ...((block.startedAt ?? previousTool.startedAt) !== undefined
             ? { startedAt: block.startedAt ?? previousTool.startedAt }
             : {}),

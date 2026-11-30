@@ -36,6 +36,7 @@ import {
   conversationNavShortcut,
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
+import { Elapsed } from "@/components/ai-elements/elapsed"
 import {
   AssistantMessagesStoreCard,
   UserMessageCard,
@@ -739,6 +740,14 @@ function AppShellMessagesWorkingIndicator({
                 ) : (
                   <span className="sr-only">Working…</span>
                 )}
+                {/* A compaction counts up from its start. */}
+                {state.startedAt !== undefined ? (
+                  <Elapsed
+                    className="leading-5"
+                    data-working-duration="true"
+                    startedAt={state.startedAt}
+                  />
+                ) : null}
               </span>
             )}
           </div>
