@@ -302,6 +302,16 @@ scripts/                 fake Smith, simulator run, screenshots
   11:34 AM" within 6 days; "Nov 20, 11:34 AM", with the year when it is
   another year). Hidden while the turn works. VoiceOver reads "Finished at
   11:33 AM"; a long press (and `.help`) shows the full date.
+- **Each part shows its time** (the web's `Elapsed`, from the server's
+  part times): a tool line counts from `callStartedAt` (when the model
+  started to write the call), else `startedAt`, so a long Write counts
+  while its arguments stream; its long press and `.help` give "Writing 34s
+  · Ran 0.1s · Started 10:42:03 · Ended 10:43:07" without the unknown
+  parts. The thinking line and the compaction card show their time, and
+  "Compacting…" counts up from `compactionStartedAt`. All running times
+  use the one `SecondClock`. A streamed text or thinking block keeps its
+  other fields (times, label) when text is added, as the server's copy of
+  the client's items now does, so the patches still fit.
 - **Tool lines show how long the call took**, as on the web (`ToolHeader`,
   `formatDuration`): "0.4s", "12s", "1m 4s", "1h 2m", from the tool
   block's `startedAt` and `endedAt` (epoch ms), at the end of the line

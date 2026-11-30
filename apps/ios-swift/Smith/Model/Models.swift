@@ -153,6 +153,9 @@ nonisolated struct ThinkingBlock: Codable, Sendable, Hashable {
   var blockKey: String?
   var text: String
   var summaryLabel: String?
+  /// When it started and ended to stream, in epoch ms (newer servers).
+  var startedAt: Double?
+  var endedAt: Double?
 }
 
 nonisolated struct ToolBlock: Codable, Sendable, Hashable {
@@ -169,6 +172,8 @@ nonisolated struct ToolBlock: Codable, Sendable, Hashable {
   /// servers; old conversations have neither).
   var startedAt: Double?
   var endedAt: Double?
+  /// When the model started to write the call (its arguments), in epoch ms.
+  var callStartedAt: Double?
 
   init(
     blockKey: String? = nil, callId: String? = nil, name: String? = nil, args: JSONValue? = nil,
@@ -201,6 +206,7 @@ nonisolated struct ToolBlock: Codable, Sendable, Hashable {
     running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
     startedAt = try container.decodeIfPresent(Double.self, forKey: .startedAt)
     endedAt = try container.decodeIfPresent(Double.self, forKey: .endedAt)
+    callStartedAt = try container.decodeIfPresent(Double.self, forKey: .callStartedAt)
   }
 }
 
@@ -208,6 +214,9 @@ nonisolated struct CompactionBlock: Codable, Sendable, Hashable {
   var blockKey: String?
   var summary: String
   var tokensBefore: Double?
+  /// When the compaction ran, in epoch ms (newer servers).
+  var startedAt: Double?
+  var endedAt: Double?
 }
 
 nonisolated enum AssistantBlock: Sendable, Hashable, Codable {
@@ -442,6 +451,8 @@ nonisolated struct StateSync: Decodable, Sendable {
   var draft: Bool?
   var streaming: Bool?
   var compacting: Bool?
+  /// When the running compaction started (epoch ms), with `compacting`.
+  var compactionStartedAt: Double?
   var items: [ConversationItem]?
   var itemsPatch: ItemsPatch?
   var historyOffset: Int?

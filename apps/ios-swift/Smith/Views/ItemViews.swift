@@ -326,6 +326,15 @@ private struct BlockView: View {
   let entry: AssistantTurnView.Entry
   let hideThinking: Bool
 
+  @MainActor
+  static func thinkingLabel(_ thinking: ThinkingBlock) -> String {
+    let name = thinking.summaryLabel?.isEmpty == false ? thinking.summaryLabel! : "Thinking"
+    guard let start = thinking.startedAt else { return name }
+    let ms = (thinking.endedAt ?? Date.now.timeIntervalSince1970 * 1000) - start
+    return thinking.endedAt == nil
+      ? "\(name), running for \(TimeText.spoken(ms))" : "\(name), took \(TimeText.spoken(ms))"
+  }
+
   var body: some View {
     switch entry.block {
     case .text(let text):
@@ -335,9 +344,17 @@ private struct BlockView: View {
     case .thinking(let thinking):
       if hideThinking {
         TraceRow(key: "thinking:\(entry.id)", status: entry.streaming ? .running : .normal) {
-          Text(thinking.summaryLabel?.isEmpty == false ? thinking.summaryLabel! : "Thinking")
-            .lineLimit(1)
-            .modifier(Shimmer(active: entry.streaming))
+          HStack(spacing: 8) {
+            Text(thinking.summaryLabel?.isEmpty == false ? thinking.summaryLabel! : "Thinking")
+              .lineLimit(1)
+              .modifier(Shimmer(active: entry.streaming))
+            // It counts up while it streams: a start without an end.
+            if let start = thinking.startedAt {
+              Elapsed(start: start, end: thinking.endedAt)
+            }
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel(Self.thinkingLabel(thinking))
         } content: {
           ThinkingText(text: thinking.text)
         }
@@ -379,7 +396,12 @@ private struct CompactionRow: View {
 
   var body: some View {
     TraceRow(key: key, rail: false) {
-      Text(label).fontWeight(.medium).foregroundStyle(.primary)
+      HStack(spacing: 8) {
+        Text(label).fontWeight(.medium).foregroundStyle(.primary)
+        if let start = block.startedAt {
+          Elapsed(start: start, end: block.endedAt)
+        }
+      }
     } content: {
       VStack(alignment: .leading, spacing: 0) {
         Divider().padding(.bottom, 12)

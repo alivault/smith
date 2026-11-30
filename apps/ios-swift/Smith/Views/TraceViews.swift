@@ -365,11 +365,9 @@ struct ToolRow: View {
         .fixedSize()
         .accessibilityLabel("\(stats.added) lines added, \(stats.removed) lines removed")
       }
-      if ToolDuration.shows(block) {
-        ToolDuration(block: block)
-          // Never compressed: the summary truncates first.
-          .fixedSize()
-          .layoutPriority(1)
+      // Never compressed: the summary truncates first.
+      if let span = ToolDuration.span(block) {
+        Elapsed(start: span.start, end: span.end, title: ToolDuration.title(block))
       }
     }
   }
@@ -386,32 +384,35 @@ struct ToolRow: View {
   }
 }
 
-/// How long a call ran, or runs (the web's `ToolDuration`): at the end of
-/// the tool line, muted, in monospaced digits. A running call counts up
-/// with the shared `SecondClock`; a call that ended without a result has no
-/// end and shows nothing.
-struct ToolDuration: View {
-  let block: ToolBlock
-
-  static func shows(_ block: ToolBlock) -> Bool {
-    block.startedAt != nil && (block.running || block.endedAt != nil)
-  }
+/// How long something took, as the muted time at the end of a trace line
+/// (the web's `Elapsed`): it counts up with the shared `SecondClock` while
+/// `end` is nil. A long press (and `.help`) shows `title`, or the start and
+/// end clock times.
+struct Elapsed: View {
+  let start: Double
+  var end: Double?
+  var title: String?
 
   var body: some View {
-    if let start = block.startedAt {
-      Group {
-        if block.running {
-          RunningDuration(start: start)
-        } else {
-          Text(Self.format((block.endedAt ?? start) - start))
-        }
+    Group {
+      if let end {
+        Text(TimeText.format(end - start))
+      } else {
+        RunningDuration(start: start)
       }
-      .monospacedDigit()
-      .foregroundStyle(.secondary)
-      .accessibilityHidden(true)
     }
+    .monospacedDigit()
+    .foregroundStyle(.secondary)
+    .fixedSize()
+    .layoutPriority(1)
+    .help(title ?? TimeText.span(start, end))
+    .contextMenu { Text(title ?? TimeText.span(start, end)) }
+    .accessibilityHidden(true)
   }
+}
 
+/// The formats of times (the web's `duration.ts`).
+enum TimeText {
   /// "0.4s" under a second, "12s", "1m 4s", "1h 2m" (`formatDuration`).
   static func format(_ milliseconds: Double) -> String {
     let ms = max(0, milliseconds)
@@ -425,16 +426,20 @@ struct ToolDuration: View {
     return "\(seconds)s"
   }
 
-  /// ", took 1 minute, 4 seconds" or ", running for 12 seconds", for the
-  /// row's VoiceOver label; empty without a time.
-  @MainActor
-  static func spokenSuffix(_ block: ToolBlock) -> String {
-    guard shows(block), let start = block.startedAt else { return "" }
-    let ms = max(0, (block.running ? Date.now.timeIntervalSince1970 * 1000 : block.endedAt ?? start) - start)
-    return block.running ? ", running for \(spoken(ms))" : ", took \(spoken(ms))"
+  /// "10:42:03" (`formatClockTime`).
+  static func clock(_ ms: Double) -> String {
+    Date(timeIntervalSince1970: ms / 1000).formatted(date: .omitted, time: .standard)
   }
 
+  /// "Started 10:42:03 · Ended 10:43:07", without the end while it runs.
+  static func span(_ start: Double, _ end: Double?) -> String {
+    guard let end else { return "Started \(clock(start))" }
+    return "Started \(clock(start)) · Ended \(clock(end))"
+  }
+
+  /// "1 minute, 4 seconds", for VoiceOver.
   static func spoken(_ ms: Double) -> String {
+    let ms = max(0, ms)
     if ms < 950 { return String(format: "%.1f seconds", ms / 1000) }
     let total = (ms / 1000).rounded()
     let formatter = DateComponentsFormatter()
@@ -444,13 +449,49 @@ struct ToolDuration: View {
   }
 }
 
+/// The time of a tool line: from when the model started to write the call
+/// (`callStartedAt`, else `startedAt`) to its result, so a long write
+/// counts while its arguments stream (the web's `ToolHeader`). A call that
+/// ended without a result has no end and shows nothing.
+enum ToolDuration {
+  static func span(_ block: ToolBlock) -> (start: Double, end: Double?)? {
+    guard let start = block.callStartedAt ?? block.startedAt else { return nil }
+    let end = block.running ? nil : block.endedAt
+    guard block.running || end != nil else { return nil }
+    return (start, end)
+  }
+
+  /// "Writing 34s · Ran 0.1s · Started 10:42:03 · Ended 10:43:07", without
+  /// what is unknown (`toolDurationTitle`).
+  static func title(_ block: ToolBlock) -> String {
+    let end = block.running ? nil : block.endedAt
+    var parts: [String] = []
+    if let call = block.callStartedAt, let start = block.startedAt {
+      parts.append("Writing \(TimeText.format(start - call))")
+    }
+    if let start = block.startedAt, let end { parts.append("Ran \(TimeText.format(end - start))") }
+    if let start = block.callStartedAt ?? block.startedAt { parts.append("Started \(TimeText.clock(start))") }
+    if let end { parts.append("Ended \(TimeText.clock(end))") }
+    return parts.joined(separator: " · ")
+  }
+
+  /// ", took 1 minute, 4 seconds" or ", running for 12 seconds", for the
+  /// row's VoiceOver label; empty without a time.
+  @MainActor
+  static func spokenSuffix(_ block: ToolBlock) -> String {
+    guard let span = span(block) else { return "" }
+    let ms = (span.end ?? Date.now.timeIntervalSince1970 * 1000) - span.start
+    return span.end == nil ? ", running for \(TimeText.spoken(ms))" : ", took \(TimeText.spoken(ms))"
+  }
+}
+
 /// The time of a running call, from the one shared clock.
 private struct RunningDuration: View {
   let start: Double
   @State private var clock = SecondClock.shared
 
   var body: some View {
-    Text(ToolDuration.format(clock.now * 1000 - start))
+    Text(TimeText.format(clock.now * 1000 - start))
       .onAppear { clock.retain() }
       .onDisappear { clock.release() }
   }

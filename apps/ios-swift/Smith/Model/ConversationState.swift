@@ -18,6 +18,8 @@ nonisolated struct ConversationState: Sendable, Equatable {
   var project: String?
   var streaming = false
   var compacting = false
+  /// When the running compaction started (epoch ms).
+  var compactionStartedAt: Double?
   var archived = false
   var model: ModelOption?
   var thinkingLevel: String?
@@ -96,7 +98,11 @@ nonisolated struct ConversationState: Sendable, Equatable {
     }
     if let value = sync.archived { archived = value }
     if let value = sync.streaming { streaming = value }
-    if let value = sync.compacting { compacting = value }
+    if let value = sync.compacting {
+      compacting = value
+      // A sync that says whether it compacts also says when it started.
+      compactionStartedAt = value ? sync.compactionStartedAt : nil
+    }
     if let value = sync.agentName { title = value }
     if let value = sync.firstMessage { firstMessage = value }
     if let value = sync.cwd { cwd = value }
@@ -256,10 +262,22 @@ nonisolated struct ConversationState: Sendable, Equatable {
         default: break
         }
         text += delta
-        let block: AssistantBlock =
-          blockType == "text"
-          ? .text(TextBlock(blockKey: blockKey, text: text))
-          : .thinking(ThinkingBlock(blockKey: blockKey, text: text))
+        // As the server's copy (`client-items.ts`): the block keeps its
+        // other fields (times, label); a new block has only these.
+        let block: AssistantBlock
+        switch (before, blockType) {
+        case (.text(var kept)?, "text"):
+          kept.text = text
+          block = .text(kept)
+        case (.thinking(var kept)?, "thinking"):
+          kept.text = text
+          block = .thinking(kept)
+        default:
+          block =
+            blockType == "text"
+            ? .text(TextBlock(blockKey: blockKey, text: text))
+            : .thinking(ThinkingBlock(blockKey: blockKey, text: text))
+        }
         assistant.blocks = place(assistant.blocks, block: block, at: contentIndex)
       case .replaceBlock(let contentIndex, let block):
         touched = true

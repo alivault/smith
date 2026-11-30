@@ -665,7 +665,9 @@ struct ConversationView: View {
           }
           ForEach(tailRows, id: \.id) { row in rowView(row, state: state) }
           if state.streaming {
-            WorkingIndicator(message: state.compacting ? "Compacting…" : state.workingMessage)
+            WorkingIndicator(
+              message: state.compacting ? "Compacting…" : state.workingMessage,
+              startedAt: state.compacting ? state.compactionStartedAt : nil)
           }
           // The room below the end (see `reserve`).
           Color.clear
@@ -1115,6 +1117,8 @@ private struct HistoryEdge: View {
 
 struct WorkingIndicator: View {
   let message: String?
+  /// A compaction counts up from its start.
+  var startedAt: Double?
 
   var body: some View {
     HStack(spacing: 8) {
@@ -1123,6 +1127,9 @@ struct WorkingIndicator: View {
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .modifier(Shimmer(active: true))
+      if let startedAt {
+        Elapsed(start: startedAt).font(.subheadline)
+      }
     }
     .accessibilityElement(children: .combine)
   }
