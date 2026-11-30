@@ -747,6 +747,7 @@ struct WorkingIndicator: View {
       Text(message ?? "Working…")
         .font(.subheadline)
         .foregroundStyle(.secondary)
+        .modifier(Shimmer(active: true))
     }
     .accessibilityElement(children: .combine)
   }

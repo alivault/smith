@@ -280,6 +280,11 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **The shimmer is the web's** (shadcn `shimmer`): the text keeps its
+  muted color, and a band of the text color sweeps across it every 2 s,
+  drawn only on the glyphs (an overlay masked by the text itself). An
+  earlier version masked the text with a gradient and dimmed parts of it.
+  With Reduce Motion it does not move. The "Working…" line has it too.
 - **Usage as on the web** (`context-usage.tsx`): the same parsing of the
   context usage (with the web's fallback keys for 5h and weekly quotas),
   `GET /api/provider-usage`, labels, and colors (yellow only when usage is

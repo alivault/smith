@@ -109,25 +109,34 @@ struct TraceRow<Header: View, Content: View>: View {
   }
 }
 
-/// A title that shimmers while its step runs (the web's `shimmer`).
+/// A title that shimmers while its step runs, as the web's `shimmer`: the
+/// text stays as it is, and a band of the text color sweeps across it,
+/// drawn only on the glyphs (masked by the text itself). Still with Reduce
+/// Motion.
 struct Shimmer: ViewModifier {
   let active: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func body(content: Content) -> some View {
-    if active {
-      TimelineView(.animation) { context in
-        let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-        content.mask {
-          LinearGradient(
-            stops: [
-              .init(color: .black.opacity(0.45), location: 0),
-              .init(color: .black, location: 0.5),
-              .init(color: .black.opacity(0.45), location: 1),
-            ], startPoint: .leading, endPoint: .trailing
-          )
-          .scaleEffect(x: 3)
-          .offset(x: CGFloat(phase * 2 - 1) * 120)
+    if active && !reduceMotion {
+      content.overlay {
+        TimelineView(.animation) { context in
+          GeometryReader { proxy in
+            let width = proxy.size.width
+            let band = max(width * 0.6, 60)
+            // 2 s a sweep: from just left of the text to just right of it.
+            let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
+            LinearGradient(
+              colors: [.primary.opacity(0), .primary.opacity(0.85), .primary.opacity(0)],
+              startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: band)
+            .offset(x: -band + (width + band) * phase)
+          }
         }
+        .mask(content)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
       }
     } else {
       content
