@@ -61,6 +61,7 @@ struct NewAgentView: View {
         }
       }
       .navigationTitle("New Agent")
+      .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -184,6 +185,7 @@ struct ArchivedView: View {
       .searchable(text: $search)
       .refreshable { await load() }
       .navigationTitle("Archived")
+      .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {

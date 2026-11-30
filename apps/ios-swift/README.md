@@ -286,6 +286,13 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Soft scroll edges everywhere**: every vertical list, form, and scroll
+  view (agents, Agent panel, job output, settings, new agent, archived,
+  queue and its editor, model and usage sheets, the conversation) has
+  `.scrollEdgeEffectStyle(.soft, for: .all)`, and bars over them are
+  `safeAreaBar`s, so content blurs softly under every bar. Horizontal
+  scrolls (code, tables, attachments, effort capsules) and the small output
+  boxes in the conversation have no bar over them and keep the default.
 - **The shimmer is the web's** (shadcn `shimmer`): the text keeps its
   muted color, and a band of the text color sweeps across it every 2 s,
   drawn only on the glyphs (an overlay masked by the text itself). An

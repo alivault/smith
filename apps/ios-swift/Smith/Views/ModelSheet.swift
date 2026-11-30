@@ -55,6 +55,7 @@ struct ModelSheet: View {
         }
       }
       .listStyle(.insetGrouped)
+      .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationTitle("Model")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

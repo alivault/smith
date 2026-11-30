@@ -79,6 +79,7 @@ struct AgentListView: View {
       }
     }
     .listStyle(.sidebar)
+    .scrollEdgeEffectStyle(.soft, for: .all)
     .navigationTitle("Agents")
     .searchable(text: $search, prompt: "Search Agents")
     .refreshable { await agents.refresh() }

@@ -69,6 +69,7 @@ struct ConnectView: View {
         }
       }
       .navigationTitle("Smith")
+      .scrollEdgeEffectStyle(.soft, for: .all)
       .sensoryFeedback(.success, trigger: succeeded)
       .sensoryFeedback(.error, trigger: failed)
       .onAppear { focused = address.isEmpty }
@@ -139,6 +140,7 @@ struct SettingsView: View {
         }
       }
       .navigationTitle("Settings")
+      .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {

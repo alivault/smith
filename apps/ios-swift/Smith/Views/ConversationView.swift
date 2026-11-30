@@ -516,7 +516,7 @@ struct ConversationView: View {
           })
       }
       .accessibilityIdentifier("conversation")
-      .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+      .scrollEdgeEffectStyle(.soft, for: .all)
       #if DEBUG
         // Measurements of the soft edge: `-noTopEdge YES` turns it off.
         .scrollEdgeEffectHidden(UserDefaults.standard.bool(forKey: "noTopEdge"), for: .top)

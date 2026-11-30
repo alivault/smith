@@ -118,6 +118,7 @@ struct UsageSheet: View {
         }
       }
       .navigationTitle("Usage")
+      .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {

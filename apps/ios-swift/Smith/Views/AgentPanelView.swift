@@ -182,6 +182,7 @@ struct AgentPanelView: View {
       }
     }
     .listStyle(.insetGrouped)
+    .scrollEdgeEffectStyle(.soft, for: .all)
     .animation(.default, value: panel)
     .refreshable { store.refreshPanel() }
   }
@@ -439,6 +440,7 @@ private struct JobOutputView: View {
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     .defaultScrollAnchor(.bottom, for: .initialOffset)
+    .scrollEdgeEffectStyle(.soft, for: .all)
     .defaultScrollAnchor(atBottom ? .bottomLeading : .topLeading, for: .sizeChanges)
     .scrollPosition($position)
     .onScrollGeometryChange(for: Bool.self) { geometry in

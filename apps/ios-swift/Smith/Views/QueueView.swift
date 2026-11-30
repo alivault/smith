@@ -134,6 +134,7 @@ struct QueueDrawer: View {
         }
       }
       .listStyle(.plain)
+      .scrollEdgeEffectStyle(.soft, for: .all)
       .opacity(rows.isEmpty ? 0 : 1)
       .navigationTitle("Queue")
       .navigationBarTitleDisplayMode(.inline)
@@ -362,6 +363,7 @@ private struct EditQueuedMessage: View {
       .focused($focused)
       .padding(.horizontal)
       .accessibilityLabel("Queued Message")
+      .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationTitle(row.lane == .steer ? "Edit Steer" : "Edit Follow-up")
       .navigationBarTitleDisplayMode(.inline)
       .navigationBarBackButtonHidden(true)
