@@ -182,6 +182,42 @@ function directoryCompletionInputValue(item: CompletionItem) {
   return displayPath.endsWith("/") ? displayPath : `${displayPath}/`
 }
 
+/** What the server says about a typed folder (`check` mode). */
+export type DirectoryPathCheck = {
+  exists: boolean
+  canCreate: boolean
+  reason?: string
+}
+
+/** `create` asks the server to make a missing folder first. */
+export type ProjectPathSelectOptions = { create?: boolean }
+
+type DirectoryPathChecker = (path: string) => Promise<DirectoryPathCheck | null>
+
+function createPathCheckDebouncer(key: string, wait: number) {
+  return new AsyncDebouncer<
+    (
+      input: string,
+      check: DirectoryPathChecker | undefined
+    ) => Promise<DirectoryPathCheck | null>
+  >(
+    async (input, check) => {
+      if (!check) return null
+      return await check(input)
+    },
+    { key, wait }
+  )
+}
+
+/** Waits for the debounced check. Pacer types its result as a nested promise. */
+async function loadDebouncedPathCheck(
+  debouncer: ReturnType<typeof createPathCheckDebouncer>,
+  input: string,
+  check: DirectoryPathChecker | undefined
+): Promise<DirectoryPathCheck | null | undefined> {
+  return await debouncer.maybeExecute(input, check)
+}
+
 export type AppShellAddProjectDialogHandle = {
   open: () => void
   close: () => void
@@ -193,6 +229,8 @@ type AddProjectDialogState = {
   pathCompletionLoading: boolean
   directorySearchItems: Array<CompletionItem>
   directorySearchLoading: boolean
+  /** The check of the typed path; it applies only while the input matches. */
+  pathCheck: { input: string; result: DirectoryPathCheck } | null
   selectedCommandValue: string
 }
 
@@ -203,6 +241,8 @@ type AddProjectDialogAction =
   | { type: "directorySearchStarted" }
   | { type: "directorySearchFinished"; items: Array<CompletionItem> }
   | { type: "directorySearchReset" }
+  | { type: "pathCheckFinished"; input: string; result: DirectoryPathCheck }
+  | { type: "pathCheckReset" }
   | { type: "selectedCommandValueChanged"; value: string }
 
 const initialAddProjectDialogState: AddProjectDialogState = {
@@ -210,6 +250,7 @@ const initialAddProjectDialogState: AddProjectDialogState = {
   pathCompletionLoading: false,
   directorySearchItems: [],
   directorySearchLoading: false,
+  pathCheck: null,
   selectedCommandValue: "",
 }
 
@@ -272,6 +313,13 @@ function addProjectDialogReducer(
         directorySearchLoading: false,
         directorySearchItems: [],
       }
+    case "pathCheckFinished":
+      return {
+        ...state,
+        pathCheck: { input: action.input, result: action.result },
+      }
+    case "pathCheckReset":
+      return state.pathCheck ? { ...state, pathCheck: null } : state
     case "selectedCommandValueChanged":
       return state.selectedCommandValue === action.value
         ? state
@@ -292,9 +340,10 @@ type AppShellAddProjectDialogProps = {
   knownProjects: Array<string>
   useForNewAgent?: boolean
   useForMoveAgent?: boolean
-  onAddProjectPath: (path: string) => void
+  onAddProjectPath: (path: string, options?: ProjectPathSelectOptions) => void
   onRequestPathCompletions?: (prefix: string) => Promise<Array<CompletionItem>>
   onSearchDirectories?: (query: string) => Promise<Array<CompletionItem>>
+  onCheckPath?: DirectoryPathChecker
 }
 
 function AppShellAddProjectDialog(props: AppShellAddProjectDialogProps) {
@@ -315,6 +364,7 @@ function useAppShellAddProjectDialogView({
   onAddProjectPath,
   onRequestPathCompletions,
   onSearchDirectories,
+  onCheckPath,
 }: AppShellAddProjectDialogProps) {
   const isMobile = useIsMobile()
   const directoryInputRef = useLatestRef(directoryInput)
@@ -322,6 +372,8 @@ function useAppShellAddProjectDialogView({
   const directorySearchRequestIdRef = React.useRef(0)
   const requestPathCompletionsRef = useLatestRef(onRequestPathCompletions)
   const searchDirectoriesRef = useLatestRef(onSearchDirectories)
+  const checkPathRef = useLatestRef(onCheckPath)
+  const pathCheckRequestIdRef = React.useRef(0)
   const [state, dispatch] = React.useReducer(
     addProjectDialogReducer,
     initialAddProjectDialogState
@@ -331,6 +383,7 @@ function useAppShellAddProjectDialogView({
     pathCompletionLoading,
     directorySearchItems,
     directorySearchLoading,
+    pathCheck,
     selectedCommandValue,
   } = state
   const [pathCompletionDebouncer] = React.useState(() =>
@@ -338,6 +391,9 @@ function useAppShellAddProjectDialogView({
   )
   const [directorySearchDebouncer] = React.useState(() =>
     createCompletionDebouncer("smith.add-project.directory-search", 120)
+  )
+  const [pathCheckDebouncer] = React.useState(() =>
+    createPathCheckDebouncer("smith.add-project.path-check", 80)
   )
   const directoryQuery = directoryInput.trim()
   const normalizedDirectoryQuery = directoryQuery.toLowerCase()
@@ -402,6 +458,19 @@ function useAppShellAddProjectDialogView({
     hasDirectoryMatches ||
     hasPathCompletionResults ||
     hasDirectorySearchResults
+  // A typed path that does not exist becomes "Create and add". Until the
+  // check answers for this input, the row stays the usual "Add" row.
+  const shouldCheckManualPath = Boolean(
+    manualPath && queryLooksLikePath && onCheckPath
+  )
+  const manualPathCheck =
+    shouldCheckManualPath && pathCheck?.input === manualPath
+      ? pathCheck.result
+      : undefined
+  const manualPathMissing = Boolean(manualPathCheck && !manualPathCheck.exists)
+  const manualPathCreate =
+    manualPathMissing && Boolean(manualPathCheck?.canCreate)
+  const manualPathBlocked = manualPathMissing && !manualPathCreate
   const addPathDescription = useForMoveAgent
     ? "Resolve and move this agent to this project."
     : useForNewAgent
@@ -423,7 +492,20 @@ function useAppShellAddProjectDialogView({
       ? "Add to sidebar and use for this new agent."
       : ""
   const manualGroupHeading = useForMoveAgent ? "Move to path" : "Add path"
-  const manualPathPrefix = useForMoveAgent ? "Move to" : "Add"
+  const manualPathPrefix = manualPathCreate
+    ? useForMoveAgent
+      ? "Create and move to"
+      : useForNewAgent
+        ? "Create and use"
+        : "Create and add"
+    : useForMoveAgent
+      ? "Move to"
+      : "Add"
+  const manualPathDescription = manualPathCreate
+    ? "This folder does not exist. Smith creates it."
+    : manualPathBlocked
+      ? manualPathCheck?.reason || "Smith cannot use this folder."
+      : addPathDescription
   const dialogTitle = useForMoveAgent ? "Move agent" : "Add project"
   const dialogDescription = useForMoveAgent
     ? "Search recent and known projects, or paste a path to move this agent."
@@ -517,14 +599,53 @@ function useAppShellAddProjectDialogView({
     void load()
   }, [directoryQuery, directorySearchDebouncer, shouldShowDirectorySearch])
 
+  React.useEffect(() => {
+    if (!shouldCheckManualPath) {
+      pathCheckRequestIdRef.current += 1
+      pathCheckDebouncer.cancel()
+      dispatch({ type: "pathCheckReset" })
+      return
+    }
+
+    const requestedPath = manualPath
+    const requestId = pathCheckRequestIdRef.current + 1
+    pathCheckRequestIdRef.current = requestId
+
+    const load = async () => {
+      const result = await settle(
+        loadDebouncedPathCheck(
+          pathCheckDebouncer,
+          requestedPath,
+          checkPathRef.current
+        )
+      )
+      if (requestId !== pathCheckRequestIdRef.current) return
+      if (!result.ok || !result.value) {
+        dispatch({ type: "pathCheckReset" })
+        return
+      }
+      if (directoryInputRef.current.trim() !== requestedPath) return
+
+      dispatch({
+        type: "pathCheckFinished",
+        input: requestedPath,
+        result: result.value,
+      })
+    }
+
+    void load()
+  }, [manualPath, pathCheckDebouncer, shouldCheckManualPath])
+
   React.useEffect(
     () => () => {
+      pathCheckDebouncer.cancel()
+      pathCheckDebouncer.abort()
       pathCompletionDebouncer.cancel()
       pathCompletionDebouncer.abort()
       directorySearchDebouncer.cancel()
       directorySearchDebouncer.abort()
     },
-    [directorySearchDebouncer, pathCompletionDebouncer]
+    [directorySearchDebouncer, pathCheckDebouncer, pathCompletionDebouncer]
   )
 
   // Completions come first, except when saved projects match the input:
@@ -562,7 +683,13 @@ function useAppShellAddProjectDialogView({
     <CommandGroup heading={manualGroupHeading}>
       <CommandItem
         value={`add ${manualPath}`}
-        onSelect={() => onAddProjectPath(manualPath)}
+        disabled={manualPathBlocked}
+        onSelect={() =>
+          onAddProjectPath(
+            manualPath,
+            manualPathCreate ? { create: true } : undefined
+          )
+        }
       >
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <DirectoryPathLabel
@@ -570,19 +697,22 @@ function useAppShellAddProjectDialogView({
             prefix={<>{manualPathPrefix}&nbsp;</>}
           />
           <span className="truncate text-xs text-muted-foreground">
-            {addPathDescription}
+            {manualPathDescription}
           </span>
         </div>
       </CommandItem>
     </CommandGroup>
   ) : null
 
+  // A row that cannot be chosen is not a choice for Enter.
+  const manualCommandValue =
+    manualPath && !manualPathBlocked ? `add ${manualPath}` : ""
   const commandValues = [
     ...(hasDirectoryMatches
       ? []
       : pathCompletionItems.map(pathCompletionCommandValue)),
     ...directorySearchItems.map(directorySearchCommandValue),
-    ...(manualPath && manualFirst ? [`add ${manualPath}`] : []),
+    ...(manualCommandValue && manualFirst ? [manualCommandValue] : []),
     ...openedMatching.map((directoryPath) => `opened ${directoryPath}`),
     ...currentMatching.map((directoryPath) => `current ${directoryPath}`),
     ...recentMatching.map((directoryPath) => `recent ${directoryPath}`),
@@ -590,7 +720,7 @@ function useAppShellAddProjectDialogView({
     ...(hasDirectoryMatches
       ? pathCompletionItems.map(pathCompletionCommandValue)
       : []),
-    ...(manualPath && !manualFirst ? [`add ${manualPath}`] : []),
+    ...(manualCommandValue && !manualFirst ? [manualCommandValue] : []),
   ]
 
   React.useEffect(() => {
@@ -887,10 +1017,12 @@ type AppShellAddProjectDialogControllerProps = {
   useForNewAgent?: boolean
   useForMoveAgent?: boolean
   onAddProjectPath: (
-    path: string
+    path: string,
+    options?: ProjectPathSelectOptions
   ) => Promise<boolean | string> | boolean | string | void
   onRequestPathCompletions?: (prefix: string) => Promise<Array<CompletionItem>>
   onSearchDirectories?: (query: string) => Promise<Array<CompletionItem>>
+  onCheckPath?: DirectoryPathChecker
 }
 
 export function AppShellAddProjectDialogController({
@@ -905,6 +1037,7 @@ export function AppShellAddProjectDialogController({
   onAddProjectPath,
   onRequestPathCompletions,
   onSearchDirectories,
+  onCheckPath,
 }: AppShellAddProjectDialogControllerProps) {
   const [open, setOpen] = React.useState(false)
   const [directoryInput, setDirectoryInput] = React.useState("")
@@ -918,8 +1051,11 @@ export function AppShellAddProjectDialogController({
     setOpen(nextOpen)
   }
 
-  const addProjectPath = async (path: string) => {
-    const success = await onAddProjectPath(path)
+  const addProjectPath = async (
+    path: string,
+    options?: ProjectPathSelectOptions
+  ) => {
+    const success = await onAddProjectPath(path, options)
     if (success === false) return
 
     setDirectoryInput("")
@@ -953,11 +1089,12 @@ export function AppShellAddProjectDialogController({
       knownProjects={knownProjects}
       useForNewAgent={useForNewAgent}
       useForMoveAgent={useForMoveAgent}
-      onAddProjectPath={(path) => {
-        void addProjectPath(path)
+      onAddProjectPath={(path, options) => {
+        void addProjectPath(path, options)
       }}
       onRequestPathCompletions={onRequestPathCompletions}
       onSearchDirectories={onSearchDirectories}
+      onCheckPath={onCheckPath}
     />
   )
 }

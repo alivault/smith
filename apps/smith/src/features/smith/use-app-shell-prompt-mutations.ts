@@ -47,6 +47,9 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { settle } from "@/lib/settle"
 
 type DirectoryResolveData = Extract<DirectoryResolveResponse, { ok: true }>
+
+/** `create` makes a missing folder (inside the home folder) first. */
+export type ProjectPathOptions = { create?: boolean }
 type AgentNewData = Extract<AgentNewResponse, { ok: true }>
 
 type NewAgentPromptTarget = {
@@ -510,25 +513,40 @@ export function useAppShellPromptMutations({
     )
   }
 
-  const addProjectMutation = useMutation({
-    mutationFn: async (requestedPath: string) => {
-      if (!viewerContextId) {
-        throw new Error("Viewer context unavailable")
-      }
+  /** Resolves a typed folder; with `create`, the server makes it first. */
+  const resolveProjectDirectory = async (
+    requestedPath: string,
+    options?: ProjectPathOptions
+  ) => {
+    if (!viewerContextId) {
+      throw new Error("Viewer context unavailable")
+    }
 
-      return await fetchJson<DirectoryResolveData>(
-        buildRequestUrl("/api/directory/resolve", {
-          machineId,
-          contextId: viewerContextId,
-          agentId: activeAgentId,
+    return await fetchJson<DirectoryResolveData>(
+      buildRequestUrl("/api/directory/resolve", {
+        machineId,
+        contextId: viewerContextId,
+        agentId: activeAgentId,
+      }),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          path: requestedPath,
+          ...(options?.create ? { create: true } : {}),
         }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ path: requestedPath }),
-        }
-      )
-    },
+      }
+    )
+  }
+
+  const addProjectMutation = useMutation({
+    mutationFn: async ({
+      path,
+      options,
+    }: {
+      path: string
+      options?: ProjectPathOptions
+    }) => await resolveProjectDirectory(path, options),
     onSuccess: async (response) => {
       await queryClient.invalidateQueries({
         queryKey: smithQueryKeys.projectAgentsIndex(
@@ -572,17 +590,21 @@ export function useAppShellPromptMutations({
     return applyPendingDraftPromptToComposer(nextPrompt)
   }
 
-  const addProjectPath = async (path: string) => {
+  const addProjectPath = async (path: string, options?: ProjectPathOptions) => {
     if (!viewerContextId) return false
     const requestedPath = path.trim()
     if (!requestedPath) return false
 
-    const result = await settle(addProjectMutation.mutateAsync(requestedPath))
+    const result = await settle(
+      addProjectMutation.mutateAsync({ path: requestedPath, options })
+    )
     if (!result.ok) {
       toast.error(
         result.error instanceof Error
           ? result.error.message
-          : "Failed to add project"
+          : options?.create
+            ? "Failed to create project folder"
+            : "Failed to add project"
       )
       return false
     }
@@ -1597,6 +1619,7 @@ export function useAppShellPromptMutations({
   return {
     abortAgent,
     addProjectPath,
+    resolveProjectDirectory,
     createAgent,
     holdPendingQueue,
     savePendingQueue,
