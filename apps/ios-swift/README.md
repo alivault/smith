@@ -68,8 +68,9 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   follow the reply, and your own scroll stays where you put it. As on the
   web, a column of round buttons at the bottom right, above the composer,
   jumps to the first message (loading the earlier pages first, with a
-  ring), to your previous and next message (they stop where a sent
-  message does), and to the latest message (with a ring while a reply
+  ring), to the previous and next message of yours or notice of another
+  agent, job, or timer (they stop where a sent message does; only your
+  own message moves to the top when you send it), and to the latest message (with a ring while a reply
   streams out of view). A button with nothing to do hides but keeps its
   place. Soft edges (a progressive blur) are
   under the header and behind the composer. The conversation shows only

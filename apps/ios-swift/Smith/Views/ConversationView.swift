@@ -747,9 +747,10 @@ private final class ScrollTracker {
   /// You scroll (a drag or its fling).
   var userScrolling = false
 
-  /// The rows in order, and the rows of your messages.
+  /// The rows in order, and the stops of Previous and Next: your messages
+  /// and the notices of other agents, jobs, and timers (as on the web).
   private(set) var rowOrder: [String: Int] = [:]
-  private(set) var userRowIDs: [String] = []
+  private(set) var jumpRowIDs: [String] = []
   private(set) var lastRowID: String?
 
   func setRows(_ rows: [ConversationView.Row]) {
@@ -758,8 +759,8 @@ private final class ScrollTracker {
     else { return }
     lastRowID = rows.last?.id
     rowOrder = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
-    userRowIDs = rows.compactMap { row in
-      if case .user(let user) = row.item, AgentNotice.parse(user.text) == nil { return row.id }
+    jumpRowIDs = rows.compactMap { row in
+      if case .user = row.item { return row.id }
       return nil
     }
   }
@@ -774,7 +775,7 @@ private final class ScrollTracker {
     let high = shownOrder.max() ?? Int.min
     var previous: String?
     var next: String?
-    for id in userRowIDs {
+    for id in jumpRowIDs {
       guard let index = rowOrder[id] else { continue }
       let above: Bool
       let below: Bool
