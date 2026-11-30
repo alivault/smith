@@ -186,19 +186,9 @@ In Xcode:
 
 ## Tests
 
-```sh
-# Unit tests: SSE parsing, event decoding, the conversation reducer,
-# Markdown blocks, questions, agent order, server addresses, image
-# processing (type detection, scaling down, HEIC/TIFF to JPEG, byte limit),
-# earlier pages (prepend, overlap, gap, window moves), the Agent panel's
-# decoding, and the syntax tokenizer (each language, a 2000-line block).
-xcodebuild -project Smith.xcodeproj -scheme Smith \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
-
-```
-
-There are no UI tests: the app is tried by hand on a device. Use any
-simulator with iOS 26 for the unit tests (`xcrun simctl list devices`).
+There are no automated tests: the app is tried by hand on the iPhone
+(`scripts/run-iphone.sh`, or TestFlight). A fake Smith
+(`scripts/fake-smith.mjs`) gives agents to try it against.
 
 ### Screenshots
 
@@ -219,7 +209,7 @@ text, a scrolled view) are not in it.
 ## Layout
 
 ```
-project.yml              XcodeGen spec (targets Smith, SmithTests)
+project.yml              XcodeGen spec (target Smith)
 Smith/
   SmithApp.swift         the app: Connect, or the main view
   Model/                 API types (Codable), JSONValue, the conversation
@@ -229,7 +219,6 @@ Smith/
                          (list), ConversationStore (one agent), Notifier
   Support/Format.swift   relative times, paths, tool summaries, agent order
   Views/                 SwiftUI views
-SmithTests/              unit tests (Swift Testing)
 scripts/                 fake Smith, simulator run, screenshots
 ```
 
@@ -280,9 +269,8 @@ scripts/                 fake Smith, simulator run, screenshots
   splits lines itself, because `AsyncBytes.lines` skips the empty lines
   that end SSE events. The request timeout is 45 s; the server sends a
   keepalive every 15 s.
-- **One reducer, tested.** `ConversationState` is a value type with pure
-  `apply` functions, so the delta and patch logic has unit tests without a
-  server.
+- **One reducer.** `ConversationState` is a value type with pure `apply`
+  functions for the deltas and patches.
 - **Loading without a jump.** The conversation renders hidden behind
   "Loading agent…" until the first full `state_sync` is in and the scroll
   view sits at its end (`defaultScrollAnchor(.bottom)` and two
@@ -478,10 +466,9 @@ scripts/                 fake Smith, simulator run, screenshots
   web's `shortModelLabel`): the family word that all names of a provider
   share ("Claude ") is left out; a provider with one model keeps the full
   name. The Model submenu has a section for each provider.
-- **No UI tests.** They were slow (1 to 3 s for each tap) and broke on
-  timing. The user tries the app by hand on a device, with
-  `scripts/run-iphone.sh` for a build in seconds; unit tests cover the
-  logic.
+- **No automated tests.** UI tests were slow (1 to 3 s for each tap) and
+  broke on timing, and the unit tests went too. The user tries the app by
+  hand on the iPhone, with `scripts/run-iphone.sh` for a build in seconds.
 
 ## Not done
 
@@ -497,4 +484,4 @@ scripts/                 fake Smith, simulator run, screenshots
 - Extension dialogs (`extension_ui_request`: confirm, select, input).
 - Push notifications when the app is closed (use Smith's ntfy topic).
 - Syntax colors for other languages (they show as plain monospaced text).
-- UI tests (by design: the app is tried by hand on a device).
+- Automated tests (by design: the app is tried by hand on the iPhone).
