@@ -90,7 +90,13 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Image), the model-and-effort button ("Opus 5.5 Medium": a menu with a
   Model and an Effort submenu, without icons, each with the current choice
   as a subtitle; models in a section for each provider, with short names
-  as on the web), a context-use ring, and Send. While the agent works,
+  as on the web), a usage button, and Send. The usage button shows small
+  rings for the context window and, when the provider reports them, the
+  5h and weekly usage (a dot marks the compaction point, or how much of
+  the window passed). A tap opens a sheet with the numbers: context tokens
+  and percent, the compaction point, compactions, and each usage window
+  with its reset time. It reloads the provider usage when the sheet
+  opens, when a turn ends, and when the model's provider changes. While the agent works,
   Send makes room for three round buttons, as on the web: Follow-up
   (after the turn), Steer (into this turn), both off without text, and a
   red Stop. While a question waits, Send answers it. The keyboard
@@ -154,6 +160,7 @@ checks and screenshots (they are not saved):
 | `-keyboardCycle YES`                 | Show, hide, show the keyboard.   |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
+| `-openUsage YES`                     | Open the usage sheet.            |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -273,6 +280,14 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Usage as on the web** (`context-usage.tsx`): the same parsing of the
+  context usage (with the web's fallback keys for 5h and weekly quotas),
+  `GET /api/provider-usage`, labels, and colors (yellow only when usage is
+  ahead of the pace). On the phone the button shows rings only (no
+  percent text), so it fits next to the Follow-up, Steer, and Stop
+  buttons. Settings has the web's "Compact at" (`compactAtTokens`, `POST
+  /api/settings/agent`), with its token format ("200k", "1.5M", empty =
+  Auto).
 - **A message you send stops below the soft edge.** The soft scroll edge
   reaches about 28 pt below the top bar (measured by screenshots with and
   without it, `-noTopEdge`; no API reports it), so the message stops 38 pt

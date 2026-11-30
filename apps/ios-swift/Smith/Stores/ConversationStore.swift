@@ -14,6 +14,10 @@ final class ConversationStore {
   private(set) var panel: AgentPanelState?
   /// True while an older page loads.
   private(set) var loadingOlder = false
+  /// The 5h and weekly usage of the model's provider (empty when the
+  /// provider has none).
+  private(set) var providerUsage: [ProviderUsageWindow] = []
+  @ObservationIgnored private var usageTask: Task<Void, Never>?
   @ObservationIgnored private var panelTask: Task<Void, Never>?
 
   let api: AgentAPI
@@ -24,6 +28,23 @@ final class ConversationStore {
   }
 
   var client: SmithClient { api.client }
+
+  /// Get the provider usage again, as the web does when its usage menu
+  /// opens and when a turn ends (each request changes it).
+  func refreshProviderUsage() {
+    guard let provider = state.model?.provider, !provider.isEmpty else {
+      providerUsage = []
+      return
+    }
+    usageTask?.cancel()
+    usageTask = Task { [api] in
+      let response: ProviderUsageResponse? = try? await api.client.get(
+        "/api/provider-usage", [("context", api.context), ("agent", api.agentPath), ("provider", provider)])
+      guard !Task.isCancelled, let response else { return }
+      let windows = response.windows ?? []
+      if windows != self.providerUsage { self.providerUsage = windows }
+    }
+  }
 
   func start() {
     guard streamTask == nil else { return }

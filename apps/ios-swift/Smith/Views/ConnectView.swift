@@ -130,6 +130,9 @@ struct SettingsView: View {
         } footer: {
           Text("Show the last message under each agent in the list.")
         }
+        if let client = app.client {
+          CompactAtSection(client: client)
+        }
         Section("App") {
           LabeledContent(
             "Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
@@ -151,6 +154,76 @@ struct SettingsView: View {
         }
       }
       .task { await app.refreshHealth() }
+    }
+  }
+}
+
+/// "Compact at", as in the web's agent settings: the token count where an
+/// agent's context is summarized; empty is Auto (near the full window).
+/// `GET` and `POST /api/settings/agent` with `compactAtTokens`.
+private struct CompactAtSection: View {
+  let client: SmithClient
+  @State private var text = ""
+  @State private var saved = ""
+  @State private var loaded = false
+  @State private var message: String?
+  @FocusState private var focused: Bool
+
+  private struct Settings: Decodable {
+    var compactAtTokens: Int?
+  }
+
+  var body: some View {
+    Section {
+      LabeledContent("Compact at") {
+        TextField("Auto", text: $text)
+          .multilineTextAlignment(.trailing)
+          .keyboardType(.asciiCapable)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .submitLabel(.done)
+          .focused($focused)
+          .disabled(!loaded)
+          .onSubmit(save)
+      }
+      if let message {
+        Text(message).font(.footnote).foregroundStyle(.red)
+      }
+    } header: {
+      Text("Context")
+    } footer: {
+      Text(
+        "Summarize old messages when the context of an agent gets to this many tokens, for example 200k. A summary starts in the background about 33k before. Leave empty to compact near the full context window."
+      )
+    }
+    .task {
+      guard let settings: Settings = try? await client.get("/api/settings/agent") else { return }
+      saved = TokenCount.format(settings.compactAtTokens ?? 0)
+      text = saved
+      loaded = true
+    }
+    .onChange(of: focused) { _, isFocused in
+      if !isFocused { save() }
+    }
+  }
+
+  private func save() {
+    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard loaded, value != saved else { return }
+    guard let tokens = TokenCount.parse(value) else {
+      message = "Type a token count, for example 200k."
+      return
+    }
+    message = nil
+    Task {
+      do {
+        let result: Settings = try await client.post(
+          "/api/settings/agent", ["compactAtTokens": .number(Double(tokens))], as: Settings.self)
+        saved = TokenCount.format(result.compactAtTokens ?? tokens)
+        text = saved
+      } catch {
+        message = error.localizedDescription
+      }
     }
   }
 }

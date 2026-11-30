@@ -18,6 +18,7 @@ struct ComposerView: View {
   @State private var stopped = 0
   @State private var focused = false
   @State private var showQueue = false
+  @State private var showUsage = false
   @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
 
   private var hasContent: Bool {
@@ -57,6 +58,17 @@ struct ComposerView: View {
     .sheet(isPresented: $showQueue) {
       QueueDrawer()
         .environment(store)
+    }
+    .sheet(isPresented: $showUsage) {
+      UsageSheet()
+        .environment(store)
+        .presentationDetents([.medium, .large])
+    }
+    // The 5h and weekly usage change with each request: get them for the
+    // model's provider, and again when a turn ends.
+    .task(id: store.state.model?.provider) { store.refreshProviderUsage() }
+    .onChange(of: store.state.streaming) { _, streaming in
+      if !streaming { store.refreshProviderUsage() }
     }
     .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) {
       result in
@@ -104,6 +116,12 @@ struct ComposerView: View {
           focused = value
         }
       }
+      // Checks of the usage sheet: `-openUsage YES` opens it.
+      .task {
+        guard UserDefaults.standard.bool(forKey: "openUsage") else { return }
+        try? await Task.sleep(for: .seconds(2))
+        showUsage = true
+      }
       // Checks of the place of a sent message: `-autoSend <text>` focuses
       // the composer, then sends the text, 3 s apart.
       .task {
@@ -136,8 +154,8 @@ struct ComposerView: View {
         .layoutPriority(-1)
       }
       Spacer(minLength: 0)
-      if let percent = state.contextUsage?.percent {
-        ContextRing(percent: percent)
+      if let usage = UsageView(state.contextUsage, windows: store.providerUsage) {
+        UsageButton(view: usage, height: control) { showUsage = true }
       }
       actionButton(streaming: state.streaming, answers: state.waitsForAnswer, size: control)
     }
@@ -462,30 +480,6 @@ private struct ModelChip: View {
     .frame(height: height)
     .background(Color(.tertiarySystemFill), in: .capsule)
     .contentShape(.capsule)
-  }
-}
-
-/// The context use as a small ring.
-private struct ContextRing: View {
-  let percent: Double
-
-  var body: some View {
-    let fraction = min(max(percent / 100, 0), 1)
-    HStack(spacing: 4) {
-      ZStack {
-        Circle().stroke(Color(.tertiarySystemFill), lineWidth: 2.5)
-        Circle()
-          .trim(from: 0, to: max(fraction, 0.02))
-          .stroke(fraction > 0.8 ? Color.orange : Color.secondary, style: .init(lineWidth: 2.5, lineCap: .round))
-          .rotationEffect(.degrees(-90))
-      }
-      .frame(width: 14, height: 14)
-      Text("\(Int(percent.rounded()))%")
-        .font(.caption2.monospacedDigit())
-        .foregroundStyle(.secondary)
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Context used: \(Int(percent.rounded())) percent")
   }
 }
 

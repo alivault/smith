@@ -393,10 +393,25 @@ nonisolated struct UIStateInfo: Codable, Sendable, Hashable {
   var workingMessage: String?
 }
 
+/// The agent's context usage, as the server sends it. The whole object
+/// stays, because `Usage` reads quota fields by several keys, as the web does.
 nonisolated struct ContextUsage: Codable, Sendable, Hashable {
-  var tokens: Double?
-  var contextWindow: Double?
-  var percent: Double?
+  var raw: [String: JSONValue]
+
+  init(raw: [String: JSONValue]) { self.raw = raw }
+
+  init(from decoder: Decoder) throws {
+    raw = try decoder.singleValueContainer().decode([String: JSONValue].self)
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(raw)
+  }
+
+  var tokens: Double? { raw["tokens"]?.number }
+  var contextWindow: Double? { raw["contextWindow"]?.number }
+  var percent: Double? { raw["percent"]?.number }
 }
 
 nonisolated struct StateSync: Decodable, Sendable {
