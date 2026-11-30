@@ -286,6 +286,14 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **The conversation shows only when its last row is in view.** Opening a
+  long, heavy agent (for example from a subagent's parent link) sometimes
+  showed a blank view: the scroll to the end landed in space past the real
+  end, as the lazy stack's height estimate was about 1,700 pt too big and
+  no row was in the stack (the UIKit content size was wrong too, so an
+  offset clamp did not see it). `placeAtEnd` now scrolls again until the
+  last row is in the lazy stack and in the visible area, and watches for 2
+  s after the reveal.
 - **Soft scroll edges everywhere**: every vertical list, form, and scroll
   view (agents, Agent panel, job output, settings, new agent, archived,
   queue and its editor, model and usage sheets, the conversation) has

@@ -231,12 +231,37 @@ struct ConversationView: View {
   private func placeAtEnd() {
     guard !positioned else { return }
     Task {
+      // The first scroll needs the reader (set when the scroll view appears).
+      for _ in 0..<25 where reader == nil {
+        try? await Task.sleep(for: .milliseconds(20))
+      }
       scrollToBottom()
-      try? await Task.sleep(for: .milliseconds(60))
-      scrollToBottom()
-      try? await Task.sleep(for: .milliseconds(40))
+      // A long, heavy conversation changes its estimated height while the
+      // lazy stack measures rows: a scroll can land in space past the real
+      // end, with no rows (the content size is wrong too). Scroll again
+      // until the last row shows.
+      for attempt in 0..<15 {
+        try? await Task.sleep(for: .milliseconds(50))
+        if attempt >= 1 && lastRowInView() { break }
+        scrollToBottom()
+      }
       positioned = true
+      // A late change of the estimate does it too: watch for a short time.
+      for _ in 0..<20 {
+        try? await Task.sleep(for: .milliseconds(100))
+        if atBottom && tracker.anchorID == nil && tracker.lock == nil && !tracker.holding && !lastRowInView() {
+          scrollToBottom()
+        }
+      }
     }
+  }
+
+  /// The last row is in the lazy stack and in the visible area.
+  private func lastRowInView() -> Bool {
+    guard let last = tracker.lastRowID else { return true }
+    guard let frame = tracker.frame(last) else { return false }
+    let top = tracker.offset - ScrollTracker.padding
+    return frame.maxY > top && frame.minY < top + tracker.visible
   }
 
   /// Load the page before the first item. When it goes in, the content
@@ -702,11 +727,13 @@ private final class ScrollTracker {
   /// The rows in order, and the rows of your messages.
   private(set) var rowOrder: [String: Int] = [:]
   private(set) var userRowIDs: [String] = []
+  private(set) var lastRowID: String?
 
   func setRows(_ rows: [ConversationView.Row]) {
     guard rows.count != rowOrder.count || rows.last.map({ rowOrder[$0.id] == nil }) == true
       || rows.first.map({ rowOrder[$0.id] != 0 }) == true
     else { return }
+    lastRowID = rows.last?.id
     rowOrder = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
     userRowIDs = rows.compactMap { row in
       if case .user(let user) = row.item, AgentNotice.parse(user.text) == nil { return row.id }
