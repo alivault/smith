@@ -217,14 +217,11 @@ struct ComposerView: View {
     if model != nil || effort != nil || usage != nil {
       GlassEffectContainer(spacing: 8) {
         // Narrower and narrower: the gauge labels go first; then the
-        // effort (it is in the sheet), to keep the percents; then the
-        // percents; at last the model name truncates.
+        // percents (they stay in the accessibility values and the usage
+        // sheet); at last the effort, and the model name truncates.
         ViewThatFits(in: .horizontal) {
           statusRow(model: model, effort: effort, usage: usage, style: .full)
           statusRow(model: model, effort: effort, usage: usage, style: .bars)
-          if model != nil && effort != nil {
-            statusRow(model: model, effort: nil, usage: usage, style: .bars)
-          }
           statusRow(model: model, effort: effort, usage: usage, style: .barsOnly)
           statusRow(model: model, effort: nil, usage: usage, style: .barsOnly)
         }

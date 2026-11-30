@@ -403,8 +403,9 @@ scripts/                 fake Smith, simulator run, screenshots
   pt tall, in a `GlassEffectContainer`): "Opus 5.5 · Medium ⌄" opens the
   model sheet, and the gauges ("C ▬ 19%", 36 pt bars with the pace mark,
   centered with their text) open the usage sheet. A `ViewThatFits` drops
-  the gauge labels first, then the effort (to keep the percents), then
-  the percents; the row never wraps. VoiceOver reads "Context, 19 percent used". "+", Send,
+  the gauge labels first, then the percents (they stay in the
+  accessibility values and the usage sheet), then the effort as a last
+  resort; the row never wraps. VoiceOver reads "Context, 19 percent used". "+", Send,
   Follow-up, Steer, and Stop share one face (`RoundFace`): one diameter,
   one hit area, glyphs at 45% of it in bold; "+", Follow-up, and Steer
   also share the gray circle (`tertiarySystemFill`, no outline). Settings has the web's "Compact at" (`compactAtTokens`, `POST
