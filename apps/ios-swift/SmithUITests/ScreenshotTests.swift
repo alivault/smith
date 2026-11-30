@@ -377,6 +377,8 @@ final class ScreenshotTests: XCTestCase {
     app.buttons["panel-done"].firstMatch.tap()
     settle(1.5)
 
+    // The chip is in the open composer (while you type).
+    app.textViews["composer"].tap()
     let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model and effort'")).firstMatch
     XCTAssertTrue(chip.waitForExistence(timeout: 5))
     chip.tap()
