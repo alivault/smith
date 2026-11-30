@@ -168,6 +168,14 @@ it takes about 5 s (Debug); `scripts/run-iphone.sh release` makes a Release
 build. Set `SMITH_IOS_DEVICE` (UDID) and `SMITH_IOS_TEAM` when the defaults
 do not fit.
 
+TestFlight (away from the Mac's network): `scripts/testflight.sh` archives
+a Release build of the working tree and uploads it with the Apple account
+that is signed in to Xcode (Settings, Accounts). The build number is the
+time (`yyyyMMddHHmm`), set for that build only. The app has the privacy
+manifest (`PrivacyInfo.xcprivacy`: user defaults, CA92.1) and
+`ITSAppUsesNonExemptEncryption = NO`, so the build needs no export
+compliance answer.
+
 In Xcode:
 
 1. Open `Smith.xcodeproj` in Xcode. In the Smith target, Signing &
