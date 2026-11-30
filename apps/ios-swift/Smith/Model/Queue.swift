@@ -146,6 +146,44 @@ nonisolated struct AgentNotice: Sendable, Equatable, Hashable {
     }
   }
 
+  /// The sender (and a state, but not for a message) and the summary, as
+  /// the web's queue rows show them (`QueueRowSummary`):
+  /// "[Message from agent s12] Fix it" → ("Agent s12", "Fix it");
+  /// "[Job failed] npm test exited with code 1 after 4s." →
+  /// ("Job · failed", "npm test · exit 1 · 4s").
+  var heading: (sender: String, summary: String) {
+    let line = title
+    if let match = line.firstMatch(of: #/^\[Message from agent (\S+)(?: on the hub)?\] ?(.*)$/#) {
+      return ("Agent \(match.1)", String(match.2))
+    }
+    if let match = line.firstMatch(of: #/^\[(Subagent|Agent) (\S(?:.*\S)?): (done|done, stopped|question)\] ?(.*)$/#) {
+      let state = match.3 == "done, stopped" ? "stopped" : String(match.3)
+      return ("\(match.1) \(match.2) · \(state)", String(match.4))
+    }
+    if let match = line.firstMatch(of: #/^Agent (s\d+)(?: \((.*)\))? may hang: (.*)$/#) {
+      let detail = [match.2.map(String.init), String(match.3)].compactMap { $0 }.joined(separator: " · ")
+      return ("Subagent \(match.1) · may hang", detail)
+    }
+    if let match = line.firstMatch(
+      of: #/^\[Job (finished|failed)\] (.+) exited with code (\S+) after (.+?)(?:, while the Smith server restarted)?\.$/#)
+    {
+      return ("Job · \(match.1)", "\(match.2) · exit \(match.3) · \(match.4)")
+    }
+    if let match = line.firstMatch(of: #/^\[Job ([^\]]+)\] ?(.*)$/#) {
+      return ("Job · \(match.1)", String(match.2))
+    }
+    if let match = line.firstMatch(of: #/^\[Watch timed out\] (.*): the condition did not come true\.$/#) {
+      return ("Watch · timed out", String(match.1))
+    }
+    if let match = line.firstMatch(of: #/^\[Watch\] ?(.*)$/#) {
+      return ("Watch · fired", String(match.1))
+    }
+    if let match = line.firstMatch(of: #/^\[Timer(?:, run (\d+))?\] ?(.*)$/#) {
+      return ("Timer · \(match.1.map { "run \($0)" } ?? "fired")", String(match.2))
+    }
+    return (kind.rawValue.capitalized, line)
+  }
+
   static func parse(_ text: String) -> AgentNotice? {
     guard text.hasPrefix("[") || text.hasPrefix("Agent ") else { return nil }
     let first = String(text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")

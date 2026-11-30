@@ -145,6 +145,15 @@ struct ComposerView: View {
           focused = value
         }
       }
+      // Check of the queue drawer: `-openQueue YES` opens it once rows
+      // are queued.
+      .task {
+        guard UserDefaults.standard.bool(forKey: "openQueue") else { return }
+        for _ in 0..<40 where !showQueue {
+          if !store.state.pending.isEmpty { showQueue = true }
+          try? await Task.sleep(for: .seconds(0.5))
+        }
+      }
       // Check of Edit: `-editLast YES` edits your last message, as its
       // context menu does.
       .task {

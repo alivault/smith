@@ -25,14 +25,9 @@ struct QueueView: View {
               .foregroundStyle(.secondary)
               .monospacedDigit()
             if let first = rows.first {
-              HStack(spacing: 4) {
-                Image(systemName: first.notice?.symbol ?? first.lane.symbol)
-                  .font(.caption2.weight(.semibold))
-                  .foregroundStyle(first.notice == nil ? first.lane.color : .secondary)
-                Text(first.summary)
-                  .font(.subheadline)
-                  .lineLimit(1)
-              }
+              first.summaryText
+                .font(.subheadline)
+                .lineLimit(1)
             }
           }
           Spacer(minLength: 0)
@@ -78,11 +73,22 @@ extension QueueLane {
 extension QueueRow {
   /// One line of the row: the notice title, the text, or "Image".
   var summary: String {
-    if let notice { return notice.title }
+    if let notice {
+      let heading = notice.heading
+      return heading.summary.isEmpty ? heading.sender : "\(heading.sender) \(heading.summary)"
+    }
     let text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
       .trimmingCharacters(in: .whitespaces)
     if !text.isEmpty { return text }
     return images.count == 1 ? "Image" : "\(images.count) images"
+  }
+
+  /// The summary with a notice's sender in bold ("**Agent s12** Fix it").
+  var summaryText: Text {
+    guard let notice else { return Text(summary) }
+    let heading = notice.heading
+    let sender = Text(heading.sender).fontWeight(.semibold)
+    return heading.summary.isEmpty ? sender : Text("\(sender) \(heading.summary)")
   }
 }
 
@@ -298,13 +304,8 @@ private struct QueueRowView: View {
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
-      if let notice = row.notice {
-        Image(systemName: notice.symbol)
-          .foregroundStyle(.secondary)
-          .frame(width: 18)
-      }
       VStack(alignment: .leading, spacing: 6) {
-        Text(row.summary)
+        row.summaryText
           .font(.body)
           .foregroundStyle(row.notice == nil ? .primary : .secondary)
           .lineLimit(3)
@@ -321,7 +322,7 @@ private struct QueueRowView: View {
     .padding(.vertical, 2)
     .accessibilityElement(children: .combine)
     .accessibilityLabel(
-      "\(row.notice.map { $0.kind.rawValue.capitalized } ?? row.lane.title): \(row.notice?.title ?? row.text)"
+      row.notice == nil ? "\(row.lane.title): \(row.text)" : row.summary
     )
     .accessibilityHint(row.notice == nil ? "Opens the message. Touch and hold to drag." : "")
     .accessibilityIdentifier("queue-row")

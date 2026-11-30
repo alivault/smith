@@ -166,6 +166,7 @@ checks and screenshots (they are not saved):
 | `-openRows all\|work`                | Open all rows, or "Worked for".  |
 | `-keyboardCycle YES\|fast`           | Show and hide the keyboard.      |
 | `-editLast YES`                      | Edit your last message.          |
+| `-openQueue YES`                     | Open the queue drawer.           |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
