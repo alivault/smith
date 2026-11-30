@@ -86,6 +86,12 @@ struct ComposerView: View {
       CameraPicker { data in add([data]) }
         .ignoresSafeArea()
     }
+    .onChange(of: store.composerFill) { _, fill in
+      guard let fill else { return }
+      if let value = fill.text { text = value }
+      if !fill.images.isEmpty { images = fill.images }
+      focused = true
+    }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
     .sensoryFeedback(.impact(weight: .medium), trigger: stopped)
   }
@@ -138,6 +144,17 @@ struct ComposerView: View {
           try? await Task.sleep(for: .seconds(3))
           focused = value
         }
+      }
+      // Check of Edit: `-editLast YES` edits your last message, as its
+      // context menu does.
+      .task {
+        guard UserDefaults.standard.bool(forKey: "editLast") else { return }
+        try? await Task.sleep(for: .seconds(3))
+        let last = store.state.items.reversed().lazy.compactMap { item -> UserItem? in
+          if case .user(let user) = item, user.forkEntryId != nil { return user }
+          return nil
+        }.first
+        if let last { await store.edit(last) }
       }
       // Checks of the composer sheets: `-openUsage YES` and `-openModels
       // YES` open them.

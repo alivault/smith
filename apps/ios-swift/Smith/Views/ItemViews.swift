@@ -41,17 +41,76 @@ struct UserMessageView: View {
         }
       }
       if !item.text.isEmpty {
-        Text(item.text)
-          .textSelection(.enabled)
-          .padding(.horizontal, 14)
-          .padding(.vertical, 9)
-          .foregroundStyle(.white)
-          .background(Color.accentColor, in: .rect(cornerRadius: 18))
+        bubble
           .opacity(item.queued == true ? 0.6 : 1)
+          // A long press: Copy and Edit, with the bubble as the preview.
+          .contextMenu {
+            CopyButton(text: item.text)
+            if item.forkEntryId != nil {
+              Button("Edit", systemImage: "pencil") {
+                Task { await store.edit(item) }
+              }
+              .disabled(store.state.streaming)
+            }
+          } preview: {
+            bubble
+          }
       }
     }
     .frame(maxWidth: .infinity, alignment: .trailing)
     .padding(.leading, 48)
+  }
+
+  private var bubble: some View {
+    Text(item.text)
+      .padding(.horizontal, 14)
+      .padding(.vertical, 9)
+      .foregroundStyle(.white)
+      .background(Color.accentColor, in: .rect(cornerRadius: 18))
+      .contentShape(.contextMenuPreview, .rect(cornerRadius: 18))
+  }
+}
+
+/// "Copy" for a context menu: the text to the pasteboard, with a light tap.
+struct CopyButton: View {
+  let text: String
+
+  var body: some View {
+    Button("Copy", systemImage: "doc.on.doc") {
+      UIPasteboard.general.string = text
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+  }
+}
+
+/// The copy button at the end of a finished turn, as on the web: it shows
+/// a checkmark ("Copied") for 1.4 s.
+struct CopyAnswerButton: View {
+  let text: String
+  @State private var copied = 0
+  @State private var showsCheck = false
+
+  var body: some View {
+    Button {
+      UIPasteboard.general.string = text
+      copied += 1
+      showsCheck = true
+    } label: {
+      Image(systemName: showsCheck ? "checkmark" : "doc.on.doc")
+        .font(.footnote)
+        .contentTransition(.symbolEffect(.replace))
+        .foregroundStyle(.secondary)
+        .frame(width: 32, height: 32)
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(showsCheck ? "Copied" : "Copy")
+    .sensoryFeedback(.impact(weight: .light), trigger: copied)
+    .task(id: copied) {
+      guard copied > 0 else { return }
+      try? await Task.sleep(for: .seconds(1.4))
+      if !Task.isCancelled { showsCheck = false }
+    }
   }
 }
 
@@ -118,6 +177,24 @@ struct AssistantTurnView: View {
     return "Worked for \(seconds)s"
   }
 
+  /// The text the web's copy button copies: every text block of the turn
+  /// (and compaction summaries), without the tools.
+  private var copyText: String {
+    items.flatMap { item in
+      item.blocks.compactMap { block -> String? in
+        let text: String
+        switch block {
+        case .text(let block): text = block.text
+        case .compaction(let block): text = block.summary
+        default: return nil
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+      }
+    }
+    .joined(separator: "\n\n")
+    .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   /// The first entry of the final answer (the text blocks at the end), or
   /// nil when there is no answer or nothing before it.
   private static func answerStart(_ entries: [Entry]) -> Int? {
@@ -140,6 +217,11 @@ struct AssistantTurnView: View {
           .padding(.top, 16)
       } else {
         BlockList(entries: entries, hideThinking: hideThinking)
+      }
+      if !working, case let copy = copyText, !copy.isEmpty {
+        CopyAnswerButton(text: copy)
+          .padding(.top, 4)
+          .padding(.leading, -8)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -309,5 +391,7 @@ struct NoticeView: View {
     .padding(.vertical, 6)
     .background(Color(.secondarySystemBackground).opacity(0.6), in: .rect(cornerRadius: 10))
     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.6), lineWidth: 0.5))
+    // Not a prompt of yours: Copy only.
+    .contextMenu { CopyButton(text: text) }
   }
 }

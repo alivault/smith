@@ -18,6 +18,15 @@ final class ConversationStore {
   /// provider has none).
   private(set) var providerUsage: [ProviderUsageWindow] = []
   @ObservationIgnored private var usageTask: Task<Void, Never>?
+  /// Text and images for the composer, from an edit of a message; the
+  /// composer takes them (and focuses) when `id` changes.
+  private(set) var composerFill: ComposerFill?
+
+  struct ComposerFill: Equatable {
+    let id = UUID()
+    var text: String?
+    var images: [PromptImage] = []
+  }
   @ObservationIgnored private var panelTask: Task<Void, Never>?
 
   let api: AgentAPI
@@ -60,6 +69,12 @@ final class ConversationStore {
         case .connecting: break
         case .event(.stateSync(let sync)):
           if self.state.apply(sync) == .resync { self.restart() }
+          if let images = sync.uiState?.editorImages, !images.isEmpty {
+            let decoded = images.compactMap { image in
+              Data(base64Encoded: image.data).map { PromptImage(mimeType: image.mimeType, data: $0) }
+            }
+            self.composerFill = ComposerFill(images: decoded)
+          }
         case .event(.delta(let delta)):
           if self.state.apply(delta) == .resync { self.restart() }
         case .event(.agentExtensions(let agentId)):
@@ -164,6 +179,18 @@ final class ConversationStore {
   func send(_ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?) async throws {
     lastSendAt = .now
     try await api.prompt(text, images: images, behavior: state.streaming ? (behavior ?? .followUp) : nil)
+  }
+
+  /// Edit a message of yours, as on the web: the conversation goes back
+  /// to before it, and its text goes into the composer.
+  func edit(_ item: UserItem) async {
+    guard let entryId = item.forkEntryId else { return }
+    do {
+      let text = try await api.editFrom(entryId: entryId)
+      composerFill = ComposerFill(text: text ?? item.text)
+    } catch {
+      self.error = error.localizedDescription
+    }
   }
 
   func abort() async {

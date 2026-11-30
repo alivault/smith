@@ -165,6 +165,7 @@ checks and screenshots (they are not saved):
 | `-historyDelay <seconds>`            | Hold back each earlier page.     |
 | `-openRows all\|work`                | Open all rows, or "Worked for".  |
 | `-keyboardCycle YES\|fast`           | Show and hide the keyboard.      |
+| `-editLast YES`                      | Edit your last message.          |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
@@ -288,6 +289,26 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Messages: Copy and Edit as on the web.** A long press on a message of
+  yours opens a context menu with the bubble as the preview: Copy (with a
+  light tap) and Edit. Edit does what the web's pencil does: `POST
+  /api/agent/tree` with the message's `forkEntryId`. The server forks the
+  agent from before the message, returns its text (`editorText`; images
+  come once in the next state as `uiState.editorImages`), and the stream
+  follows the new agent. The composer takes the text and images and
+  focuses. Edit is off while the agent works (the server refuses it). The
+  bubble's text is no longer selectable: a long press is the menu. Notices
+  (job, subagent, timer) have Copy only. A finished turn ends with a copy
+  button, as on the web: it copies every text block of the turn and the
+  compaction summaries (no tools), joined by blank lines, and shows a
+  checkmark ("Copied") for 1.4 s.
+- **Text selection in agent messages** is `.textSelection(.enabled)` on
+  the markdown and the code blocks. Each paragraph, list item, and code
+  block is its own `Text`, so a selection stays in one of them. The app
+  builds with the iOS 26.2 SDK (Xcode 26.2), so on iOS 26 a long press
+  copies a whole paragraph; the iOS 27 selection with handles may need the
+  iOS 27 SDK.
 
 - **The conversation shows only when its last row is in view.** Opening a
   long, heavy agent (for example from a subagent's parent link) sometimes
@@ -594,7 +615,9 @@ scripts/                 fake Smith, simulator run, screenshots
 - Model and thinking choice for a new agent (it uses the server default;
   change them in the conversation after the first message).
 - Editing the images of a queued message, adding a new row inside the
-  queue (as the web's queue editor does), slash commands, fork, and tree.
+  queue (as the web's queue editor does), slash commands, fork, and the
+  tree view (Edit of a message goes back in the tree, as on the web).
+- The model name next to the copy button of a turn (the web shows it).
 - In the Agent panel: the agent's profile, instructions, and tools, editing
   the plan, and a new timer or watch.
 - Extension dialogs (`extension_ui_request`: confirm, select, input).

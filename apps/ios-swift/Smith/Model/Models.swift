@@ -263,6 +263,8 @@ nonisolated struct UserItem: Codable, Sendable, Hashable {
   var text: String
   var images: [ConversationImage]?
   var queued: Bool?
+  /// The entry to go back to for an edit (`POST /api/agent/tree`).
+  var forkEntryId: String?
 }
 
 nonisolated struct AssistantItem: Codable, Sendable, Hashable {
@@ -391,6 +393,13 @@ nonisolated struct PendingUserMessage: Codable, Sendable, Hashable {
 nonisolated struct UIStateInfo: Codable, Sendable, Hashable {
   var title: String?
   var workingMessage: String?
+  /// Images to put back in the composer, sent one time (after an edit).
+  var editorImages: [EditorImage]?
+}
+
+nonisolated struct EditorImage: Codable, Sendable, Hashable {
+  var mimeType: String
+  var data: String
 }
 
 /// The agent's context usage, as the server sends it. The whole object

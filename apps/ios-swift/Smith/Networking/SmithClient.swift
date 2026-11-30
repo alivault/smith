@@ -178,6 +178,16 @@ nonisolated struct AgentAPI: Sendable {
 
   func abort() async throws { try await client.post("/api/abort", query: query) }
 
+  /// Go back to before a user message, as the web's Edit does: the server
+  /// forks the agent there (the stream follows the new agent) and returns
+  /// the message text for the composer.
+  func editFrom(entryId: String) async throws -> String? {
+    struct Response: Decodable { var editorText: String? }
+    return try await client.post(
+      "/api/agent/tree", ["targetId": .string(entryId)], query: query, as: Response.self
+    ).editorText
+  }
+
   func setModel(_ model: ModelOption) async throws {
     try await client.post(
       "/api/model", ["provider": .string(model.provider ?? ""), "modelId": .string(model.id)], query: query)
