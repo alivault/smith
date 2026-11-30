@@ -11,6 +11,9 @@ struct ConversationView: View {
 
   @State private var store: ConversationStore?
   @State private var position = ScrollPosition(edge: .bottom)
+  /// Scrolls to a row by its ID. `ScrollPosition.scrollTo(id:)` needs the
+  /// rows as scroll targets, which hung the app (see `messages`).
+  @State private var reader: ScrollViewProxy?
   @State private var atBottom = true
   @State private var positioned = false
   /// The scroll geometry, kept outside SwiftUI state (it changes each frame).
@@ -254,7 +257,7 @@ struct ConversationView: View {
       // or, when that does not bring it, by the growth of the content. Then
       // scroll by pixels to its old place, again while the stack measures
       // the new rows around it.
-      position.scrollTo(id: lock.id, anchor: .top)
+      reader?.scrollTo(lock.id, anchor: .top)
       var missing = 0
       // For 3 s, or until you scroll.
       for _ in 0..<60 {
@@ -264,7 +267,7 @@ struct ConversationView: View {
         guard let frame = tracker.frame(lock.id) else {
           missing += 1
           // The ID scroll first; then also by the growth of the content.
-          if missing % 4 == 0 { position.scrollTo(id: lock.id, anchor: .top) }
+          if missing % 4 == 0 { reader?.scrollTo(lock.id, anchor: .top) }
           if missing % 4 == 2 && missing > 8 { position.scrollTo(y: lock.offset + tracker.height - lock.height) }
           continue
         }
@@ -297,7 +300,7 @@ struct ConversationView: View {
         if abs(y - tracker.offset) > 1 {
           // By ID: a pixel scroll lands in another place while the keyboard
           // shows.
-          withAnimation(.smooth(duration: 0.3)) { position.scrollTo(id: id, anchor: .top) }
+          withAnimation(.smooth(duration: 0.3)) { reader?.scrollTo(id, anchor: .top) }
         }
       }
       tracker.anchoring = false
@@ -319,6 +322,10 @@ struct ConversationView: View {
     withAnimation { position.scrollTo(edge: .bottom) }
   }
 
+  /// The round Scroll to Bottom button. With the bar's 8 pt top padding,
+  /// it sits 12 pt above the composer (or the queue line).
+  static let downButtonSize: CGFloat = 38
+
   private var scrollToBottomButton: some View {
     Button {
       scrollToEnd()
@@ -326,7 +333,7 @@ struct ConversationView: View {
       Image(systemName: "arrow.down")
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.primary)
-        .frame(width: 38, height: 38)
+        .frame(width: Self.downButtonSize, height: Self.downButtonSize)
         .glassEffect(.regular.interactive(), in: .circle)
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
         .contentShape(.circle)
@@ -338,133 +345,142 @@ struct ConversationView: View {
   private func messages(_ store: ConversationStore) -> some View {
     let state = store.state
     let rows = Self.rows(state.shown)
-    return ScrollView {
-      LazyVStack(alignment: .leading, spacing: 18) {
-        HistoryEdge(atStart: state.atStart, hasItems: !rows.isEmpty)
-          .onAppear {
-            tracker.edgeShows = true
-            loadOlder(store)
-          }
-          .onDisappear { tracker.edgeShows = false }
-          // A short page can leave the spinner in view: load the next one.
-          .onChange(of: state.firstLoadedIndex) {
-            if tracker.edgeShows { loadOlder(store) }
-          }
-        ForEach(rows, id: \.id) { row in
-          ConversationItemView(item: row.item, hideThinking: state.hideThinkingBlock)
-            .onGeometryChange(for: CGRect.self) { proxy in
-              proxy.frame(in: .named(ScrollTracker.space))
-            } action: { frame in
-              tracker.rows[row.id] = frame
-              if row.id == tracker.anchorID { updateReserve() }
+    return ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 18) {
+          HistoryEdge(atStart: state.atStart, hasItems: !rows.isEmpty)
+            .onAppear {
+              tracker.edgeShows = true
+              loadOlder(store)
             }
-            // The frame stays when a row leaves the stack: a row that comes
-            // back at the same place does not report it again.
-            .onAppear { tracker.inStack.insert(row.id) }
-            .onDisappear { tracker.inStack.remove(row.id) }
-        }
-        if state.streaming {
-          WorkingIndicator(message: state.compacting ? "Compacting…" : state.workingMessage)
-        }
-        // The room below the end (see `reserve`).
-        Color.clear
-          .frame(height: reserve)
-          .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.frame(in: .named(ScrollTracker.space)).minY
-          } action: { top in
-            tracker.endTop = top
-            updateReserve()
+            .onDisappear { tracker.edgeShows = false }
+            // A short page can leave the spinner in view: load the next one.
+            .onChange(of: state.firstLoadedIndex) {
+              if tracker.edgeShows { loadOlder(store) }
+            }
+          ForEach(rows, id: \.id) { row in
+            ConversationItemView(item: row.item, hideThinking: state.hideThinkingBlock)
+              .id(row.id)
+              .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(ScrollTracker.space))
+              } action: { frame in
+                tracker.rows[row.id] = frame
+                if row.id == tracker.anchorID { updateReserve() }
+              }
+              // The frame stays when a row leaves the stack: a row that comes
+              // back at the same place does not report it again.
+              .onAppear { tracker.inStack.insert(row.id) }
+              .onDisappear { tracker.inStack.remove(row.id) }
           }
-        if state.items.isEmpty && !state.streaming && state.older.isEmpty {
-          ContentUnavailableView(
-            "No Messages", systemImage: "bubble.left",
-            description: Text("Send a message to start."))
-        }
-      }
-      // Row frames in this space are places in the content: a scroll does
-      // not change them, only a change of the content above does.
-      // The rows are scroll targets: an older page holds a row by its ID.
-      .scrollTargetLayout()
-      .coordinateSpace(.named(ScrollTracker.space))
-      .padding(.horizontal)
-      .background { VerticalOnlyScroll() }
-      .padding(.vertical, ScrollTracker.padding)
-      .frame(maxWidth: 760)
-      .frame(maxWidth: .infinity)
-      .contentShape(.rect)
-      // A tap on the conversation hides the keyboard, as in Messages.
-      .simultaneousGesture(
-        TapGesture().onEnded {
-          UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        })
-    }
-    .accessibilityIdentifier("conversation")
-    .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-    // A bar, not a plain inset: the scroll view's soft edge (the progressive
-    // blur) goes under the composer and the queue line, as under the
-    // navigation bar.
-    .safeAreaBar(edge: .bottom, spacing: 0) {
-      ComposerView()
-        // A small round button in the middle, just above the composer (and
-        // the queue line), as in the Claude app. Above the bar, so that it
-        // does not change the bar's height.
-        .overlay(alignment: .top) {
-          if !atBottom && positioned {
-            scrollToBottomButton
-              .alignmentGuide(.top) { $0[.bottom] + 4 }
-              .transition(.opacity)
+          if state.streaming {
+            WorkingIndicator(message: state.compacting ? "Compacting…" : state.workingMessage)
+          }
+          // The room below the end (see `reserve`).
+          Color.clear
+            .frame(height: reserve)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+              proxy.frame(in: .named(ScrollTracker.space)).minY
+            } action: { top in
+              tracker.endTop = top
+              updateReserve()
+            }
+          if state.items.isEmpty && !state.streaming && state.older.isEmpty {
+            ContentUnavailableView(
+              "No Messages", systemImage: "bubble.left",
+              description: Text("Send a message to start."))
           }
         }
-        .animation(.easeInOut(duration: 0.2), value: !atBottom && positioned)
-    }
-    .defaultScrollAnchor(.bottom, for: .initialOffset)
-    // One fixed anchor: new content below does not move the rows on screen,
-    // and the view does not follow the end (as on the web). A changing
-    // anchor made the lazy stack lay out again and again.
-    .defaultScrollAnchor(.top, for: .sizeChanges)
-    .scrollPosition($position)
-    .scrollDismissesKeyboard(.interactively)
-    .onScrollPhaseChange { _, phase in
-      // A scroll of your own ends the hold on a row.
-      if phase == .interacting {
-        tracker.lock = nil
-        tracker.anchoring = false
+        // Row frames in this space are places in the content: a scroll does
+        // not change them, only a change of the content above does.
+        // No `scrollTargetLayout()`: with it, the scroll position follows the
+        // rows' IDs, and a drag that brought a very tall row (an answer with
+        // many code blocks) into the lazy stack hung the app in layout. A
+        // scroll to a row works by the ForEach's IDs without it. It also
+        // moved the content 16 pt sideways now and then.
+        .coordinateSpace(.named(ScrollTracker.space))
+        .padding(.horizontal)
+        .padding(.vertical, ScrollTracker.padding)
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
+        .contentShape(.rect)
+        // A tap on the conversation hides the keyboard, as in Messages.
+        .simultaneousGesture(
+          TapGesture().onEnded {
+            UIApplication.shared.sendAction(
+              #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+          })
       }
-    }
-    .onScrollGeometryChange(for: ScrollTracker.Geometry.self) { geometry in
-      // `scrollTo(y:)` counts from the top of the content, without the inset.
-      ScrollTracker.Geometry(
-        offset: geometry.contentOffset.y + geometry.contentInsets.top, height: geometry.contentSize.height,
-        container: geometry.containerSize.height, topInset: geometry.contentInsets.top,
-        bottomInset: geometry.contentInsets.bottom)
-    } action: { old, geometry in
-      tracker.offset = geometry.offset
-      tracker.height = geometry.height
-      // The container is the room between the bars (and above the keyboard).
-      tracker.visible = geometry.container
-      // The end is the last row, not the room below it.
-      let bottom =
-        geometry.offset - geometry.topInset + geometry.container
-        >= geometry.height - tracker.reserve - geometry.bottomInset - 40
-      // The keyboard or the composer changed the room: keep the end in view.
-      // Not while a message you sent sits at the top.
-      if atBottom && positioned && tracker.anchorID == nil
-        && (old.container != geometry.container || old.bottomInset != geometry.bottomInset)
-      {
-        position.scrollTo(edge: .bottom)
-        return
+      .accessibilityIdentifier("conversation")
+      .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+      // A bar, not a plain inset: the scroll view's soft edge (the progressive
+      // blur) goes under the composer and the queue line, as under the
+      // navigation bar.
+      .safeAreaBar(edge: .bottom, spacing: 0) {
+        ComposerView()
+          // A small round button in the middle, just above the composer (and
+          // the queue line), as in the Claude app. Above the bar, so that it
+          // does not change the bar's height.
+          .overlay(alignment: .top) {
+            if !atBottom && positioned {
+              // Its top at the bar's top, then up by its height and a gap:
+              // a fixed offset from the measured bar, as an alignment
+              // guide in an overlay was not kept on a device.
+              scrollToBottomButton
+                .offset(y: -(Self.downButtonSize + 4))
+                .transition(.opacity)
+            }
+          }
+          .animation(.easeInOut(duration: 0.2), value: !atBottom && positioned)
       }
-      if bottom != atBottom { atBottom = bottom }
-    }
-    .onChange(of: state.items) { old, new in
-      // A message you just sent goes to the top of the view: a new last
-      // user message, soon after a send from this app.
-      let last = Self.lastUserRowID(new)
-      guard positioned, let last, last != Self.lastUserRowID(old), let sent = store.lastSendAt,
-        Date.now.timeIntervalSince(sent) < 5, let id = Self.lastUserRowID(store.state.shown)
-      else { return }
-      anchor(id)
+      .defaultScrollAnchor(.bottom, for: .initialOffset)
+      // One fixed anchor: new content below does not move the rows on screen,
+      // and the view does not follow the end (as on the web). A changing
+      // anchor made the lazy stack lay out again and again.
+      .defaultScrollAnchor(.top, for: .sizeChanges)
+      .scrollPosition($position)
+      .scrollDismissesKeyboard(.interactively)
+      .onScrollPhaseChange { _, phase in
+        // A scroll of your own ends the hold on a row.
+        if phase == .interacting {
+          tracker.lock = nil
+          tracker.anchoring = false
+        }
+      }
+      .onScrollGeometryChange(for: ScrollTracker.Geometry.self) { geometry in
+        // `scrollTo(y:)` counts from the top of the content, without the inset.
+        ScrollTracker.Geometry(
+          offset: geometry.contentOffset.y + geometry.contentInsets.top, height: geometry.contentSize.height,
+          container: geometry.containerSize.height, topInset: geometry.contentInsets.top,
+          bottomInset: geometry.contentInsets.bottom)
+      } action: { old, geometry in
+        tracker.offset = geometry.offset
+        tracker.height = geometry.height
+        // The container is the room between the bars (and above the keyboard).
+        tracker.visible = geometry.container
+        // The end is the last row, not the room below it.
+        let bottom =
+          geometry.offset - geometry.topInset + geometry.container
+          >= geometry.height - tracker.reserve - geometry.bottomInset - 40
+        // The keyboard or the composer changed the room: keep the end in view.
+        // Not while a message you sent sits at the top.
+        if atBottom && positioned && tracker.anchorID == nil
+          && (old.container != geometry.container || old.bottomInset != geometry.bottomInset)
+        {
+          position.scrollTo(edge: .bottom)
+          return
+        }
+        if bottom != atBottom { atBottom = bottom }
+      }
+      .onChange(of: state.items) { old, new in
+        // A message you just sent goes to the top of the view: a new last
+        // user message, soon after a send from this app.
+        let last = Self.lastUserRowID(new)
+        guard positioned, let last, last != Self.lastUserRowID(old), let sent = store.lastSendAt,
+          Date.now.timeIntervalSince(sent) < 5, let id = Self.lastUserRowID(store.state.shown)
+        else { return }
+        anchor(id)
+      }
+      .onAppear { reader = proxy }
     }
   }
 

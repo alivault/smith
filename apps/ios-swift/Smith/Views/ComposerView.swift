@@ -116,6 +116,8 @@ struct ComposerView: View {
     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: expanded ? 26 : (capsuleControl + 16) / 2))
     .contentShape(.rect(cornerRadius: 26))
     .onTapGesture { focused = true }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("composer-box")
   }
 
   // MARK: - Toolbar

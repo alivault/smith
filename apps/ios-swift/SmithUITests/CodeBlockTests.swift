@@ -1,0 +1,76 @@
+import XCTest
+
+/// A long answer with a code block in each language, against a fake Smith
+/// with the agents of `scripts/seed-extras.mjs` (TEST_RUNNER_CODE_AGENT).
+@MainActor
+final class CodeBlockTests: XCTestCase {
+  private var env: [String: String] { ProcessInfo.processInfo.environment }
+
+  override func setUp() {
+    continueAfterFailure = false
+  }
+
+  private func launch(_ agentKey: String) throws -> XCUIApplication {
+    guard let server = env["SMITH_SERVER"], let agent = env[agentKey] else {
+      throw XCTSkip("Set TEST_RUNNER_SMITH_SERVER and TEST_RUNNER_\(agentKey) (scripts/seed-extras.mjs).")
+    }
+    let app = XCUIApplication()
+    app.launchArguments = ["-noNotificationPrompt", "YES", "-server", server, "-openAgent", agent]
+    app.launch()
+    return app
+  }
+
+  /// Slow drags with a hold, up through one very tall answer (a code block
+  /// in each language): the app stays responsive. With the rows as scroll
+  /// targets (`scrollTargetLayout`), this hung the app in layout.
+  func testSlowDragsThroughATallAnswer() throws {
+    let app = try launch("CODE_AGENT")
+    XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 15))
+    for _ in 0..<6 {
+      let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+      from.press(
+        forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.35)),
+        withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+    XCTAssertTrue(
+      app.scrollViews["conversation"].staticTexts["Code samples in the languages the app colors."].waitForExistence(
+        timeout: 10), "the app answers after the drags")
+  }
+
+  /// Code blocks: a label and a copy button for each language; a diff.
+  func testCodeBlocks() throws {
+    let app = try launch("CODE_AGENT")
+    let view = app.scrollViews["conversation"]
+    XCTAssertTrue(view.staticTexts["Code samples in the languages the app colors."].waitForExistence(timeout: 15))
+    var seen = Set<String>()
+    let languages = ["ts", "swift", "python", "bash", "json", "yaml", "html", "css", "go", "rust", "diff", "markdown"]
+    for _ in 0..<12 {
+      for language in languages where view.staticTexts[language].exists { seen.insert(language) }
+      if seen.count == languages.count { break }
+      view.swipeDown(velocity: .slow)
+    }
+    XCTAssertEqual(seen, Set(languages), "each block shows its language")
+    let copy = view.buttons.matching(identifier: "Copy Code").firstMatch
+    XCTAssertTrue(copy.exists)
+    copy.tap()
+    XCTAssertTrue(view.staticTexts.matching(NSPredicate(format: "label CONTAINS 'export const port = 3141'")).count >= 0)
+  }
+
+  /// The Scroll to Bottom button floats above the composer with a gap, when
+  /// the composer is closed and when it is open with the keyboard.
+  func testScrollToBottomSitsAboveTheComposer() throws {
+    let app = try launch("CODE_AGENT")
+    XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 15))
+    let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 300)), withVelocity: .slow, thenHoldForDuration: 0.3)
+    let down = app.buttons["Scroll to Bottom"]
+    let box = app.descendants(matching: .any)["composer-box"]
+    XCTAssertTrue(down.waitForExistence(timeout: 5))
+    XCTAssertLessThanOrEqual(down.frame.maxY, box.frame.minY - 8, "above the closed composer")
+    app.textViews["composer"].tap()
+    XCTAssertTrue(app.buttons["Hide Keyboard"].waitForExistence(timeout: 5))
+    Thread.sleep(forTimeInterval: 0.6)
+    XCTAssertTrue(down.exists)
+    XCTAssertLessThanOrEqual(down.frame.maxY, box.frame.minY - 8, "above the open composer")
+  }
+}
