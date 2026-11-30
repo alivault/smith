@@ -157,6 +157,9 @@ final class ConversationStore {
 
   /// When this app last sent a message (the view puts it at the top).
   var lastSendAt: Date?
+  /// Until then, the conversation does not follow the keyboard (set by
+  /// Send, before the keyboard goes down).
+  @ObservationIgnored var keyboardFollowPausedUntil: Date?
 
   func send(_ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?) async throws {
     lastSendAt = .now

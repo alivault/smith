@@ -246,6 +246,8 @@ struct ConversationView: View {
         scrollToBottom()
       }
       positioned = true
+      tracker.positioned = true
+      tracker.stickToEnd = true
       // A late change of the estimate does it too: watch for a short time.
       for _ in 0..<20 {
         try? await Task.sleep(for: .milliseconds(100))
@@ -315,6 +317,7 @@ struct ConversationView: View {
   /// Put the row at the top of the view (under the bar), with room below
   /// it, in a short animation.
   private func anchor(_ id: String) {
+    tracker.stickToEnd = false
     tracker.anchorID = id
     updateReserve()
     tracker.anchoring = true
@@ -353,6 +356,7 @@ struct ConversationView: View {
 
   /// Scroll to the last row (the room below goes away).
   private func scrollToEnd() {
+    tracker.stickToEnd = true
     tracker.anchorID = nil
     tracker.reserve = 0
     reserve = 0
@@ -432,6 +436,7 @@ struct ConversationView: View {
   /// To a message of yours, at the place of a sent message (below the
   /// soft edge). A row out of the lazy stack comes in by its ID first.
   private func jump(to id: String) {
+    tracker.stickToEnd = false
     tracker.lock = nil
     tracker.anchoring = false
     // A tap during a fling: stop it first, as for Scroll to Bottom.
@@ -453,6 +458,7 @@ struct ConversationView: View {
   /// To the first message: first load the earlier pages (with a spinner
   /// ring), then go to the top.
   private func jumpToFirst(_ store: ConversationStore) {
+    tracker.stickToEnd = false
     tracker.lock = nil
     tracker.anchoring = false
     scrollHandle.stopMoving()
@@ -551,7 +557,13 @@ struct ConversationView: View {
       // navigation bar.
       .safeAreaBar(edge: .bottom, spacing: 0) {
         ComposerView()
-          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            // The composer grew (a new line): keep the end in view.
+            let grew = height > barHeight + 0.5
+            barHeight = height
+            tracker.barHeight = height
+            if grew && tracker.stickToEnd && positioned && tracker.anchorID == nil { scrollToBottom() }
+          }
       }
       // A small round button in the middle, just above the composer (and the
       // queue line), as in the Claude app. An overlay of the whole view, up
@@ -572,6 +584,7 @@ struct ConversationView: View {
       .scrollPosition($position)
       .scrollDismissesKeyboard(.interactively)
       .onScrollPhaseChange { _, phase in
+        tracker.userScrolling = phase == .interacting || phase == .decelerating
         // A scroll of your own ends the hold on a row.
         if phase == .interacting {
           tracker.lock = nil
@@ -594,29 +607,6 @@ struct ConversationView: View {
         let bottom =
           geometry.offset - geometry.topInset + geometry.container
           >= geometry.height - tracker.reserve - geometry.bottomInset - 40
-        // The keyboard or the composer changed the room: keep the end in view.
-        // Not while a message you sent sits at the top.
-        let changed = old.container != geometry.container || old.bottomInset != geometry.bottomInset
-        if positioned && tracker.anchorID == nil && changed && (atBottom || tracker.followKeyboard) {
-          if geometry.container < old.container || geometry.bottomInset > old.bottomInset {
-            // The keyboard comes up, in two steps: first the room shrinks,
-            // then the bottom inset grows. Between them the end seems out
-            // of view, so follow until the inset step. A plain scroll to
-            // the end jumped at once while the keyboard was still on its way
-            // (`withAnimation` did not animate it): move in the keyboard's
-            // own duration and curve, after this layout pass, when the
-            // scroll view has its new insets.
-            tracker.followKeyboard = geometry.bottomInset <= old.bottomInset
-            DispatchQueue.main.async { [scrollHandle] in
-              if !scrollHandle.scrollToEndWithKeyboard() { scrollToBottom() }
-            }
-          } else {
-            // The keyboard goes away: this already moves with it.
-            tracker.followKeyboard = false
-            scrollToBottom()
-          }
-          return
-        }
         // The content got shorter while you were at the end (a lazy row
         // measured smaller): the offset can stay past the real end, with no
         // rows on screen until a drag. Go to the end again.
@@ -626,6 +616,9 @@ struct ConversationView: View {
           scrollToBottom()
         }
         if bottom != atBottom { atBottom = bottom }
+        // Only a scroll of yours decides whether the view keeps to the end
+        // (not a change of the room by the keyboard).
+        if tracker.userScrolling { tracker.stickToEnd = bottom }
         let next = tracker.jumpState(atBottom: bottom)
         if next != jump { jump = next }
       }
@@ -638,7 +631,19 @@ struct ConversationView: View {
         else { return }
         anchor(id)
       }
-      .onAppear { reader = proxy }
+      .onAppear {
+        reader = proxy
+        // The keyboard moves the content from its notification, in its own
+        // animation (`ScrollViewHandle`); not while a message you sent sits
+        // at the top.
+        scrollHandle.canFollowKeyboard = { [tracker] in
+          tracker.positioned && tracker.stickToEnd && tracker.anchorID == nil
+        }
+        scrollHandle.holdForKeyboard = { [store] in
+          store.keyboardFollowPausedUntil.map { Date.now < $0 } ?? false
+        }
+        scrollHandle.barHeight = { [tracker] in tracker.barHeight }
+      }
     }
   }
 
@@ -732,6 +737,16 @@ private final class ScrollTracker {
     var bottomInset: CGFloat
   }
 
+  /// Mirrors of the view's state for `ScrollViewHandle`'s keyboard code.
+  var positioned = false
+  var barHeight: CGFloat = 0
+  /// The view keeps to the end as the keyboard moves: it was placed there,
+  /// or you scrolled there (set only by your scrolls and the app's own
+  /// moves, never by a change of the room).
+  var stickToEnd = false
+  /// You scroll (a drag or its fling).
+  var userScrolling = false
+
   /// The rows in order, and the rows of your messages.
   private(set) var rowOrder: [String: Int] = [:]
   private(set) var userRowIDs: [String] = []
@@ -775,10 +790,6 @@ private final class ScrollTracker {
     }
     return JumpState(atTop: offset <= 1, previous: previous, next: atBottom ? nil : next)
   }
-
-  /// The keyboard comes up from the end: keep to the end until its
-  /// second step (see the scroll geometry handler).
-  var followKeyboard = false
 
   /// A row held in place while a page goes in above it.
   struct Lock {

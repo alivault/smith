@@ -162,7 +162,7 @@ checks and screenshots (they are not saved):
 | `-openPanel YES`                     | Open the Agent panel.            |
 | `-historyDelay <seconds>`            | Hold back each earlier page.     |
 | `-openRows all\|work`                | Open all rows, or "Worked for".  |
-| `-keyboardCycle YES`                 | Show, hide, show the keyboard.   |
+| `-keyboardCycle YES\|fast`           | Show and hide the keyboard.      |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
@@ -331,15 +331,25 @@ scripts/                 fake Smith, simulator run, screenshots
   same `AgentListView` with a `project`), not in a growing list, as iOS
   lists do. On that page a tap also sets the selection, because a pushed
   list's selection may not take a tap on iPhone.
-- **The text moves up with the keyboard** in the keyboard's own duration
-  and curve (from its notification), by a UIKit `contentOffset` animation
-  on the scroll view. The keyboard changes the scroll geometry in two
-  steps (the room, then the bottom inset); a plain scroll to the end at
-  the second step jumped at once, and `withAnimation` around
-  `ScrollViewReader.scrollTo` did not animate. When you read further up,
-  the text stays where it is. `-keyboardCycle YES` (Debug builds) shows,
-  hides, and shows the keyboard, to record both directions with
-  `simctl io recordVideo`.
+- **The text moves with the keyboard as in Messages**, driven by
+  `keyboardWillChangeFrameNotification` in the same run loop turn
+  (`ScrollViewHandle`), not by the scroll geometry afterwards (that started
+  a frame late and fell back to a jump on quick repeats). When the view
+  keeps to the end (`stickToEnd`: set by placing, ↓, or a scroll of yours
+  that ends at the end; never by a change of the room), the handler runs
+  SwiftUI's layout pass for the new insets first (`layoutIfNeeded`;
+  SwiftUI sets its own offset there and undid an earlier move), puts the
+  content back where it is on screen (the presentation layer, also in the
+  middle of a move), and animates `contentOffset` to the new end with the
+  keyboard's duration and curve. Quick repeats retarget from the screen.
+  Away from the end, nothing moves. A drag (interactive dismissal) is left
+  alone. Just after Send the content holds still, and the message moves to
+  the top next. `.ignoresSafeArea(.keyboard)` did not help: the composer
+  bar still carries the keyboard into the scroll view's inset. Checked by
+  recording 10 quick and 4 slow changes (`-keyboardCycle fast`) and
+  tracking the content and the composer in each frame: they move together
+  to within 1 to 4 pt, except the very first show after launch when it
+  is reversed within 0.1 s.
 - **Tool rows port the web's trace design** (`ui/trace.tsx`,
   `conversation-view.tsx`): the same names, summaries, diff counts, "Worked
   for" grouping, and 8 pt between lines in a row (16 pt otherwise). The

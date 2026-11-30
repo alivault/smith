@@ -114,8 +114,23 @@ struct ComposerView: View {
     .onTapGesture { focused = true }
     #if DEBUG
       // Checks of the keyboard motion: `-keyboardCycle YES` shows, hides,
-      // and shows the keyboard, 3 s apart.
+      // and shows the keyboard, 3 s apart; `-keyboardCycle fast` changes it
+      // 10 times quickly, then 4 times slowly.
       .task {
+        let mode = UserDefaults.standard.string(forKey: "keyboardCycle")
+        if mode == "fast" {
+          // 10 quick changes, then 4 slow ones.
+          try? await Task.sleep(for: .seconds(3))
+          for index in 0..<10 {
+            focused = index % 2 == 0
+            try? await Task.sleep(for: .seconds(0.25))
+          }
+          for index in 0..<4 {
+            try? await Task.sleep(for: .seconds(1.5))
+            focused = index % 2 == 0
+          }
+          return
+        }
         guard UserDefaults.standard.bool(forKey: "keyboardCycle") else { return }
         for value in [true, false, true] {
           try? await Task.sleep(for: .seconds(3))
@@ -371,7 +386,9 @@ struct ComposerView: View {
     text = ""
     images = []
     // The keyboard goes away, so that the message you sent can sit at the
-    // top of the view with the reply under it.
+    // top of the view with the reply under it. The content does not follow
+    // the keyboard down meanwhile: the message moves up to the top next.
+    store.keyboardFollowPausedUntil = .now.addingTimeInterval(1)
     focused = false
     sending = true
     sent += 1

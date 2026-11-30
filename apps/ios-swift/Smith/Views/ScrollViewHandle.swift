@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// The UIKit scroll view under a SwiftUI `ScrollView`, for what SwiftUI
-/// cannot do: stop a fling. Put `ScrollViewHandle.Probe` in the background
-/// of the scroll view's content.
+/// cannot do: stop a fling, and move the content with the keyboard. Put
+/// `ScrollViewHandle.Probe` in the background of the scroll view's content.
 @MainActor
 final class ScrollViewHandle {
   weak var scrollView: UIScrollView?
@@ -15,39 +15,85 @@ final class ScrollViewHandle {
     scrollView.setContentOffset(scrollView.contentOffset, animated: false)
   }
 
-  /// The keyboard's last animation (duration and curve), from its
-  /// notifications. One observer for the app.
-  private static var keyboardDuration: TimeInterval = 0.35
-  private static var keyboardCurve: UInt = 7
-  private static let observer = NotificationCenter.default.addObserver(
-    forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main
-  ) { note in
-    let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval
-    let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt
-    MainActor.assumeIsolated {
-      if let duration, duration > 0 { keyboardDuration = duration }
-      if let curve { keyboardCurve = curve }
+  // MARK: - Keyboard
+
+  /// True when the view keeps to the end as the keyboard moves: it is
+  /// placed, it was at the end before the change, and no message of yours
+  /// is held at the top.
+  var canFollowKeyboard: () -> Bool = { false }
+  /// True when the content stays where it is as the keyboard moves (just
+  /// after Send: the message moves to the top next).
+  var holdForKeyboard: () -> Bool = { false }
+  /// The height of the bar at the bottom (the composer), without the
+  /// keyboard and the home indicator.
+  var barHeight: () -> CGFloat = { 0 }
+  /// How far the keyboard covers the scroll view now (0 when it is down).
+  private var keyboardOverlap: CGFloat = 0
+  private var observer: NSObjectProtocol?
+
+  /// Start to follow the keyboard (when the scroll view is found).
+  fileprivate func observeKeyboard() {
+    guard observer == nil else { return }
+    // `queue: nil`: the block runs at once, in the same run loop turn as the
+    // keyboard's own animation starts.
+    observer = NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: nil
+    ) { [weak self] note in
+      let info = note.userInfo ?? [:]
+      let end = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+      let duration = info[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval ?? 0.25
+      let curve = info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 7
+      MainActor.assumeIsolated {
+        self?.keyboardWillChange(end: end, duration: duration, curve: curve)
+      }
     }
   }
 
-  init() { _ = Self.observer }
-
-  /// Scroll to the end of the content with the keyboard's duration and
-  /// curve, so the text moves with the keyboard as it comes up. A second
-  /// call while it moves goes on from where the content is. False when there
-  /// is no scroll view yet.
-  func scrollToEndWithKeyboard() -> Bool {
-    guard let scrollView else { return false }
-    let inset = scrollView.adjustedContentInset
-    let end = max(-inset.top, scrollView.contentSize.height + inset.bottom - scrollView.bounds.height)
-    guard abs(end - scrollView.contentOffset.y) > 0.5 else { return true }
-    UIView.animate(
-      withDuration: Self.keyboardDuration, delay: 0,
-      options: [UIView.AnimationOptions(rawValue: Self.keyboardCurve << 16), .beginFromCurrentState, .allowUserInteraction]
-    ) {
-      scrollView.contentOffset.y = end
+  /// The keyboard moves to `end` (screen coordinates). When the view keeps
+  /// to the end, move the content to the new end in the same run loop turn,
+  /// with the keyboard's duration and curve (as Messages does), so the last
+  /// line keeps its distance to the composer all the way; a quick change
+  /// back starts from where the content is (`.beginFromCurrentState`).
+  /// Else nothing moves: the reading position stays.
+  private func keyboardWillChange(end: CGRect, duration: TimeInterval, curve: UInt) {
+    guard let scrollView, let window = scrollView.window else { return }
+    let old = keyboardOverlap
+    // The overlap of the keyboard with the scroll view, in window points.
+    let keyboard = window.convert(end, from: window.screen.coordinateSpace)
+    let frame = scrollView.convert(scrollView.bounds, to: window)
+    let new = keyboard.intersects(frame) ? max(0, frame.maxY - keyboard.minY) : 0
+    keyboardOverlap = new
+    // An interactive dismissal moves with the finger: do not fight it.
+    guard !scrollView.isTracking, abs(new - old) > 0.5 else { return }
+    let hold = holdForKeyboard()
+    guard hold || canFollowKeyboard() else { return }
+    // Where the content is on screen now (also in the middle of a move).
+    let from = scrollView.layer.presentation()?.bounds.origin.y ?? scrollView.contentOffset.y
+    // SwiftUI applies the new insets in a layout pass after this
+    // notification and sets its own offset (an offset set before that pass
+    // was lost; a smaller inset pulls the offset in at once). Run that pass
+    // now, put the content back where it is on screen, and then move it in
+    // the keyboard's animation.
+    window.layoutIfNeeded()
+    UIView.performWithoutAnimation {
+      scrollView.layer.removeAllAnimations()
+      scrollView.contentOffset.y = from
     }
-    return true
+    if hold { return }
+    let home = window.safeAreaInsets.bottom
+    let bar = barHeight()
+    let height = scrollView.contentSize.height
+    let top = scrollView.adjustedContentInset.top
+    // The new end, with the new keyboard. (Whether the view keeps to the
+    // end is decided before, by `canFollowKeyboard`, not from the offset:
+    // the lazy content's height changes as rows are measured.)
+    let target = max(-top, height + bar + max(new, home) - scrollView.bounds.height)
+    UIView.animate(
+      withDuration: duration, delay: 0,
+      options: [UIView.AnimationOptions(rawValue: curve << 16), .beginFromCurrentState, .allowUserInteraction]
+    ) {
+      scrollView.contentOffset.y = target
+    }
   }
 
   /// Scroll to a content offset (UIKit's, from the top of the content
@@ -88,6 +134,7 @@ final class ScrollViewHandle {
       var view = superview
       while let current = view, !(current is UIScrollView) { view = current.superview }
       handle?.scrollView = view as? UIScrollView
+      if view != nil { handle?.observeKeyboard() }
     }
   }
 }
