@@ -145,6 +145,10 @@ struct ComposerView: View {
           focused = value
         }
       }
+      // Check of the buttons with text: `-prefill <text>` puts it in.
+      .task {
+        if let value = UserDefaults.standard.string(forKey: "prefill") { text = value }
+      }
       // Check of the queue drawer: `-openQueue YES` opens it once rows
       // are queued.
       .task {
@@ -285,11 +289,9 @@ struct ComposerView: View {
         Button("Paste Image", systemImage: "doc.on.clipboard") { pasteFromMenu() }
       }
     } label: {
-      Image(systemName: "plus")
-        .font(.body.weight(.semibold))
-        .frame(width: size, height: size)
-        .background(Color(.tertiarySystemFill), in: .circle)
-        .contentShape(.circle)
+      RoundFace(style: .gray, size: size) {
+        Image(systemName: "plus").roundGlyph(size: size)
+      }
     }
     .foregroundStyle(.primary)
     .accessibilityLabel("Attach")
@@ -337,7 +339,7 @@ struct ComposerView: View {
         Button {
           send(.followUp)
         } label: {
-          RoundFace(style: .outline, size: size) { ListGlyph(kind: .listEnd, size: size) }
+          RoundFace(style: .gray, size: size) { ListGlyph(kind: .listEnd, size: size) }
         }
         .buttonStyle(.plain)
         .disabled(!hasContent || sending)
@@ -347,7 +349,7 @@ struct ComposerView: View {
         Button {
           send(.steer)
         } label: {
-          RoundFace(style: .outline, size: size) { ListGlyph(kind: .listStart, size: size) }
+          RoundFace(style: .gray, size: size) { ListGlyph(kind: .listStart, size: size) }
         }
         .buttonStyle(.plain)
         .disabled(!hasContent || sending)
@@ -503,12 +505,13 @@ private struct CircleIcon: View {
   }
 }
 
-/// The face of the composer's round buttons (Send, Follow-up, Steer,
+/// The face of the composer's round buttons (+, Send, Follow-up, Steer,
 /// Stop): one diameter, one hit area, and glyphs of one size and weight.
 private struct RoundFace<Glyph: View>: View {
   enum Style {
     case filled(Color)
-    case outline
+    /// The gray circle of +, Follow-up, and Steer.
+    case gray
   }
 
   let style: Style
@@ -522,9 +525,8 @@ private struct RoundFace<Glyph: View>: View {
         switch style {
         case .filled(let color):
           Circle().fill(color)
-        case .outline:
-          Circle().fill(Color(.systemBackground).opacity(0.5))
-            .overlay(Circle().strokeBorder(Color(.separator), lineWidth: 1))
+        case .gray:
+          Circle().fill(Color(.tertiarySystemFill))
         }
       }
       .contentShape(.circle)

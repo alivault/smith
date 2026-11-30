@@ -170,6 +170,7 @@ checks and screenshots (they are not saved):
 | `-openQueue YES`                     | Open the queue drawer.           |
 | `-autoJump first,next,latest`        | Tap the jump buttons in turn.    |
 | `-fakeUsage YES`                     | Show 5h and weekly usage.        |
+| `-prefill <text>`                    | Put this text in the composer.   |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
@@ -367,9 +368,10 @@ scripts/                 fake Smith, simulator run, screenshots
   model sheet, and the gauges ("C ▬ 19%", 36 pt bars with the pace mark,
   centered with their text) open the usage sheet. A `ViewThatFits` drops
   the gauge labels first, then the effort (to keep the percents), then
-  the percents; the row never wraps. VoiceOver reads "Context, 19 percent used". Send, Follow-up,
-  Steer, and Stop share one face (`RoundFace`): one diameter, one hit
-  area, glyphs at 45% of it in bold. Settings has the web's "Compact at" (`compactAtTokens`, `POST
+  the percents; the row never wraps. VoiceOver reads "Context, 19 percent used". "+", Send,
+  Follow-up, Steer, and Stop share one face (`RoundFace`): one diameter,
+  one hit area, glyphs at 45% of it in bold; "+", Follow-up, and Steer
+  also share the gray circle (`tertiarySystemFill`, no outline). Settings has the web's "Compact at" (`compactAtTokens`, `POST
   /api/settings/agent`), with its token format ("200k", "1.5M", empty =
   Auto).
 - **A message you send stops below the soft edge.** The soft scroll edge
