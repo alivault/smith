@@ -8,9 +8,12 @@ import {
   problemText,
   promptTitle,
   setupStepRows,
+  tailnetCandidates,
+  tailnetTarget,
   targetProblem,
   type SetupJob,
 } from "@/features/smith/machine-setup"
+import type { TailscaleDevice } from "@/lib/smith/api"
 import { moveResultText, projectName } from "@/features/smith/move-project"
 
 const job = (steps: SetupJob["steps"]): SetupJob => ({
@@ -151,5 +154,46 @@ describe("machine setup", () => {
     ).toBe(
       "Moved old to /b/new. Repaired 1 worktree. Could not repair 1 worktree: not a repo"
     )
+  })
+
+  test("the tailnet list offers online computers that are not machines yet", () => {
+    const device = (
+      name: string,
+      os: string,
+      online = true,
+      ips: Array<string> = []
+    ): TailscaleDevice => ({
+      id: name,
+      name,
+      dnsName: `${name}.tail1.ts.net`,
+      os,
+      online,
+      ips,
+      smith: null,
+    })
+    const devices = [
+      device("asahi", "linux"),
+      device("oasis", "linux", false),
+      device("iphone", "iOS"),
+      device("pixel", "android"),
+      device("macbook-pro", "macOS"),
+      device("server", "macOS"),
+      device("box", "linux", true, ["100.64.0.9"]),
+      device("studio", "macOS"),
+    ]
+    const names = tailnetCandidates(devices, "macbook-pro.tail1.ts.net", [
+      { target: "ali@server" },
+      { target: "ssh://root@100.64.0.9:2222" },
+      { target: "studio.tail1.ts.net" },
+    ]).map((entry) => entry.name)
+    expect(names).toEqual(["asahi"])
+  })
+
+  test("a tailnet device keeps the user of the target", () => {
+    expect(tailnetTarget("", "asahi")).toBe("asahi")
+    expect(tailnetTarget("box", "asahi")).toBe("asahi")
+    expect(tailnetTarget("ali@", "asahi")).toBe("ali@asahi")
+    expect(tailnetTarget("ali@box", "asahi")).toBe("ali@asahi")
+    expect(tailnetTarget("ssh://root@box:22", "asahi")).toBe("root@asahi")
   })
 })

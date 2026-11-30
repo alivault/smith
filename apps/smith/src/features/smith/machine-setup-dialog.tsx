@@ -44,12 +44,20 @@ import {
   labelFromTarget,
   promptTitle,
   setupStepRows,
+  tailnetCandidates,
+  tailnetTarget,
   targetProblem,
   type SetupJob,
   type SetupPrompt,
   type SetupStepRow,
 } from "@/features/smith/machine-setup"
-import { hubUrl, LOCAL_MACHINE_ID, openMachine } from "@/lib/smith/machine"
+import type { TailscaleDevicesResponse } from "@/lib/smith/api"
+import {
+  hubUrl,
+  LOCAL_MACHINE_ID,
+  machineApiUrl,
+  openMachine,
+} from "@/lib/smith/machine"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
@@ -136,6 +144,7 @@ function MachineSetupDialog({
   const [startError, setStartError] = React.useState<string>()
   const job = useSetupJob(started)
   const problem = target ? targetProblem(target) : undefined
+  const targetInput = React.useRef<HTMLInputElement>(null)
 
   const start = async (request: Mode) => {
     setStarting(true)
@@ -263,6 +272,7 @@ function MachineSetupDialog({
             <div className="grid gap-1.5">
               <Label htmlFor="machine-setup-target">SSH target</Label>
               <Input
+                ref={targetInput}
                 id="machine-setup-target"
                 autoFocus
                 autoCapitalize="off"
@@ -282,6 +292,12 @@ function MachineSetupDialog({
                 {problem ??
                   "A host alias, user@host, a Tailscale MagicDNS name, or ssh://user@host:port."}
               </p>
+              <TailnetDevices
+                onPick={(name) => {
+                  setTarget((current) => tailnetTarget(current, name))
+                  targetInput.current?.focus()
+                }}
+              />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="machine-setup-label">Name</Label>
@@ -406,6 +422,79 @@ function MachineSetupDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+type TailnetState =
+  | { kind: "loading" }
+  | { kind: "done"; data: Extract<TailscaleDevicesResponse, { ok: true }> }
+  | { kind: "failed" }
+
+/**
+ * The online computers of the tailnet that are not machines yet. A click
+ * puts the name into the SSH target.
+ */
+function TailnetDevices({ onPick }: { onPick: (name: string) => void }) {
+  const { machines } = useMachines()
+  const [state, setState] = React.useState<TailnetState>({ kind: "loading" })
+  React.useEffect(() => {
+    let active = true
+    fetchJson<TailscaleDevicesResponse>(
+      machineApiUrl(LOCAL_MACHINE_ID, "/api/tailscale/devices")
+    )
+      .then((data) => {
+        if (!active) return
+        setState(data.ok ? { kind: "done", data } : { kind: "failed" })
+      })
+      // An older hub has no such route: show nothing.
+      .catch(() => active && setState({ kind: "failed" }))
+    return () => {
+      active = false
+    }
+  }, [])
+
+  if (state.kind === "failed") return null
+  if (state.kind === "loading")
+    return (
+      <div className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
+        <Spinner size="xs" /> Tailnet devices
+      </div>
+    )
+  const { data } = state
+  if (!data.available)
+    return data.reason && data.reason !== "Tailscale is not installed" ? (
+      <p className="pt-1 text-xs text-muted-foreground">{data.reason}.</p>
+    ) : null
+  const devices = tailnetCandidates(data.devices, data.self?.dnsName, machines)
+  if (!devices.length) return null
+  return (
+    <div className="grid gap-1 pt-1">
+      <p className="text-xs font-medium text-muted-foreground">
+        Tailnet devices
+      </p>
+      <ul className="grid max-h-36 gap-0.5 overflow-y-auto">
+        {devices.map((device) => (
+          <li key={device.id}>
+            <button
+              type="button"
+              className="flex w-full min-w-0 items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+              title={device.dnsName || device.name}
+              onClick={() => onPick(device.name)}
+            >
+              <span className="shrink-0">{device.name}</span>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                {device.dnsName}
+              </span>
+              {device.os ? (
+                <span className="shrink-0 text-[11px] text-muted-foreground">
+                  {device.os}
+                </span>
+              ) : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

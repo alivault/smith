@@ -68,6 +68,7 @@ import { collectResources } from "./services/resources.ts"
 import { saveUpload } from "./services/uploads.ts"
 import { serverUpdate, webBuildId } from "./services/build-info.ts"
 import type { Updater } from "./services/self-update.ts"
+import { TailscaleDevices } from "./services/tailscale-devices.ts"
 
 export type ApiContext = {
   runtime: Runtime
@@ -91,6 +92,8 @@ export type ApiContext = {
   canRestart: () => boolean
   webDir: string | undefined
   updater: Updater
+  /** The tailnet devices (`/api/tailscale/devices`). Tests give a fake. */
+  tailscaleDevices?: TailscaleDevices
 }
 
 type Target = {
@@ -135,6 +138,7 @@ function draftCwdFromKey(key: string | undefined) {
 export function createApi(api: ApiContext) {
   const { agents, viewers, hub, runtime } = api
   const router = new Router()
+  const tailscaleDevices = api.tailscaleDevices ?? new TailscaleDevices()
   const promptTokens = new PromptTokenCounter({
     file: join(api.dataDir, "prompt-tokens.json"),
     models: runtime.models,
@@ -288,6 +292,7 @@ export function createApi(api: ApiContext) {
         "github-actions",
         "project-move",
         "machine-setup",
+        "tailscale-devices",
       ],
     },
   }))
@@ -314,6 +319,10 @@ export function createApi(api: ApiContext) {
     uptimeSeconds: Math.round((Date.now() - api.startedAt) / 1000),
     mcp: runtime.mcp.status(),
   }))
+
+  // The devices of the tailnet, with the ones that run Smith. Always 200:
+  // `available: false` tells why Tailscale cannot list them.
+  router.get("/api/tailscale/devices", () => tailscaleDevices.list())
 
   // ---------------------------------------------------------------------------
   // Event stream

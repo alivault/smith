@@ -3,6 +3,7 @@
  * `machines/setup-jobs.ts`), and what the setup dialog shows of them.
  */
 import type { MachineInfo } from "@/features/smith/machine-store"
+import type { TailscaleDevice } from "@/lib/smith/api"
 
 export type SetupStepId =
   | "ssh"
@@ -164,14 +165,54 @@ export function promptTitle(prompt: SetupPrompt, label: string) {
 
 /** A short label from an SSH target: `ali@workbox.ts.net:22` gives `workbox`. */
 export function labelFromTarget(target: string) {
-  const host = target
+  const host = targetHost(target)
+  if (/^[\d.]+$/.test(host) || host.includes(":")) return host
+  return host.split(".")[0] || host
+}
+
+/** The host of an SSH target, without user, port, and brackets. */
+function targetHost(target: string) {
+  return target
     .trim()
     .replace(/^ssh:\/\//, "")
     .replace(/^[^@]*@/, "")
     .replace(/:\d+\/?$/, "")
     .replace(/^\[|\]$/g, "")
-  if (/^[\d.]+$/.test(host) || host.includes(":")) return host
-  return host.split(".")[0] || host
+}
+
+/** Phones and tablets: they cannot run Smith over SSH. */
+function isMobileOs(os: string) {
+  return /^(ios|ipados|android)$/i.test(os.trim())
+}
+
+/**
+ * The tailnet devices that the Add Machine dialog offers: online, not a
+ * phone or tablet, not this machine, and not a machine of Smith yet.
+ */
+export function tailnetCandidates(
+  devices: Array<TailscaleDevice>,
+  selfDnsName: string | undefined,
+  machines: Array<Pick<MachineInfo, "target">>
+) {
+  const known = new Set(
+    machines.map((machine) => targetHost(machine.target).toLowerCase())
+  )
+  const self = selfDnsName?.toLowerCase()
+  return devices.filter(
+    (device) =>
+      device.online &&
+      !isMobileOs(device.os) &&
+      (!self || device.dnsName.toLowerCase() !== self) &&
+      ![device.name, device.dnsName, ...device.ips].some(
+        (host) => host && known.has(host.toLowerCase())
+      )
+  )
+}
+
+/** The SSH target for a tailnet device: keeps the `user@` of the current. */
+export function tailnetTarget(current: string, name: string) {
+  const user = /^(?:ssh:\/\/)?([^@\s/]+)@/.exec(current.trim())?.[1]
+  return user ? `${user}@${name}` : name
 }
 
 /** Why an SSH target is not good, or undefined when it is. */
