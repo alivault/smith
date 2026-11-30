@@ -65,9 +65,13 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   streams live. As on the
   web, a message you send moves to the top of the view (the keyboard goes
   away), and the reply grows below it into reserved room; the view does not
-  follow the reply, and your own scroll stays where you put it. Scroll to
-  Bottom (a small round button in the middle, above the composer) shows
-  when the end is below the view. Soft edges (a progressive blur) are
+  follow the reply, and your own scroll stays where you put it. As on the
+  web, a column of round buttons at the bottom right, above the composer,
+  jumps to the first message (loading the earlier pages first, with a
+  ring), to your previous and next message (they stop where a sent
+  message does), and to the latest message (with a ring while a reply
+  streams out of view). A button with nothing to do hides but keeps its
+  place. Soft edges (a progressive blur) are
   under the header and behind the composer. The conversation shows only
   when it is loaded and placed at its end ("Loading agent…" until then).
 - **Earlier messages**: the server sends the newest items; scroll up and a
@@ -518,7 +522,7 @@ scripts/                 fake Smith, simulator run, screenshots
   scroll view's soft edge goes under it as under the navigation bar. In
   that bar, a `Menu` with a primary action did not take a tap, so the Send
   button while the agent works is a `Button` with a context menu (steer).
-- **Scroll to Bottom is an overlay of the conversation**, up by the
+- **The jump buttons are an overlay of the conversation**, up by the
   measured height of the composer bar: it floats above the composer (and
   the queue line) and does not change the bar's height. Placed above the
   bar's top inside the bar, it did not take taps. It scrolls by the ID of a

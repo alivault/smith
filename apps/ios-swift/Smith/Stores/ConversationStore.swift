@@ -94,7 +94,7 @@ final class ConversationStore {
 
   /// Load the page before the first item that the app has.
   /// `willInsert` runs just before the page goes in.
-  func loadOlder(willInsert: () -> Void = {}) async {
+  func loadOlder(limit: Int = pageSize, willInsert: () -> Void = {}) async {
     guard !loadingOlder, state.loaded, !state.atStart else { return }
     loadingOlder = true
     defer { loadingOlder = false }
@@ -104,13 +104,24 @@ final class ConversationStore {
     let delay = UserDefaults.standard.double(forKey: "historyDelay")
     if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
     do {
-      let page = try await api.history(before: before, limit: Self.pageSize)
+      let page = try await api.history(before: before, limit: limit)
       // The window may have moved while the request ran.
       guard state.firstLoadedIndex == before else { return }
       willInsert()
       _ = state.prepend(offset: page.offset, items: page.items)
     } catch {
       self.error = "Could not load earlier messages: \(error.localizedDescription)"
+    }
+  }
+
+  /// Load all earlier pages, for Jump to First Message.
+  func loadToStart() async {
+    while !state.atStart {
+      let before = state.firstLoadedIndex
+      await loadOlder(limit: 200)
+      // Stop when a page did not go in (an error, or a moved window).
+      if state.firstLoadedIndex == before, !loadingOlder { return }
+      if loadingOlder { try? await Task.sleep(for: .milliseconds(100)) }
     }
   }
 

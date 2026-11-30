@@ -19,6 +19,10 @@ struct ConversationView: View {
   /// The UIKit scroll view, to stop a fling before Scroll to Bottom.
   @State private var scrollHandle = ScrollViewHandle()
   @State private var atBottom = true
+  /// What the jump buttons can do now (see `JumpState`).
+  @State private var jump = JumpState()
+  /// True while Jump to First Message loads the earlier pages.
+  @State private var loadingFirst = false
   @State private var positioned = false
   /// The scroll geometry, kept outside SwiftUI state (it changes each frame).
   @State private var tracker = ScrollTracker()
@@ -347,29 +351,103 @@ struct ConversationView: View {
 
   static let endID = "conversation-end"
 
-  /// The round Scroll to Bottom button. With the bar's 8 pt top padding,
-  /// it sits 12 pt above the composer (or the queue line).
+  /// The size of the round jump buttons. With the bar's 8 pt top padding,
+  /// the column sits 12 pt above the composer (or the queue line).
   static let downButtonSize: CGFloat = 38
 
-  private var scrollToBottomButton: some View {
-    Button {
-      scrollToEnd()
-    } label: {
-      Image(systemName: "arrow.down")
+  /// The jump buttons, as on the web (`ConversationJumpButtons`): a column
+  /// at the bottom right with first, previous, next, and latest. A button
+  /// with nothing to do hides but keeps its space, so the others stay.
+  private func jumpButtons(_ store: ConversationStore) -> some View {
+    let streaming = store.state.streaming
+    let showFirst = !store.state.atStart || !jump.atTop || loadingFirst
+    return VStack(spacing: 10) {
+      jumpButton(
+        "arrow.up", label: loadingFirst ? "Jump to first message, loading" : "Jump to first message",
+        shown: showFirst, spinning: loadingFirst
+      ) { jumpToFirst(store) }
+      jumpButton("arrow.up.to.line", label: "Jump to your previous message", shown: jump.previous != nil) {
+        if let id = jump.previous { jump(to: id) }
+      }
+      jumpButton("arrow.down.to.line", label: "Jump to your next message", shown: jump.next != nil) {
+        if let id = jump.next { jump(to: id) }
+      }
+      jumpButton(
+        "arrow.down",
+        label: streaming && !atBottom ? "Jump to latest message, response is streaming" : "Jump to latest message",
+        shown: !atBottom, spinning: streaming && !atBottom
+      ) { scrollToEnd() }
+    }
+    .animation(.easeInOut(duration: 0.2), value: jump)
+    .animation(.easeInOut(duration: 0.2), value: atBottom)
+  }
+
+  private func jumpButton(
+    _ symbol: String, label: String, shown: Bool, spinning: Bool = false, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol)
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.primary)
         .frame(width: Self.downButtonSize, height: Self.downButtonSize)
         .glassEffect(.regular.interactive(), in: .circle)
+        .overlay {
+          if spinning { SpinnerRing().padding(-1) }
+        }
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
         .contentShape(.circle)
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("Scroll to Bottom")
+    .opacity(shown ? 1 : 0)
+    .allowsHitTesting(shown)
+    .accessibilityHidden(!shown)
+    .accessibilityLabel(label)
+  }
+
+  /// To a message of yours, at the place of a sent message (below the
+  /// soft edge). A row out of the lazy stack comes in by its ID first.
+  private func jump(to id: String) {
+    tracker.lock = nil
+    tracker.anchoring = false
+    // A tap during a fling: stop it first, as for Scroll to Bottom.
+    scrollHandle.stopMoving()
+    func place() -> Bool {
+      guard let frame = tracker.frame(id) else { return false }
+      return scrollHandle.scroll(to: frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap - tracker.topInset)
+    }
+    if place() { return }
+    reader?.scrollTo(id, anchor: .top)
+    Task { @MainActor in
+      for _ in 0..<5 {
+        try? await Task.sleep(for: .milliseconds(60))
+        if place() { return }
+      }
+    }
+  }
+
+  /// To the first message: first load the earlier pages (with a spinner
+  /// ring), then go to the top.
+  private func jumpToFirst(_ store: ConversationStore) {
+    tracker.lock = nil
+    tracker.anchoring = false
+    scrollHandle.stopMoving()
+    Task { @MainActor in
+      if !store.state.atStart {
+        loadingFirst = true
+        await store.loadToStart()
+        loadingFirst = false
+        try? await Task.sleep(for: .milliseconds(50))
+      }
+      scrollHandle.stopMoving()
+      if !scrollHandle.scroll(to: -.greatestFiniteMagnitude) { position.scrollTo(edge: .top) }
+    }
   }
 
   private func messages(_ store: ConversationStore) -> some View {
     let state = store.state
     let rows = Self.rows(state.shown)
+    // The order of the rows and your messages, for the jump buttons.
+    let _ = tracker.setRows(rows)
     return ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 18) {
@@ -454,14 +532,13 @@ struct ConversationView: View {
       // queue line), as in the Claude app. An overlay of the whole view, up
       // by the bar's measured height: in the bar (above its top) it did not
       // take taps, and inside the bar it would change the bar's height.
-      .overlay(alignment: .bottom) {
-        if !atBottom && positioned {
-          scrollToBottomButton
+      .overlay(alignment: .bottomTrailing) {
+        if positioned && !rows.isEmpty {
+          jumpButtons(store)
+            .padding(.trailing, 16)
             .padding(.bottom, barHeight + 4)
-            .transition(.opacity)
         }
       }
-      .animation(.easeInOut(duration: 0.2), value: !atBottom && positioned)
       .defaultScrollAnchor(.bottom, for: .initialOffset)
       // One fixed anchor: new content below does not move the rows on screen,
       // and the view does not follow the end (as on the web). A changing
@@ -516,6 +593,8 @@ struct ConversationView: View {
           return
         }
         if bottom != atBottom { atBottom = bottom }
+        let next = tracker.jumpState(atBottom: bottom)
+        if next != jump { jump = next }
       }
       .onChange(of: state.items) { old, new in
         // A message you just sent goes to the top of the view: a new last
@@ -618,6 +697,48 @@ private final class ScrollTracker {
     var container: CGFloat
     var topInset: CGFloat
     var bottomInset: CGFloat
+  }
+
+  /// The rows in order, and the rows of your messages.
+  private(set) var rowOrder: [String: Int] = [:]
+  private(set) var userRowIDs: [String] = []
+
+  func setRows(_ rows: [ConversationView.Row]) {
+    guard rows.count != rowOrder.count || rows.last.map({ rowOrder[$0.id] == nil }) == true
+      || rows.first.map({ rowOrder[$0.id] != 0 }) == true
+    else { return }
+    rowOrder = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+    userRowIDs = rows.compactMap { row in
+      if case .user(let user) = row.item, AgentNotice.parse(user.text) == nil { return row.id }
+      return nil
+    }
+  }
+
+  /// Your messages above and below the top of the view (the web's
+  /// `previousMessageJumpTop` and `nextMessageJumpTop`): by their frames
+  /// when they are in the lazy stack, else by their order.
+  func jumpState(atBottom: Bool) -> JumpState {
+    let line = offset - Self.padding + Self.anchorGap
+    let shownOrder = inStack.compactMap { rowOrder[$0] }
+    let low = shownOrder.min() ?? Int.max
+    let high = shownOrder.max() ?? Int.min
+    var previous: String?
+    var next: String?
+    for id in userRowIDs {
+      guard let index = rowOrder[id] else { continue }
+      let above: Bool
+      let below: Bool
+      if let frame = frame(id) {
+        above = frame.minY < line - 2
+        below = frame.minY > line + 2
+      } else {
+        above = index < low
+        below = index > high
+      }
+      if above { previous = id }
+      if below && next == nil { next = id }
+    }
+    return JumpState(atTop: offset <= 1, previous: previous, next: atBottom ? nil : next)
   }
 
   /// The keyboard comes up from the end: keep to the end until its
@@ -824,5 +945,31 @@ private struct MoreMenu: View, Equatable {
     .accessibilityLabel("More")
     .accessibilityValue(busy ? (activity ?? "Something runs") : "")
     .accessibilityIdentifier("more-menu")
+  }
+}
+
+/// What the jump buttons can do now.
+struct JumpState: Equatable {
+  var atTop = true
+  /// Your message above the top of the view, and the one below it.
+  var previous: String?
+  var next: String?
+}
+
+/// The ring that turns around a jump button while something loads or a
+/// reply streams out of view (the web's Spinner on the button).
+private struct SpinnerRing: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    TimelineView(.animation(paused: reduceMotion)) { context in
+      let angle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360
+      Circle()
+        .trim(from: 0, to: 0.3)
+        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        .rotationEffect(.degrees(angle))
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 }
