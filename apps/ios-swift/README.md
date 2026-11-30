@@ -296,6 +296,17 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Previous and Next stop once per message.** The stops are your
+  prompts and the notices of other agents (user items), as on the web;
+  replies, tools, and "Worked for" are not. After a jump, a settle loop
+  puts the row on the anchor line within 1 pt while the lazy stack
+  measures rows (it ends when you scroll): before, a row reached by its ID
+  stayed 38 pt off, so the next tap stopped at the same prompt again. A row
+  within 6 pt of the line is the current stop, not a target, and targets
+  within 1 pt of each other are one. A row never measured is reached by
+  its ID at once (an animated ID scroll through unmeasured rows landed far
+  off). Checked with `-autoJump` on prompts, notices, and long replies: 8
+  Previous and 8 Next taps, each to a new stop.
 - **Usage bars sit on the middle of the capitals.** A custom
   `VerticalAlignment.capCenter` puts each text at its first baseline minus
   half the cap height of `.footnote` at the current text size, and each

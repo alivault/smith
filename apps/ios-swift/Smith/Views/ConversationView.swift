@@ -536,28 +536,46 @@ struct ConversationView: View {
     tracker.anchoring = false
     // A tap during a fling: stop it first, as for Scroll to Bottom.
     scrollHandle.stopMoving()
-    func target() -> CGFloat? {
-      tracker.frame(id).map { $0.minY + ScrollTracker.padding - ScrollTracker.anchorGap - tracker.topInset }
+    // The UIKit offset that puts the row's top on the anchor line.
+    func target(_ frame: CGRect) -> CGFloat {
+      frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap - tracker.topInset
     }
-    // A row in the lazy stack: one smooth scroll to it.
-    if let y = target(), scrollHandle.jump(to: y, animated: true) {
-      // The rows on the way are measured as they come in: correct the end.
-      Task { @MainActor in
-        try? await Task.sleep(for: .milliseconds(380))
-        guard !tracker.userScrolling, let y = target(), abs(y - (tracker.offset - tracker.topInset)) > 1
-        else { return }
-        scrollHandle.jump(to: y, animated: true)
-      }
-      return
+    let token = UUID()
+    tracker.jumpToken = token
+    var animated = true
+    if let frame = tracker.frame(id) {
+      scrollHandle.jump(to: target(frame), animated: true)
+    } else if let frame = tracker.rows[id] {
+      // Measured before (out of the stack now): smoothly to that place.
+      scrollHandle.jump(to: target(frame), animated: true)
+    } else {
+      // Never measured: by its ID, at once. An animated ID scroll through
+      // rows that are not measured yet landed far from the row.
+      animated = false
+      reader?.scrollTo(id, anchor: .top)
     }
-    // Out of the stack: smoothly by its ID, then to its exact place.
-    withAnimation(.smooth(duration: 0.35)) { reader?.scrollTo(id, anchor: .top) }
+    // Settle: the lazy stack measures rows as they come in, and the row
+    // moves. Put it on the line (within 1 pt) until it stays there, so the
+    // next Previous does not stop at the same message again.
     Task { @MainActor in
-      try? await Task.sleep(for: .milliseconds(380))
-      for _ in 0..<5 {
-        guard !tracker.userScrolling else { return }
-        if let y = target(), scrollHandle.jump(to: y, animated: true) { return }
-        try? await Task.sleep(for: .milliseconds(60))
+      if animated { try? await Task.sleep(for: .milliseconds(360)) }
+      var steady = 0
+      for _ in 0..<20 {
+        try? await Task.sleep(for: .milliseconds(50))
+        guard tracker.jumpToken == token, !tracker.userScrolling else { return }
+        guard let frame = tracker.frame(id) else {
+          reader?.scrollTo(id, anchor: .top)
+          continue
+        }
+        let y = target(frame)
+        let delta = abs(y - (tracker.offset - tracker.topInset))
+        if delta <= 1 {
+          steady += 1
+          if steady >= 3 { return }
+        } else {
+          steady = 0
+          scrollHandle.jump(to: y, animated: delta > 60)
+        }
       }
     }
   }
@@ -936,13 +954,19 @@ private final class ScrollTracker {
     let high = shownOrder.max() ?? Int.min
     var previous: String?
     var next: String?
+    var lastTop: CGFloat?
     for id in jumpRowIDs {
       guard let index = rowOrder[id] else { continue }
       let above: Bool
       let below: Bool
       if let frame = frame(id) {
-        above = frame.minY < line - 2
-        below = frame.minY > line + 2
+        // One stop per place: a row within 1 pt of the one before is the
+        // same stop.
+        if let lastTop, abs(frame.minY - lastTop) < 1 { continue }
+        lastTop = frame.minY
+        // A row near the line is the current stop, not a target.
+        above = frame.minY < line - Self.currentStop
+        below = frame.minY > line + Self.currentStop
       } else {
         above = index < low
         below = index > high
@@ -952,6 +976,11 @@ private final class ScrollTracker {
     }
     return JumpState(atTop: offset <= 1, previous: previous, next: atBottom ? nil : next)
   }
+
+  /// How near the anchor line a row counts as the current stop.
+  static let currentStop: CGFloat = 6
+  /// The latest jump; a newer jump or a scroll ends its settling.
+  var jumpToken: UUID?
 
   /// A row held in place while a page goes in above it.
   struct Lock {
