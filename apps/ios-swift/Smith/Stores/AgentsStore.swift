@@ -16,41 +16,17 @@ final class AgentsStore {
     var title: String
     var subtitle: String?
     var rows: [AgentTreeRow]
-    /// Rows that "Show N more" hides.
+    /// Rows that the main list hides; "Show All" opens them all.
     var hiddenCount = 0
-    /// All rows show and there are more than the first few: "Show less".
-    var canShowLess = false
-    /// All rows of the project (shown and hidden), for "Show N more".
+    /// All rows of the project, for "Show All".
     var total = 0
   }
 
   // MARK: - Agents per project
 
-  /// The first agents of a project that show, and how many "Show N more"
-  /// adds (the web's `INITIAL_PROJECT_AGENT_RENDER_COUNT` and
-  /// `PROJECT_AGENT_LOAD_MORE_COUNT`).
+  /// The first agents of a project that the main list shows (the web's
+  /// `INITIAL_PROJECT_AGENT_RENDER_COUNT`); busy agents show too.
   static let initialRenderCount = 3
-  static let loadMoreCount = 3
-
-  /// How many agents each project shows (server and project → count), kept
-  /// on the device; a project at the default has no entry.
-  private(set) var renderCounts: [String: Int] =
-    (UserDefaults.standard.dictionary(forKey: "projectRenderCounts") as? [String: Int]) ?? [:]
-
-  private func renderKey(_ project: String) -> String { "\(client.base.absoluteString)|\(project)" }
-
-  func renderCount(_ project: String) -> Int { renderCounts[renderKey(project)] ?? Self.initialRenderCount }
-
-  /// "Show N more" (or "Show less", with `less`): the web's `nextRenderCount`.
-  func showMore(_ section: Section, less: Bool = false) {
-    let count =
-      less
-      ? Self.initialRenderCount
-      : max(Self.initialRenderCount, min(section.total, renderCount(section.id) + Self.loadMoreCount))
-    let key = renderKey(section.id)
-    if count == Self.initialRenderCount { renderCounts.removeValue(forKey: key) } else { renderCounts[key] = count }
-    UserDefaults.standard.set(renderCounts, forKey: "projectRenderCounts")
-  }
 
   /// The first `count` rows, and after them each busy row (it works,
   /// waits for a job, or waits for an answer) with the rows of its parents:
@@ -115,6 +91,8 @@ final class AgentsStore {
   init(client: SmithClient, context: String) {
     self.client = client
     self.context = context
+    // The counts of the old "Show N more" are not used any more.
+    UserDefaults.standard.removeObject(forKey: "projectRenderCounts")
   }
 
   // MARK: - Derived
@@ -148,7 +126,10 @@ final class AgentsStore {
     sidebar.pinnedAgentKeys.contains(agent.pinKey)
   }
 
-  func sections(search: String) -> [Section] {
+  /// The sections of the list. With `project`, only that project, with all
+  /// its agents (the "Show All" page); else each project shows its first
+  /// agents and the busy ones.
+  func sections(search: String, project only: String? = nil) -> [Section] {
     let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
     let all = allAgents
     let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -172,10 +153,12 @@ final class AgentsStore {
       }
       var result: [Section] = []
       let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }.filter(matches)
-      if !pinned.isEmpty { result.append(Section(id: "pinned", title: "Pinned", rows: pinned.map(row))) }
-      for project in projects {
+      if only == nil && !pinned.isEmpty {
+        result.append(Section(id: "pinned", title: "Pinned", rows: pinned.map(row)))
+      }
+      for project in projects where only == nil || project == only {
         let agents = AgentOrder.sorted(
-          (indexes[project]?.agents ?? []).filter { !pinnedKeys.contains($0.pinKey) && matches($0) })
+          (indexes[project]?.agents ?? []).filter { (only != nil || !pinnedKeys.contains($0.pinKey)) && matches($0) })
         if agents.isEmpty { continue }
         result.append(
           Section(
@@ -205,23 +188,21 @@ final class AgentsStore {
       for agent in AgentTree.descendants(of: root.id, children: children) { pinnedTree.insert(agent.id) }
     }
     var result: [Section] = []
-    if !pinnedRoots.isEmpty {
+    if only == nil && !pinnedRoots.isEmpty {
       let rows = AgentTree.rows(
         roots: pinnedRoots, members: all, all: all, drawUnreached: false, isExpanded: isExpanded)
       result.append(Section(id: "pinned", title: "Pinned", rows: rows))
     }
-    for project in projects {
-      let members = (indexes[project]?.agents ?? []).filter { !pinnedTree.contains($0.id) }
+    for project in projects where only == nil || project == only {
+      // The project page lists all its agents, the pinned ones too.
+      let members = (indexes[project]?.agents ?? []).filter { only != nil || !pinnedTree.contains($0.id) }
       let rows = AgentTree.rows(
         roots: AgentTree.roots(of: members), members: members, all: all, isExpanded: isExpanded)
-      let count = renderCount(project)
-      let shown = Self.limit(rows, count: count)
+      let shown = only == nil ? Self.limit(rows, count: Self.initialRenderCount) : rows
       result.append(
         Section(
           id: project, title: Format.projectName(project), subtitle: Format.shortPath(project), rows: shown,
-          hiddenCount: rows.count - shown.count,
-          canShowLess: shown.count == rows.count && min(rows.count, count) > Self.initialRenderCount,
-          total: rows.count))
+          hiddenCount: rows.count - shown.count, total: rows.count))
     }
     return result
   }

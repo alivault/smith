@@ -3,6 +3,9 @@ import SwiftUI
 struct AgentListView: View {
   @Environment(AppModel.self) private var app
   @Environment(AgentsStore.self) private var agents
+  /// The "Show All" page of one project: all its agents, without the
+  /// Pinned section, the footer, or the More menu.
+  var project: String? = nil
   @Binding var selection: String?
   @Binding var showNewAgent: Bool
   @Binding var showSettings: Bool
@@ -13,9 +16,11 @@ struct AgentListView: View {
   @State private var actionError: String?
   @State private var feedback = 0
   @AppStorage("showMessagePreviews") private var showPreviews = false
+  /// The project whose "Show All" page is open.
+  @State private var projectPage: String?
 
   var body: some View {
-    let sections = agents.sections(search: search)
+    let sections = agents.sections(search: search, project: project)
     List(selection: $selection) {
       if let error = agents.error {
         Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -35,6 +40,11 @@ struct AgentListView: View {
               withAnimation(.snappy(duration: 0.25)) { agents.setExpanded(row, expanded) }
             }
               .tag(agent.path)
+              // On a project page (pushed in the sidebar's stack), a tap
+              // opens the agent also where the list's selection takes no
+              // tap (iPhone).
+              .simultaneousGesture(
+                TapGesture().onEnded { if project != nil { selection = agent.path } }, isEnabled: project != nil)
               .swipeActions(edge: .trailing) {
                 Button(role: .destructive) {
                   archive(agent)
@@ -48,23 +58,34 @@ struct AgentListView: View {
               }
               .contextMenu { menu(agent) }
           }
-          if section.hiddenCount > 0 || section.canShowLess {
+          if project == nil && section.hiddenCount > 0 {
+            // A navigation row to the project's page with all its agents.
             Button {
-              withAnimation(.snappy(duration: 0.25)) { agents.showMore(section, less: section.hiddenCount == 0) }
+              projectPage = section.id
             } label: {
-              Text(
-                section.hiddenCount > 0
-                  ? "Show \(min(AgentsStore.loadMoreCount, section.hiddenCount)) more" : "Show less"
-              )
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-              .padding(.leading, 22)
+              HStack {
+                Text("Show All")
+                  .foregroundStyle(.tint)
+                Spacer()
+                Text("\(section.total)")
+                  .foregroundStyle(.secondary)
+                  .monospacedDigit()
+                Image(systemName: "chevron.right")
+                  .font(.footnote.weight(.semibold))
+                  .foregroundStyle(.tertiary)
+              }
+              .contentShape(.rect)
             }
-            .accessibilityIdentifier("show-more-agents")
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show All, \(section.total) agents in \(section.title)")
+            .accessibilityIdentifier("show-all-agents")
           }
         } header: {
           if section.id == "pinned" {
             Label("Pinned", systemImage: "pin.fill")
+          } else if project != nil {
+            // The title names the project; the header tells its folder.
+            Text(section.subtitle ?? section.title)
           } else {
             Text(section.title)
           }
@@ -73,20 +94,35 @@ struct AgentListView: View {
       if !search.isEmpty && sections.allSatisfy(\.rows.isEmpty) {
         ContentUnavailableView.search(text: search)
       }
-      Section {
-      } footer: {
-        footer
+      if project == nil {
+        Section {
+        } footer: {
+          footer
+        }
       }
     }
     .listStyle(.sidebar)
     .scrollEdgeEffectStyle(.soft, for: .all)
-    .navigationTitle("Agents")
+    .navigationTitle(project.map(Format.projectName) ?? "Agents")
+    #if DEBUG
+      // Checks: `-openProject <folder>` opens the project's page.
+      .task {
+        guard project == nil, let folder = UserDefaults.standard.string(forKey: "openProject") else { return }
+        try? await Task.sleep(for: .seconds(1.5))
+        projectPage = folder
+      }
+    #endif
+    .navigationDestination(item: $projectPage) { project in
+      AgentListView(
+        project: project, selection: $selection, showNewAgent: $showNewAgent, showSettings: $showSettings,
+        showArchived: $showArchived)
+    }
     .searchable(text: $search, prompt: "Search Agents")
     .refreshable { await agents.refresh() }
     .overlay {
       if !agents.loaded {
         ProgressView("Loading agents…")
-      } else if sections.isEmpty && search.isEmpty {
+      } else if sections.isEmpty && search.isEmpty && project == nil {
         ContentUnavailableView {
           Label("No Agents", systemImage: "person.crop.circle.badge.questionmark")
         } description: {
@@ -98,12 +134,14 @@ struct AgentListView: View {
       }
     }
     .toolbar {
-      ToolbarItem(placement: .topBarLeading) {
-        Menu {
-          Button("Archived Agents", systemImage: "archivebox") { showArchived = true }
-          Button("Settings", systemImage: "gear") { showSettings = true }
-        } label: {
-          Label("More", systemImage: "ellipsis")
+      if project == nil {
+        ToolbarItem(placement: .topBarLeading) {
+          Menu {
+            Button("Archived Agents", systemImage: "archivebox") { showArchived = true }
+            Button("Settings", systemImage: "gear") { showSettings = true }
+          } label: {
+            Label("More", systemImage: "ellipsis")
+          }
         }
       }
       ToolbarItem(placement: .primaryAction) {

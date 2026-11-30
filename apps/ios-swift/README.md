@@ -30,11 +30,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   waiting for you, pending, unread). Search, pull to refresh, and live
   updates from the event stream. Swipe or touch and hold a row to pin,
   mark as read or unread, rename, or archive. Archived agents (in the More
-  menu) can be restored. As on the web, each project shows its first 3
-  agents and "Show N more" (3 at a time); with all of them shown, "Show
-  less" goes back to 3. Agents that work, wait for a job, or wait for your
-  answer always show, with their parents. The count is kept for each
-  server and project. Search shows all matches. The last message under
+  menu) can be restored. Each project shows its first 3 agents (as on
+  the web), and agents that work, wait for a job, or wait for your answer,
+  with their parents. When it has more, its last row is "Show All" with
+  the count; it opens a page with all the agents of the project (in the
+  sidebar's column on iPad), with the same rows, actions, and search. The last message under
   each row is off by default (Settings, Show Message Previews).
 - **Subagents** show under their parent, one step in for each level, with a
   turn arrow, the same state dot, and a smaller title. A parent has a count
@@ -167,6 +167,7 @@ checks and screenshots (they are not saved):
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
 | `-openModels YES`                    | Open the model sheet.            |
+| `-openProject <folder>`              | Open a project's Show All page.  |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -323,10 +324,13 @@ scripts/                 fake Smith, simulator run, screenshots
   that offset: `scrollTo(id, anchor: .top)` stops at the bar, and an ID on
   a marker in a row's background was not found. The debug launch
   arguments in the table above are only in Debug builds.
-- **The project limit counts the rows of the tree** (an open parent's
-  subagents too), in list order, like the web's flat list of agent keys. A
-  closed parent with a busy subagent counts as busy. "Show less" is the
-  last row when all show (the web uses the Option key).
+- **"Show All" instead of "Show N more"**: the project limit counts the
+  rows of the tree (an open parent's subagents too), in list order, like
+  the web's flat list of agent keys, and a closed parent with a busy
+  subagent counts as busy. The hidden agents are on a pushed page (the
+  same `AgentListView` with a `project`), not in a growing list, as iOS
+  lists do. On that page a tap also sets the selection, because a pushed
+  list's selection may not take a tap on iPhone.
 - **The text moves up with the keyboard** in the keyboard's own duration
   and curve (from its notification), by a UIKit `contentOffset` animation
   on the scroll view. The keyboard changes the scroll geometry in two
