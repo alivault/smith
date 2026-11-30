@@ -235,6 +235,12 @@ nonisolated struct AgentAPI: Sendable {
   }
 
   /// The items before index `before` (at most `limit`).
+  /// A page that starts at `after` (the first page, or a forward page).
+  func history(after: Int, limit: Int) async throws -> HistoryPage {
+    try await client.get(
+      "/api/agent/history", query + [("after", String(after)), ("limit", String(limit))])
+  }
+
   func history(before: Int, limit: Int) async throws -> HistoryPage {
     try await client.get(
       "/api/agent/history", query + [("before", String(before)), ("limit", String(limit))])

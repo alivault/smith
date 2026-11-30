@@ -274,7 +274,7 @@ struct ConversationView: View {
   private func loadOlder(_ store: ConversationStore) {
     // Not while a held row goes back to its place: the rows on screen are
     // the new page's for a moment, and a second hold would keep those.
-    guard positioned, !store.loadingOlder, !store.state.atStart, !tracker.holding else { return }
+    guard positioned, !store.loadingOlder, store.state.olderToLoad > 0, !tracker.holding else { return }
     Task { [tracker] in
       await store.loadOlder {
         // Just before the page goes in: hold the top row on screen where it is.
@@ -286,7 +286,8 @@ struct ConversationView: View {
         tracker.holding = false
         tracker.lock = nil
         // A short page can leave the spinner in view: load the next one.
-        if tracker.edgeShows { loadOlder(store) }
+        if tracker.edgeShows && store.state.head.isEmpty { loadOlder(store) }
+        if tracker.gapShows { loadGap(store) }
       }
       // First bring the held row into the lazy stack: scroll to it by ID,
       // or, when that does not bring it, by the growth of the content. Then
@@ -311,6 +312,26 @@ struct ConversationView: View {
           position.scrollTo(y: y)
         }
       }
+    }
+  }
+
+  /// The gap between the head and the tail came into view: fill it from
+  /// the side it came from. From above (you scroll down from the head), a
+  /// forward page goes in below the rows on screen, which do not move. From
+  /// below (you scroll up from the tail), an older page goes in above them,
+  /// held in place as at the top.
+  private func loadGap(_ store: ConversationStore) {
+    guard positioned, store.state.hasGap, !tracker.holding, !store.loadingForward, !store.loadingOlder
+    else { return }
+    let top = tracker.gapTop + ScrollTracker.padding - tracker.offset
+    if top > tracker.visible / 2 {
+      Task {
+        await store.loadForward()
+        try? await Task.sleep(for: .milliseconds(100))
+        if tracker.gapShows { loadGap(store) }
+      }
+    } else {
+      loadOlder(store)
     }
   }
 
@@ -357,13 +378,32 @@ struct ConversationView: View {
   /// Scroll to the last row (the room below goes away).
   private func scrollToEnd() {
     tracker.stickToEnd = true
+    tracker.lock = nil
+    tracker.anchoring = false
     tracker.anchorID = nil
     tracker.reserve = 0
     reserve = 0
     // A tap during a fling: stop it first, as Messages does; else the
     // scroll is lost.
     scrollHandle.stopMoving()
-    withAnimation { scrollToBottom() }
+    // From the head across a gap: at once (the rows between are not
+    // loaded); else smoothly.
+    if store?.state.hasGap == true {
+      // By the UIKit scroll view: a `scrollTo` by ID right after a UIKit
+      // jump was lost. The lazy stack measures the rows at the end as they
+      // come: go again until the last row shows.
+      scrollHandle.jump(to: .greatestFiniteMagnitude, animated: false)
+      Task { @MainActor in
+        for _ in 0..<10 {
+          try? await Task.sleep(for: .milliseconds(50))
+          if tracker.userScrolling { return }
+          if lastRowInView() && atBottom { return }
+          scrollHandle.jump(to: .greatestFiniteMagnitude, animated: false)
+        }
+      }
+    } else {
+      withAnimation(.smooth(duration: 0.35)) { scrollToBottom() }
+    }
   }
 
   /// To the end of the content (below the room for an anchored message).
@@ -441,42 +481,84 @@ struct ConversationView: View {
     tracker.anchoring = false
     // A tap during a fling: stop it first, as for Scroll to Bottom.
     scrollHandle.stopMoving()
-    func place() -> Bool {
-      guard let frame = tracker.frame(id) else { return false }
-      return scrollHandle.scroll(to: frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap - tracker.topInset)
+    func target() -> CGFloat? {
+      tracker.frame(id).map { $0.minY + ScrollTracker.padding - ScrollTracker.anchorGap - tracker.topInset }
     }
-    if place() { return }
-    reader?.scrollTo(id, anchor: .top)
+    // A row in the lazy stack: one smooth scroll to it.
+    if let y = target(), scrollHandle.jump(to: y, animated: true) {
+      // The rows on the way are measured as they come in: correct the end.
+      Task { @MainActor in
+        try? await Task.sleep(for: .milliseconds(380))
+        guard !tracker.userScrolling, let y = target(), abs(y - (tracker.offset - tracker.topInset)) > 1
+        else { return }
+        scrollHandle.jump(to: y, animated: true)
+      }
+      return
+    }
+    // Out of the stack: smoothly by its ID, then to its exact place.
+    withAnimation(.smooth(duration: 0.35)) { reader?.scrollTo(id, anchor: .top) }
     Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(380))
       for _ in 0..<5 {
+        guard !tracker.userScrolling else { return }
+        if let y = target(), scrollHandle.jump(to: y, animated: true) { return }
         try? await Task.sleep(for: .milliseconds(60))
-        if place() { return }
       }
     }
   }
 
-  /// To the first message: first load the earlier pages (with a spinner
-  /// ring), then go to the top.
+  /// To the first message, as on the web (`jumpToFirstMessage`): when it
+  /// is loaded, a smooth scroll to the top; else load the first page (the
+  /// head, with a spinner ring; more taps do nothing meanwhile) and show it
+  /// at once. When the load fails, to the top of what is loaded.
   private func jumpToFirst(_ store: ConversationStore) {
+    guard !loadingFirst else { return }
     tracker.stickToEnd = false
     tracker.lock = nil
     tracker.anchoring = false
+    tracker.anchorID = nil
     scrollHandle.stopMoving()
-    Task { @MainActor in
-      if !store.state.atStart {
-        loadingFirst = true
-        await store.loadToStart()
-        loadingFirst = false
-        try? await Task.sleep(for: .milliseconds(50))
+    if store.state.atStart {
+      if !scrollHandle.jump(to: -.greatestFiniteMagnitude, animated: true) {
+        withAnimation { position.scrollTo(edge: .top) }
       }
-      scrollHandle.stopMoving()
-      if !scrollHandle.scroll(to: -.greatestFiniteMagnitude) { position.scrollTo(edge: .top) }
+      return
     }
+    loadingFirst = true
+    Task { @MainActor in
+      _ = await store.loadFirst()
+      loadingFirst = false
+      // The head goes in above the rows: place the view at the top, again
+      // while the lazy stack measures the new rows.
+      scrollHandle.stopMoving()
+      for _ in 0..<4 {
+        if !scrollHandle.jump(to: -.greatestFiniteMagnitude, animated: false) { position.scrollTo(edge: .top) }
+        try? await Task.sleep(for: .milliseconds(40))
+        if tracker.userScrolling { return }
+      }
+    }
+  }
+
+  private func rowView(_ row: Row, state: ConversationState) -> some View {
+    ConversationRowView(row: row, hideThinking: state.hideThinkingBlock)
+      .id(row.id)
+      .onGeometryChange(for: CGRect.self) { proxy in
+        proxy.frame(in: .named(ScrollTracker.space))
+      } action: { frame in
+        tracker.rows[row.id] = frame
+        if row.id == tracker.anchorID { updateReserve() }
+      }
+      // The frame stays when a row leaves the stack: a row that comes
+      // back at the same place does not report it again.
+      .onAppear { tracker.inStack.insert(row.id) }
+      .onDisappear { tracker.inStack.remove(row.id) }
   }
 
   private func messages(_ store: ConversationStore) -> some View {
     let state = store.state
-    let rows = Self.rows(state.shown)
+    let headRows = Self.rows(state.head)
+    let tailRows = Self.rows(state.tail, base: state.firstLoadedIndex)
+    let rows = headRows + tailRows
     // The order of the rows and your messages, for the jump buttons.
     let _ = tracker.setRows(rows)
     return ScrollViewReader { proxy in
@@ -485,27 +567,30 @@ struct ConversationView: View {
           HistoryEdge(atStart: state.atStart, hasItems: !rows.isEmpty)
             .onAppear {
               tracker.edgeShows = true
-              loadOlder(store)
+              // The live state, not the copy of this render: after Jump to
+              // First, the head is there before this row shows.
+              if store.state.head.isEmpty { loadOlder(store) }
             }
             .onDisappear { tracker.edgeShows = false }
             // A short page can leave the spinner in view: load the next one.
             .onChange(of: state.firstLoadedIndex) {
-              if tracker.edgeShows { loadOlder(store) }
+              if tracker.edgeShows && store.state.head.isEmpty { loadOlder(store) }
             }
-          ForEach(rows, id: \.id) { row in
-            ConversationRowView(row: row, hideThinking: state.hideThinkingBlock)
-              .id(row.id)
-              .onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .named(ScrollTracker.space))
-              } action: { frame in
-                tracker.rows[row.id] = frame
-                if row.id == tracker.anchorID { updateReserve() }
+          ForEach(headRows, id: \.id) { row in rowView(row, state: state) }
+          if state.hasGap {
+            HistoryGap()
+              .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .named(ScrollTracker.space)).minY
+              } action: { top in
+                tracker.gapTop = top
               }
-              // The frame stays when a row leaves the stack: a row that comes
-              // back at the same place does not report it again.
-              .onAppear { tracker.inStack.insert(row.id) }
-              .onDisappear { tracker.inStack.remove(row.id) }
+              .onAppear {
+                tracker.gapShows = true
+                loadGap(store)
+              }
+              .onDisappear { tracker.gapShows = false }
           }
+          ForEach(tailRows, id: \.id) { row in rowView(row, state: state) }
           if state.streaming {
             WorkingIndicator(message: state.compacting ? "Compacting…" : state.workingMessage)
           }
@@ -519,7 +604,7 @@ struct ConversationView: View {
               updateReserve()
             }
           Color.clear.frame(height: 1).id(Self.endID)
-          if state.items.isEmpty && !state.streaming && state.older.isEmpty {
+          if state.items.isEmpty && !state.streaming && state.older.isEmpty && state.head.isEmpty {
             ContentUnavailableView(
               "No Messages", systemImage: "bubble.left",
               description: Text("Send a message to start."))
@@ -631,6 +716,25 @@ struct ConversationView: View {
         else { return }
         anchor(id)
       }
+      #if DEBUG
+        // Checks of the jump buttons: `-autoJump first,next,latest` taps
+        // them in turn, 2.5 s apart, once the view is placed.
+        .task(id: positioned) {
+          guard positioned, let script = UserDefaults.standard.string(forKey: "autoJump") else { return }
+          for step in script.split(separator: ",") {
+            try? await Task.sleep(for: .seconds(2.5))
+            switch step {
+            case "first": jumpToFirst(store)
+            case "previous": if let id = jump.previous { jump(to: id) }
+            case "next": if let id = jump.next { jump(to: id) }
+            case "latest": scrollToEnd()
+            case "down": scrollHandle.jump(to: tracker.offset - tracker.topInset + tracker.visible * 3, animated: true)
+            case "up": scrollHandle.jump(to: tracker.offset - tracker.topInset - tracker.visible * 3, animated: true)
+            default: break
+            }
+          }
+        }
+      #endif
       .onAppear {
         reader = proxy
         // The keyboard moves the content from its notification, in its own
@@ -662,7 +766,9 @@ struct ConversationView: View {
     rows(items).last { if case .user = $0.item { true } else { false } }?.id
   }
 
-  static func rows(_ items: [ConversationItem]) -> [Row] {
+  /// `base` is the index of the first item in the conversation, for the
+  /// IDs of items without a key.
+  static func rows(_ items: [ConversationItem], base: Int = 0) -> [Row] {
     var seen = Set<String>()
     var rows: [Row] = []
     for (index, item) in items.enumerated() {
@@ -671,8 +777,8 @@ struct ConversationView: View {
         rows[rows.count - 1].assistants.append(assistant)
         continue
       }
-      var id = item.key ?? "index-\(index)"
-      if !seen.insert(id).inserted { id += "-\(index)" }
+      var id = item.key ?? "index-\(base + index)"
+      if !seen.insert(id).inserted { id += "-\(base + index)" }
       var row = Row(id: id, item: item)
       if case .assistant(let assistant) = item { row.assistants = [assistant] }
       rows.append(row)
@@ -840,6 +946,10 @@ private final class ScrollTracker {
   var rows: [String: CGRect] = [:]
   /// The rows in the lazy stack now (the others' frames may be old).
   var inStack: Set<String> = []
+  /// The gap row between the head and the tail: in the lazy stack, and its
+  /// top in the content.
+  var gapShows = false
+  var gapTop: CGFloat = 0
 
   /// The frame of a row in the stack.
   func frame(_ id: String) -> CGRect? {
@@ -866,6 +976,19 @@ private final class ScrollTracker {
       let (id, top) = below.min(by: { $0.1 < $1.1 }) ?? candidates.max(by: { $0.1 < $1.1 })
     else { return }
     lock = Lock(id: id, top: top, offset: offset, height: height)
+  }
+}
+
+/// The items between the head and the tail that are not loaded: a spinner
+/// that loads them when it comes into view.
+private struct HistoryGap: View {
+  var body: some View {
+    ProgressView()
+      .controlSize(.small)
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, 16)
+      .accessibilityLabel("Loading messages")
+    .accessibilityIdentifier("history-gap")
   }
 }
 

@@ -107,19 +107,16 @@ final class ConversationStore {
   /// The size of an older page, as on the web.
   static let pageSize = 50
 
-  /// Load the page before the first item that the app has.
+  /// Load the page before the tail (into the gap, when there is a head).
   /// `willInsert` runs just before the page goes in.
   func loadOlder(limit: Int = pageSize, willInsert: () -> Void = {}) async {
-    guard !loadingOlder, state.loaded, !state.atStart else { return }
+    guard !loadingOlder, state.loaded, state.olderToLoad > 0 else { return }
     loadingOlder = true
     defer { loadingOlder = false }
     let before = state.firstLoadedIndex
-    // For checks: `-historyDelay 1.5` holds each page back, so a test can
-    // see the rows before and after it goes in.
-    let delay = UserDefaults.standard.double(forKey: "historyDelay")
-    if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+    await historyDelay()
     do {
-      let page = try await api.history(before: before, limit: limit)
+      let page = try await api.history(before: before, limit: min(limit, state.olderToLoad))
       // The window may have moved while the request ran.
       guard state.firstLoadedIndex == before else { return }
       willInsert()
@@ -129,15 +126,44 @@ final class ConversationStore {
     }
   }
 
-  /// Load all earlier pages, for Jump to First Message.
-  func loadToStart() async {
-    while !state.atStart {
-      let before = state.firstLoadedIndex
-      await loadOlder(limit: 200)
-      // Stop when a page did not go in (an error, or a moved window).
-      if state.firstLoadedIndex == before, !loadingOlder { return }
-      if loadingOlder { try? await Task.sleep(for: .milliseconds(100)) }
+  /// True while a forward page of the head loads.
+  private(set) var loadingForward = false
+
+  /// Load the first page of the conversation (the head), for Jump to First
+  /// Message. True when the first item is there.
+  func loadFirst() async -> Bool {
+    guard state.loaded else { return false }
+    if state.atStart { return true }
+    await historyDelay()
+    do {
+      let page = try await api.history(after: 0, limit: min(Self.pageSize, state.firstLoadedIndex))
+      state.setHead(offset: page.offset, items: page.items)
+    } catch {
+      self.error = "Could not load the first messages: \(error.localizedDescription)"
     }
+    return state.atStart
+  }
+
+  /// Load the page after the head, into the gap.
+  func loadForward() async {
+    guard !loadingForward, state.hasGap else { return }
+    loadingForward = true
+    defer { loadingForward = false }
+    let after = state.head.count
+    await historyDelay()
+    do {
+      let page = try await api.history(after: after, limit: min(Self.pageSize, state.firstLoadedIndex - after))
+      _ = state.appendHead(offset: page.offset, items: page.items)
+    } catch {
+      self.error = "Could not load more messages: \(error.localizedDescription)"
+    }
+  }
+
+  /// For checks: `-historyDelay 1.5` holds each page back, so a test can
+  /// see the rows before and after it goes in.
+  private func historyDelay() async {
+    let delay = UserDefaults.standard.double(forKey: "historyDelay")
+    if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
   }
 
   // MARK: - Agent panel

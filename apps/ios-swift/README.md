@@ -67,7 +67,7 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   away), and the reply grows below it into reserved room; the view does not
   follow the reply, and your own scroll stays where you put it. As on the
   web, a column of round buttons at the bottom right, above the composer,
-  jumps to the first message (loading the earlier pages first, with a
+  jumps to the first message (in one tap: it loads the first page, with a
   ring), to the previous and next message of yours or notice of another
   agent, job, or timer (they stop where a sent message does; only your
   own message moves to the top when you send it), and to the latest message (with a ring while a reply
@@ -168,6 +168,7 @@ checks and screenshots (they are not saved):
 | `-keyboardCycle YES\|fast`           | Show and hide the keyboard.      |
 | `-editLast YES`                      | Edit your last message.          |
 | `-openQueue YES`                     | Open the queue drawer.           |
+| `-autoJump first,next,latest`        | Tap the jump buttons in turn.    |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
@@ -292,6 +293,20 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Jump to First loads the head, as on the web** (`conversation-history-
+  window.ts`): one page from item 0 (`/api/agent/history?after=0`, 50
+  items), kept as `head` in `ConversationState`, with a gap to the tail
+  (`older + items`). The gap is a spinner row: when it comes into view
+  from above, a forward page (`after=`) goes in below the rows on screen;
+  from below, an older page (`before=`) goes in above them, with the hold
+  of the top row. When the gap closes, the head joins `older`; rows keep
+  their IDs (item keys, or the item's index in the whole conversation), so
+  nothing remounts. Jumps to a loaded place scroll smoothly
+  (`setContentOffset(animated:)`, which lays out the lazy rows on the way);
+  after a load (the head), and to the latest message across the gap, they
+  go at once. Every jump stops a fling and ends the hold of a row. The top
+  edge reads the live state: a copy from the render started an older load
+  after Jump to First, and its hold pulled the view back.
 - **Agent rows align their icons to the title line.** The nesting arrow
   and the status (spinner, dot, clock, "?") sit in fixed columns
   (`@ScaledMetric`), each over a hidden line of the title's font, so they

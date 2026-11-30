@@ -99,6 +99,20 @@ final class ScrollViewHandle {
   /// Scroll to a content offset (UIKit's, from the top of the content
   /// with the inset below it), in a short animation; within the content.
   /// False when there is no scroll view yet.
+  /// A jump: to `offset` (as `scroll(to:)`), in the scroll view's own
+  /// animation, which lays out the lazy rows on the way at each frame; or
+  /// at once.
+  @discardableResult
+  func jump(to offset: CGFloat, animated: Bool) -> Bool {
+    guard let scrollView else { return false }
+    let inset = scrollView.adjustedContentInset
+    let end = max(-inset.top, scrollView.contentSize.height + inset.bottom - scrollView.bounds.height)
+    let target = min(max(offset, -inset.top), end)
+    guard abs(target - scrollView.contentOffset.y) > 0.5 else { return true }
+    scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: target), animated: animated)
+    return true
+  }
+
   func scroll(to offset: CGFloat) -> Bool {
     guard let scrollView else { return false }
     let inset = scrollView.adjustedContentInset

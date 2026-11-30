@@ -33,12 +33,25 @@ nonisolated struct ConversationState: Sendable, Equatable {
   /// window starts.
   var older: [ConversationItem] = []
 
-  /// What the conversation shows: the older items, then the window.
-  var shown: [ConversationItem] { older + items }
-  /// The index of the first item that the app has.
+  /// The first items of the conversation, from Jump to First Message and
+  /// the forward pages after it (as on the web: `conversation-history-
+  /// window.ts`). Between the head and the tail (`older + items`) is a gap
+  /// of items that are not loaded; when the gap closes, the head goes into
+  /// `older` (the rows keep their IDs, so they do not move).
+  var head: [ConversationItem] = []
+
+  /// What the conversation shows: the head, then the tail.
+  var shown: [ConversationItem] { head + tail }
+  /// The tail: the older items, then the window.
+  var tail: [ConversationItem] { older + items }
+  /// The index of the first item of the tail.
   var firstLoadedIndex: Int { max(0, historyOffset - older.count) }
   /// True when the app has the first item of the conversation.
-  var atStart: Bool { firstLoadedIndex == 0 }
+  var atStart: Bool { firstLoadedIndex == 0 || !head.isEmpty }
+  /// True when items between the head and the tail are not loaded.
+  var hasGap: Bool { !head.isEmpty && head.count < firstLoadedIndex }
+  /// How many items before the tail are not loaded (down to the head).
+  var olderToLoad: Int { max(0, firstLoadedIndex - head.count) }
   /// True while an `ask_user` question waits for its answer. Then a
   /// message from the composer answers it (as on the web: the server takes
   /// a steer as the answer, with its images, and does not send it again).
@@ -69,6 +82,7 @@ nonisolated struct ConversationState: Sendable, Equatable {
     if let items = sync.items {
       if let id = sync.agentId, id != agentId {
         older = []
+        head = []
         agentId = id
       }
       self.items = items
@@ -100,6 +114,8 @@ nonisolated struct ConversationState: Sendable, Equatable {
     if let value = sync.historyTotalCount { historyTotalCount = value }
     if let value = sync.contextUsage { contextUsage = value }
     if let ui = sync.uiState { workingMessage = ui.workingMessage }
+    if items.isEmpty, older.isEmpty { head = [] }
+    reconcileHead()
     return .applied
   }
 
@@ -116,8 +132,42 @@ nonisolated struct ConversationState: Sendable, Equatable {
   mutating func prepend(offset: Int, items page: [ConversationItem]) -> Bool {
     let first = firstLoadedIndex
     guard offset < first, offset + page.count >= first else { return false }
-    older = Array(page.prefix(first - offset)) + older
+    // Not the items that the head has.
+    let skip = max(0, head.count - offset)
+    older = Array(page.prefix(first - offset).dropFirst(skip)) + older
+    reconcileHead()
     return true
+  }
+
+  /// The first page (`after=0`): the head.
+  mutating func setHead(offset: Int, items page: [ConversationItem]) {
+    guard offset == 0, firstLoadedIndex > 0 else { return }
+    head = Array(page.prefix(firstLoadedIndex))
+    reconcileHead()
+  }
+
+  /// A forward page after the head. A page that does not start at the end
+  /// of the head (it changed meanwhile) does nothing.
+  mutating func appendHead(offset: Int, items page: [ConversationItem]) -> Bool {
+    guard !head.isEmpty, offset == head.count else { return false }
+    head += page.prefix(max(0, firstLoadedIndex - offset))
+    reconcileHead()
+    return true
+  }
+
+  /// The head fits the tail: it goes when the conversation got shorter
+  /// than it or the tail starts at the first item; it ends where the tail
+  /// starts; and when the gap closes, it joins the tail.
+  private mutating func reconcileHead() {
+    guard !head.isEmpty else { return }
+    if firstLoadedIndex <= 0 || historyTotalCount < head.count {
+      head = []
+      return
+    }
+    if head.count >= firstLoadedIndex {
+      older = Array(head.prefix(firstLoadedIndex)) + older
+      head = []
+    }
   }
 
   // MARK: - Pure operations
