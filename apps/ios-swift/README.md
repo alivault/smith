@@ -90,18 +90,20 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
 - **Composer**, like the Claude app: one Liquid Glass container, always
   in full, with the attached images, the multiline text ("Reply to
-  Smith…"), and a toolbar row: "+" (Photo Library, Camera, Files, Paste
-  Image), the model-and-effort button ("Opus 5.5 Medium": it opens the
-  Model sheet, with the effort levels of the model at the top and the
-  models in a section for each provider, with short names as on the web,
-  the model ID, a Reasoning tag, and a checkmark; a search field with more
-  than 8 models), a usage button, and Send. The usage button shows small
-  rings for the context window and, when the provider reports them, the
-  5h and weekly usage (a dot marks the compaction point, or how much of
-  the window passed). A tap opens a sheet with the numbers: context tokens
-  and percent, the compaction point, compactions, and each usage window
-  with its reset time. It reloads the provider usage when the sheet
-  opens, when a turn ends, and when the model's provider changes. While the agent works,
+  Smith…"), and a toolbar row with only "+" (Photo Library, Camera,
+  Files, Paste Image) and Send. Below the container, as on the web, a
+  plain row in footnote size: the model and the effort ("Opus 5.5 ⌄",
+  "Medium ⌄"; each opens the Model sheet, with the effort levels of the
+  model at the top and the models in a section for each provider, with
+  short names as on the web, the model ID, a Reasoning tag, and a
+  checkmark; a search field with more than 8 models), then the usage:
+  small bars with a percent for the context window and, when the provider
+  reports them, the 5h and weekly usage (a mark shows the compaction
+  point, or how much of the window passed). A tap on the usage opens a
+  sheet with the numbers: context tokens and percent, the compaction
+  point, compactions, and each usage window with its reset time. It
+  reloads the provider usage when the sheet opens, when a turn ends, and
+  when the model's provider changes. While the agent works,
   Send makes room for three round buttons, as on the web: Follow-up
   (after the turn), Steer (into this turn), both off without text, and a
   red Stop. While a question waits, Send answers it. The keyboard
@@ -312,9 +314,14 @@ scripts/                 fake Smith, simulator run, screenshots
 - **Usage as on the web** (`context-usage.tsx`): the same parsing of the
   context usage (with the web's fallback keys for 5h and weekly quotas),
   `GET /api/provider-usage`, labels, and colors (yellow only when usage is
-  ahead of the pace). On the phone the button shows rings only (no
-  percent text), so it fits next to the Follow-up, Steer, and Stop
-  buttons. Settings has the web's "Compact at" (`compactAtTokens`, `POST
+  ahead of the pace). The usage is in a row under the composer, not in
+  its toolbar, so the toolbar has room for the Follow-up, Steer, and Stop
+  buttons. Native style, not a copy of the web: plain buttons in
+  footnote size and secondary color. A `ViewThatFits` drops the gauge
+  labels first ("Context" becomes "C"), then the bars; the row never
+  wraps. VoiceOver reads "Context, 19 percent used". Send, Follow-up,
+  Steer, and Stop share one face (`RoundFace`): one diameter, one hit
+  area, glyphs at 45% of it in bold. Settings has the web's "Compact at" (`compactAtTokens`, `POST
   /api/settings/agent`), with its token format ("200k", "1.5M", empty =
   Auto).
 - **A message you send stops below the soft edge.** The soft scroll edge

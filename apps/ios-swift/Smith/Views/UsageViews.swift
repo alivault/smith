@@ -13,64 +13,57 @@ private func usageColor(_ percent: Double, pace: Double?) -> Color {
   return .primary
 }
 
-/// One button with small rings side by side: the context window, then the
-/// 5h and the weekly usage. Styled like the model button.
-struct UsageButton: View {
+/// The usage under the composer: small labeled bars for the context
+/// window, the 5h, and the weekly usage, each with its percent. A mark on a
+/// bar is the compaction point, or how much of the window passed (usage
+/// left of it is on pace).
+struct UsageGauges: View {
+  /// Labeled ("Context"), short ("C"), or only the percents.
+  enum Style { case full, short, percent }
+
   let view: UsageView
-  let height: CGFloat
-  let action: () -> Void
-  @ScaledMetric(relativeTo: .footnote) private var ring: CGFloat = 14
+  let style: Style
 
   var body: some View {
-    Button(action: action) {
-      HStack(spacing: 6) {
-        ForEach(view.rings) { item in
-          UsageRing(
-            percent: item.percent, pace: item.pacePercent,
-            mark: item.id == "context" ? view.compactAtPercent : item.pacePercent
-          )
-          .frame(width: ring, height: ring)
+    HStack(spacing: 10) {
+      ForEach(view.rings) { ring in
+        HStack(spacing: 4) {
+          if style != .percent {
+            Text(label(ring))
+            UsageBar(
+              percent: ring.percent ?? 0,
+              marks: [ring.id == "context" ? view.compactAtPercent : nil, ring.pacePercent].compactMap { $0 },
+              color: ring.percent.map { usageColor($0, pace: ring.pacePercent) } ?? .secondary, height: 4
+            )
+            .frame(width: 28)
+          }
+          Text(ring.percent.map { "\(Int($0.rounded()))%" } ?? "–")
+            .monospacedDigit()
+            .foregroundStyle(.primary.opacity(0.8))
         }
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken(ring))
+        .accessibilityValue(ring.percent.map { "\(Int($0.rounded())) percent used" } ?? "Unknown")
       }
-      .padding(.horizontal, 10)
-      .frame(height: height)
-      .background(Color(.tertiarySystemFill), in: .capsule)
-      .contentShape(.capsule)
     }
-    .buttonStyle(.plain)
-    .fixedSize()
+    .accessibilityElement(children: .contain)
     .accessibilityLabel("Usage")
-    .accessibilityValue(view.accessibilityLabel)
-    .accessibilityHint("Shows the context and the usage limits")
   }
-}
 
-/// A small ring: the track, the used part, and a dot at the mark (the
-/// compaction point, or how much of the window passed).
-private struct UsageRing: View {
-  let percent: Double?
-  let pace: Double?
-  let mark: Double?
+  private func label(_ ring: UsageView.Ring) -> String {
+    switch ring.id {
+    case "context": style == .full ? "Context" : "C"
+    case "five-hour": "5h"
+    default: style == .full ? "Week" : "W"
+    }
+  }
 
-  var body: some View {
-    ZStack {
-      Circle().stroke(Color(.separator), lineWidth: 2.4)
-      if let percent {
-        Circle()
-          .trim(from: 0, to: max(percent / 100, 0.01))
-          .stroke(usageColor(percent, pace: pace), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-          .rotationEffect(.degrees(-90))
-      }
-      if let mark {
-        GeometryReader { proxy in
-          let radius = proxy.size.width / 2
-          let angle = min(max(mark, 0), 100) / 100 * 2 * Double.pi
-          Circle()
-            .fill(Color.primary.opacity(0.7))
-            .frame(width: 3, height: 3)
-            .position(x: radius + radius * sin(angle), y: radius - radius * cos(angle))
-        }
-      }
+  private func spoken(_ ring: UsageView.Ring) -> String {
+    switch ring.id {
+    case "context": "Context"
+    case "five-hour": "5-hour usage"
+    default: "Weekly usage"
     }
   }
 }
@@ -200,6 +193,7 @@ private struct UsageBar: View {
   let percent: Double
   let marks: [Double]
   let color: Color
+  var height: CGFloat = 6
 
   var body: some View {
     GeometryReader { proxy in
@@ -210,11 +204,11 @@ private struct UsageBar: View {
         ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
           Rectangle()
             .fill(Color.primary.opacity(0.7))
-            .frame(width: 2, height: 10)
+            .frame(width: height > 5 ? 2 : 1.5, height: height + 4)
             .offset(x: width * min(max(mark, 0), 100) / 100 - 1)
         }
       }
     }
-    .frame(height: 6)
+    .frame(height: height)
   }
 }

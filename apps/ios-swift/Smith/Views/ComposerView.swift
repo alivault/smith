@@ -44,6 +44,8 @@ struct ComposerView: View {
         QueueView(open: $showQueue)
       }
       composer(state)
+      statusRow(state)
+        .padding(.horizontal, 12)
     }
     .padding(.horizontal, 12)
     .padding(.top, 8)
@@ -164,27 +166,83 @@ struct ComposerView: View {
   private func toolbar(_ state: ConversationState) -> some View {
     HStack(spacing: 8) {
       attachMenu(size: control)
-      if !state.availableModels.isEmpty || !state.availableThinkingLevels.isEmpty {
-        let model = state.model.map { ModelOption.shortLabel($0, in: state.availableModels) } ?? "Model"
-        let effort = state.availableThinkingLevels.isEmpty ? nil : state.thinkingLevel.map(Self.effortLabel)
-        Button {
-          showModels = true
-        } label: {
-          ModelChip(model: model, effort: effort, height: control)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Model and effort: \(model)\(effort.map { ", \($0)" } ?? "")")
-        .accessibilityHint("Shows the models and the effort")
-        // The model name truncates first, never the other controls.
-        .layoutPriority(-1)
-      }
       Spacer(minLength: 0)
-      if let usage = UsageView(state.contextUsage, windows: store.providerUsage) {
-        UsageButton(view: usage, height: control) { showUsage = true }
-      }
       actionButton(streaming: state.streaming, answers: state.waitsForAnswer, size: control)
     }
     .frame(minHeight: control)
+  }
+
+  // MARK: - Status row
+
+  /// The row under the composer, as on the web: the model and the effort
+  /// (each opens the model sheet), then the usage (it opens the usage
+  /// sheet). On a narrow row the usage drops its labels, then its bars;
+  /// it never wraps.
+  @ViewBuilder
+  private func statusRow(_ state: ConversationState) -> some View {
+    let hasModels = !state.availableModels.isEmpty
+    let model = state.model.map { ModelOption.shortLabel($0, in: state.availableModels) } ?? "Model"
+    let effort = state.availableThinkingLevels.isEmpty ? nil : state.thinkingLevel.map(Self.effortLabel)
+    let usage = UsageView(state.contextUsage, windows: store.providerUsage)
+    if hasModels || effort != nil || usage != nil {
+      ViewThatFits(in: .horizontal) {
+        statusRow(model: hasModels ? model : nil, effort: effort, usage: usage, style: .full)
+        statusRow(model: hasModels ? model : nil, effort: effort, usage: usage, style: .short)
+        statusRow(model: hasModels ? model : nil, effort: effort, usage: usage, style: .percent)
+      }
+      .font(.footnote)
+      .foregroundStyle(.secondary)
+    }
+  }
+
+  private func statusRow(model: String?, effort: String?, usage: UsageView?, style: UsageGauges.Style)
+    -> some View
+  {
+    HStack(spacing: 14) {
+      if let model {
+        menuLabel(model) { showModels = true }
+          .accessibilityLabel("Model")
+          .accessibilityValue(model)
+          // The model name truncates last, in the narrowest row.
+          .layoutPriority(-1)
+      }
+      if let effort {
+        menuLabel(effort) { showModels = true }
+          .accessibilityLabel("Effort")
+          .accessibilityValue(effort)
+      }
+      Spacer(minLength: 8)
+      if let usage {
+        Button {
+          showUsage = true
+        } label: {
+          UsageGauges(view: usage, style: style)
+            .padding(.vertical, 6)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityHint("Shows the context and the usage limits")
+      }
+    }
+  }
+
+  /// A plain label with a small chevron that opens a sheet.
+  private func menuLabel(_ text: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      HStack(spacing: 3) {
+        Text(text)
+          .lineLimit(1)
+          .truncationMode(.tail)
+        Image(systemName: "chevron.down")
+          .font(.caption2.weight(.semibold))
+          .imageScale(.small)
+      }
+      .padding(.vertical, 6)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityHint("Shows the models and the effort")
   }
 
   private func attachMenu(size: CGFloat) -> some View {
@@ -250,7 +308,7 @@ struct ComposerView: View {
         Button {
           send(.followUp)
         } label: {
-          OutlineIcon(icon: .listEnd, size: size)
+          RoundFace(style: .outline, size: size) { ListGlyph(kind: .listEnd, size: size) }
         }
         .buttonStyle(.plain)
         .disabled(!hasContent || sending)
@@ -260,7 +318,7 @@ struct ComposerView: View {
         Button {
           send(.steer)
         } label: {
-          OutlineIcon(icon: .listStart, size: size)
+          RoundFace(style: .outline, size: size) { ListGlyph(kind: .listStart, size: size) }
         }
         .buttonStyle(.plain)
         .disabled(!hasContent || sending)
@@ -271,12 +329,9 @@ struct ComposerView: View {
           stopped += 1
           Task { await store.abort() }
         } label: {
-          RoundedRectangle(cornerRadius: size * 0.06)
-            .fill(.white)
-            .frame(width: size * 0.32, height: size * 0.32)
-            .frame(width: size, height: size)
-            .background(Color(.systemRed), in: .circle)
-            .contentShape(.circle)
+          RoundFace(style: .filled(Color(.systemRed)), size: size) {
+            Image(systemName: "stop.fill").roundGlyph(size: size).foregroundStyle(.white)
+          }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Stop")
@@ -413,29 +468,57 @@ private struct CircleIcon: View {
   let size: CGFloat
 
   var body: some View {
-    Image(systemName: symbol)
-      .font(.system(size: size * 0.45, weight: .bold))
-      .foregroundStyle(foreground)
+    RoundFace(style: .filled(fill), size: size) {
+      Image(systemName: symbol).roundGlyph(size: size).foregroundStyle(foreground)
+    }
+  }
+}
+
+/// The face of the composer's round buttons (Send, Follow-up, Steer,
+/// Stop): one diameter, one hit area, and glyphs of one size and weight.
+private struct RoundFace<Glyph: View>: View {
+  enum Style {
+    case filled(Color)
+    case outline
+  }
+
+  let style: Style
+  let size: CGFloat
+  @ViewBuilder let glyph: () -> Glyph
+
+  var body: some View {
+    glyph()
       .frame(width: size, height: size)
-      .background(fill, in: .circle)
+      .background {
+        switch style {
+        case .filled(let color):
+          Circle().fill(color)
+        case .outline:
+          Circle().fill(Color(.systemBackground).opacity(0.5))
+            .overlay(Circle().strokeBorder(Color(.separator), lineWidth: 1))
+        }
+      }
       .contentShape(.circle)
   }
 }
 
-/// A round outline button with a Lucide list icon (`ListEnd`, `ListStart`),
-/// as on the web; SF Symbols has no close match.
-private struct OutlineIcon: View {
-  let icon: ListIcon.Kind
+extension Image {
+  /// The glyph of a round button: 45% of the button, bold.
+  fileprivate func roundGlyph(size: CGFloat) -> some View {
+    font(.system(size: size * 0.45, weight: .bold))
+  }
+}
+
+/// A Lucide list icon at the size and weight of the SF glyphs beside it.
+private struct ListGlyph: View {
+  let kind: ListIcon.Kind
   let size: CGFloat
 
   var body: some View {
-    ListIcon(kind: icon)
-      .stroke(.primary, style: StrokeStyle(lineWidth: 2 * size * 0.45 / 24, lineCap: .round, lineJoin: .round))
-      .frame(width: size * 0.45, height: size * 0.45)
-      .frame(width: size, height: size)
-      .background(Color(.systemBackground).opacity(0.5), in: .circle)
-      .overlay(Circle().strokeBorder(Color(.separator), lineWidth: 1))
-      .contentShape(.circle)
+    let box = size * 0.5
+    ListIcon(kind: kind)
+      .stroke(.primary, style: StrokeStyle(lineWidth: box * 0.11, lineCap: .round, lineJoin: .round))
+      .frame(width: box, height: box)
   }
 }
 
@@ -479,34 +562,6 @@ private struct ListIcon: Shape {
       path.addLine(to: p(18, 3))
     }
     return path
-  }
-}
-
-/// The model and effort button: the model name, then the effort in muted
-/// text. The model name truncates on a narrow screen, never the effort.
-private struct ModelChip: View {
-  let model: String
-  let effort: String?
-  let height: CGFloat
-
-  var body: some View {
-    HStack(spacing: 5) {
-      Text(model)
-        .foregroundStyle(.primary)
-        .lineLimit(1)
-        .truncationMode(.tail)
-      if let effort {
-        Text(effort)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .fixedSize()
-      }
-    }
-    .font(.footnote.weight(.medium))
-    .padding(.horizontal, 12)
-    .frame(height: height)
-    .background(Color(.tertiarySystemFill), in: .capsule)
-    .contentShape(.capsule)
   }
 }
 
