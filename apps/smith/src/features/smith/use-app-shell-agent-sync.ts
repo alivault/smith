@@ -378,11 +378,11 @@ function visibleAssistantBlockKey(
     case "text":
       return block.text.trim() ? `text:${block.text}` : ""
     case "compaction":
-      return `compaction:${block.tokensBefore}:${block.estimatedTokensAfter ?? ""}:${block.summary}`
+      return `compaction:${block.tokensBefore}:${block.estimatedTokensAfter ?? ""}:${block.startedAt ?? ""}:${block.endedAt ?? ""}:${block.summary}`
     case "thinking":
       // Hidden thinking shows as a collapsed row that can open, so its text
       // stays part of the visible conversation.
-      return `thinking:${block.summaryLabel || ""}:${block.text}`
+      return `thinking:${block.summaryLabel || ""}:${block.startedAt ?? ""}:${block.endedAt ?? ""}:${block.text}`
     case "tool":
       return options.hideToolBlocks
         ? ""
@@ -390,7 +390,9 @@ function visibleAssistantBlockKey(
             block.args ?? null
           )}:${block.output}:${JSON.stringify(block.details ?? null)}:${
             block.isError ? "1" : "0"
-          }:${block.running ? "1" : "0"}`
+          }:${block.running ? "1" : "0"}:${block.callStartedAt ?? ""}:${
+            block.startedAt ?? ""
+          }:${block.endedAt ?? ""}`
     default:
       return ""
   }
@@ -471,6 +473,7 @@ function sameAgentStateExceptConversation(left: AgentState, right: AgentState) {
     left.replaying === right.replaying &&
     left.streaming === right.streaming &&
     left.compacting === right.compacting &&
+    left.compactionStartedAt === right.compactionStartedAt &&
     left.draft === right.draft &&
     left.historyOffset === right.historyOffset &&
     left.historyTotalCount === right.historyTotalCount &&
@@ -978,7 +981,13 @@ export function useAppShellAgentSync({
         ) {
           setWorkingState(
             nextState.compacting
-              ? { label: COMPACT_WORKING_LABEL, cancelable: true }
+              ? {
+                  label: COMPACT_WORKING_LABEL,
+                  cancelable: true,
+                  ...(nextState.compactionStartedAt !== undefined
+                    ? { startedAt: nextState.compactionStartedAt }
+                    : {}),
+                }
               : nextState.streaming
                 ? { label: nextState.uiState.workingMessage || "Working…" }
                 : null

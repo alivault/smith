@@ -56,6 +56,17 @@ const steps: Array<Operations> = [
   ],
   [
     {
+      op: "replaceBlock",
+      contentIndex: 0,
+      block: {
+        type: "thinking",
+        blockKey: "s:thinking:0",
+        text: "Let me ",
+        startedAt: 1_000,
+      },
+    },
+    // An append keeps the block's start.
+    {
       op: "appendBlock",
       contentIndex: 0,
       blockKey: "s:thinking:0",
@@ -141,5 +152,24 @@ describe("the server's copy of the client items", () => {
       server = next as unknown as Array<ConversationItem>
       expect(comparable(server)).toEqual(comparable(client))
     }
+  })
+
+  it("keeps a thinking block's times when text is appended", () => {
+    let client = committed
+    for (const operations of steps.slice(0, 3)) {
+      client = applyConversationDelta(client, {
+        type: "conversation_delta",
+        agentId: "s1",
+        operations,
+      })
+    }
+    const streaming = client.at(-1)
+    const thinking =
+      streaming?.kind === "assistant" ? streaming.blocks[0] : undefined
+    expect(thinking).toMatchObject({
+      type: "thinking",
+      text: "Let me think.",
+      startedAt: 1_000,
+    })
   })
 })

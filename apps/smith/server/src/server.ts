@@ -22,6 +22,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 
 import { conversationIdOf, parseAgentId, Agents } from "./core/agents.ts"
 import { BrowserDoc } from "./extensions/browser.ts"
+import { PartTimesStore } from "./core/part-times.ts"
 import { Viewers } from "./core/viewers.ts"
 import { EventHub, SERVER_RESTARTING_EVENT } from "./events.ts"
 import { HostBridge } from "./extensions/host.ts"
@@ -123,7 +124,12 @@ export async function startServer(options: {
   const runtime = await openRuntime(options.paths, host)
   const hub = new EventHub()
   const viewers = new Viewers(options.paths.viewersFile)
-  const agents = new Agents(runtime, hub, viewers)
+  const agents = new Agents(
+    runtime,
+    hub,
+    viewers,
+    new PartTimesStore(join(options.paths.dataDir, "part-times"))
+  )
   const terminals = new Terminals({
     dataDir: options.paths.dataDir,
     ...(options.ptyHost

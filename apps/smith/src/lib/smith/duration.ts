@@ -25,6 +25,30 @@ export function formatClockTime(time: number) {
   })
 }
 
+/**
+ * The tooltip of a tool call's time: "Writing 34s · Ran 0.1s · Started
+ * 10:42:03 · Ended 10:43:07". It leaves out what is unknown.
+ */
+export function toolDurationTitle({
+  callStartedAt,
+  endedAt,
+  startedAt,
+}: {
+  callStartedAt?: number
+  endedAt?: number
+  startedAt?: number
+}) {
+  const parts: string[] = []
+  if (callStartedAt !== undefined && startedAt !== undefined)
+    parts.push(`Writing ${formatDuration(startedAt - callStartedAt)}`)
+  if (startedAt !== undefined && endedAt !== undefined)
+    parts.push(`Ran ${formatDuration(endedAt - startedAt)}`)
+  const start = callStartedAt ?? startedAt
+  if (start !== undefined) parts.push(`Started ${formatClockTime(start)}`)
+  if (endedAt !== undefined) parts.push(`Ended ${formatClockTime(endedAt)}`)
+  return parts.join(" · ")
+}
+
 // One clock for all running durations: it ticks once a second while a
 // component reads it, and stops when none does.
 const listeners = new Set<() => void>()

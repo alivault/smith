@@ -104,6 +104,7 @@ import {
   type UsageLike,
 } from "./items.ts"
 import { compactionLevels } from "./compaction.ts"
+import { PartTimesStore, StreamTimes } from "./part-times.ts"
 import {
   queueOrigins,
   queuedItems,
@@ -521,14 +522,24 @@ export class Agents implements HostAgents {
   /** The jobs of each agent that the sidebar shows (see `agentJobs`). */
   readonly #jobs = new Map<string, AgentJob[]>()
   readonly #held = new Map<string, HeldItem[]>()
+  /** When each part of a message and each compaction streamed, saved. */
+  readonly #partTimes: PartTimesStore
+  /** The same times while they stream, before their entry arrives. */
+  readonly #streamTimes = new StreamTimes()
   #stateKinds: Set<string> | undefined
   #flushScheduled = false
   #agentsTimer: NodeJS.Timeout | undefined
 
-  constructor(runtime: Runtime, hub: EventHub, viewers: Viewers) {
+  constructor(
+    runtime: Runtime,
+    hub: EventHub,
+    viewers: Viewers,
+    partTimes: PartTimesStore = new PartTimesStore()
+  ) {
     this.#runtime = runtime
     this.#hub = hub
     this.#viewers = viewers
+    this.#partTimes = partTimes
     // Read state is global: tell every tab and client about a change.
     viewers.onReadChange((id, unread) => {
       if (!this.#metas.has(id)) return
@@ -574,6 +585,7 @@ export class Agents implements HostAgents {
         const live = await this.#harness.snapshot(LiveDoc, conversationId, ctx)
         this.#docs.set(id, live ? { live: live as LiveState } : {})
         this.#busy.set(id, live?.run !== undefined)
+        this.#streamTimes.seed(id, live as LiveState | undefined)
         const questions = await this.#harness.snapshot(
           QuestionsDoc,
           conversationId,
@@ -837,6 +849,7 @@ export class Agents implements HostAgents {
         } else {
           this.#arrivals.get(id)?.push(entry)
         }
+        this.#noteEntryTimes(id, entry)
         this.#noteEntry(id, entry)
         this.#closeQuestionOf(id, entry)
         this.#markDirty(id, { entries: true })
@@ -868,6 +881,7 @@ export class Agents implements HostAgents {
         if (kind === "pi.live") {
           docs.live = value as LiveState | undefined
           this.#noteRunningTools(id, docs.live)
+          this.#streamTimes.observe(id, docs.live)
           this.#markDirty(id, { live: true })
         } else if (kind === "pi.inbox") {
           docs.inbox = value as InboxState | undefined
@@ -933,6 +947,24 @@ export class Agents implements HostAgents {
       .map(([callId, value]) => ({ callId, ...value }))
       .sort((left, right) => left.startedAt - right.startedAt)
   }
+
+  /** Save when the parts of a new answer, or a new compaction, streamed. */
+  #noteEntryTimes(id: string, entry: EntryRecord) {
+    const entryId = String(entry.id)
+    if (entry.kind === "pi.assistant") {
+      const content = (entry.model?.[0] as { content?: unknown } | undefined)
+        ?.content
+      const parts = this.#streamTimes.takeAssistant(id, content)
+      if (parts) this.#partTimes.set(id, entryId, { parts })
+    } else if (entry.kind === "pi.compaction") {
+      const compaction = this.#streamTimes.takeCompaction(id)
+      if (compaction) this.#partTimes.set(id, entryId, { compaction })
+    }
+  }
+
+  /** The saved times of an entry, from the conversation that wrote it. */
+  #entryTimes = (entry: EntryRecord) =>
+    this.#partTimes.get(publicId(entry.conversationId), String(entry.id))
 
   /** Keep the sidebar summary current as entries arrive. */
   #noteEntry(id: string, entry: EntryRecord) {
@@ -1402,7 +1434,11 @@ export class Agents implements HostAgents {
         await this.publishState(id)
         return
       }
-      const next = streamingItem(docs.live, this.#toolStart(id))
+      const next = streamingItem(
+        docs.live,
+        this.#toolStart(id),
+        this.#streamTimes.streaming(id)
+      )
       const previous = this.#streaming.get(id)
       if (!next && previous) {
         this.#rememberToolOutputs(id, docs.live)
@@ -1609,6 +1645,7 @@ export class Agents implements HostAgents {
 
   /** Save every pending metadata change, for shutdown. */
   async flushMeta() {
+    this.#partTimes.flush()
     const ids = [...this.#metaWrites.keys()]
     for (const id of ids) {
       clearTimeout(this.#metaWrites.get(id))
@@ -1897,12 +1934,20 @@ export class Agents implements HostAgents {
   /** Items with the current tool round and the in-flight answer applied. */
   async items(id: string) {
     const transcript = await this.transcript(id)
-    transcript.items ??= itemsFromEntries(transcript.entries, id)
+    transcript.items ??= itemsFromEntries(
+      transcript.entries,
+      id,
+      this.#entryTimes
+    )
     const live = await this.#doc(id, "live")
     const busy = live?.run !== undefined
     const toolStart = this.#toolStart(id)
     const withTools = applyLiveTools(transcript.items, live, busy, toolStart)
-    const streaming = streamingItem(live, toolStart)
+    const streaming = streamingItem(
+      live,
+      toolStart,
+      this.#streamTimes.streaming(id)
+    )
     this.#streaming.set(id, streaming)
     return { committed: withTools, streaming }
   }
@@ -1920,6 +1965,11 @@ export class Agents implements HostAgents {
     if (streaming) items.push(streaming)
     const modelRef = agentState?.model ?? this.defaultModel()
     const contextUsage = this.#contextUsage(transcript.entries, modelRef)
+    // While it compacts: when the compaction started (the client counts up).
+    const compactionStartedAt =
+      (live?.compactions?.length ?? 0) > 0
+        ? this.#streamTimes.compactionStartedAt(id)
+        : undefined
     return {
       type: "state_sync",
       agentKey: agentKey(id),
@@ -1940,6 +1990,7 @@ export class Agents implements HostAgents {
       draft: false,
       streaming: busy,
       compacting: (live?.compactions?.length ?? 0) > 0,
+      ...(compactionStartedAt !== undefined ? { compactionStartedAt } : {}),
       pendingUserMessages: [
         ...(await this.#heldItems(id)).map(heldMessage),
         ...(inbox?.items ?? []).flatMap((item) => inboxMessage(item) ?? []),

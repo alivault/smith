@@ -8,6 +8,8 @@
  */
 import type { EntryRecord, LiveState } from "@earendil-works/pi-durable"
 
+import type { EntryTimes, Span } from "./part-times.ts"
+
 export type PromptImage = {
   type: "image"
   mimeType: string
@@ -44,6 +46,10 @@ export type ThinkingBlock = {
   blockKey: string
   text: string
   summaryLabel?: string
+  /** Wall-clock milliseconds when the thinking started to stream. */
+  startedAt?: number
+  /** When it ended. Absent while it streams. */
+  endedAt?: number
 }
 
 export type ToolBlock = {
@@ -59,7 +65,13 @@ export type ToolBlock = {
   isError: boolean
   running: boolean
   /**
-   * Wall-clock milliseconds when the call started. A finished call with an
+   * Wall-clock milliseconds when the model started to write the call (its
+   * part of the message started to stream). The whole call, arguments and
+   * run, goes from here to `endedAt`.
+   */
+  callStartedAt?: number
+  /**
+   * Wall-clock milliseconds when the call started to run. A finished call with an
    * execution time started that long before its result; otherwise it started
    * when the assistant message that made it ended.
    */
@@ -74,6 +86,10 @@ export type CompactionBlock = {
   summary: string
   tokensBefore: number
   estimatedTokensAfter?: number
+  /** Wall-clock milliseconds when the compaction started. */
+  startedAt?: number
+  /** When its summary was written. */
+  endedAt?: number
 }
 
 export type AssistantBlock =
@@ -265,13 +281,27 @@ function stopMessage(message: MessageLike): string {
   return ""
 }
 
+/** The span of a part as block fields, without an absent end. */
+function spanFields(span: Span | undefined) {
+  if (!span) return {}
+  return span.endedAt === undefined
+    ? { startedAt: span.startedAt }
+    : { startedAt: span.startedAt, endedAt: span.endedAt }
+}
+
+/**
+ * The blocks of an assistant message. `partTimes` gives when each content
+ * part streamed, by content index (see `part-times.ts`).
+ */
 export function assistantBlocks(
   message: MessageLike,
-  keyPrefix: string
+  keyPrefix: string,
+  partTimes?: Record<number, Span>
 ): AssistantBlock[] {
   const blocks: AssistantBlock[] = []
   parts(message.content).forEach((part, index) => {
     const partKey = `${keyPrefix}:part:${index}`
+    const span = partTimes?.[index]
     if (part?.type === "text") {
       blocks.push({
         type: "text",
@@ -288,6 +318,7 @@ export function assistantBlocks(
         ...(typeof part.summaryLabel === "string"
           ? { summaryLabel: part.summaryLabel }
           : {}),
+        ...spanFields(span),
       })
     } else if (part?.type === "toolCall") {
       const callId =
@@ -301,6 +332,7 @@ export function assistantBlocks(
         output: "",
         isError: false,
         running: true,
+        ...(span ? { callStartedAt: span.startedAt } : {}),
       })
     }
   })
@@ -376,11 +408,13 @@ function messageImageUrls(
 
 /**
  * Build items from history entries, oldest first. Images become URLs of the
- * agent `agentId` (see `imagePath`).
+ * agent `agentId` (see `imagePath`). `times` gives the part and compaction
+ * times of an entry, when Smith noted them.
  */
 export function itemsFromEntries(
   entries: readonly EntryRecord[],
-  agentId: string
+  agentId: string,
+  times?: (entry: EntryRecord) => EntryTimes | undefined
 ): ConversationItem[] {
   const items: ConversationItem[] = []
   const tools = new Map<string, ToolLocation>()
@@ -404,7 +438,7 @@ export function itemsFromEntries(
     }
     if (entry.kind === "pi.assistant") {
       const message = (entry.model?.[0] ?? {}) as MessageLike
-      const blocks = assistantBlocks(message, key)
+      const blocks = assistantBlocks(message, key, times?.(entry)?.parts)
       const toolsStart = toolCallsStart(message)
       if (toolsStart !== undefined) {
         for (const block of blocks) {
@@ -469,6 +503,7 @@ export function itemsFromEntries(
       continue
     }
     if (entry.kind === "pi.compaction") {
+      const span = times?.(entry)?.compaction
       items.push({
         kind: "assistant",
         itemKey: key,
@@ -479,6 +514,7 @@ export function itemsFromEntries(
             blockKey: `${key}:compaction`,
             summary: compactionSummary(entry),
             tokensBefore: lastContextTokens,
+            ...spanFields(span),
           },
         ],
         streaming: false,
@@ -547,19 +583,22 @@ export function applyLiveTools(
 
 /**
  * The streaming assistant item for the in-flight answer, if a generation is
- * producing one. Its tool calls get a start only from `startedAt`, the start
- * of a call that already runs.
+ * producing one. Its tool calls get a run start only from `startedAt`, the
+ * start of a call that already runs. `partTimes` gives when each part started
+ * to stream; the part that streams now has no end.
  */
 export function streamingItem(
   live: LiveState | undefined,
-  startedAt?: (callId: string) => number | undefined
+  startedAt?: (callId: string) => number | undefined,
+  partTimes?: Record<number, Span>
 ): AssistantItem | undefined {
   const message = live?.generation?.message as MessageLike | undefined
   if (!message) return undefined
   const model = assistantModel(message)
   const blocks = assistantBlocks(
     { ...message, stopReason: undefined },
-    "streaming"
+    "streaming",
+    partTimes
   )
   if (startedAt) {
     for (const block of blocks) {
@@ -637,8 +676,16 @@ export function streamingDelta(
       block.text.startsWith(before && "text" in before ? before.text : "") &&
       !(
         block.type === "thinking" &&
-        before?.type === "thinking" &&
-        before.summaryLabel !== block.summaryLabel
+        (before?.type === "thinking" ? before.summaryLabel : undefined) !==
+          block.summaryLabel
+      ) &&
+      // New times go in a whole block: an append keeps the block's fields.
+      !(
+        block.type === "thinking" &&
+        ((before?.type === "thinking" ? before.startedAt : undefined) !==
+          block.startedAt ||
+          (before?.type === "thinking" ? before.endedAt : undefined) !==
+            block.endedAt)
       ) &&
       !(block.type === "text" && block.isError)
     ) {

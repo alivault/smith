@@ -111,14 +111,16 @@ export function applyClientDelta(
       const before = assistant.blocks.find(
         (block) => block.blockKey === operation.blockKey
       )
-      // As the client: a new block with only these fields.
+      // As the client: the block keeps its other fields (times, label).
       const text =
         (before?.type === operation.blockType ? before.text : "") +
         operation.delta
-      const block =
-        operation.blockType === "text"
-          ? ({ type: "text", blockKey: operation.blockKey, text } as const)
-          : ({ type: "thinking", blockKey: operation.blockKey, text } as const)
+      const block: AssistantBlock =
+        before?.type === operation.blockType
+          ? { ...before, text }
+          : operation.blockType === "text"
+            ? { type: "text", blockKey: operation.blockKey, text }
+            : { type: "thinking", blockKey: operation.blockKey, text }
       assistant = {
         ...assistant,
         blocks: placeBlock(assistant.blocks, block, operation.contentIndex),
