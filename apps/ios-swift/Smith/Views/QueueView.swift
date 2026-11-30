@@ -126,7 +126,8 @@ struct QueueDrawer: View {
             QueueRowView(row: row)
               .contentShape(.rect)
               .onTapGesture { edit(row) }
-              .moveDisabled(row.notice != nil)
+              // Notices move too, as on the web: they are inbox items as
+              // prompts are, and the server reorders them the same way.
               .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button("Remove", systemImage: "trash", role: .destructive) { remove(row) }
               }
@@ -154,6 +155,10 @@ struct QueueDrawer: View {
         }
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
+        }
+        // The second way to reorder: handles on each row.
+        ToolbarItem(placement: .topBarTrailing) {
+          EditButton()
         }
       }
       .safeAreaBar(edge: .bottom) {
@@ -232,7 +237,7 @@ struct QueueDrawer: View {
   @ViewBuilder
   private func moveActions(_ row: QueueRow) -> some View {
     let items = Queue.items(store.queue)
-    if row.notice == nil, let index = items.firstIndex(of: .row(row)) {
+    if let index = items.firstIndex(of: .row(row)) {
       if index > 1 {
         Button("Move Up") {
           Task { await store.moveQueueItems(from: [index], to: index - 1) }
@@ -324,7 +329,7 @@ private struct QueueRowView: View {
     .accessibilityLabel(
       row.notice == nil ? "\(row.lane.title): \(row.text)" : row.summary
     )
-    .accessibilityHint(row.notice == nil ? "Opens the message. Touch and hold to drag." : "")
+    .accessibilityHint(row.notice == nil ? "Opens the message. Touch and hold to drag." : "Touch and hold to drag.")
     .accessibilityIdentifier("queue-row")
   }
 }

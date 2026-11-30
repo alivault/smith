@@ -493,7 +493,12 @@ scripts/                 fake Smith, simulator run, screenshots
   placeholder row, which is not `moveDisabled`, because a List does not
   drop next to a `moveDisabled` row; a drag of the placeholder changes
   nothing. Rows have no context menu, because touch and hold starts the
-  drag. VoiceOver has Move Up and Move Down actions.
+  drag. VoiceOver has Move Up and Move Down actions. Notices of other
+  agents move too, as on the web: they are inbox items as prompts are
+  (they were `moveDisabled`, so a queue of notices did not drag at all).
+  Edit (handles on each row) is the second way. Checked with a
+  temporary XCUITest (not kept): a long press and drag moved a notice in
+  its lane and a follow-up into the empty Steer lane.
 - **The fake model runs tool steps** ("N slow steps"), so a steer has tool
   boundaries to go in at. The fake Smith is the real server with a fake
   model, so the queue, the hold, the steer delivery, and the pause after a
