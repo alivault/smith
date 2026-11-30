@@ -970,10 +970,9 @@ function ConversationUserGroupRow({
       className={conversationItemClassName}
     >
       {userItem ? (
-        <div
-          data-user-message-anchor={notice ? undefined : "true"}
-          className={className}
-        >
+        // A notice from another agent is a stop of the message jumps too,
+        // but not the anchor of a sent message (`scrollAnchor`).
+        <div data-user-message-anchor="true" className={className}>
           <UserMessageCard item={userItem} />
         </div>
       ) : null}
