@@ -63,7 +63,6 @@ import {
 } from "@/features/smith/keyboard-shortcuts"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { readStoredTerminalTabs, rememberStoredTerminalTabs } from "@/lib/smith"
-import { rememberJobSeen } from "@/lib/smith/storage"
 import { machineOfflineLabel } from "@/lib/smith/machine"
 import type { TerminalCreateResponse, TerminalEvent } from "@/lib/smith/api"
 import {
@@ -1314,12 +1313,6 @@ export function TerminalPanel({
   }, [active, normalizedCwd, scopeKey, tabs.length, tabsState.scopeKey])
 
   const activeTab = tabs.find((tab) => tab.id === selectedTabId)
-  // A job that shows here is seen: the sidebar stops marking its failure.
-  const shownJobId = active ? activeTab?.job?.id : undefined
-  const shownJobStatus = activeTab?.job?.status
-  React.useEffect(() => {
-    if (shownJobId) rememberJobSeen(machineId, shownJobId)
-  }, [machineId, shownJobId, shownJobStatus])
   const activeJobPrompt = activeTab ? jobPrompt(activeTab.job) : undefined
   // A guessed wait shows only in the tab's status, not in a prompt bar.
   const activePrompt = activeJobPrompt?.quiet ? undefined : activeJobPrompt

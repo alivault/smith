@@ -2,20 +2,14 @@ import * as React from "react"
 
 import { TitleTooltip } from "@/components/ui/tooltip"
 import type { AgentJob, AgentListEntry } from "@/lib/smith/api"
-import {
-  parseSeenJobs,
-  seenJobsSnapshot,
-  subscribeSeenJobs,
-} from "@/lib/smith/storage"
 import { cn } from "@/lib/utils"
 
 /**
  * The jobs of an agent as dots at the end of its sidebar row:
  * - green: the process runs (a dev server, a watcher).
  * - sky, pulsing: the process waits for input.
- * - red: the process ended with an error that the agent did not hear of.
- *   The dot stays until this device shows the job in the terminal panel, or
- *   until the agent starts a new turn.
+ * A job that ended (also with an error) shows no dot: the agent hears of
+ * it, and the Agent panel lists it.
  */
 
 /** The most dots that a row shows. More jobs show as "+N". */
@@ -31,22 +25,9 @@ export type SidebarAgentJobsActions = {
 export const SidebarAgentJobsContext =
   React.createContext<SidebarAgentJobsActions | null>(null)
 
-/** The jobs that show a dot: running jobs, and failures not seen yet. */
-export function useShownAgentJobs(
-  machineId: string | undefined,
-  jobs: Array<AgentJob> | undefined
-) {
-  const snapshot = React.useSyncExternalStore(
-    subscribeSeenJobs,
-    () => (machineId ? seenJobsSnapshot(machineId) : ""),
-    () => ""
-  )
-  const seen = parseSeenJobs(snapshot)
-  return (jobs ?? []).filter((job) => {
-    if (job.state !== "failed") return true
-    const seenAt = seen[job.id] ?? 0
-    return job.endedAt ? seenAt < job.endedAt : seenAt === 0
-  })
+/** The jobs that show a dot: the ones whose process runs. */
+function shownAgentJobs(jobs: Array<AgentJob> | undefined) {
+  return (jobs ?? []).filter((job) => job.state !== "failed")
 }
 
 const STATE_LABELS: Record<AgentJob["state"], string> = {
@@ -84,9 +65,9 @@ export function SidebarAgentJobDots({
   className?: string
 }) {
   const actions = React.useContext(SidebarAgentJobsContext)
-  const jobs = useShownAgentJobs(actions?.machineId, entry.jobs)
+  const jobs = shownAgentJobs(entry.jobs)
   if (jobs.length === 0) return null
-  // Problems first: a job that needs input or failed must show.
+  // A job that needs input first: it must show.
   const ordered = [
     ...jobs.filter((job) => job.state !== "running"),
     ...jobs.filter((job) => job.state === "running"),
