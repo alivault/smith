@@ -1,27 +1,21 @@
 import SwiftUI
 
-/// The Agent panel: the agent's plan, jobs, timers and watches, and
-/// subagents, as in the web's right sidebar. A sheet on iPhone, an
-/// column beside the conversation on iPad. It follows the server's `agent_extensions` events.
+/// The Agent tab of a conversation: the agent's subagents, plan, jobs,
+/// timers and watches, as in the web's right sidebar. It follows the
+/// server's `agent_extensions` events.
 struct AgentPanelView: View {
   @Environment(ConversationStore.self) private var store
   @Environment(AgentsStore.self) private var agents
-  @Environment(\.dismiss) private var dismiss
-  @Environment(\.horizontalSizeClass) private var sizeClass
-  /// Beside the conversation (iPad): a header row, not a navigation bar.
-  var asColumn = false
-  /// Close the panel (a column does not close with `dismiss`).
-  var onClose: (() -> Void)?
   /// Open another agent (a subagent).
   var onOpen: (String) -> Void
+  /// Push a job's output. The conversation screen holds the destination:
+  /// one inside a page of the pager is ignored.
+  var onOpenJob: (String) -> Void = { _ in }
 
   @State private var stopping: AgentJob?
   @State private var cancelling: AgentTimer?
   @State private var showFinishedJobs = false
-  /// The job whose output shows in a sheet (iPad).
-  @State private var shownJob: JobRef?
-
-  struct JobRef: Identifiable {
+  struct JobRef: Identifiable, Hashable {
     var id: String
   }
 
@@ -42,57 +36,8 @@ struct AgentPanelView: View {
     }
   }
 
-  private func close() {
-    if let onClose { onClose() } else { dismiss() }
-  }
-
   var body: some View {
-    Group {
-      if asColumn {
-        VStack(spacing: 0) {
-          HStack {
-            Text("Agent Panel")
-              .font(.headline)
-              .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button("Done") { close() }
-              .accessibilityIdentifier("panel-done")
-          }
-          .padding(.horizontal, 20)
-          .padding(.vertical, 10)
-          content
-        }
-      } else {
-        NavigationStack {
-          content
-            .navigationTitle("Agent Panel")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-              ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { close() }
-                  .accessibilityIdentifier("panel-done")
-              }
-            }
-            .navigationDestination(for: String.self) { jobId in
-              JobOutputView(jobId: jobId)
-            }
-        }
-      }
-    }
-    // In the iPad column there is no navigation stack to push onto, so
-    // the output shows in a sheet.
-    .sheet(item: $shownJob) { job in
-      NavigationStack {
-        JobOutputView(jobId: job.id)
-          .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-              Button("Done") { shownJob = nil }
-            }
-          }
-      }
-      .environment(store)
-      .environment(agents)
-    }
+    content
     .onAppear { store.refreshPanel() }
     .confirmationDialog(
       stopping.map { "Stop \($0.name)?" } ?? "", isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
@@ -199,25 +144,20 @@ struct AgentPanelView: View {
     }
   }
 
-  @ViewBuilder private func jobLink(_ job: AgentJob) -> some View {
-    if sizeClass == .regular {
-      Button {
-        shownJob = JobRef(id: job.id)
-      } label: {
-        HStack {
-          JobRow(job: job)
-          Image(systemName: "chevron.forward")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.tertiary)
-        }
-        .contentShape(.rect)
-      }
-      .buttonStyle(.plain)
-    } else {
-      NavigationLink(value: job.id) {
+  /// A job row that pushes its output.
+  private func jobLink(_ job: AgentJob) -> some View {
+    Button {
+      onOpenJob(job.id)
+    } label: {
+      HStack {
         JobRow(job: job)
+        Image(systemName: "chevron.forward")
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(.tertiary)
       }
+      .contentShape(.rect)
     }
+    .buttonStyle(.plain)
   }
 
   private func jobRow(_ job: AgentJob) -> some View {
@@ -414,7 +354,7 @@ private struct SubagentRow: View {
 
 /// The output of a job, read again each second while it runs. It follows
 /// the end while you are at the end.
-private struct JobOutputView: View {
+struct JobOutputView: View {
   @Environment(ConversationStore.self) private var store
   let jobId: String
   @State private var text = ""

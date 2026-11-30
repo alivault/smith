@@ -43,11 +43,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   you. A subagent whose parent is archived shows at the top level with
   "Subagent". Search lists the matching subagents flat, with "in <parent>".
   In a conversation, a subagent shows a link to its parent above the title,
-  and a parent has a Subagents submenu in the More menu.
-- **Header**: Back (and the parent link) and one More button (…). More has
-  Agent Panel (with what runs, for example "1 job running"), a Subagents
-  submenu, Rename, Pin, Mark as Unread, and Archive or Restore. A dot on
-  More shows when a job runs or a subagent works.
+  and a parent lists its subagents first on the Agent tab.
+- **Header**: Back (and the parent link) and one More button (…) with
+  Rename, Pin, Mark as Unread, and Archive or Restore. Under the bar, a
+  glass switcher: Conversation and Agent. Swipe sideways between them.
+  The Agent segment has a count badge when jobs, timers, or subagents run.
 - **Conversation**: your messages as bubbles, the agent's answers as
   Markdown (headings, lists, quotes, tables, and code blocks). The agent's
   work shows as the web's trace lines: a muted line with a chevron that
@@ -84,8 +84,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   TypeScript and JavaScript, Swift, Python, shell, JSON, YAML, HTML, CSS,
   Go, Rust, diff, and Markdown; a language label, a copy button, and a
   sideways scroll. A diff has green and red lines.
-- **Agent panel** (More, Agent Panel): a sheet on iPhone (medium and
-  large), an inspector next to the conversation on iPad. It has the
+- **Agent tab** (the Agent panel): the second tab of the conversation,
+  on iPhone and iPad. It has the
   subagents first (tap to open), then the plan (todo), jobs (tap for the
   live output, which follows the end; swipe or Stop), and timers and
   watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
@@ -162,7 +162,7 @@ checks and screenshots (they are not saved):
 | `-openAgent smith:s18`               | Open this agent.                                          |
 | `-openSheet new\|archived\|settings` | Open a sheet.                                             |
 | `-noNotificationPrompt YES`          | Do not ask for notifications.                             |
-| `-openPanel YES`                     | Open the Agent panel.                                     |
+| `-openPanel YES`                     | Open the Agent tab.                                       |
 | `-historyDelay <seconds>`            | Hold back each earlier page.                              |
 | `-openRows all\|work`                | Open all rows, or "Worked for".                           |
 | `-keyboardCycle YES\|fast`           | Show and hide the keyboard.                               |
@@ -298,6 +298,35 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Conversation and Agent are tabs.** The Agent panel is the second page
+  of a `TabView` with `.page` style (no index dots), under a switcher like
+  Photos → Memories: a full-width glass capsule (`GlassEffectContainer`,
+  `glassEffect(.regular.interactive())`) with a darker pill that moves
+  (`matchedGeometryEffect`), and a count badge on Agent when jobs, timers,
+  or subagents run ("Agent, 2 running" to VoiceOver). Tried first:
+  - A segmented `Picker` in a top `safeAreaBar` on the pager. The bar
+    belonged to the pager's own scroll view: the pages were cut sharply
+    under it (no soft edge), and the pager's edge effect blurred the
+    composer.
+  - The Picker in `ToolbarItem(placement: .subtitle)`. It got the glass
+    look, but it sat in the row of the buttons and pushed the title up.
+    UIKit's navigation bar palette has no public API.
+
+  So the switcher is an overlay on the pager (it stays still while the
+  pages move), and each page has a clear `safeAreaBar` of its height, so
+  its own scroll view goes under the switcher with the soft edge. The
+  pager hides its edge effect, and goes down to the bottom of the screen
+  (else a strip showed under the composer). The pages keep their scroll
+  position; an agent opens on Conversation. A drag in a code block
+  scrolls the code; from the left edge, Back still wins. The More menu
+  lost the Agent Panel item, the Subagents submenu, and its dot. The
+  detail column is now a `NavigationStack`, so a job's output is pushed
+  on iPad too; the destination is on the conversation, because one
+  inside a page of the pager is ignored. Checked with a temporary
+  XCUITest: swipes both ways, the segment taps, the scroll position after
+  a round trip, a drag in a code block, the edge swipe, and a job push and
+  back.
 
 - **Smith on your tailnet.** Settings → Change Server asks the hub for
   `GET /api/tailscale/devices` and shows the devices that run Smith over
@@ -685,25 +714,6 @@ scripts/                 fake Smith, simulator run, screenshots
   task and an `NSCache` (by language and code); the plain text shows
   until then. The colors are dynamic `UIColor`s, so a cached block follows
   light and dark mode.
-- **Agent panel: an inspector only with room for it.** On an iPad with at
-  least 700 pt for the conversation (landscape, a wide window), the panel
-  is an inspector beside it; with less room, and on iPhone, it is a sheet.
-  An inspector in a narrow width covers the conversation, and its bar items
-  go into the conversation's bar (even when it is hidden), so the panel in
-  an inspector has its own header row, not a navigation bar, and an
-  iPhone gets no inspector at all. A job's output opens in a sheet on
-  iPad, because a page pushed from the inspector went to the outer
-  navigation stack and covered the conversation. The panel reads
-  `/api/agent/extensions` (lenient: a part that does not decode is empty)
-  when the stream opens and after each `agent_extensions` event (150 ms
-  debounce). The job output polls `/api/agent/job/log` each second while
-  it shows.
-- **One More button in the header**, with a dot (`.badge`) when a job runs
-  or a subagent works; a custom overlay dot did not render in the toolbar.
-  Menu rows have a title and a subtitle ("1 job running", "3 subagents").
-  The menu is an `Equatable` view of plain values, so a list update while
-  a subagent works does not build it again (an open menu that was built
-  again lost the tap on its Subagents submenu).
 - **`seed-subagents.mjs` makes the tree through the fake model's
   `call spawn_subagent {json}`**. The fake reads trigger words ("slow
   steps", "ask") anywhere in a prompt, so the goals of nested subagents

@@ -32,38 +32,25 @@ struct ConversationView: View {
   @State private var reserve: CGFloat = 0
   @State private var renaming = false
   @State private var newName = ""
-  @State private var showPanel = false
-  @Environment(\.horizontalSizeClass) private var sizeClass
-  @State private var width: CGFloat = 0
+  /// The shown tab: the conversation, or the Agent panel.
+  @State private var tab = ConversationTab.conversation
+  @State private var switcherHeight: CGFloat = 52
+  /// The job whose output is pushed from the Agent tab (iPhone).
+  @State private var pushedJob: AgentPanelView.JobRef?
   /// The full-screen image viewer, and the namespace of its zoom.
   @State private var lightbox = Lightbox()
   @Namespace private var imageSpace
-  /// The panel shows beside the conversation only with room for both (an
-  /// iPad in landscape, or a wide window); else it is a sheet.
-  private var panelBeside: Bool { sizeClass == .regular && width >= 700 }
 
   var body: some View {
     Group {
       if let store {
-        // iPad with room: the panel is a column beside the conversation.
-        HStack(spacing: 0) {
-          content(store)
-          if showPanel && panelBeside {
-            Divider()
-              .ignoresSafeArea()
-            panelView(asColumn: true)
-              .frame(width: 340)
-              .background(Color(.systemGroupedBackground))
-              .transition(.move(edge: .trailing))
+        pages(store)
+          .environment(store)
+          .environment(lightbox)
+          .onAppear { setUpLightbox(store) }
+          .fullScreenCover(item: $lightbox.request) { request in
+            LightboxView(images: request.images, namespace: imageSpace, current: request.start)
           }
-        }
-        .animation(.default, value: showPanel && panelBeside)
-        .environment(store)
-        .environment(lightbox)
-        .onAppear { setUpLightbox(store) }
-        .fullScreenCover(item: $lightbox.request) { request in
-          LightboxView(images: request.images, namespace: imageSpace, current: request.start)
-        }
       } else {
         loading
       }
@@ -104,14 +91,6 @@ struct ConversationView: View {
       Button("Cancel", role: .cancel) {}
       Button("Rename") { rename() }
     }
-    // The width (with the panel column) decides between the column and a
-    // sheet.
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    .sheet(isPresented: Binding(get: { showPanel && !panelBeside }, set: { showPanel = $0 })) {
-      panelView(asColumn: false)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
     .task(id: agentPath) {
       let store = ConversationStore(
         client: app.client!, context: app.context(for: agentPath), agentPath: agentPath)
@@ -120,8 +99,8 @@ struct ConversationView: View {
       tracker.anchorID = nil
       tracker.reserve = 0
       reserve = 0
-      // For screenshots and checks: `-openPanel YES` opens the Agent panel.
-      if UserDefaults.standard.bool(forKey: "openPanel") { showPanel = true }
+      // For screenshots and checks: `-openPanel YES` opens the Agent tab.
+      if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
     }
     .onDisappear { store?.stop() }
     .onChange(of: scenePhase) { _, phase in
@@ -129,21 +108,55 @@ struct ConversationView: View {
     }
   }
 
-  /// The panel: a column on iPad (with its own header row, not a navigation
-  /// bar), or a sheet with a navigation bar.
-  @ViewBuilder private func panelView(asColumn: Bool) -> some View {
-    if let store {
-      AgentPanelView(
-        asColumn: asColumn, onClose: { showPanel = false },
-        onOpen: { path in
-          showPanel = false
-          onOpen(path)
-        }
-      )
-      .environment(store)
-    } else {
-      ProgressView()
+  /// The two tabs, side by side: swipe between them, or use the
+  /// switcher above them. Each page keeps its scroll position.
+  private func pages(_ store: ConversationStore) -> some View {
+    TabView(selection: $tab) {
+      page(content(store))
+        .tag(ConversationTab.conversation)
+      page(AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) }))
+        .tag(ConversationTab.agent)
     }
+    .tabViewStyle(.page(indexDisplayMode: .never))
+    // The pager is a scroll view too: its own soft edge went over the
+    // composer. The pages draw theirs.
+    .scrollEdgeEffectHidden(true, for: .all)
+    .ignoresSafeArea(.container, edges: .bottom)
+    // Over the pager, so that it stays in place while the pages move.
+    .overlay(alignment: .top) {
+      TabSwitcher(tab: $tab, running: runningCount(store))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { switcherHeight = $0 }
+    }
+    .navigationDestination(item: $pushedJob) { job in
+      JobOutputView(jobId: job.id)
+        .environment(store)
+    }
+  }
+
+  /// A page: room at the top for the switcher, as a bar, so that the
+  /// page's own scroll view goes under it with the soft edge. (A bar on
+  /// the pager would belong to the pager's scroll view.)
+  private func page(_ content: some View) -> some View {
+    content
+      .scrollEdgeEffectHidden(false, for: .all)
+      .safeAreaBar(edge: .top, spacing: 0) {
+        Color.clear
+          .frame(height: switcherHeight)
+          .accessibilityHidden(true)
+      }
+  }
+
+  /// What runs for the Agent tab's label: jobs, timers and watches, and
+  /// subagents that work or wait.
+  private func runningCount(_ store: ConversationStore) -> Int {
+    let panel = store.panel
+    let jobs = panel?.runningJobs.count ?? 0
+    let timers = panel?.pendingTimers.count ?? 0
+    var subagents = panel?.workingSubagents.count ?? 0
+    if let agent = agents.agent(path: agentPath) {
+      subagents = max(subagents, agents.subagents(of: agent).filter { AgentStatus($0) == .working }.count)
+    }
+    return jobs + timers + subagents
   }
 
   /// The More menu. It gets plain values and is `Equatable`, so a change
@@ -151,17 +164,10 @@ struct ConversationView: View {
   /// menu again; an open menu that is built again loses taps.
   private var moreMenu: some View {
     let agent = agents.agent(path: agentPath)
-    let children = agent.map { agents.subagents(of: $0) } ?? []
-    let panel = store?.panel
-    let busy = (panel?.isBusy ?? false) || children.contains { AgentStatus($0) == .working }
     return MoreMenu(
-      showPanel: showPanel, activity: panel?.activity, busy: busy,
-      children: children.map { MoreMenu.Child(path: $0.path, title: $0.displayTitle, status: AgentStatus($0)) },
       pinned: agent.map { agents.isPinned($0) }, archived: store?.state.archived == true,
       action: { action in
         switch action {
-        case .panel: showPanel.toggle()
-        case .open(let path): onOpen(path)
         case .rename:
           newName = title
           renaming = true
@@ -1136,58 +1142,21 @@ struct WorkingIndicator: View {
 }
 
 private struct MoreMenu: View, Equatable {
-  struct Child: Equatable {
-    var path: String
-    var title: String
-    var status: AgentStatus
-  }
-
   enum Action {
-    case panel, open(String), rename, pin, unread, archive, restore
+    case rename, pin, unread, archive, restore
   }
 
-  let showPanel: Bool
-  let activity: String?
-  let busy: Bool
-  let children: [Child]
   /// Nil when the agent is not in the list.
   let pinned: Bool?
   let archived: Bool
   let action: (Action) -> Void
 
   nonisolated static func == (lhs: MoreMenu, rhs: MoreMenu) -> Bool {
-    lhs.showPanel == rhs.showPanel && lhs.activity == rhs.activity && lhs.busy == rhs.busy
-      && lhs.children == rhs.children && lhs.pinned == rhs.pinned && lhs.archived == rhs.archived
+    lhs.pinned == rhs.pinned && lhs.archived == rhs.archived
   }
 
   var body: some View {
     Menu {
-      Button {
-        action(.panel)
-      } label: {
-        // A title and a subtitle, as a menu item shows them.
-        Label(showPanel ? "Hide Agent Panel" : "Agent Panel", systemImage: "sidebar.right")
-        if let activity { Text(activity) }
-      }
-      .accessibilityLabel(
-        [showPanel ? "Hide Agent Panel" : "Agent Panel", activity].compactMap { $0 }.joined(separator: ", "))
-      if !children.isEmpty {
-        Menu {
-          ForEach(children, id: \.path) { child in
-            Button {
-              action(.open(child.path))
-            } label: {
-              Label(child.title, systemImage: ConversationView.symbol(for: child.status))
-              Text(ConversationView.statusText(child.status))
-            }
-          }
-        } label: {
-          Label("Subagents", systemImage: "person.2")
-          Text(children.count == 1 ? "1 subagent" : "\(children.count) subagents")
-        }
-        .accessibilityLabel("Subagents, \(children.count)")
-      }
-      Divider()
       Button("Rename", systemImage: "pencil") { action(.rename) }
       if let pinned {
         Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") { action(.pin) }
@@ -1202,9 +1171,7 @@ private struct MoreMenu: View, Equatable {
     } label: {
       Label("More", systemImage: "ellipsis")
     }
-    .badge(busy ? Text(" ") : nil)
     .accessibilityLabel("More")
-    .accessibilityValue(busy ? (activity ?? "Something runs") : "")
     .accessibilityIdentifier("more-menu")
   }
 }
@@ -1232,5 +1199,73 @@ private struct SpinnerRing: View {
     }
     .allowsHitTesting(false)
     .accessibilityHidden(true)
+  }
+}
+
+/// The tabs of a conversation.
+enum ConversationTab: Hashable {
+  case conversation, agent
+}
+
+/// The Conversation and Agent switcher: two segments on glass, full width
+/// under the navigation bar (as in Photos → Memories), with a darker pill
+/// for the shown one. The Agent segment counts what runs.
+private struct TabSwitcher: View {
+  @Binding var tab: ConversationTab
+  let running: Int
+  @Namespace private var pill
+  @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 36
+
+  var body: some View {
+    GlassEffectContainer {
+      HStack(spacing: 0) {
+        segment(.conversation, "Conversation")
+        segment(.agent, "Agent", count: running)
+      }
+      .padding(4)
+      .glassEffect(.regular.interactive(), in: .capsule)
+    }
+    .frame(maxWidth: 760)
+    .padding(.horizontal, 16)
+    .padding(.top, 4)
+    .padding(.bottom, 8)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("conversation-tabs")
+  }
+
+  private func segment(_ value: ConversationTab, _ title: LocalizedStringKey, count: Int = 0) -> some View {
+    let selected = tab == value
+    return Button {
+      withAnimation(.snappy) { tab = value }
+    } label: {
+      HStack(spacing: 6) {
+        Text(title)
+        if count > 0 {
+          Text("\(count)")
+            .font(.caption2.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Color.accentColor, in: .capsule)
+        }
+      }
+      .font(.subheadline.weight(selected ? .semibold : .medium))
+      .foregroundStyle(selected ? .primary : .secondary)
+      .lineLimit(1)
+      .frame(maxWidth: .infinity, minHeight: height)
+      .background {
+        if selected {
+          Capsule()
+            .fill(Color(.tertiarySystemFill))
+            .matchedGeometryEffect(id: "pill", in: pill)
+        }
+      }
+      .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(
+      value == .agent && count > 0 ? Text("Agent, \(count) running") : Text(title))
+    .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
   }
 }
