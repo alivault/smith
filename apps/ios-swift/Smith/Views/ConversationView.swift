@@ -617,6 +617,14 @@ struct ConversationView: View {
           }
           return
         }
+        // The content got shorter while you were at the end (a lazy row
+        // measured smaller): the offset can stay past the real end, with no
+        // rows on screen until a drag. Go to the end again.
+        if atBottom && positioned && geometry.height < old.height - 1 && tracker.anchorID == nil
+          && tracker.lock == nil && !tracker.holding && !lastRowInView()
+        {
+          scrollToBottom()
+        }
         if bottom != atBottom { atBottom = bottom }
         let next = tracker.jumpState(atBottom: bottom)
         if next != jump { jump = next }
