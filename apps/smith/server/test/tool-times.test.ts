@@ -26,7 +26,12 @@ function assistant(
   }
 }
 
-function result(id: number, callId: string, timestamp?: number) {
+function result(
+  id: number,
+  callId: string,
+  timestamp?: number,
+  durationMs?: number
+) {
   return {
     id,
     kind: "pi.tool-result",
@@ -36,6 +41,7 @@ function result(id: number, callId: string, timestamp?: number) {
         toolCallId: callId,
         content: [{ type: "text", text: `done ${callId}` }],
         ...(timestamp !== undefined ? { timestamp } : {}),
+        ...(durationMs !== undefined ? { durationMs } : {}),
       },
     ],
   }
@@ -98,6 +104,38 @@ void test("parallel calls share their start and have their own ends", () => {
     ]
   )
   assert.equal(c?.running, true)
+})
+
+void test("a sequential call starts at its own execution, not its message end", () => {
+  const items = itemsFromEntries(
+    [
+      assistant(1, ["a", "b"], { timestamp: 1_000, durationMs: 500 }),
+      result(2, "a", 3_500, 2_000),
+      result(3, "b", 6_000, 2_400),
+    ] as never,
+    "abc"
+  )
+  const [a, b] = tools(items)
+  assert.deepEqual(
+    [a, b].map((block) => [block?.startedAt, block?.endedAt]),
+    [
+      [1_500, 3_500],
+      [3_600, 6_000],
+    ]
+  )
+})
+
+void test("a call's execution start is never before its message start", () => {
+  const items = itemsFromEntries(
+    [
+      assistant(1, ["a"], { timestamp: 1_000, durationMs: 500 }),
+      result(2, "a", 2_000, 5_000),
+    ] as never,
+    "abc"
+  )
+  const [block] = tools(items)
+  assert.equal(block?.startedAt, 1_000)
+  assert.equal(block?.endedAt, 2_000)
 })
 
 void test("a message without a duration starts its calls at its timestamp", () => {

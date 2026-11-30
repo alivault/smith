@@ -59,8 +59,9 @@ export type ToolBlock = {
   isError: boolean
   running: boolean
   /**
-   * Wall-clock milliseconds when the call started: the end of the assistant
-   * message that made it. All calls of one message share it.
+   * Wall-clock milliseconds when the call started. A finished call with an
+   * execution time started that long before its result; otherwise it started
+   * when the assistant message that made it ended.
    */
   startedAt?: number
   /** Wall-clock milliseconds when the result arrived. Absent while it runs. */
@@ -446,8 +447,19 @@ export function itemsFromEntries(
       location.block.isError = Boolean(message.isError)
       location.block.running = false
       const resultAt = validTime(message.timestamp)
-      if (resultAt !== undefined && location.block.startedAt !== undefined)
-        location.block.endedAt = Math.max(resultAt, location.block.startedAt)
+      // The result is written when the tool returns; `durationMs` is how long
+      // it executed. Without it, the call started when its message ended.
+      const ran = validTime(message.durationMs)
+      const messageEnd = location.block.startedAt
+      if (resultAt !== undefined && ran !== undefined) {
+        location.block.startedAt = Math.max(
+          resultAt - ran,
+          location.item.startedAt ?? 0
+        )
+        location.block.endedAt = resultAt
+      } else if (resultAt !== undefined && messageEnd !== undefined) {
+        location.block.endedAt = Math.max(resultAt, messageEnd)
+      }
       if (
         resultAt !== undefined &&
         resultAt > (location.item.endedAt ?? location.item.startedAt ?? 0)
