@@ -200,32 +200,44 @@ struct ComposerView: View {
       .buttonStyle(.plain)
       .disabled(sending)
       .accessibilityLabel("Send Answer")
-    } else if streaming && !hasContent {
-      Button {
-        stopped += 1
-        Task { await store.abort() }
-      } label: {
-        CircleIcon(symbol: "stop.fill", fill: Color(.label), foreground: Color(.systemBackground), size: size)
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Stop")
     } else if streaming {
-      // A button with a context menu, not a Menu with a primary action: in
-      // the scroll view's bar (`safeAreaBar`), a tap on such a Menu did
-      // nothing.
-      Button {
-        send(.followUp)
-      } label: {
-        CircleIcon(symbol: "arrow.up", fill: Color.accentColor, foreground: .white, size: size)
+      // As on the web: Follow-up (after the turn), Steer (into this turn),
+      // and Stop.
+      HStack(spacing: 8) {
+        Button {
+          send(.followUp)
+        } label: {
+          OutlineIcon(icon: .listEnd, size: size)
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasContent || sending)
+        .opacity(hasContent && !sending ? 1 : 0.5)
+        .accessibilityLabel("Follow-up")
+        .accessibilityHint("Sends the message after this turn")
+        Button {
+          send(.steer)
+        } label: {
+          OutlineIcon(icon: .listStart, size: size)
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasContent || sending)
+        .opacity(hasContent && !sending ? 1 : 0.5)
+        .accessibilityLabel("Steer")
+        .accessibilityHint("Sends the message into this turn")
+        Button {
+          stopped += 1
+          Task { await store.abort() }
+        } label: {
+          RoundedRectangle(cornerRadius: size * 0.06)
+            .fill(.white)
+            .frame(width: size * 0.32, height: size * 0.32)
+            .frame(width: size, height: size)
+            .background(Color(.systemRed), in: .circle)
+            .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stop")
       }
-      .buttonStyle(.plain)
-      .contextMenu {
-        Button("Steer: Send at the Next Step", systemImage: "arrow.turn.down.right") { send(.steer) }
-        Button("Follow Up: Send After the Turn", systemImage: "text.append") { send(.followUp) }
-      }
-      .disabled(sending)
-      .accessibilityLabel("Queue Message")
-      .accessibilityHint("Touch and hold to steer instead")
     } else {
       let enabled = hasContent && !sending
       Button {
@@ -362,6 +374,66 @@ private struct CircleIcon: View {
       .frame(width: size, height: size)
       .background(fill, in: .circle)
       .contentShape(.circle)
+  }
+}
+
+/// A round outline button with a Lucide list icon (`ListEnd`, `ListStart`),
+/// as on the web; SF Symbols has no close match.
+private struct OutlineIcon: View {
+  let icon: ListIcon.Kind
+  let size: CGFloat
+
+  var body: some View {
+    ListIcon(kind: icon)
+      .stroke(.primary, style: StrokeStyle(lineWidth: 2 * size * 0.45 / 24, lineCap: .round, lineJoin: .round))
+      .frame(width: size * 0.45, height: size * 0.45)
+      .frame(width: size, height: size)
+      .background(Color(.systemBackground).opacity(0.5), in: .circle)
+      .overlay(Circle().strokeBorder(Color(.separator), lineWidth: 1))
+      .contentShape(.circle)
+  }
+}
+
+/// Lucide's `list-end` and `list-start` (24 × 24, drawn with a stroke).
+private struct ListIcon: Shape {
+  enum Kind { case listEnd, listStart }
+  let kind: Kind
+
+  func path(in rect: CGRect) -> Path {
+    let scale = min(rect.width, rect.height) / 24
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * scale, y: rect.minY + y * scale) }
+    var path = Path()
+    func line(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
+      path.move(to: p(x1, y1))
+      path.addLine(to: p(x2, y2))
+    }
+    switch kind {
+    case .listEnd:
+      // M16 12H3 M16 6H3 M10 18H3 M21 6v10a2 2 0 0 1-2 2h-5 m4-3-3 3 3 3
+      line(16, 12, 3, 12)
+      line(16, 6, 3, 6)
+      line(10, 18, 3, 18)
+      path.move(to: p(21, 6))
+      path.addLine(to: p(21, 16))
+      path.addQuadCurve(to: p(19, 18), control: p(21, 18))
+      path.addLine(to: p(14, 18))
+      path.move(to: p(18, 15))
+      path.addLine(to: p(15, 18))
+      path.addLine(to: p(18, 21))
+    case .listStart:
+      // M16 12H3 M16 18H3 M10 6H3 M21 18V8a2 2 0 0 0-2-2h-5 m4 3-3-3 3-3
+      line(16, 12, 3, 12)
+      line(16, 18, 3, 18)
+      line(10, 6, 3, 6)
+      path.move(to: p(21, 18))
+      path.addLine(to: p(21, 8))
+      path.addQuadCurve(to: p(19, 6), control: p(21, 6))
+      path.addLine(to: p(14, 6))
+      path.move(to: p(18, 9))
+      path.addLine(to: p(15, 6))
+      path.addLine(to: p(18, 3))
+    }
+    return path
   }
 }
 

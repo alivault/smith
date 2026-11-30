@@ -90,9 +90,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Image), the model-and-effort button ("Opus 5.5 Medium": a menu with a
   Model and an Effort submenu, without icons, each with the current choice
   as a subtitle; models in a section for each provider, with short names
-  as on the web), a context-use ring, and Send. Send becomes Stop while
-  the agent works; with text, it queues a follow-up, and touch and hold
-  steers instead. While a question waits, Send answers it. The keyboard
+  as on the web), a context-use ring, and Send. While the agent works,
+  Send makes room for three round buttons, as on the web: Follow-up
+  (after the turn), Steer (into this turn), both off without text, and a
+  red Stop. While a question waits, Send answers it. The keyboard
   is the normal one (with QuickType suggestions and autocorrection) and
   goes away with a drag down on the conversation or a tap on it.
 - **Steer and queue**: above the composer, one line shows the count and
@@ -333,8 +334,10 @@ scripts/                 fake Smith, simulator run, screenshots
   the wrong place while the keyboard showed, so the keyboard goes away on
   send and the scroll is by ID. Scroll to Bottom removes the room and goes
   to the last row.
-- **Send while the agent works = follow-up**, the safe default; steer is in
-  the Send button's menu (touch and hold).
+- **Follow-up, Steer, and Stop buttons while the agent works**, as on the
+  web (`composer-panel.tsx`), instead of a Send with a touch-and-hold menu.
+  The list icons are Lucide's `ListEnd` and `ListStart`, drawn as paths:
+  SF Symbols has no close match.
 - **A message while a question waits answers it**, as on the web: the
   composer says "Type your answer…", and Send (labeled Send Answer) sends a
   steer, which the server takes as the answer of `ask_user`, with its
