@@ -19,12 +19,6 @@ struct ComposerView: View {
   @State private var focused = false
   @State private var showQueue = false
   @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
-  /// The round buttons of the collapsed composer.
-  @ScaledMetric(relativeTo: .body) private var capsuleControl: CGFloat = 40
-
-  /// Expanded (text, then a toolbar row) while you type or with
-  /// attachments; else one capsule row: +, the text, Send or Stop.
-  private var expanded: Bool { focused || !images.isEmpty }
 
   private var hasContent: Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty
@@ -48,7 +42,6 @@ struct ComposerView: View {
         QueueView(open: $showQueue)
       }
       composer(state)
-        .animation(.spring(duration: 0.3), value: expanded)
     }
     .padding(.horizontal, 12)
     .padding(.top, 8)
@@ -80,40 +73,25 @@ struct ComposerView: View {
   // MARK: - Container
 
   private func placeholder(_ state: ConversationState) -> String {
-    if state.waitsForAnswer { return expanded ? "Type your answer…" : "Answer…" }
+    if state.waitsForAnswer { return "Type your answer…" }
     if state.streaming { return "Queue a message…" }
     return "Reply to Smith…"
   }
 
-  /// One container for both looks. The text view keeps its place (and its
-  /// identity) in both, so the keyboard and the draft stay.
+  /// One Liquid Glass container: the images, the text, and the toolbar row.
   private func composer(_ state: ConversationState) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      if expanded && !images.isEmpty {
+      if !images.isEmpty {
         attachments
       }
-      HStack(alignment: .center, spacing: 10) {
-        if !expanded {
-          attachMenu(size: capsuleControl)
-        }
-        ComposerTextView(
-          text: $text, placeholder: placeholder(state), focused: $focused,
-          maxLines: expanded ? 8 : 1, onPasteImages: add
-        )
-        .padding(.horizontal, expanded ? 4 : 0)
-        if !expanded {
-          actionButton(streaming: state.streaming, answers: state.waitsForAnswer, size: capsuleControl)
-        }
-      }
-      if expanded {
-        toolbar(state)
-          .transition(.opacity.combined(with: .move(edge: .bottom)))
-      }
+      ComposerTextView(text: $text, placeholder: placeholder(state), focused: $focused, onPasteImages: add)
+        .padding(.horizontal, 4)
+      toolbar(state)
     }
-    .padding(.top, expanded ? 14 : 8)
-    .padding(.horizontal, expanded ? 12 : 8)
-    .padding(.bottom, expanded ? 10 : 8)
-    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: expanded ? 26 : (capsuleControl + 16) / 2))
+    .padding(.top, 14)
+    .padding(.horizontal, 12)
+    .padding(.bottom, 10)
+    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
     .contentShape(.rect(cornerRadius: 26))
     .onTapGesture { focused = true }
     .accessibilityElement(children: .contain)
@@ -140,26 +118,9 @@ struct ComposerView: View {
       if let percent = state.contextUsage?.percent {
         ContextRing(percent: percent)
       }
-      // Only while the keyboard is up (also: drag the conversation down,
-      // or tap it).
-      if focused {
-        Button {
-          focused = false
-        } label: {
-          Image(systemName: "keyboard.chevron.compact.down")
-            .font(.body)
-            .foregroundStyle(.secondary)
-            .frame(width: control, height: control)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Hide Keyboard")
-        .transition(.opacity)
-      }
       actionButton(streaming: state.streaming, answers: state.waitsForAnswer, size: control)
     }
     .frame(minHeight: control)
-    .animation(.default, value: focused)
   }
 
   private func attachMenu(size: CGFloat) -> some View {

@@ -56,36 +56,41 @@ final class CodeBlockTests: XCTestCase {
     XCTAssertTrue(view.staticTexts.matching(NSPredicate(format: "label CONTAINS 'export const port = 3141'")).count >= 0)
   }
 
-  /// The Scroll to Bottom button floats above the composer with a gap, when
-  /// the composer is closed and when it is open with the keyboard; a tap
-  /// goes to the end, also while a fling still moves the content.
+  /// The Scroll to Bottom button floats above the composer with a gap (also
+  /// with the keyboard up); a tap goes to the end, also after a fling.
   func testScrollToBottomSitsAboveTheComposer() throws {
     let app = try launch("CODE_AGENT")
     XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 15))
+    let view = app.scrollViews["conversation"]
     let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 300)), withVelocity: .slow, thenHoldForDuration: 0.3)
+    // Far enough that the end stays out of view without the keyboard.
+    for _ in 0..<2 {
+      from.press(
+        forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 300)), withVelocity: .slow,
+        thenHoldForDuration: 0.3)
+    }
     let down = app.buttons["Scroll to Bottom"]
     let box = app.descendants(matching: .any)["composer-box"]
     XCTAssertTrue(down.waitForExistence(timeout: 5))
-    XCTAssertLessThanOrEqual(down.frame.maxY, box.frame.minY - 8, "above the closed composer")
+    XCTAssertLessThanOrEqual(down.frame.maxY, box.frame.minY - 8, "above the composer")
     app.textViews["composer"].tap()
-    XCTAssertTrue(app.buttons["Hide Keyboard"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     Thread.sleep(forTimeInterval: 0.6)
     XCTAssertTrue(down.exists)
-    XCTAssertLessThanOrEqual(down.frame.maxY, box.frame.minY - 8, "above the open composer")
+    XCTAssertLessThanOrEqual(down.frame.maxY, box.frame.minY - 8, "above the composer with the keyboard")
+    // A tap on the conversation hides the keyboard.
+    view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+    Thread.sleep(forTimeInterval: 0.6)
 
     // A tap goes to the end: the last block shows and the button goes away.
     down.tap()
     let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: down)
     wait(for: [gone], timeout: 5)
-    let last = app.scrollViews["conversation"].staticTexts["markdown"]
+    let last = view.staticTexts["markdown"]
     XCTAssertTrue(last.waitForExistence(timeout: 3), "the last block shows")
     XCTAssertLessThan(last.frame.maxY, box.frame.minY, "above the composer")
 
-    // A tap while a fling still moves the content: it stops and goes to the end.
-    app.buttons["Hide Keyboard"].tap()
-    Thread.sleep(forTimeInterval: 0.6)
-    let view = app.scrollViews["conversation"]
+    // After a fling (XCUITest taps only when it ended).
     view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(
       forDuration: 0.01, thenDragTo: view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
       withVelocity: .fast, thenHoldForDuration: 0)

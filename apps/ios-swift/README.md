@@ -9,7 +9,7 @@ the `ios-app` branch (`apps/ios`) has full parity.
 | --------------------------- | --------------------------------------------------- | -------------------------------------------------- |
 | Agents                      | ![](docs/screenshots/iphone-agents-light.png)       | ![](docs/screenshots/iphone-agents-dark.png)       |
 | Conversation                | ![](docs/screenshots/iphone-conversation-light.png) | ![](docs/screenshots/iphone-conversation-dark.png) |
-| Composer, open              | ![](docs/screenshots/iphone-composer-light.png)     | ![](docs/screenshots/iphone-composer-dark.png)     |
+| Composer, typing            | ![](docs/screenshots/iphone-composer-light.png)     | ![](docs/screenshots/iphone-composer-dark.png)     |
 | Working: Stop and the queue | ![](docs/screenshots/iphone-working-light.png)      | ![](docs/screenshots/iphone-working-dark.png)      |
 | Question                    | ![](docs/screenshots/iphone-question-light.png)     | ![](docs/screenshots/iphone-question-dark.png)     |
 | Code blocks, scrolled       | ![](docs/screenshots/iphone-code-light.png)         | ![](docs/screenshots/iphone-code-dark.png)         |
@@ -71,21 +71,17 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   (todo), jobs (tap for the live output, which follows the end; swipe or
   Stop), timers and watches (swipe to cancel, with a confirmation), and
   subagents (tap to open). It updates live (`agent_extensions` events).
-- **Composer**, like the Claude app. Closed (not typing, no images): one
-  glass capsule with "+", the first line of a draft or "Reply to Smith…"
-  ("Answer…" while a question waits), and Send or Stop. A tap opens it
-  (spring) into one container with the attached images, the multiline
-  text, and a toolbar row: "+" (Photo Library, Camera, Files, Paste
+- **Composer**, like the Claude app: one Liquid Glass container, always
+  in full, with the attached images, the multiline text ("Reply to
+  Smith…"), and a toolbar row: "+" (Photo Library, Camera, Files, Paste
   Image), the model-and-effort button ("Opus 5.5 Medium": a menu with a
   Model and an Effort submenu, without icons, each with the current choice
   as a subtitle; models in a section for each provider, with short names
-  as on the web), a context-use ring, Hide Keyboard, and Send. It closes
-  again when the keyboard goes and keeps the draft. Send becomes Stop
-  while the agent works; with text, it queues a follow-up, and touch and
-  hold steers instead. While a question waits, Send answers it. The
-  keyboard has no QuickType bar (no predictions or autocorrection) and
-  goes away with Hide Keyboard, a drag down on the conversation, or a tap
-  on it.
+  as on the web), a context-use ring, and Send. Send becomes Stop while
+  the agent works; with text, it queues a follow-up, and touch and hold
+  steers instead. While a question waits, Send answers it. The keyboard
+  has no QuickType bar (no predictions or autocorrection) and goes away
+  with a drag down on the conversation or a tap on it.
 - **Steer and queue**: above the composer, one line shows the count and
   the next message. A tap opens the queue drawer, with a Steer and a
   Follow-up section as on the web. Touch and hold a message and drag it to
@@ -484,9 +480,10 @@ scripts/                 fake Smith, simulator run, screenshots
   checks the gap (composer closed and open) and that a tap goes to the end,
   also after a fling (XCUITest waits for the fling to end before a tap, so
   the tap during a fling is tried on a device).
-- **Closed composer**: one row until you type or attach images, as in the
-  Claude app. The same text view stays in both looks (one line, cut with
-  "…", when closed), so the draft and the focus are kept.
+- **One composer layout**: the full container all the time. A closed,
+  one-row capsule (as in the Claude app) was tried and dropped, and so was
+  a Hide Keyboard button: a drag down or a tap on the conversation hides
+  the keyboard.
 - **No QuickType bar**: autocorrection, spell checking, inline
   predictions, smart quotes and dashes are off in the composer, and the
   iPad shortcut bar is empty; agents get the text as typed.

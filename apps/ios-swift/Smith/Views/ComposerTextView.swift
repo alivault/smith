@@ -48,14 +48,6 @@ struct ComposerTextView: UIViewRepresentable {
       view.text = text
     }
     view.accessibilityLabel = placeholder
-    // One line (the collapsed composer): the first line of a draft, cut
-    // with "…".
-    let lines = maxLines == 1 ? 1 : 0
-    if view.textContainer.maximumNumberOfLines != lines {
-      view.textContainer.maximumNumberOfLines = lines
-      view.textContainer.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
-      view.invalidateIntrinsicContentSize()
-    }
     view.placeholder = placeholder
     // Check again when the change runs: a tap on the field focuses it
     // before the binding says so, and must not be undone.
