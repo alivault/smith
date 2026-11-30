@@ -12,6 +12,7 @@ struct AgentListView: View {
   @State private var newName = ""
   @State private var actionError: String?
   @State private var feedback = 0
+  @AppStorage("showMessagePreviews") private var showPreviews = false
 
   var body: some View {
     let sections = agents.sections(search: search)
@@ -30,7 +31,7 @@ struct AgentListView: View {
           }
           ForEach(section.rows) { row in
             let agent = row.agent
-            AgentRow(row: row, showProject: section.id == "pinned") { expanded in
+            AgentRow(row: row, showProject: section.id == "pinned", showPreview: showPreviews) { expanded in
               withAnimation(.snappy(duration: 0.25)) { agents.setExpanded(row, expanded) }
             }
               .tag(agent.path)
@@ -46,6 +47,20 @@ struct AgentListView: View {
                 readButton(agent).tint(.blue)
               }
               .contextMenu { menu(agent) }
+          }
+          if section.hiddenCount > 0 || section.canShowLess {
+            Button {
+              withAnimation(.snappy(duration: 0.25)) { agents.showMore(section, less: section.hiddenCount == 0) }
+            } label: {
+              Text(
+                section.hiddenCount > 0
+                  ? "Show \(min(AgentsStore.loadMoreCount, section.hiddenCount)) more" : "Show less"
+              )
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+              .padding(.leading, 22)
+            }
+            .accessibilityIdentifier("show-more-agents")
           }
         } header: {
           if section.id == "pinned" {
@@ -187,6 +202,7 @@ struct AgentListView: View {
 struct AgentRow: View {
   let row: AgentTreeRow
   var showProject = false
+  var showPreview = false
   var onToggle: ((Bool) -> Void)?
 
   private var agent: AgentSummary { row.agent }
@@ -248,7 +264,9 @@ struct AgentRow: View {
     case .waiting: parts.append("Waits for your answer")
     case .pending: parts.append(agent.waiting ?? "Waiting")
     default:
-      if let preview = agent.lastMessagePreview, !preview.isEmpty { parts.append(Format.plainText(preview)) }
+      if showPreview, let preview = agent.lastMessagePreview, !preview.isEmpty {
+        parts.append(Format.plainText(preview))
+      }
     }
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
   }

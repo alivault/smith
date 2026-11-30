@@ -98,6 +98,7 @@ struct SettingsView: View {
   @Environment(AgentsStore.self) private var agents
   @Environment(\.dismiss) private var dismiss
   @State private var confirmDisconnect = false
+  @AppStorage("showMessagePreviews") private var showPreviews = false
 
   var body: some View {
     NavigationStack {
@@ -121,6 +122,13 @@ struct SettingsView: View {
         }
         Section {
           Button("Change Server", role: .destructive) { confirmDisconnect = true }
+        }
+        Section {
+          Toggle("Show Message Previews", isOn: $showPreviews)
+        } header: {
+          Text("Agents")
+        } footer: {
+          Text("Show the last message under each agent in the list.")
         }
         Section("App") {
           LabeledContent(

@@ -16,6 +16,60 @@ final class AgentsStore {
     var title: String
     var subtitle: String?
     var rows: [AgentTreeRow]
+    /// Rows that "Show N more" hides.
+    var hiddenCount = 0
+    /// All rows show and there are more than the first few: "Show less".
+    var canShowLess = false
+    /// All rows of the project (shown and hidden), for "Show N more".
+    var total = 0
+  }
+
+  // MARK: - Agents per project
+
+  /// The first agents of a project that show, and how many "Show N more"
+  /// adds (the web's `INITIAL_PROJECT_AGENT_RENDER_COUNT` and
+  /// `PROJECT_AGENT_LOAD_MORE_COUNT`).
+  static let initialRenderCount = 3
+  static let loadMoreCount = 3
+
+  /// How many agents each project shows (server and project → count), kept
+  /// on the device; a project at the default has no entry.
+  private(set) var renderCounts: [String: Int] =
+    (UserDefaults.standard.dictionary(forKey: "projectRenderCounts") as? [String: Int]) ?? [:]
+
+  private func renderKey(_ project: String) -> String { "\(client.base.absoluteString)|\(project)" }
+
+  func renderCount(_ project: String) -> Int { renderCounts[renderKey(project)] ?? Self.initialRenderCount }
+
+  /// "Show N more" (or "Show less", with `less`): the web's `nextRenderCount`.
+  func showMore(_ section: Section, less: Bool = false) {
+    let count =
+      less
+      ? Self.initialRenderCount
+      : max(Self.initialRenderCount, min(section.total, renderCount(section.id) + Self.loadMoreCount))
+    let key = renderKey(section.id)
+    if count == Self.initialRenderCount { renderCounts.removeValue(forKey: key) } else { renderCounts[key] = count }
+    UserDefaults.standard.set(renderCounts, forKey: "projectRenderCounts")
+  }
+
+  /// The first `count` rows, and after them each busy row (it works,
+  /// waits for a job, or waits for an answer) with the rows of its parents:
+  /// the web's `withBusyAgents` with `busyAgentKeys`.
+  nonisolated static func limit(_ rows: [AgentTreeRow], count: Int) -> [AgentTreeRow] {
+    guard count < rows.count else { return rows }
+    let rowIds = Set(rows.map(\.agent.id))
+    let byId = Dictionary(rows.map { ($0.agent.id, $0.agent) }, uniquingKeysWith: { first, _ in first })
+    var busy = Set<String>()
+    for row in rows {
+      let status = AgentStatus(row.agent)
+      let hiddenBusy = row.hiddenStatus.map { $0 == .waiting || $0 == .working || $0 == .pending } ?? false
+      guard status == .working || status == .pending || status == .waiting || hiddenBusy else { continue }
+      var id: String? = row.agent.id
+      while let current = id, rowIds.contains(current), busy.insert(current).inserted {
+        id = byId[current]?.parent
+      }
+    }
+    return rows.enumerated().filter { $0.offset < count || busy.contains($0.element.agent.id) }.map(\.element)
   }
 
   /// Parents that you opened or closed (agent ID → open); the rest follow
@@ -160,8 +214,14 @@ final class AgentsStore {
       let members = (indexes[project]?.agents ?? []).filter { !pinnedTree.contains($0.id) }
       let rows = AgentTree.rows(
         roots: AgentTree.roots(of: members), members: members, all: all, isExpanded: isExpanded)
+      let count = renderCount(project)
+      let shown = Self.limit(rows, count: count)
       result.append(
-        Section(id: project, title: Format.projectName(project), subtitle: Format.shortPath(project), rows: rows))
+        Section(
+          id: project, title: Format.projectName(project), subtitle: Format.shortPath(project), rows: shown,
+          hiddenCount: rows.count - shown.count,
+          canShowLess: shown.count == rows.count && min(rows.count, count) > Self.initialRenderCount,
+          total: rows.count))
     }
     return result
   }
