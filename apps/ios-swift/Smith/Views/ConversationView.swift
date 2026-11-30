@@ -485,10 +485,25 @@ struct ConversationView: View {
           >= geometry.height - tracker.reserve - geometry.bottomInset - 40
         // The keyboard or the composer changed the room: keep the end in view.
         // Not while a message you sent sits at the top.
-        if atBottom && positioned && tracker.anchorID == nil
-          && (old.container != geometry.container || old.bottomInset != geometry.bottomInset)
-        {
-          scrollToBottom()
+        let changed = old.container != geometry.container || old.bottomInset != geometry.bottomInset
+        if positioned && tracker.anchorID == nil && changed && (atBottom || tracker.followKeyboard) {
+          if geometry.container < old.container || geometry.bottomInset > old.bottomInset {
+            // The keyboard comes up, in two steps: first the room shrinks,
+            // then the bottom inset grows. Between them the end seems out
+            // of view, so follow until the inset step. A plain scroll to
+            // the end jumped at once while the keyboard was still on its way
+            // (`withAnimation` did not animate it): move in the keyboard's
+            // own duration and curve, after this layout pass, when the
+            // scroll view has its new insets.
+            tracker.followKeyboard = geometry.bottomInset <= old.bottomInset
+            DispatchQueue.main.async { [scrollHandle] in
+              if !scrollHandle.scrollToEndWithKeyboard() { scrollToBottom() }
+            }
+          } else {
+            // The keyboard goes away: this already moves with it.
+            tracker.followKeyboard = false
+            scrollToBottom()
+          }
           return
         }
         if bottom != atBottom { atBottom = bottom }
@@ -595,6 +610,10 @@ private final class ScrollTracker {
     var topInset: CGFloat
     var bottomInset: CGFloat
   }
+
+  /// The keyboard comes up from the end: keep to the end until its
+  /// second step (see the scroll geometry handler).
+  var followKeyboard = false
 
   /// A row held in place while a page goes in above it.
   struct Lock {

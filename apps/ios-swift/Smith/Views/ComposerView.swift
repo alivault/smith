@@ -94,6 +94,17 @@ struct ComposerView: View {
     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
     .contentShape(.rect(cornerRadius: 26))
     .onTapGesture { focused = true }
+    #if DEBUG
+      // Checks of the keyboard motion: `-keyboardCycle YES` shows, hides,
+      // and shows the keyboard, 3 s apart.
+      .task {
+        guard UserDefaults.standard.bool(forKey: "keyboardCycle") else { return }
+        for value in [true, false, true] {
+          try? await Task.sleep(for: .seconds(3))
+          focused = value
+        }
+      }
+    #endif
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("composer-box")
   }

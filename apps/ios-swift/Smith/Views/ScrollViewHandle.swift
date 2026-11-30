@@ -15,6 +15,41 @@ final class ScrollViewHandle {
     scrollView.setContentOffset(scrollView.contentOffset, animated: false)
   }
 
+  /// The keyboard's last animation (duration and curve), from its
+  /// notifications. One observer for the app.
+  private static var keyboardDuration: TimeInterval = 0.35
+  private static var keyboardCurve: UInt = 7
+  private static let observer = NotificationCenter.default.addObserver(
+    forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main
+  ) { note in
+    let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval
+    let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt
+    MainActor.assumeIsolated {
+      if let duration, duration > 0 { keyboardDuration = duration }
+      if let curve { keyboardCurve = curve }
+    }
+  }
+
+  init() { _ = Self.observer }
+
+  /// Scroll to the end of the content with the keyboard's duration and
+  /// curve, so the text moves with the keyboard as it comes up. A second
+  /// call while it moves goes on from where the content is. False when there
+  /// is no scroll view yet.
+  func scrollToEndWithKeyboard() -> Bool {
+    guard let scrollView else { return false }
+    let inset = scrollView.adjustedContentInset
+    let end = max(-inset.top, scrollView.contentSize.height + inset.bottom - scrollView.bounds.height)
+    guard abs(end - scrollView.contentOffset.y) > 0.5 else { return true }
+    UIView.animate(
+      withDuration: Self.keyboardDuration, delay: 0,
+      options: [UIView.AnimationOptions(rawValue: Self.keyboardCurve << 16), .beginFromCurrentState, .allowUserInteraction]
+    ) {
+      scrollView.contentOffset.y = end
+    }
+    return true
+  }
+
   struct Probe: UIViewRepresentable {
     let handle: ScrollViewHandle
 

@@ -264,6 +264,15 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **The text moves up with the keyboard** in the keyboard's own duration
+  and curve (from its notification), by a UIKit `contentOffset` animation
+  on the scroll view. The keyboard changes the scroll geometry in two
+  steps (the room, then the bottom inset); a plain scroll to the end at
+  the second step jumped at once, and `withAnimation` around
+  `ScrollViewReader.scrollTo` did not animate. When you read further up,
+  the text stays where it is. `-keyboardCycle YES` (Debug builds) shows,
+  hides, and shows the keyboard, to record both directions with
+  `simctl io recordVideo`.
 - **Tool rows port the web's trace design** (`ui/trace.tsx`,
   `conversation-view.tsx`): the same names, summaries, diff counts, "Worked
   for" grouping, and 8 pt between lines in a row (16 pt otherwise). The
