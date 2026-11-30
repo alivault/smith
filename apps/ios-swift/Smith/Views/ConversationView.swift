@@ -380,7 +380,7 @@ struct ConversationView: View {
               if tracker.edgeShows { loadOlder(store) }
             }
           ForEach(rows, id: \.id) { row in
-            ConversationItemView(item: row.item, hideThinking: state.hideThinkingBlock)
+            ConversationRowView(row: row, hideThinking: state.hideThinkingBlock)
               .id(row.id)
               .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named(ScrollTracker.space))
@@ -506,9 +506,13 @@ struct ConversationView: View {
     }
   }
 
+  /// One user message, or the assistant items of a turn (as on the web: the
+  /// work before the final answer shows as one "Worked for…" row).
   struct Row {
     var id: String
     var item: ConversationItem
+    /// The assistant items of the turn (empty for a user message).
+    var assistants: [AssistantItem] = []
   }
 
   /// The items with unique IDs: the item key, or the position.
@@ -519,11 +523,20 @@ struct ConversationView: View {
 
   static func rows(_ items: [ConversationItem]) -> [Row] {
     var seen = Set<String>()
-    return items.enumerated().map { index, item in
+    var rows: [Row] = []
+    for (index, item) in items.enumerated() {
+      // The next assistant item of a turn joins the row of the first.
+      if case .assistant(let assistant) = item, let last = rows.last, !last.assistants.isEmpty {
+        rows[rows.count - 1].assistants.append(assistant)
+        continue
+      }
       var id = item.key ?? "index-\(index)"
       if !seen.insert(id).inserted { id += "-\(index)" }
-      return Row(id: id, item: item)
+      var row = Row(id: id, item: item)
+      if case .assistant(let assistant) = item { row.assistants = [assistant] }
+      rows.append(row)
     }
+    return rows
   }
 
   // MARK: - Actions

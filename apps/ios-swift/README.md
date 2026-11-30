@@ -44,10 +44,20 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   submenu, Rename, Pin, Mark as Unread, and Archive or Restore. A dot on
   More shows when a job runs or a subagent works.
 - **Conversation**: your messages as bubbles, the agent's answers as
-  Markdown (headings, lists, quotes, tables, and code blocks). Thinking is
-  collapsed. Tool calls are one-line rows as on the web, without an icon:
-  the tool's name (red when it failed), then the command or path; a tap
-  shows the arguments and the output. The answer streams live. As on the
+  Markdown (headings, lists, quotes, tables, and code blocks). The agent's
+  work shows as the web's trace lines: a muted line with a chevron that
+  opens it, and the open content beside a thin rail. A tool line has the
+  tool's name ("Bash", "Read", "Edit"), its summary (the command or its
+  description, `path:offset-end` for a read, "pattern in path" for a
+  search, the file as a link), and `+N −M` for an edit. It shimmers while
+  it runs and is red when it failed. Open, a shell call shows the command
+  and output in a box, an edit its diff, a write or read the file with
+  syntax colors, and other tools their call and output; a box is at most
+  384 pt high and scrolls. Thinking is a "Thinking" line (or its title).
+  When a turn is done, everything before the final answer folds into one
+  "Worked for 1m 4s" line. Notices from agents, jobs, watches, and timers
+  are light boxes. Open rows stay open while the app runs. The answer
+  streams live. As on the
   web, a message you send moves to the top of the view (the keyboard goes
   away), and the reply grows below it into reserved room; the view does not
   follow the reply, and your own scroll stays where you put it. Scroll to
@@ -134,6 +144,7 @@ checks and screenshots (they are not saved):
 | `-noNotificationPrompt YES`          | Do not ask for notifications.    |
 | `-openPanel YES`                     | Open the Agent panel.            |
 | `-historyDelay <seconds>`            | Hold back each earlier page.     |
+| `-openRows all\|work`                | Open all rows, or "Worked for".  |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -217,7 +228,7 @@ Smith/
   Networking/            SmithClient (URLSession, async/await), EventStream (SSE)
   Stores/                @Observable stores: AppModel (server), AgentsStore
                          (list), ConversationStore (one agent), Notifier
-  Support/Format.swift   relative times, paths, tool summaries, agent order
+  Support/Format.swift   relative times, paths, agent order
   Views/                 SwiftUI views
 scripts/                 fake Smith, simulator run, screenshots
 ```
@@ -253,6 +264,14 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Tool rows port the web's trace design** (`ui/trace.tsx`,
+  `conversation-view.tsx`): the same names, summaries, diff counts, "Worked
+  for" grouping, and 8 pt between lines in a row (16 pt otherwise). The
+  open content is built only while a row is open, so the scroll stays
+  smooth. The assistant items of one turn are one row of the lazy stack,
+  so the "Worked for" line can hold the work of all of them. Open state is
+  kept in memory by tool call ID (`OpenRows`), not saved, like the web's
+  remembered state for the page. `-openRows` exists only in Debug builds.
 - **XcodeGen, with the generated project in git.** `project.yml` is short
   and easy to review; the committed `Smith.xcodeproj` means that a clean
   checkout builds with plain `xcodebuild`.

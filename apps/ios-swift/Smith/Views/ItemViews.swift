@@ -1,21 +1,20 @@
 import SwiftUI
 
-struct ConversationItemView: View {
-  let item: ConversationItem
+/// A row of the conversation: a user message (or a notice), or the
+/// assistant items of a turn.
+struct ConversationRowView: View {
+  let row: ConversationView.Row
   let hideThinking: Bool
 
   var body: some View {
-    switch item {
-    case .user(let user):
+    if !row.assistants.isEmpty {
+      AssistantTurnView(items: row.assistants, hideThinking: hideThinking)
+    } else if case .user(let user) = row.item {
       if let notice = AgentNotice.parse(user.text) {
-        NoticeView(notice: notice, text: user.text)
+        NoticeView(notice: notice, text: user.text, key: "notice:\(row.id)")
       } else {
         UserMessageView(item: user)
       }
-    case .assistant(let assistant):
-      AssistantMessageView(item: assistant, hideThinking: hideThinking)
-    case .other:
-      EmptyView()
     }
   }
 }
@@ -56,198 +55,259 @@ struct UserMessageView: View {
   }
 }
 
-struct AssistantMessageView: View {
-  let item: AssistantItem
+/// The assistant items of a turn, as on the web: when the turn is done, the
+/// work before the final answer (thinking, tools, text between them) is one
+/// "Worked for 4m 3s" line that opens; the final answer stays outside.
+struct AssistantTurnView: View {
+  let items: [AssistantItem]
   let hideThinking: Bool
 
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      ForEach(Array(item.blocks.enumerated()), id: \.offset) { _, block in
-        switch block {
-        case .text(let text):
-          MarkdownView(text: text.text)
-            .foregroundStyle(text.isError == true ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-            .textSelection(.enabled)
-        case .thinking(let thinking):
-          if !hideThinking && !thinking.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            ThinkingView(block: thinking, streaming: item.isStreaming)
-          }
-        case .tool(let tool):
-          if tool.name == "ask_user" {
-            QuestionCard(block: tool)
-          } else {
-            ToolRow(block: tool)
-          }
-        case .compaction:
-          Label("Context compacted", systemImage: "rectangle.compress.vertical")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-        case .other:
-          EmptyView()
+  /// One block of the turn, with a key that stays while the turn grows.
+  struct Entry: Identifiable {
+    var id: String
+    var block: AssistantBlock
+    var streaming: Bool
+  }
+
+  private var entries: [Entry] {
+    var result: [Entry] = []
+    for (itemIndex, item) in items.enumerated() {
+      for (blockIndex, block) in item.blocks.enumerated() {
+        let base: String
+        if case .tool(let tool) = block, let callId = tool.callId {
+          base = "call:\(callId)"
+        } else {
+          base = block.blockKey ?? "\(item.itemKey ?? "item-\(itemIndex)"):\(blockIndex)"
         }
+        result.append(Entry(id: base, block: block, streaming: item.isStreaming))
+      }
+    }
+    return result.filter { entry in
+      if case .other = entry.block { return false }
+      if case .thinking(let thinking) = entry.block {
+        return !thinking.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          || thinking.summaryLabel?.isEmpty == false
+      }
+      return true
+    }
+  }
+
+  private var working: Bool {
+    items.contains { item in
+      item.isStreaming || item.done == false
+        || item.blocks.contains { if case .tool(let tool) = $0 { tool.running } else { false } }
+    }
+  }
+
+  /// "Worked for 4m 3s", from the first start to the last end.
+  private var workLabel: String {
+    var start: Double?
+    var end: Double?
+    for item in items {
+      guard let started = item.startedAt else { continue }
+      start = min(start ?? started, started)
+      let ended = item.endedAt ?? started
+      end = max(end ?? ended, ended)
+    }
+    guard let start, let end, end > start else { return "Worked" }
+    let seconds = max(1, Int(((end - start) / 1000).rounded()))
+    let hours = seconds / 3600
+    let minutes = (seconds % 3600) / 60
+    if hours > 0 { return "Worked for \(hours)h \(minutes)m" }
+    if minutes > 0 { return "Worked for \(minutes)m \(seconds % 60)s" }
+    return "Worked for \(seconds)s"
+  }
+
+  /// The first entry of the final answer (the text blocks at the end), or
+  /// nil when there is no answer or nothing before it.
+  private static func answerStart(_ entries: [Entry]) -> Int? {
+    var index = entries.count
+    while index > 0, case .text = entries[index - 1].block { index -= 1 }
+    return index > 0 && index < entries.count ? index : nil
+  }
+
+  var body: some View {
+    let entries = entries
+    let split = working ? nil : Self.answerStart(entries)
+    VStack(alignment: .leading, spacing: 0) {
+      if let split {
+        TraceRow(key: "work:\(entries[0].id)") {
+          Text(workLabel).lineLimit(1)
+        } content: {
+          BlockList(entries: Array(entries[..<split]), hideThinking: hideThinking)
+        }
+        BlockList(entries: Array(entries[split...]), hideThinking: hideThinking)
+          .padding(.top, 16)
+      } else {
+        BlockList(entries: entries, hideThinking: hideThinking)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
-struct ThinkingView: View {
-  let block: ThinkingBlock
-  let streaming: Bool
-  @State private var expanded = false
+/// Blocks with the web's spacing: 16 pt, and 8 pt between two lines (tool,
+/// thinking) in a row.
+private struct BlockList: View {
+  let entries: [AssistantTurnView.Entry]
+  let hideThinking: Bool
+
+  private func isLine(_ block: AssistantBlock) -> Bool {
+    switch block {
+    case .tool(let tool): tool.name != "ask_user"
+    case .thinking: hideThinking
+    default: false
+    }
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Button {
-        withAnimation(.snappy) { expanded.toggle() }
-      } label: {
-        HStack(spacing: 6) {
-          Image(systemName: "brain")
-          Text(block.summaryLabel ?? "Thinking")
-          Image(systemName: "chevron.right")
-            .font(.caption2.weight(.semibold))
-            .rotationEffect(.degrees(expanded ? 90 : 0))
-        }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .contentShape(.rect)
-      }
-      .buttonStyle(.plain)
-      .accessibilityHint(expanded ? "Hides the thinking" : "Shows the thinking")
-      if expanded {
-        Text(block.text.trimmingCharacters(in: .whitespacesAndNewlines))
-          .font(.subheadline)
-          .foregroundStyle(.secondary)
-          .textSelection(.enabled)
-          .padding(.leading, 10)
-          .overlay(alignment: .leading) {
-            Rectangle().fill(.quaternary).frame(width: 2)
-          }
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+        BlockView(entry: entry, hideThinking: hideThinking)
+          .padding(
+            .top, index == 0 ? 0 : (isLine(entry.block) && isLine(entries[index - 1].block) ? 8 : 16))
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
-/// A tool call as one compact line; a tap shows the arguments and output.
-struct ToolRow: View {
-  let block: ToolBlock
-  @State private var expanded = false
+private struct BlockView: View {
+  let entry: AssistantTurnView.Entry
+  let hideThinking: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Button {
-        withAnimation(.snappy) { expanded.toggle() }
-      } label: {
-        // As on the web: no icon. The name (red when it failed), then the
-        // summary.
-        HStack(spacing: 8) {
-          Text(block.name ?? "tool")
-            .fontWeight(.medium)
-            .foregroundStyle(block.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-          Text(Format.toolSummary(block))
-            .font(.system(.subheadline, design: .monospaced))
-            .foregroundStyle(.secondary)
+    switch entry.block {
+    case .text(let text):
+      MarkdownView(text: text.text)
+        .foregroundStyle(text.isError == true ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+        .textSelection(.enabled)
+    case .thinking(let thinking):
+      if hideThinking {
+        TraceRow(key: "thinking:\(entry.id)", status: entry.streaming ? .running : .normal) {
+          Text(thinking.summaryLabel?.isEmpty == false ? thinking.summaryLabel! : "Thinking")
             .lineLimit(1)
-            .truncationMode(.middle)
-          Spacer(minLength: 4)
-          if block.running {
-            ProgressView().controlSize(.small)
-          }
-          Image(systemName: "chevron.right")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.tertiary)
-            .rotationEffect(.degrees(expanded ? 90 : 0))
+            .modifier(Shimmer(active: entry.streaming))
+        } content: {
+          ThinkingText(text: thinking.text)
         }
-        .font(.subheadline)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 10)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 10))
-        .contentShape(.rect)
+      } else {
+        ThinkingText(text: thinking.text)
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel("\(block.name ?? "Tool"): \(Format.toolSummary(block))")
-      .accessibilityValue(block.running ? "Running" : block.isError ? "Failed" : "Done")
-
-      if expanded {
-        if let args = block.args {
-          DetailBox(title: "Arguments", text: args.pretty)
-        }
-        if !block.output.isEmpty {
-          DetailBox(title: block.isError ? "Error" : "Output", text: Self.clip(block.output))
-        } else if block.running {
-          Text("Running…").font(.footnote).foregroundStyle(.secondary)
-        }
+    case .tool(let tool):
+      if tool.name == "ask_user" {
+        QuestionCard(block: tool)
+      } else {
+        ToolRow(block: tool, key: "tool:\(entry.id)")
       }
+    case .compaction(let block):
+      CompactionRow(block: block, key: "compaction:\(entry.id)")
+    case .other:
+      EmptyView()
     }
-  }
-
-  /// The end of a long output: big texts make Text slow.
-  static func clip(_ text: String, limit: Int = 12_000) -> String {
-    guard text.count > limit else { return text }
-    return "…\n" + text.suffix(limit)
   }
 }
 
-private struct DetailBox: View {
-  let title: String
+/// Thinking text with its amber rail.
+private struct ThinkingText: View {
   let text: String
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(title)
-        .font(.caption.weight(.medium))
-        .foregroundStyle(.secondary)
-      ScrollView(.horizontal, showsIndicators: false) {
-        Text(text)
-          .font(.system(.caption, design: .monospaced))
-          .textSelection(.enabled)
-          .fixedSize(horizontal: true, vertical: true)
-          .padding(10)
+    Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
+      .font(.subheadline)
+      .foregroundStyle(.secondary)
+      .textSelection(.enabled)
+      .padding(.leading, 16)
+      .overlay(alignment: .leading) {
+        Rectangle().fill(Color.orange.opacity(0.45)).frame(width: 2)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color(.tertiarySystemBackground), in: .rect(cornerRadius: 8))
-      .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
-    }
-    .padding(.leading, 10)
   }
 }
 
-/// A notice from another agent, a job, a watch, or a timer: a compact card
-/// that expands to the full text.
+/// A compaction: a box that opens to the summary.
+private struct CompactionRow: View {
+  let block: CompactionBlock
+  let key: String
+
+  var body: some View {
+    TraceRow(key: key, rail: false) {
+      Text(label).fontWeight(.medium).foregroundStyle(.primary)
+    } content: {
+      VStack(alignment: .leading, spacing: 0) {
+        Divider().padding(.bottom, 12)
+        if block.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          Text("No compaction summary available.").font(.subheadline).foregroundStyle(.secondary)
+        } else {
+          MarkdownView(text: block.summary)
+        }
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+    .background(Color(.secondarySystemBackground).opacity(0.5), in: .rect(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator), lineWidth: 0.5))
+  }
+
+  private var label: String {
+    guard let tokens = block.tokensBefore, tokens > 0 else { return "Compaction" }
+    return "Compaction: Compacted from \(Int(tokens).formatted()) tokens"
+  }
+}
+
+/// A notice from another agent, a job, a watch, or a timer: a light box
+/// with the sender, its state, and a summary; open, the full text.
 struct NoticeView: View {
   let notice: AgentNotice
   let text: String
-  @State private var expanded = false
+  let key: String
+
+  /// "[Job finished] npm test …" → ("Job", "finished", "npm test …").
+  private var parts: (label: String, state: String, summary: String) {
+    let title = notice.title
+    guard title.hasPrefix("["), let close = title.firstIndex(of: "]") else { return (title, "", "") }
+    let head = String(title[title.index(after: title.startIndex)..<close])
+    let summary = title[title.index(after: close)...].trimmingCharacters(in: .whitespaces)
+    if let colon = head.range(of: ": ") {
+      return (String(head[..<colon.lowerBound]), String(head[colon.upperBound...]), summary)
+    }
+    let words = head.split(separator: " ", maxSplits: 1)
+    return (String(words.first ?? ""), words.count > 1 ? String(words[1]) : "", summary)
+  }
+
+  private var tone: Color {
+    let state = parts.state.lowercased()
+    if state.contains("fail") || state.contains("lost") || state.contains("error") { return .red }
+    if state.contains("question") || state.contains("wait") || state.contains("hang") || state.contains("timed out") {
+      return .orange
+    }
+    if state.contains("stop") { return .secondary }
+    return Color.primary.opacity(0.8)
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Button {
-        withAnimation(.snappy) { expanded.toggle() }
-      } label: {
-        HStack(spacing: 8) {
-          Image(systemName: notice.symbol).foregroundStyle(.secondary)
-          Text(notice.title)
-            .lineLimit(1)
-            .foregroundStyle(.secondary)
-          Spacer(minLength: 4)
-          Image(systemName: "chevron.right")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.tertiary)
-            .rotationEffect(.degrees(expanded ? 90 : 0))
+    let parts = parts
+    TraceRow(key: key, rail: false) {
+      HStack(spacing: 4) {
+        Image(systemName: notice.symbol)
+          .font(.system(size: 13))
+          .foregroundStyle(tone == Color.primary.opacity(0.8) ? Color.green : tone)
+          .frame(width: 16, height: 16)
+        Text(parts.label).fontWeight(.medium).lineLimit(1).fixedSize()
+        if !parts.state.isEmpty {
+          Text("·")
+          Text(parts.state).fontWeight(.medium).foregroundStyle(tone).lineLimit(1).fixedSize()
         }
-        .font(.subheadline)
-        .contentShape(.rect)
+        if !parts.summary.isEmpty {
+          Text(parts.summary).foregroundStyle(.primary).lineLimit(1).padding(.leading, 4)
+        }
       }
-      .buttonStyle(.plain)
-      if expanded {
-        Text(text)
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-          .textSelection(.enabled)
-      }
+    } content: {
+      PlainOutput(text: ToolText.clip(text)).boxed()
     }
-    .padding(10)
-    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
+    .padding(.horizontal, 10)
+    .padding(.vertical, 6)
+    .background(Color(.secondarySystemBackground).opacity(0.6), in: .rect(cornerRadius: 10))
+    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.6), lineWidth: 0.5))
   }
 }

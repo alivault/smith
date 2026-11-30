@@ -32,37 +32,6 @@ nonisolated enum Format {
     return value
   }
 
-  /// One line about a tool call: the command, path, or query.
-  static func toolSummary(_ block: ToolBlock) -> String {
-    let args = block.args?.asObject
-    func text(_ keys: String...) -> String {
-      for key in keys {
-        if let value = args?[key]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
-          return value
-        }
-      }
-      return ""
-    }
-    var summary: String
-    switch block.name {
-    case "bash": summary = text("command")
-    case "read", "write", "edit": summary = text("path", "filePath", "file_path")
-    case "grep", "find", "glob": summary = text("pattern", "query", "path")
-    case "ask_user": summary = text("question")
-    default:
-      summary = text("command", "path", "query", "url", "pattern", "prompt", "goal", "name", "title")
-      if summary.isEmpty, let args {
-        summary = args.keys.sorted().compactMap { args[$0]?.string }.joined(separator: " ")
-      }
-    }
-    summary = summary.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-      .trimmingCharacters(in: .whitespaces)
-    if !summary.isEmpty { return shortPath(summary) }
-    if block.running { return "Running" }
-    if block.isError { return "Failed" }
-    return "Done"
-  }
-
   /// Markdown as plain text, for one-line previews.
   static func plainText(_ markdown: String) -> String {
     var value = markdown
