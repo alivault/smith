@@ -879,7 +879,12 @@ function SidebarAgentItem({
           ) : null}
           {projectLabel ? (
             <span className="flex min-w-0 items-center gap-1 text-[11px] font-normal text-sidebar-foreground/50">
-              <FolderIcon className="size-3 shrink-0" aria-label="Folder" />
+              {/* The project's favicon, as on the project headings. */}
+              {entry.cwd?.trim() ? (
+                <ProjectIcon project={entry.cwd.trim()} className="size-3" />
+              ) : (
+                <FolderIcon className="size-3 shrink-0" aria-label="Folder" />
+              )}
               <span className="truncate">
                 {projectLabel}
                 {machineLabel ? ` · ${machineLabel}` : ""}
