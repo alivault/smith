@@ -23,16 +23,6 @@ struct ComposerTextView: UIViewRepresentable {
     view.isScrollEnabled = false
     view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     view.setContentHuggingPriority(.defaultHigh, for: .vertical)
-    // No QuickType bar (predictions, autocorrection) above the keyboard,
-    // and no shortcut bar on iPad: the keyboard stays small.
-    view.autocorrectionType = .no
-    view.spellCheckingType = .no
-    view.inlinePredictionType = .no
-    view.textContentType = nil
-    view.smartQuotesType = .no
-    view.smartDashesType = .no
-    view.inputAssistantItem.leadingBarButtonGroups = []
-    view.inputAssistantItem.trailingBarButtonGroups = []
     view.accessibilityIdentifier = "composer"
     view.onPasteImages = { onPasteImages($0) }
     return view

@@ -80,8 +80,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   as on the web), a context-use ring, and Send. Send becomes Stop while
   the agent works; with text, it queues a follow-up, and touch and hold
   steers instead. While a question waits, Send answers it. The keyboard
-  has no QuickType bar (no predictions or autocorrection) and goes away
-  with a drag down on the conversation or a tap on it.
+  is the normal one (with QuickType suggestions and autocorrection) and
+  goes away with a drag down on the conversation or a tap on it.
 - **Steer and queue**: above the composer, one line shows the count and
   the next message. A tap opens the queue drawer, with a Steer and a
   Follow-up section as on the web. Touch and hold a message and drag it to
@@ -492,9 +492,8 @@ scripts/                 fake Smith, simulator run, screenshots
   one-row capsule (as in the Claude app) was tried and dropped, and so was
   a Hide Keyboard button: a drag down or a tap on the conversation hides
   the keyboard.
-- **No QuickType bar**: autocorrection, spell checking, inline
-  predictions, smart quotes and dashes are off in the composer, and the
-  iPad shortcut bar is empty; agents get the text as typed.
+- **The normal keyboard**, with QuickType suggestions and autocorrection.
+  A keyboard without them was tried and dropped at the user's request.
 - **Short model names, as on the web** (`ModelOption.shortLabel`, the
   web's `shortModelLabel`): the family word that all names of a provider
   share ("Claude ") is left out; a provider with one model keeps the full
