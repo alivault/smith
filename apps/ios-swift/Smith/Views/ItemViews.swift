@@ -286,7 +286,8 @@ private struct BlockView: View {
   }
 }
 
-/// Thinking text with its amber rail.
+/// Thinking text: muted, with no line of its own (as the web's
+/// `CollapsedThinkingBlock`); in an open row, the row's rail is the line.
 private struct ThinkingText: View {
   let text: String
 
@@ -295,10 +296,6 @@ private struct ThinkingText: View {
       .font(.subheadline)
       .foregroundStyle(.secondary)
       .textSelection(.enabled)
-      .padding(.leading, 16)
-      .overlay(alignment: .leading) {
-        Rectangle().fill(Color.orange.opacity(0.45)).frame(width: 2)
-      }
       .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
