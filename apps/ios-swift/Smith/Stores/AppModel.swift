@@ -9,6 +9,10 @@ import Observation
 final class AppModel {
   private static let serverKey = "smith.server"
   private static let installKey = "smith.install"
+  private static let recentsKey = "smith.recentServers"
+
+  /// The servers this app connected to, newest first (at most 8).
+  private(set) var recents: [RecentServer] = []
 
   private(set) var client: SmithClient?
   private(set) var health: Health?
@@ -25,9 +29,24 @@ final class AppModel {
       defaults.set(id, forKey: Self.installKey)
       installId = id
     }
+    if let data = defaults.data(forKey: Self.recentsKey),
+      let saved = try? JSONDecoder().decode([RecentServer].self, from: data)
+    {
+      recents = saved
+    }
     if let saved = defaults.string(forKey: Self.serverKey), let url = URL(string: saved) {
       client = SmithClient(base: url)
+      // The current server is a recent one too (also from before the list).
+      if !recents.contains(where: { $0.url == url }) { remember(url, at: .distantPast) }
     }
+    #if DEBUG
+      // Checks of the Recent list: `-seedRecents url,url` remembers them.
+      if let seed = defaults.string(forKey: "seedRecents") {
+        for (index, value) in seed.split(separator: ",").enumerated().reversed() {
+          if let url = URL(string: String(value)) { remember(url, at: .now.addingTimeInterval(-Double(index) * 60)) }
+        }
+      }
+    #endif
     // For screenshots and UI tests: `-server http://127.0.0.1:3263`.
     if let override = defaults.string(forKey: "server"), let url = SmithClient.normalize(override) {
       client = SmithClient(base: url)
@@ -77,9 +96,28 @@ final class AppModel {
   /// Save the server that `probe` found, with its full URL, so the next
   /// launch needs no lookup.
   func use(_ url: URL, health: Health) {
+    remember(url)
     defaults.set(url.absoluteString, forKey: Self.serverKey)
     self.health = health
     client = SmithClient(base: url)
+  }
+
+  /// Add a server to the recent ones, or move it to the top.
+  func remember(_ url: URL, at date: Date = .now) {
+    recents.removeAll { $0.url == url }
+    recents.insert(RecentServer(url: url, lastConnected: date), at: 0)
+    recents.sort { $0.lastConnected > $1.lastConnected }
+    if recents.count > 8 { recents = Array(recents.prefix(8)) }
+    saveRecents()
+  }
+
+  func forget(_ server: RecentServer) {
+    recents.removeAll { $0.url == server.url }
+    saveRecents()
+  }
+
+  private func saveRecents() {
+    if let data = try? JSONEncoder().encode(recents) { defaults.set(data, forKey: Self.recentsKey) }
   }
 
   func refreshHealth() async {
@@ -92,5 +130,21 @@ final class AppModel {
     defaults.removeObject(forKey: "server")
     client = nil
     health = nil
+  }
+}
+
+/// A server the app connected to.
+nonisolated struct RecentServer: Codable, Sendable, Hashable, Identifiable {
+  var url: URL
+  var lastConnected: Date
+  var id: String { url.absoluteString }
+
+  /// The first label of the host ("macbook-pro"); an IP address or
+  /// localhost whole, with its port.
+  var name: String {
+    guard let host = url.host() else { return url.absoluteString }
+    let isAddress = host == "localhost" || host.contains(":") || host.split(separator: ".").allSatisfy { Int($0) != nil }
+    if isAddress { return url.port.map { "\(host):\($0)" } ?? host }
+    return String(host.split(separator: ".").first ?? Substring(host))
   }
 }

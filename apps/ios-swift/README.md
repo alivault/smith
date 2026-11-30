@@ -172,6 +172,7 @@ checks and screenshots (they are not saved):
 | `-fakeUsage YES`                     | Show 5h and weekly usage.        |
 | `-prefill <text>`                    | Put this text in the composer.   |
 | `-openImage <n>`                     | Open the n-th image full screen. |
+| `-seedRecents <url,url>`             | Remember these servers.          |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
@@ -296,6 +297,15 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Recent servers.** The app keeps up to 8 servers it connected to (the
+  full URL and the time, in UserDefaults), with the current one. The
+  Connect screen and Settings → Change Server (a pushed page, with
+  Disconnect in its bottom bar) show them in a "Recent" section: the name
+  (the host's first label; an IP or localhost with its port), the URL, a
+  dot (green when its health check answers within 3 s, gray when not; all
+  checked at once when the page opens, and on pull to refresh), and a
+  checkmark on the current one. Tap to connect (with the same probe as the
+  field), swipe to remove.
 - **Connect takes a Tailscale machine name.** Tailscale Serve's
   certificate names the full MagicDNS name, so `https://macbook-pro` fails
   TLS, and the Smith itself listens only on 127.0.0.1. A short name (no

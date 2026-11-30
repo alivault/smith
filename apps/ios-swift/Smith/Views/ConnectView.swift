@@ -2,7 +2,21 @@ import SwiftUI
 
 /// The first screen: the address of a Smith server.
 struct ConnectView: View {
+  var body: some View {
+    NavigationStack {
+      ServerForm(intro: true)
+        .navigationTitle("Smith")
+    }
+  }
+}
+
+/// Choose a server: the recent ones (with a dot that says whether each
+/// answers), and an address field. The Connect screen and Settings →
+/// Change Server.
+struct ServerForm: View {
   @Environment(AppModel.self) private var app
+  /// The logo and the introduction (the Connect screen).
+  var intro = false
   @State private var address = ""
   @State private var checking = false
   @State private var error: String?
@@ -10,11 +24,13 @@ struct ConnectView: View {
   @State private var failed = 0
   /// The URL being checked, then the one that answered.
   @State private var status: String?
+  /// Whether each recent server answers (nil while it is checked).
+  @State private var reachable: [URL: Bool] = [:]
   @FocusState private var focused: Bool
 
   var body: some View {
-    NavigationStack {
-      Form {
+    Form {
+      if intro {
         Section {
           VStack(spacing: 12) {
             Image("Logo")
@@ -30,67 +46,132 @@ struct ConnectView: View {
           .frame(maxWidth: .infinity)
           .listRowBackground(Color.clear)
         }
+      }
 
-        Section {
-          TextField(text: $address, prompt: Text(verbatim: "macbook-pro or mac.tailnet.ts.net")) {
-            Text("Server Address")
+      if !app.recents.isEmpty {
+        Section("Recent") {
+          ForEach(app.recents) { server in
+            recentRow(server)
           }
-            .textContentType(.URL)
-            .keyboardType(.URL)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .submitLabel(.go)
-            .focused($focused)
-            .onSubmit { connect() }
-        } header: {
-          Text("Server")
-        } footer: {
-          if let error {
-            Label(error, systemImage: "exclamationmark.triangle.fill")
-              .foregroundStyle(.red)
-          } else if let status {
-            Text(verbatim: status)
-          } else {
-            Text(
-              verbatim:
-                "A Tailscale machine name works (macbook-pro); the app finds its full name. In the simulator: http://127.0.0.1:3141."
-            )
-          }
-        }
-
-        Section {
-          Button {
-            connect()
-          } label: {
-            HStack {
-              Spacer()
-              if checking {
-                ProgressView()
-              } else {
-                Text("Connect").bold()
-              }
-              Spacer()
-            }
-          }
-          .disabled(checking || address.trimmingCharacters(in: .whitespaces).isEmpty)
         }
       }
-      .navigationTitle("Smith")
-      .scrollEdgeEffectStyle(.soft, for: .all)
-      .sensoryFeedback(.success, trigger: succeeded)
-      .sensoryFeedback(.error, trigger: failed)
-      .onAppear { focused = address.isEmpty }
+
+      Section {
+        TextField(text: $address, prompt: Text(verbatim: "macbook-pro or mac.tailnet.ts.net")) {
+          Text("Server Address")
+        }
+        .textContentType(.URL)
+        .keyboardType(.URL)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .submitLabel(.go)
+        .focused($focused)
+        .onSubmit { connect(address) }
+      } header: {
+        Text(app.recents.isEmpty ? "Server" : "Other Server")
+      } footer: {
+        if let error {
+          Label(error, systemImage: "exclamationmark.triangle.fill")
+            .foregroundStyle(.red)
+        } else if let status {
+          Text(verbatim: status)
+        } else {
+          Text(
+            verbatim:
+              "A Tailscale machine name works (macbook-pro); the app finds its full name. In the simulator: http://127.0.0.1:3141."
+          )
+        }
+      }
+
+      Section {
+        Button {
+          connect(address)
+        } label: {
+          HStack {
+            Spacer()
+            if checking {
+              ProgressView()
+            } else {
+              Text("Connect").bold()
+            }
+            Spacer()
+          }
+        }
+        .disabled(checking || address.trimmingCharacters(in: .whitespaces).isEmpty)
+      }
+    }
+    .scrollEdgeEffectStyle(.soft, for: .all)
+    .sensoryFeedback(.success, trigger: succeeded)
+    .sensoryFeedback(.error, trigger: failed)
+    .onAppear { focused = intro && address.isEmpty && app.recents.isEmpty }
+    .task { await checkRecents() }
+    .refreshable { await checkRecents() }
+  }
+
+  private func recentRow(_ server: RecentServer) -> some View {
+    let current = app.client?.base == server.url
+    let state = reachable[server.url]
+    return Button {
+      if !current { connect(server.url.absoluteString) }
+    } label: {
+      HStack(spacing: 12) {
+        Circle()
+          .fill(state == true ? Color.green : Color(.systemGray3))
+          .frame(width: 9, height: 9)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(server.name)
+            .foregroundStyle(.primary)
+          Text(verbatim: server.url.absoluteString)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
+        Spacer(minLength: 8)
+        if current {
+          Image(systemName: "checkmark")
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.tint)
+        }
+      }
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .disabled(checking)
+    .swipeActions {
+      Button("Remove", systemImage: "trash", role: .destructive) { app.forget(server) }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(server.name)
+    .accessibilityValue(
+      [current ? "Current server" : nil, state == true ? "Answers" : state == false ? "Does not answer" : "Checking"]
+        .compactMap { $0 }.joined(separator: ", "))
+    .accessibilityHint(current ? "" : "Connects to this server")
+  }
+
+  /// Check every recent server at once, with a short timeout.
+  private func checkRecents() async {
+    let urls = app.recents.map(\.url)
+    await withTaskGroup(of: (URL, Bool).self) { group in
+      for url in urls {
+        group.addTask {
+          let ok = (try? await SmithClient(base: url).health(timeout: 3))?.ok ?? false
+          return (url, ok)
+        }
+      }
+      for await (url, ok) in group { reachable[url] = ok }
     }
   }
 
-  private func connect() {
+  private func connect(_ input: String) {
     guard !checking else { return }
     checking = true
     error = nil
     status = nil
     Task {
       do {
-        let (url, health) = try await app.probe(address) { url in
+        let (url, health) = try await app.probe(input) { url in
           status = "Trying \(url.absoluteString)…"
         }
         status = "Connected to \(url.absoluteString)"
@@ -137,7 +218,23 @@ struct SettingsView: View {
           }
         }
         Section {
-          Button("Change Server", role: .destructive) { confirmDisconnect = true }
+          NavigationLink("Change Server") {
+            ServerForm()
+              .navigationTitle("Change Server")
+              .toolbar {
+                ToolbarItem(placement: .bottomBar) {
+                  Button("Disconnect", role: .destructive) { confirmDisconnect = true }
+                }
+              }
+              .confirmationDialog(
+                "Disconnect from this server?", isPresented: $confirmDisconnect, titleVisibility: .visible
+              ) {
+                Button("Disconnect", role: .destructive) {
+                  dismiss()
+                  app.disconnect()
+                }
+              }
+          }
         }
         Section {
           Toggle("Show Message Previews", isOn: $showPreviews)
@@ -160,14 +257,6 @@ struct SettingsView: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
-        }
-      }
-      .confirmationDialog(
-        "Forget this server?", isPresented: $confirmDisconnect, titleVisibility: .visible
-      ) {
-        Button("Change Server", role: .destructive) {
-          dismiss()
-          app.disconnect()
         }
       }
       .task { await app.refreshHealth() }

@@ -110,8 +110,8 @@ nonisolated struct SmithClient: Sendable, Hashable {
 
   // MARK: - Calls
 
-  func health() async throws -> Health {
-    try await get("/api/system/health", timeout: 8)
+  func health(timeout: TimeInterval = 8) async throws -> Health {
+    try await get("/api/system/health", timeout: timeout)
   }
 
   func sidebarState() async throws -> SidebarState {
