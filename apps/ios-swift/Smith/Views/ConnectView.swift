@@ -141,40 +141,46 @@ struct ServerForm: View {
   @ViewBuilder
   private func tailnetSections(_ devices: TailnetDevices) -> some View {
     let current = app.client?.base
-    let servers = devices.devices.filter { $0.smithURL != nil && $0.smithURL != current }
+    // The hub's own Smith too, when the app reaches the hub another way.
+    let all = (devices.me.map { [$0] } ?? []) + devices.devices
+    let servers = all.filter { $0.smithURL != nil && !$0.isServer(current) }
     let others = devices.devices.filter { $0.smith == nil && $0.online == true }
-    if !servers.isEmpty {
-      Section("Smith on Your Tailnet") {
-        ForEach(servers) { device in
-          Button {
-            if let url = device.smithURL { connect(url.absoluteString) }
-          } label: {
-            HStack(spacing: 12) {
-              VStack(alignment: .leading, spacing: 2) {
-                Text(device.name).foregroundStyle(.primary)
-                if let dns = device.dnsName {
-                  Text(verbatim: dns)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                }
-              }
-              Spacer(minLength: 8)
-              if let version = device.smith?.version {
-                Text(version)
+    Section {
+      ForEach(servers) { device in
+        Button {
+          if let url = device.smithURL { connect(url.absoluteString) }
+        } label: {
+          HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(device.name).foregroundStyle(.primary)
+              if let dns = device.dnsName {
+                Text(verbatim: dns)
                   .font(.footnote)
                   .foregroundStyle(.secondary)
-                  .monospacedDigit()
+                  .lineLimit(1)
+                  .truncationMode(.middle)
               }
             }
-            .contentShape(.rect)
+            Spacer(minLength: 8)
+            if let version = device.smith?.version {
+              Text(version)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
           }
-          .buttonStyle(.plain)
-          .disabled(checking)
-          .accessibilityElement(children: .combine)
-          .accessibilityHint("Connects to the Smith on this device")
+          .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .disabled(checking)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Connects to the Smith on this device")
+      }
+    } header: {
+      Text("Smith on Your Tailnet")
+    } footer: {
+      if servers.isEmpty {
+        Text("No other Smith found on your tailnet. Machines added in Smith over SSH show in the agents list.")
       }
     }
     if !others.isEmpty {

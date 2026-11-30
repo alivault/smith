@@ -7,6 +7,8 @@ nonisolated struct TailnetDevices: Decodable, Sendable, Equatable {
   var ok: Bool?
   var available: Bool?
   var reason: String?
+  /// This hub's own device (its `smith` is the hub, when Serve runs).
+  var me: Device?
   var devices: [Device]
 
   nonisolated struct Device: Decodable, Sendable, Equatable, Identifiable {
@@ -45,15 +47,28 @@ nonisolated struct TailnetDevices: Decodable, Sendable, Equatable {
 
     /// The Smith URL, when this device runs one.
     var smithURL: URL? { smith?.url.flatMap(SmithClient.normalize) }
+
+    /// True when this device's Smith is the server at `url` (the same
+    /// host; the URLs may differ in a slash or the port).
+    func isServer(_ url: URL?) -> Bool {
+      guard let url, let host = url.host()?.lowercased() else { return false }
+      if let smithHost = smithURL?.host()?.lowercased(), smithHost == host { return true }
+      let dns = dnsName.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }?.lowercased()
+      return dns == host
+    }
   }
 
-  private enum Keys: String, CodingKey { case ok, available, reason, devices }
+  private enum Keys: String, CodingKey {
+    case ok, available, reason, devices
+    case me = "self"
+  }
 
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: Keys.self)
     ok = try? container.decodeIfPresent(Bool.self, forKey: .ok)
     available = try? container.decodeIfPresent(Bool.self, forKey: .available)
     reason = try? container.decodeIfPresent(String.self, forKey: .reason)
+    me = try? container.decodeIfPresent(Device.self, forKey: .me)
     // One bad device does not drop the others.
     var list: [Device] = []
     if var items = try? container.nestedUnkeyedContainer(forKey: .devices) {

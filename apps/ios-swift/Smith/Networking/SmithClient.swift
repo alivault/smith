@@ -105,6 +105,14 @@ nonisolated struct SmithClient: Sendable, Hashable {
     var error: String?
   }
 
+  /// The features of the server (`GET /api/client/manifest`).
+  nonisolated struct Manifest: Decodable, Sendable {
+    var capabilities: Capabilities?
+    nonisolated struct Capabilities: Decodable, Sendable {
+      var features: [String]?
+    }
+  }
+
   /// The answer of a call that returns only `{ ok: true }`.
   nonisolated struct OK: Decodable, Sendable {}
 
@@ -119,6 +127,18 @@ nonisolated struct SmithClient: Sendable, Hashable {
   func tailnetDevices() async -> TailnetDevices? {
     #if DEBUG
       // Checks of the section: `-fakeDevices YES` gives sample devices.
+      // `-fakeDevices empty`: only the hub has Smith (as on a tailnet
+      // whose other machines are reached over SSH).
+      if UserDefaults.standard.string(forKey: "fakeDevices") == "empty" {
+        let json = """
+          {"ok":true,"available":true,"self":{"name":"macbook-pro","dnsName":"macbook-pro.tail9da215.ts.net.","os":"macOS","ips":[],"smith":{"url":"\(base.absoluteString)","version":"3.2.3"}},"devices":[
+          {"id":"3","name":"asahi","dnsName":"asahi.tail9da215.ts.net.","os":"linux","online":true,"ips":[],"smith":null},
+          {"id":"4","name":"server","dnsName":"server.tail9da215.ts.net.","os":"linux","online":true,"smith":null},
+          {"id":"5","name":"iphone","dnsName":"iphone.tail9da215.ts.net.","os":"iOS","online":true,"smith":null}
+          ]}
+          """
+        return try? JSONDecoder().decode(TailnetDevices.self, from: Data(json.utf8))
+      }
       if UserDefaults.standard.bool(forKey: "fakeDevices") {
         let json = """
           {"ok":true,"available":true,"devices":[
@@ -133,7 +153,10 @@ nonisolated struct SmithClient: Sendable, Hashable {
         return try? JSONDecoder().decode(TailnetDevices.self, from: Data(json.utf8))
       }
     #endif
-    guard let devices: TailnetDevices = try? await get("/api/tailscale/devices", timeout: 8),
+    // An older server has no such feature (and no route).
+    guard let manifest: Manifest = try? await get("/api/client/manifest", timeout: 8),
+      manifest.capabilities?.features?.contains("tailscale-devices") == true,
+      let devices: TailnetDevices = try? await get("/api/tailscale/devices", timeout: 15),
       devices.available == true
     else { return nil }
     return devices
