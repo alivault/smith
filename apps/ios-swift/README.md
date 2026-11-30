@@ -296,6 +296,12 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **A finished turn's footer says when the agent stopped**, as on the web
+  (`formatTurnEnd`): the copy button, the model (its name, or its ID with
+  "GPT"), and the latest `endedAt` of the turn ("fake · 11:33 AM"; "Sat
+  11:34 AM" within 6 days; "Nov 20, 11:34 AM", with the year when it is
+  another year). Hidden while the turn works. VoiceOver reads "Finished at
+  11:33 AM"; a long press (and `.help`) shows the full date.
 - **Tool lines show how long the call took**, as on the web (`ToolHeader`,
   `formatDuration`): "0.4s", "12s", "1m 4s", "1h 2m", from the tool
   block's `startedAt` and `endedAt` (epoch ms), at the end of the line

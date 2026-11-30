@@ -67,6 +67,65 @@ struct UserMessageView: View {
   }
 }
 
+/// The footer of a finished turn, as on the web: the copy button, the
+/// model, and when the agent stopped ("claude-opus-5-5 · 11:30 AM").
+private struct TurnFooter: View {
+  let copyText: String
+  let model: String?
+  let endedAt: Double?
+
+  var body: some View {
+    let copy = !copyText.isEmpty
+    if copy || model != nil || endedAt != nil {
+      HStack(spacing: 6) {
+        if copy {
+          CopyAnswerButton(text: copyText)
+            .padding(.leading, -8)
+            .padding(.trailing, -4)
+        }
+        if let model {
+          Text(model)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+        if let endedAt {
+          let date = Date(timeIntervalSince1970: endedAt / 1000)
+          if model != nil {
+            Text("·").accessibilityHidden(true)
+          }
+          Text(Self.format(date))
+            .monospacedDigit()
+            .fixedSize()
+            .help(date.formatted(date: .complete, time: .standard))
+            .contextMenu {
+              Text(date.formatted(date: .complete, time: .standard))
+            }
+            .accessibilityLabel("Finished at \(Self.format(date))")
+        }
+      }
+      .font(.footnote)
+      .foregroundStyle(.secondary)
+      .frame(minHeight: 32)
+    }
+  }
+
+  /// The time today, "Mon 3:42 PM" within 6 days, else "Nov 28, 3:42 PM"
+  /// (with the year when it is another year): `formatTurnEnd`.
+  static func format(_ date: Date, now: Date = .now) -> String {
+    let time = date.formatted(date: .omitted, time: .shortened)
+    let calendar = Calendar.current
+    if calendar.isDate(date, inSameDayAs: now) { return time }
+    if now.timeIntervalSince(date) < 6 * 86_400 {
+      return "\(date.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+    }
+    let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+    let day = sameYear
+      ? date.formatted(.dateTime.month(.abbreviated).day())
+      : date.formatted(.dateTime.month(.abbreviated).day().year())
+    return "\(day), \(time)"
+  }
+}
+
 /// "Copy" for a context menu: the text to the pasteboard, with a light tap.
 struct CopyButton: View {
   let text: String
@@ -173,6 +232,20 @@ struct AssistantTurnView: View {
     return "Worked for \(seconds)s"
   }
 
+  /// The model of the turn's last answer, as the web names it.
+  private var modelLabel: String? {
+    guard let model = items.last(where: { $0.model != nil })?.model else { return nil }
+    let label = model.name?.isEmpty == false ? model.name! : model.id.replacingOccurrences(
+      of: "^gpt", with: "GPT", options: [.regularExpression, .caseInsensitive])
+    let trimmed = label.trimmingCharacters(in: .whitespaces)
+    return trimmed.isEmpty ? nil : trimmed
+  }
+
+  /// When the agent stopped: the latest end of the turn's items (epoch ms).
+  private var endedAt: Double? {
+    items.compactMap(\.endedAt).filter { $0 > 0 }.max()
+  }
+
   /// The text the web's copy button copies: every text block of the turn
   /// (and compaction summaries), without the tools.
   private var copyText: String {
@@ -214,10 +287,9 @@ struct AssistantTurnView: View {
       } else {
         BlockList(entries: entries, hideThinking: hideThinking)
       }
-      if !working, case let copy = copyText, !copy.isEmpty {
-        CopyAnswerButton(text: copy)
+      if !working {
+        TurnFooter(copyText: copyText, model: modelLabel, endedAt: endedAt)
           .padding(.top, 4)
-          .padding(.leading, -8)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
