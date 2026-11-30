@@ -232,7 +232,9 @@ function JobsSection({
           }
         >
           <TitleTooltip title={job.command}>
-            <ItemTitle className="block truncate">{job.name}</ItemTitle>
+            <ItemTitle className="block max-w-full truncate">
+              {job.name}
+            </ItemTitle>
           </TitleTooltip>
           <ItemDescription>
             {statusText(job, now)}

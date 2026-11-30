@@ -408,3 +408,56 @@ void test("move-project goes through a running server", async () => {
   }
   assertMoved(data, from, to)
 })
+
+void test("the web moves a project through its API", async () => {
+  const { home, data, from, to, worktree } = await projectData()
+  const env = { ...serverEnv(home), SMITH_SUPERVISED: "1" }
+  let server: Server = await startServer(["--data-dir", data], env)
+  let restarted: Promise<Server> | undefined
+  server.child.once("exit", (code) => {
+    if (code === 75) restarted = startServer(["--data-dir", data], env)
+  })
+  const post = async (body: unknown) => {
+    const response = await fetch(`${server.url}/api/projects/move`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+    return {
+      status: response.status,
+      data: (await response.json()) as { id?: string; error?: string },
+    }
+  }
+  try {
+    // The folder must be at its new path first.
+    const missing = await post({ from, to: `${to}-nope` })
+    assert.equal(missing.status, 400)
+    assert.match(missing.data.error ?? "", /does not exist/)
+    assert.equal((await post({ from: to, to })).status, 400)
+    assert.equal((await post({ from })).status, 400)
+
+    const started = await post({ from, to })
+    assert.equal(started.status, 200, started.data.error)
+    const id = started.data.id!
+    await new Promise((done) => server.child.once("exit", done))
+    assert.ok(restarted)
+    server = await restarted
+    const result = (await (
+      await fetch(`${server.url}/api/projects/move/${id}`)
+    ).json()) as {
+      done: boolean
+      result?: { from: string; to: string; worktrees: unknown[] }
+    }
+    assert.equal(result.done, true)
+    assert.equal(result.result?.to, to)
+    assert.equal(result.result?.worktrees.length, 1)
+    const unknown = (await (
+      await fetch(`${server.url}/api/projects/move/nope`)
+    ).json()) as { done: boolean }
+    assert.equal(unknown.done, false)
+    assertWorktreeWorks(to, worktree)
+  } finally {
+    await stopServer(server)
+  }
+  assertMoved(data, from, to)
+})

@@ -5,7 +5,6 @@ import {
   CircleCheckIcon,
   CircleDotIcon,
   CircleIcon,
-  ListChecksIcon,
   BroomIcon,
   PlusIcon,
   XIcon,
@@ -29,7 +28,6 @@ import {
 import {
   agentExtensionsQueryKey,
   postAgentJson,
-  useAgentExtensions,
   type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
 import { errorText, IconAction } from "@/features/smith/agent/shared"
@@ -300,34 +298,6 @@ function TodoActions({ agentId, state, viewerContextId }: AgentSectionProps) {
       icon={<BroomIcon />}
       onClick={() => change({ op: "clear", scope: "done" })}
     />
-  )
-}
-
-/** Plan progress for the Agent tab trigger while the plan has open items. */
-export function TodoTabProgress({
-  agentId,
-  viewerContextId,
-}: {
-  agentId?: string
-  viewerContextId: string
-}) {
-  const query = useAgentExtensions(viewerContextId, agentId)
-  const items = query.data && agentId ? todoItemsFrom(query.data) : []
-  if (items.length === 0) return null
-  const done = items.filter((item) => item.status === "done").length
-  if (done === items.length) return null
-  const active = items.find((item) => item.status === "active")
-  const label = `Plan: ${done} of ${items.length} done${active ? `. ${active.text}` : ""}`
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      title={label}
-      className="ml-1.5 inline-flex items-center gap-0.5 text-xs font-normal text-muted-foreground tabular-nums"
-    >
-      <ListChecksIcon aria-hidden="true" className="size-3.5" />
-      {done}/{items.length}
-    </span>
   )
 }
 

@@ -305,6 +305,10 @@ export function useIssueMutations({
       queryKey: prefix,
       predicate: (query) => query.queryKey[4] === "list",
     })
+    // The repository holds the open counts of the segment control.
+    void queryClient.invalidateQueries({
+      queryKey: smithQueryKeys.ghRepo(viewerContextId, cwd),
+    })
   }
   const onError = (
     error: unknown,

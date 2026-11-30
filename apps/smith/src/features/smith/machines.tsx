@@ -100,6 +100,13 @@ import {
   type MachineState,
 } from "@/features/smith/machine-store"
 import {
+  MachineSetupController,
+  openAddMachine,
+  openRepairMachine,
+} from "@/features/smith/machine-setup-dialog"
+import { canRepairMachine, problemText } from "@/features/smith/machine-setup"
+import { MoveProjectController } from "@/features/smith/move-project-dialog"
+import {
   canUpdateMachine,
   endedUpdates,
   hubVersion,
@@ -463,9 +470,14 @@ const PROBLEM_BADGES: Record<string, string> = {
 function MachineProblemBadge({ machine }: { machine: MachineInfo }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const label = PROBLEM_BADGES[machine.problem?.kind ?? ""] ?? "! error"
+  const repair = canRepairMachine(machine)
   return (
     <TitleTooltip
-      title={machine.problem?.message ?? machineStateLabel(machine)}
+      title={
+        machine.problem
+          ? `${problemText(machine.problem.message)}${repair ? " Click to repair." : ""}`
+          : machineStateLabel(machine)
+      }
     >
       <Button
         variant="ghost"
@@ -474,9 +486,10 @@ function MachineProblemBadge({ machine }: { machine: MachineInfo }) {
         onClick={() => {
           // The mobile sidebar sheet would cover the dialog.
           if (isMobile) setOpenMobile(false)
-          emitOpenMachines()
+          if (repair) openRepairMachine(machine.id)
+          else emitOpenMachines()
         }}
-        aria-label={`${machine.label}: ${machineStateLabel(machine)}. Show details`}
+        aria-label={`${machine.label}: ${machineStateLabel(machine)}. ${repair ? "Repair the connection" : "Show details"}`}
       >
         {label}
       </Button>
@@ -787,8 +800,8 @@ function RemoveMachineDialog({
           <AlertDialogTitle>Remove {machine.label}?</AlertDialogTitle>
           <AlertDialogDescription>
             This hub stops showing {machine.label}. Smith and its agents keep
-            running on {machine.label}. To add it again, run{" "}
-            <code>smith machine add {machine.target}</code> on the hub.
+            running on {machine.label}. To add it again, use Add Machine with
+            the SSH target <code>{machine.target}</code>.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -880,6 +893,21 @@ function MachineContextMenu({
             {machineStatusText(machine)}
           </div>
         </ContextMenuGroup>
+        {canRepairMachine(machine) ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuGroup>
+              <ContextMenuItem
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false)
+                  openRepairMachine(machine.id)
+                }}
+              >
+                Repair Connection…
+              </ContextMenuItem>
+            </ContextMenuGroup>
+          </>
+        ) : null}
         <ContextMenuSeparator />
         <ContextMenuGroup>
           <ContextMenuItem
@@ -915,42 +943,52 @@ function MachineContextMenu({
             </ContextMenuItem>
           )}
         </ContextMenuGroup>
-        <ContextMenuSeparator />
-        <ContextMenuGroup>
-          {shown ? null : (
-            <ContextMenuItem onClick={() => setMachineHidden(machine.id, true)}>
-              Hide in sidebar
-            </ContextMenuItem>
-          )}
-          {hidden.length > 0 ? (
-            <ContextMenuSub>
-              <ContextMenuSubTrigger>Show hidden machine</ContextMenuSubTrigger>
-              <ContextMenuSubContent className="w-48">
-                {hidden.map((entry) => (
-                  <ContextMenuItem
-                    key={entry.id}
-                    onClick={() => setMachineHidden(entry.id, false)}
-                  >
-                    <MachineStateDot state={entry.state} />
-                    <span className="truncate">{entry.label}</span>
-                  </ContextMenuItem>
-                ))}
-                {hidden.length > 1 ? (
-                  <>
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
-                      onClick={() =>
-                        setMachineSidebarPrefs({ ...prefs, hidden: [] })
-                      }
-                    >
-                      Show all
-                    </ContextMenuItem>
-                  </>
-                ) : null}
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          ) : null}
-        </ContextMenuGroup>
+        {/* The shown machine cannot hide; with no hidden machines this
+            group would be empty, and its separator would double. */}
+        {shown && hidden.length === 0 ? null : (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuGroup>
+              {shown ? null : (
+                <ContextMenuItem
+                  onClick={() => setMachineHidden(machine.id, true)}
+                >
+                  Hide in sidebar
+                </ContextMenuItem>
+              )}
+              {hidden.length > 0 ? (
+                <ContextMenuSub>
+                  <ContextMenuSubTrigger>
+                    Show hidden machine
+                  </ContextMenuSubTrigger>
+                  <ContextMenuSubContent className="w-48">
+                    {hidden.map((entry) => (
+                      <ContextMenuItem
+                        key={entry.id}
+                        onClick={() => setMachineHidden(entry.id, false)}
+                      >
+                        <MachineStateDot state={entry.state} />
+                        <span className="truncate">{entry.label}</span>
+                      </ContextMenuItem>
+                    ))}
+                    {hidden.length > 1 ? (
+                      <>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem
+                          onClick={() =>
+                            setMachineSidebarPrefs({ ...prefs, hidden: [] })
+                          }
+                        >
+                          Show all
+                        </ContextMenuItem>
+                      </>
+                    ) : null}
+                  </ContextMenuSubContent>
+                </ContextMenuSub>
+              ) : null}
+            </ContextMenuGroup>
+          </>
+        )}
         {local ? null : (
           <>
             <ContextMenuSeparator />
@@ -961,7 +999,7 @@ function MachineContextMenu({
                   <div className="truncate">{machineStatusText(machine)}</div>
                   {machine.problem ? (
                     <div className="line-clamp-3 text-destructive">
-                      {machine.problem.message}
+                      {problemText(machine.problem.message)}
                     </div>
                   ) : null}
                 </div>
@@ -971,6 +1009,15 @@ function MachineContextMenu({
                   onClick={() => void machineAction(machine.id, "retry")}
                 >
                   Reconnect
+                </ContextMenuItem>
+                <ContextMenuItem
+                  disabled={!machine.enabled}
+                  onClick={() => {
+                    if (isMobile) setOpenMobile(false)
+                    openRepairMachine(machine.id)
+                  }}
+                >
+                  Repair Connection…
                 </ContextMenuItem>
                 <ContextMenuItem
                   onClick={() =>
@@ -1314,7 +1361,7 @@ export function MachineConnectionBanner() {
         <span className="text-muted-foreground">
           {machine.state === "connecting"
             ? "Smith connects to it now."
-            : `You see the last state. ${machine.problem?.message ?? ""}${seconds !== undefined ? ` Next try in ${seconds} s.` : ""}`}
+            : `You see the last state. ${problemText(machine.problem?.message ?? "")}${seconds !== undefined ? ` Next try in ${seconds} s.` : ""}`}
         </span>
         {machine.problem?.url ? (
           <>
@@ -1330,6 +1377,15 @@ export function MachineConnectionBanner() {
           </>
         ) : null}
       </span>
+      {canRepairMachine(machine) ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => openRepairMachine(machine.id)}
+        >
+          Repair Connection…
+        </Button>
+      ) : null}
       {machine.state !== "connecting" && machine.state !== "disabled" ? (
         <Button
           size="sm"
@@ -1408,20 +1464,11 @@ function MachineRow({
           ) : null}
           {machine.problem ? (
             <div className="space-y-1 text-xs">
-              <p>{machine.problem.message}</p>
+              <p>{problemText(machine.problem.message)}</p>
               {machine.problem.detail ? (
                 <pre className="max-h-32 overflow-auto rounded bg-muted p-2 whitespace-pre-wrap">
                   {machine.problem.detail}
                 </pre>
-              ) : null}
-              {machine.problem.kind === "auth" ||
-              machine.problem.kind === "stopped" ? (
-                <p className="text-muted-foreground">
-                  Run in a terminal on the hub:{" "}
-                  <code className="rounded bg-muted px-1">
-                    smith machine reconnect {machine.label}
-                  </code>
-                </p>
               ) : null}
               {machine.problem.kind === "update" ? (
                 <p className="text-muted-foreground">
@@ -1434,6 +1481,11 @@ function MachineRow({
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
+            {canRepairMachine(machine) ? (
+              <Button size="sm" onClick={() => openRepairMachine(machine.id)}>
+                Repair Connection…
+              </Button>
+            ) : null}
             <MachineUpdateButton machine={machine} hub={hub} />
             {machine.state !== "online" && machine.enabled ? (
               <Button
@@ -1531,19 +1583,19 @@ function MachinesDialog({
               ))}
             </SettingsSection>
             <SettingsSection title="Add a machine">
-              <div className="space-y-2 py-3 text-sm">
-                <p>
-                  Run this command in a terminal on the hub. SSH can then ask
-                  for a password or a host key. Smith does not store passwords
-                  or keys.
+              <div className="flex items-center gap-3 py-3 text-sm">
+                <p className="min-w-0 flex-1 text-muted-foreground">
+                  Connect another computer over SSH. A Tailscale MagicDNS name
+                  works as the host. Anyone who can open this hub can run
+                  commands on all its machines.
                 </p>
-                <code className="block rounded bg-muted p-2 text-xs">
-                  smith machine add user@host
-                </code>
-                <p className="text-muted-foreground">
-                  A Tailscale MagicDNS name works as the host. Anyone who can
-                  open this hub can run commands on all its machines.
-                </p>
+                <Button
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => openAddMachine()}
+                >
+                  Add Machine…
+                </Button>
               </div>
             </SettingsSection>
           </div>
@@ -1571,6 +1623,8 @@ export function MachinesDialogController() {
   return (
     <>
       {open ? <MachinesDialog open={open} onOpenChange={setOpen} /> : null}
+      <MachineSetupController />
+      <MoveProjectController />
       {removing ? (
         <RemoveMachineDialog
           machine={removing}

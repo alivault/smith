@@ -35,6 +35,7 @@ const committed: Array<ConversationItem> = [
         output: "",
         isError: false,
         running: true,
+        startedAt: 1_000,
       },
     ],
     streaming: false,

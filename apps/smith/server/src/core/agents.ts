@@ -921,6 +921,12 @@ export class Agents implements HostAgents {
     else this.#runningTools.delete(id)
   }
 
+  /** When a running tool call of an agent started, by call ID. */
+  #toolStart(id: string) {
+    return (callId: string) =>
+      this.#runningTools.get(id)?.get(callId)?.startedAt
+  }
+
   /** The tool calls that run now in an agent, oldest first. */
   runningTools(id: string) {
     return [...(this.#runningTools.get(id) ?? new Map()).entries()]
@@ -1396,7 +1402,7 @@ export class Agents implements HostAgents {
         await this.publishState(id)
         return
       }
-      const next = streamingItem(docs.live)
+      const next = streamingItem(docs.live, this.#toolStart(id))
       const previous = this.#streaming.get(id)
       if (!next && previous) {
         this.#rememberToolOutputs(id, docs.live)
@@ -1894,8 +1900,9 @@ export class Agents implements HostAgents {
     transcript.items ??= itemsFromEntries(transcript.entries, id)
     const live = await this.#doc(id, "live")
     const busy = live?.run !== undefined
-    const withTools = applyLiveTools(transcript.items, live, busy)
-    const streaming = streamingItem(live)
+    const toolStart = this.#toolStart(id)
+    const withTools = applyLiveTools(transcript.items, live, busy, toolStart)
+    const streaming = streamingItem(live, toolStart)
     this.#streaming.set(id, streaming)
     return { committed: withTools, streaming }
   }

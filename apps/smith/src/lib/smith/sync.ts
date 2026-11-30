@@ -184,7 +184,9 @@ function sameAssistantBlockPayload(
         stableJsonValue(left.details) === stableJsonValue(right.details) &&
         sameConversationImages(left.images, right.images) &&
         Boolean(left.isError) === Boolean(right.isError) &&
-        Boolean(left.running) === Boolean(right.running)
+        Boolean(left.running) === Boolean(right.running) &&
+        left.startedAt === right.startedAt &&
+        left.endedAt === right.endedAt
       )
     case "compaction":
       return (
@@ -1014,6 +1016,12 @@ export function mergeAssistantBlocksForStreaming(options: {
             : {}),
           isError: previousTool.isError || block.isError,
           running: previousTool.running === false ? false : block.running,
+          ...((block.startedAt ?? previousTool.startedAt) !== undefined
+            ? { startedAt: block.startedAt ?? previousTool.startedAt }
+            : {}),
+          ...((block.endedAt ?? previousTool.endedAt) !== undefined
+            ? { endedAt: block.endedAt ?? previousTool.endedAt }
+            : {}),
         } satisfies ToolBlock
       }
     }

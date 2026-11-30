@@ -52,6 +52,9 @@ export type GhRepo =
       /** False when the repository has its issues off. */
       issuesEnabled: boolean
       defaultBranch: string
+      /** Open issues and open pull requests, from the repository view. */
+      openIssues: number
+      openPullRequests: number
     }
   | { available: false; reason: string }
 
@@ -186,7 +189,7 @@ export async function repo(cwd: string): Promise<GhRepo> {
       "repo",
       "view",
       "--json",
-      "nameWithOwner,url,hasIssuesEnabled,viewerPermission,defaultBranchRef",
+      "nameWithOwner,url,hasIssuesEnabled,viewerPermission,defaultBranchRef,issues,pullRequests",
     ])
     const data = JSON.parse(output) as {
       nameWithOwner?: string
@@ -194,6 +197,8 @@ export async function repo(cwd: string): Promise<GhRepo> {
       hasIssuesEnabled?: boolean
       viewerPermission?: string
       defaultBranchRef?: { name?: string } | null
+      issues?: { totalCount?: number }
+      pullRequests?: { totalCount?: number }
     }
     if (!data.nameWithOwner) {
       return { available: false, reason: "No GitHub repository" }
@@ -204,6 +209,8 @@ export async function repo(cwd: string): Promise<GhRepo> {
       viewerLogin,
       issuesEnabled: data.hasIssuesEnabled !== false,
       defaultBranch: data.defaultBranchRef?.name ?? "",
+      openIssues: data.issues?.totalCount ?? 0,
+      openPullRequests: data.pullRequests?.totalCount ?? 0,
       nameWithOwner: data.nameWithOwner,
       url: data.url ?? `https://github.com/${data.nameWithOwner}`,
       viewerCanWrite: ["ADMIN", "MAINTAIN", "WRITE", "TRIAGE"].includes(

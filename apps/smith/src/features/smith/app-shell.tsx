@@ -1,5 +1,9 @@
 import * as React from "react"
-import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
+import {
+  emitSmithEvent,
+  openJobTerminal,
+  useSmithEvent,
+} from "@/features/smith/agent/events"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import { startSidebarSync } from "@/features/smith/sidebar-sync"
 import { focusShellSide, getShellLayout } from "@/hooks/use-shell-layout"
@@ -173,7 +177,10 @@ import {
   requestDesktopNotificationPermission,
   type DesktopNotificationPermission,
 } from "@/features/smith/agent-done-notifications"
-import { useAppShellPromptMutations } from "@/features/smith/use-app-shell-prompt-mutations"
+import {
+  useAppShellPromptMutations,
+  type ProjectPathOptions,
+} from "@/features/smith/use-app-shell-prompt-mutations"
 import { useSmithTheme } from "@/features/smith/use-smith-theme"
 import {
   applyProjectIndexRename,
@@ -1152,8 +1159,9 @@ function useAppShellAgentWorkspaceView({
   const openRightSidebarTab = (
     tab: "agent" | "review" | "history" | "browser" | "issues"
   ) => {
-    if (isMobile && tab === "agent") {
-      setCurrentTab("agent")
+    // On mobile, the Agent panel and the browser have their own tabs.
+    if (isMobile && (tab === "agent" || tab === "browser")) {
+      setCurrentTab(tab)
       return
     }
     // The sidebar is open but hidden because the window is too narrow.
@@ -2487,6 +2495,7 @@ function useAppShellAgentWorkspaceView({
   const {
     abortAgent,
     addProjectPath,
+    resolveProjectDirectory,
     createAgent: requestCreateAgent,
     holdPendingQueue,
     savePendingQueue,
@@ -2565,8 +2574,11 @@ function useAppShellAgentWorkspaceView({
     )
   }
 
-  const addProjectPathForDialog = async (path: string) => {
-    const result = await addProjectPath(path)
+  const addProjectPathForDialog = async (
+    path: string,
+    options?: ProjectPathOptions
+  ) => {
+    const result = await addProjectPath(path, options)
     if (typeof result === "string") {
       switchEmptyDraftProject(result)
     }
@@ -2646,6 +2658,16 @@ function useAppShellAgentWorkspaceView({
           toast.info("This machine has no terminals. Update Smith on it.")
           return
         }
+        if (isMobile) setCurrentTab("terminal")
+        else setTerminalPanelOpen(true)
+        return
+      case "open-job-terminal":
+        if (!terminalsAvailable) {
+          toast.info("This machine has no terminals. Update Smith on it.")
+          return
+        }
+        // The terminal panel shows the job's tab (`openJobTerminal`).
+        openJobTerminal(action.jobId)
         if (isMobile) setCurrentTab("terminal")
         else setTerminalPanelOpen(true)
         return
@@ -3088,11 +3110,29 @@ function useAppShellAgentWorkspaceView({
     return true
   }
 
-  const moveAgentProjectTargetToPath = async (project: string) => {
+  const moveAgentProjectTargetToPath = async (
+    project: string,
+    options?: ProjectPathOptions
+  ) => {
     const target = moveAgentProjectTargetRef.current
     if (!target) return false
 
-    const moved = await moveAgentToProject(target, project)
+    let nextProject = project
+    if (options?.create) {
+      // Make the folder first; the move needs an existing folder.
+      const created = await settle(resolveProjectDirectory(project, options))
+      if (!created.ok) {
+        toast.error(
+          created.error instanceof Error
+            ? created.error.message
+            : "Failed to create project folder"
+        )
+        return false
+      }
+      nextProject = created.value.path
+    }
+
+    const moved = await moveAgentToProject(target, nextProject)
     if (moved) {
       moveAgentProjectTargetRef.current = null
     }

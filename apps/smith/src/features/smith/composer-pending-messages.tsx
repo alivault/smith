@@ -21,7 +21,6 @@ import { CSS } from "@dnd-kit/utilities"
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  BotIcon,
   ChevronRightIcon,
   GripVerticalIcon,
   ImageIcon,
@@ -29,10 +28,6 @@ import {
   ListXIcon,
   PlayIcon,
   PlusIcon,
-  SquareTerminalIcon,
-  EyeIcon,
-  AlarmClockIcon,
-  InfoIcon,
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react"
@@ -110,24 +105,18 @@ type ComposerPendingMessagesProps = {
 const LANES: Array<{
   lane: QueueLane
   title: string
-  readyIcon: string
-  laterIcon: string
   titleClassName: string
   selectedClassName: string
 }> = [
   {
     lane: "steer",
     title: "Steer",
-    readyIcon: "◆",
-    laterIcon: "◇",
     titleClassName: "text-amber-700 dark:text-amber-300",
     selectedClassName: "bg-amber-500/10 ring-1 ring-amber-500/50 ring-inset",
   },
   {
     lane: "followUp",
     title: "Follow-up",
-    readyIcon: "●",
-    laterIcon: "○",
     titleClassName: "text-sky-700 dark:text-sky-300",
     selectedClassName: "bg-sky-500/10 ring-1 ring-sky-500/50 ring-inset",
   },
@@ -147,17 +136,19 @@ const SHORTCUTS = [
 /** The most images one prompt can have, as in the composer. */
 const MAX_PROMPT_IMAGES = 8
 
+/**
+ * A mark before a row only for a state that the row does not show
+ * otherwise: removed, or the queue paused or held. The lane and the order
+ * already tell which row comes next.
+ */
 function rowIcon(
   row: QueueEditRow,
-  index: number,
-  lane: (typeof LANES)[number],
-  options: { selected: boolean; paused: boolean; held: boolean }
+  options: { paused: boolean; held: boolean }
 ) {
   if (row.removed) return "×"
-  if (options.selected) return "›"
   if (options.paused) return "⏸"
   if (options.held) return "◈"
-  return index === 0 ? lane.readyIcon : lane.laterIcon
+  return null
 }
 
 /**
@@ -196,13 +187,9 @@ const LANE_DROP_PREFIX = "queue-lane:"
 function QueueRowSummary({ row }: { row: QueueEditRow }) {
   const notice = row.images.length === 0 ? parseAgentNotice(row.text) : null
   if (notice) {
-    const Icon = {
-      job: SquareTerminalIcon,
-      agent: BotIcon,
-      watch: EyeIcon,
-      timer: AlarmClockIcon,
-      reminder: InfoIcon,
-    }[notice.kind]
+    // A message from an agent needs no state word: only a job or a timer
+    // has a state worth showing.
+    const state = notice.state.startsWith("message") ? null : notice.state
     return (
       <div
         title={row.text}
@@ -211,10 +198,9 @@ function QueueRowSummary({ row }: { row: QueueEditRow }) {
           row.removed && "line-through"
         )}
       >
-        <Icon className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium whitespace-nowrap">
-          {[notice.label, notice.agentId].filter(Boolean).join(" ")} ·{" "}
-          {notice.state}
+          {[notice.label, notice.agentId].filter(Boolean).join(" ")}
+          {state ? ` · ${state}` : null}
         </span>
         {notice.summary ? (
           <span className="ml-1 min-w-0 truncate">{notice.summary}</span>
@@ -960,8 +946,7 @@ export const ComposerPendingMessages = React.memo(
                           const selected = row.key === agent?.selectedKey
                           // A dragged row stays one line high.
                           const editing = selected && row.key !== dragKey
-                          const icon = rowIcon(row, index, lane, {
-                            selected,
+                          const icon = rowIcon(row, {
                             paused,
                             held: heldForEdit,
                           })
@@ -993,17 +978,19 @@ export const ComposerPendingMessages = React.memo(
                                   <GripVerticalIcon className="size-3.5" />
                                 </span>
                               )}
-                              <span
-                                aria-hidden="true"
-                                className={cn(
-                                  "w-3.5 shrink-0 text-center leading-6 select-none",
-                                  row.removed
-                                    ? "text-destructive"
-                                    : lane.titleClassName
-                                )}
-                              >
-                                {icon}
-                              </span>
+                              {icon ? (
+                                <span
+                                  aria-hidden="true"
+                                  className={cn(
+                                    "w-3.5 shrink-0 text-center leading-6 select-none",
+                                    row.removed
+                                      ? "text-destructive"
+                                      : lane.titleClassName
+                                  )}
+                                >
+                                  {icon}
+                                </span>
+                              ) : null}
 
                               <div className="min-w-0 flex-1">
                                 {editing ? (

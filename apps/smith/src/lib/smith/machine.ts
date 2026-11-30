@@ -267,6 +267,8 @@ export type MachineAction =
   | { type: "open-settings" }
   | { type: "open-commands" }
   | { type: "open-terminal" }
+  /** Show a terminal job of the machine (for example a machine setup). */
+  | { type: "open-job-terminal"; jobId: string }
   | { type: "open-resources" }
   | { type: "open-archived-agents" }
 

@@ -12,13 +12,12 @@
  * `add` and `reconnect` run in a terminal, so SSH can ask for a password or
  * a host-key approval. Only `add` installs Smith, and only after the user
  * says yes. A running hub reads `machines.json` again within one second.
+ * The web dialog runs the same setup (`setup.ts`) without a terminal.
  */
 import { readFileSync } from "node:fs"
-import { request as httpRequest } from "node:http"
 import { createInterface } from "node:readline/promises"
 
 import { serverPaths, VERSION, type ServerPaths } from "../config.ts"
-import { isLoopback } from "../security.ts"
 import type { MachineInfo } from "./manager.ts"
 import {
   findProfile,
@@ -30,25 +29,16 @@ import {
   validTarget,
   writeCache,
   writeProfiles,
-  type MachineCache,
   type MachineProfile,
 } from "./profiles.ts"
 import {
   cacheFromDiscovery,
   discover,
-  HUB_FEATURE,
-  installRemote,
-  MIN_API_CONTRACT_VERSION,
-  MIN_NODE,
   remoteStatus,
-  remoteSupportsHub,
-  remoteVersion,
-  restartRemote,
-  startRemote,
   updateOverSsh,
 } from "./remote.ts"
+import { runSetup } from "./setup.ts"
 import { SshTransport } from "./ssh.ts"
-import type { MachineTransport } from "./transport.ts"
 import {
   MachineUpdater,
   normalizeVersion,
@@ -164,41 +154,6 @@ async function hubRequest(paths: ServerPaths, method: string, path: string) {
   return result?.ok ? result.data : undefined
 }
 
-/** A JSON GET to the remote server through a transport. */
-function remoteJson(transport: MachineTransport, path: string) {
-  return new Promise<Record<string, unknown>>((resolve, reject) => {
-    const request = httpRequest(
-      {
-        ...transport.endpoint(),
-        agent: transport.agent(),
-        method: "GET",
-        path,
-        headers: { host: "127.0.0.1" },
-        timeout: 15_000,
-      },
-      (response) => {
-        let text = ""
-        response.setEncoding("utf8")
-        response.on("data", (chunk: string) => {
-          text += chunk
-        })
-        response.once("end", () => {
-          try {
-            resolve(JSON.parse(text) as Record<string, unknown>)
-          } catch {
-            reject(new Error(`${path} did not return JSON`))
-          }
-        })
-      }
-    )
-    request.once("timeout", () =>
-      request.destroy(new Error(`${path} did not answer in time`))
-    )
-    request.once("error", reject)
-    request.end()
-  })
-}
-
 async function ask(question: string) {
   if (!process.stdin.isTTY) return false
   const rl = createInterface({ input: process.stdin, output: process.stdout })
@@ -222,6 +177,7 @@ type SetupOptions = {
 /**
  * Connect in the terminal, find node and smith, start Smith if it does
  * not run, and check its manifest. Install and update only for `add`.
+ * SSH asks for passwords and host keys itself (`interactive`).
  */
 async function setup(
   profile: MachineProfile,
@@ -233,120 +189,27 @@ async function setup(
     machinesDir: paths.machinesDir,
     interactive: true,
   })
-  const dir = machineDir(paths.machinesDir, profile.id)
   const abort = new AbortController()
   const interrupt = () => abort.abort()
   process.once("SIGINT", interrupt)
   try {
-    log(`Connecting to ${profile.target} with SSH…`)
-    await transport.connect(abort.signal)
-    log("Connected.")
-
-    let cache: MachineCache = cacheFromDiscovery(
-      await discover(transport, abort.signal),
-      readCache(dir)
-    )
-    if (!cache.nodeDir)
-      throw new Error(
-        `Node.js ${MIN_NODE.join(".")} or later was not found on ${profile.label}. Install it, then try again.`
-      )
-    const nodeDir = cache.nodeDir
-    log(`Node.js ${cache.nodeVersion} in ${nodeDir}`)
-
-    const confirm = (question: string) =>
-      options.assumeYes ? Promise.resolve(true) : ask(question)
-
-    let installedVersion = cache.smithPath
-      ? await remoteVersion(transport, cache)
-      : undefined
-    const tooOld =
-      installedVersion !== undefined &&
-      !(await remoteSupportsHub(transport, cache))
-    if (!cache.smithPath || !installedVersion || tooOld) {
-      if (!options.install)
-        throw new Error(
-          `${tooOld ? `smith ${installedVersion} is too old` : "smith was not found"} on ${profile.label}. Run: smith machine add ${profile.target}`
-        )
-      if (
-        !(await confirm(
-          `${tooOld ? `smith ${installedVersion} on ${profile.label} is too old. Install` : "Install"} @alivault/smith@${VERSION} on ${profile.label} with npm (into ~/.local)?`
-        ))
-      )
-        throw new Error("Canceled. Smith is not installed.")
-      log("Installing…")
-      await installRemote(transport, nodeDir, VERSION)
-      cache = cacheFromDiscovery(await discover(transport), cache)
-      installedVersion = cache.smithPath
-        ? await remoteVersion(transport, cache)
-        : undefined
-      if (!cache.smithPath || !installedVersion)
-        throw new Error(
-          `smith is still not found on ${profile.label}. Add ~/.local/bin to PATH there.`
-        )
-    }
-    log(`smith ${installedVersion} at ${cache.smithPath}`)
-    writeCache(dir, cache)
-
-    let status = await remoteStatus(transport, cache, profile)
-    if (!status) {
-      log(`Starting Smith on ${profile.label}…`)
-      await startRemote(transport, cache, profile)
-      status = await remoteStatus(transport, cache, profile)
-      if (!status) throw new Error(`Smith did not start on ${profile.label}.`)
-    } else if (!isLoopback(status.host)) {
-      log(
-        `Warning: Smith on ${profile.label} listens on ${status.host}, not only on 127.0.0.1. The hub uses SSH; you can restart it with --host 127.0.0.1.`
-      )
-    }
-    await transport.attach(status.port)
-    let manifest = await remoteJson(transport, "/api/client/manifest")
-    const compatible = (value: Record<string, unknown>) => {
-      const features = (value.capabilities as { features?: unknown })?.features
-      return (
-        Number(value.apiContractVersion ?? 0) >= MIN_API_CONTRACT_VERSION &&
-        Array.isArray(features) &&
-        features.includes(HUB_FEATURE)
-      )
-    }
-    if (!compatible(manifest)) {
-      if (!options.install)
-        throw new Error(
-          `Smith ${versionOf(manifest) ?? "(unknown version)"} on ${profile.label} is too old for this hub. Update it, or run: smith machine add ${profile.target}`
-        )
-      if (
-        !(await confirm(
-          `Smith ${versionOf(manifest) ?? "(unknown version)"} on ${profile.label} is too old. Update it to ${VERSION} with npm and restart it? Agents continue after the restart.`
-        ))
-      )
-        throw new Error("Canceled. Smith on the remote machine is not updated.")
-      await installRemote(transport, nodeDir, VERSION)
-      cache = cacheFromDiscovery(await discover(transport), cache)
-      writeCache(dir, cache)
-      await restartRemote(transport, cache, profile)
-      status = await remoteStatus(transport, cache, profile)
-      if (!status) throw new Error(`Smith did not start on ${profile.label}.`)
-      await transport.attach(status.port)
-      manifest = await remoteJson(transport, "/api/client/manifest")
-      if (!compatible(manifest))
-        throw new Error(`Smith on ${profile.label} is still not compatible.`)
-    }
-    writeCache(dir, {
-      ...cache,
-      port: status.port,
-      version: versionOf(manifest) ?? status.version,
+    await runSetup({
+      profile,
+      transport,
+      dir: machineDir(paths.machinesDir, profile.id),
+      install: options.install,
+      signal: abort.signal,
+      reporter: {
+        log,
+        confirm: (question) =>
+          options.assumeYes ? Promise.resolve(true) : ask(question.text),
+      },
     })
-    log(
-      `Smith ${versionOf(manifest) ?? "(unknown version)"} runs on ${profile.label} (port ${status.port}).`
-    )
   } finally {
     process.off("SIGINT", interrupt)
     // Keep the SSH master: the hub uses it without asking again.
     await transport.close()
   }
-}
-
-function versionOf(manifest: Record<string, unknown>) {
-  return typeof manifest.version === "string" ? manifest.version : undefined
 }
 
 function printMachines(machines: MachineInfo[]) {

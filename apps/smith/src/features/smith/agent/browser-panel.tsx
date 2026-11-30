@@ -29,6 +29,8 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { postAgentJson } from "@/features/smith/agent/agent-extensions"
+import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
+import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import { CookieImportCard } from "@/features/smith/agent/browser-cookie-import"
 import { buildRequestUrl } from "@/features/smith/app-shell-utils"
 import {
@@ -825,5 +827,32 @@ export function BrowserPanel({
         />
       )}
     </div>
+  )
+}
+
+/**
+ * The browser as a top-level tab on mobile (see `AppShellTabsList`). It is
+ * the same panel as the right sidebar's Browser tab on a wide screen.
+ */
+export function MobileBrowserTab({
+  active,
+  agentId,
+  cwd,
+  viewerContextId,
+}: {
+  active: boolean
+  agentId: string | undefined
+  cwd: string
+  viewerContextId: string
+}) {
+  const browserUse = useAgentBrowserUse(viewerContextId, agentId)
+  return (
+    <BrowserPanel
+      active={active}
+      agentId={agentId}
+      viewerContextId={viewerContextId}
+      cwd={normalizeCwd(cwd)}
+      handoff={browserUse.handoff}
+    />
   )
 }

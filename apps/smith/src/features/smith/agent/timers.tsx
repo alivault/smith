@@ -126,7 +126,9 @@ function TimersSection({
         </ItemMedia>
         <ItemContent className="min-w-0">
           <TitleTooltip title={`Message: ${item.message}`}>
-            <ItemTitle className="block truncate">{item.label}</ItemTitle>
+            <ItemTitle className="block max-w-full truncate">
+              {item.label}
+            </ItemTitle>
           </TitleTooltip>
           <ItemDescription>{describe(item, now)}</ItemDescription>
           {item.lastOutput && item.kind === "watch" && pending ? (

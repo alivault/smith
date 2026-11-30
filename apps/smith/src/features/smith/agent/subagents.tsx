@@ -156,7 +156,9 @@ function SubagentRow({
               : undefined
           }
         >
-          <ItemTitle className="block truncate">{subagent.title}</ItemTitle>
+          <ItemTitle className="block max-w-full truncate">
+            {subagent.title}
+          </ItemTitle>
           <ItemDescription className="truncate">
             {subagentStatusText(subagent, now)}
           </ItemDescription>
@@ -231,7 +233,8 @@ registerAgentSection({
   // Stored name (the open state of the section): do not change.
   key: "children",
   title: "Subagents",
-  order: 40,
+  // First: the subagents are what you check most while an agent works.
+  order: 5,
   summary(state) {
     const subagents = subagentsFrom(state)
     const working = subagents.filter((subagent) => subagent.busy).length

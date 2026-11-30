@@ -127,8 +127,12 @@ function TraceCollapsible({
 function TraceCollapsibleTrigger({
   className,
   children,
+  chevron = true,
   ...props
-}: React.ComponentProps<typeof CollapsibleTrigger>) {
+}: React.ComponentProps<typeof CollapsibleTrigger> & {
+  /** False when the row draws its chevron itself (see `TraceChevron`). */
+  chevron?: boolean
+}) {
   return (
     <CollapsibleTrigger
       data-slot="trace-collapsible-trigger"
@@ -139,10 +143,21 @@ function TraceCollapsibleTrigger({
       {...props}
     >
       {children}
-      <TraceIcon className="transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90">
-        <ChevronRightIcon />
-      </TraceIcon>
+      {chevron ? (
+        <TraceIcon className="transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90">
+          <ChevronRightIcon />
+        </TraceIcon>
+      ) : null}
     </CollapsibleTrigger>
+  )
+}
+
+/** The chevron of a row that is not inside its trigger, at the row's end. */
+function TraceChevron({ open }: { open: boolean }) {
+  return (
+    <TraceIcon className={cn("transition-transform", open && "rotate-90")}>
+      <ChevronRightIcon />
+    </TraceIcon>
   )
 }
 
@@ -186,4 +201,5 @@ export {
   TraceCollapsible,
   TraceCollapsibleTrigger,
   TraceCollapsibleContent,
+  TraceChevron,
 }
