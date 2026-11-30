@@ -91,10 +91,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Composer**, like the Claude app: one Liquid Glass container, always
   in full, with the attached images, the multiline text ("Reply to
   Smith…"), and a toolbar row: "+" (Photo Library, Camera, Files, Paste
-  Image), the model-and-effort button ("Opus 5.5 Medium": a menu with a
-  Model and an Effort submenu, without icons, each with the current choice
-  as a subtitle; models in a section for each provider, with short names
-  as on the web), a usage button, and Send. The usage button shows small
+  Image), the model-and-effort button ("Opus 5.5 Medium": it opens the
+  Model sheet, with the effort levels of the model at the top and the
+  models in a section for each provider, with short names as on the web,
+  the model ID, a Reasoning tag, and a checkmark; a search field with more
+  than 8 models), a usage button, and Send. The usage button shows small
   rings for the context window and, when the provider reports them, the
   5h and weekly usage (a dot marks the compaction point, or how much of
   the window passed). A tap opens a sheet with the numbers: context tokens
@@ -165,6 +166,7 @@ checks and screenshots (they are not saved):
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
+| `-openModels YES`                    | Open the model sheet.            |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -418,15 +420,17 @@ scripts/                 fake Smith, simulator run, screenshots
   server). They fire when an agent becomes unread-done or starts to wait,
   not for the agent on screen. The app asks for permission when the agent
   list first shows.
-- **One model-and-effort button**: the model name, then the effort in
-  muted text, without icons. On a narrow screen the model name truncates,
-  never the effort. Its menu has two native submenus, Model and Effort,
-  each a `Picker(.menu)`, which gives the checkmark and the current choice
-  as the subtitle without custom rows. With more than 6 models from more
-  than one provider, Model groups them by provider. Effort hides when the
-  model has no levels. The menu is an `Equatable` view of plain values
-  (`ModelMenu`), so a streamed word does not build it again: on an iPhone
-  the Model submenu did not open while the composer drew again.
+- **One model-and-effort button that opens a sheet**: the model name,
+  then the effort in muted text. On a narrow screen the model name
+  truncates, never the effort. The sheet (medium and large, with a drag
+  indicator; the usage sheet has the same style, `composerSheet()`) has
+  the effort as a segmented control for up to 4 levels, else a row of
+  capsules, and the models by provider. Changes apply at once with a
+  selection haptic. Choosing a model keeps the sheet open, so the effort
+  can be set after it; Done closes it. The server sends only the ID, name,
+  provider, and reasoning flag of a model, so a row shows the ID and a
+  Reasoning tag, not a context size. It replaced a menu with Model and
+  Effort submenus.
 - **Native look.** `NavigationSplitView` (sidebar on iPad, stack on iPhone),
   large titles, inset lists, system colors, SF Symbols, Liquid Glass for the
   composer and its buttons, `sensoryFeedback` haptics. The accent color is
@@ -539,7 +543,7 @@ scripts/                 fake Smith, simulator run, screenshots
 - **Short model names, as on the web** (`ModelOption.shortLabel`, the
   web's `shortModelLabel`): the family word that all names of a provider
   share ("Claude ") is left out; a provider with one model keeps the full
-  name. The Model submenu has a section for each provider.
+  name. The Model sheet has a section for each provider.
 - **No automated tests.** UI tests were slow (1 to 3 s for each tap) and
   broke on timing, and the unit tests went too. The user tries the app by
   hand on the iPhone, with `scripts/run-iphone.sh` for a build in seconds.

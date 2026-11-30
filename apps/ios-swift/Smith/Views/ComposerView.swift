@@ -19,6 +19,7 @@ struct ComposerView: View {
   @State private var focused = false
   @State private var showQueue = false
   @State private var showUsage = false
+  @State private var showModels = false
   @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
 
   private var hasContent: Bool {
@@ -62,7 +63,12 @@ struct ComposerView: View {
     .sheet(isPresented: $showUsage) {
       UsageSheet()
         .environment(store)
-        .presentationDetents([.medium, .large])
+        .composerSheet()
+    }
+    .sheet(isPresented: $showModels) {
+      ModelSheet()
+        .environment(store)
+        .composerSheet()
     }
     // The 5h and weekly usage change with each request: get them for the
     // model's provider, and again when a turn ends.
@@ -116,11 +122,12 @@ struct ComposerView: View {
           focused = value
         }
       }
-      // Checks of the usage sheet: `-openUsage YES` opens it.
+      // Checks of the composer sheets: `-openUsage YES` and `-openModels
+      // YES` open them.
       .task {
-        guard UserDefaults.standard.bool(forKey: "openUsage") else { return }
         try? await Task.sleep(for: .seconds(2))
-        showUsage = true
+        if UserDefaults.standard.bool(forKey: "openUsage") { showUsage = true }
+        if UserDefaults.standard.bool(forKey: "openModels") { showModels = true }
       }
       // Checks of the place of a sent message: `-autoSend <text>` focuses
       // the composer, then sends the text, 3 s apart.
@@ -143,13 +150,16 @@ struct ComposerView: View {
     HStack(spacing: 8) {
       attachMenu(size: control)
       if !state.availableModels.isEmpty || !state.availableThinkingLevels.isEmpty {
-        ModelMenu(
-          models: state.availableModels, current: state.model, levels: state.availableThinkingLevels,
-          level: state.thinkingLevel, height: control,
-          setModel: { option in Task { await store.setModel(option) } },
-          setLevel: { level in Task { await store.setThinking(level) } }
-        )
-        .equatable()
+        let model = state.model.map { ModelOption.shortLabel($0, in: state.availableModels) } ?? "Model"
+        let effort = state.availableThinkingLevels.isEmpty ? nil : state.thinkingLevel.map(Self.effortLabel)
+        Button {
+          showModels = true
+        } label: {
+          ModelChip(model: model, effort: effort, height: control)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Model and effort: \(model)\(effort.map { ", \($0)" } ?? "")")
+        .accessibilityHint("Shows the models and the effort")
         // The model name truncates first, never the other controls.
         .layoutPriority(-1)
       }
@@ -518,70 +528,3 @@ private struct CameraPicker: UIViewControllerRepresentable {
   }
 }
 
-/// One button for the model and the effort ("Fake Model Medium"). Its menu
-/// has two submenus, Model and Effort, each a menu picker with the current
-/// value under its name and a checkmark on it. Effort hides when the model
-/// has no levels.
-///
-/// It gets plain values and is `Equatable`: the composer draws again with
-/// each streamed word, and an open menu that is built again loses the tap
-/// that opens a submenu.
-struct ModelMenu: View, Equatable {
-  let models: [ModelOption]
-  let current: ModelOption?
-  let levels: [String]
-  let level: String?
-  let height: CGFloat
-  let setModel: (ModelOption) -> Void
-  let setLevel: (String) -> Void
-
-  nonisolated static func == (lhs: ModelMenu, rhs: ModelMenu) -> Bool {
-    lhs.models == rhs.models && lhs.current == rhs.current && lhs.levels == rhs.levels && lhs.level == rhs.level
-      && lhs.height == rhs.height
-  }
-
-  private var modelText: String { current.map { ModelOption.shortLabel($0, in: models) } ?? "Model" }
-  private var effortText: String? { levels.isEmpty ? nil : level.map(ComposerView.effortLabel) }
-
-  var body: some View {
-    let modelSelection = Binding<ModelOption?>(
-      get: { current.flatMap { current in models.first { ComposerView.same($0, current) } } ?? current },
-      set: { option in if let option { setModel(option) } })
-    let effortSelection = Binding<String>(get: { level ?? "" }, set: { setLevel($0) })
-    let groups = ComposerView.providerGroups(models)
-    let prefixes = ModelOption.familyPrefixes(models)
-    Menu {
-      if !models.isEmpty {
-        // As on the web: a section for each provider, with the short names.
-        Picker(selection: modelSelection) {
-          ForEach(groups, id: \.provider) { group in
-            Section(group.provider) {
-              ForEach(group.models, id: \.self) { option in
-                Text(ModelOption.withoutPrefix(option.label, prefixes[group.provider] ?? "")).tag(Optional(option))
-              }
-            }
-          }
-        } label: {
-          Text("Model")
-          Text(modelText)
-        }
-        .pickerStyle(.menu)
-      }
-      if !levels.isEmpty {
-        Picker(selection: effortSelection) {
-          ForEach(levels, id: \.self) { level in
-            Text(ComposerView.effortLabel(level)).tag(level)
-          }
-        } label: {
-          Text("Effort")
-          Text(effortText ?? "")
-        }
-        .pickerStyle(.menu)
-      }
-    } label: {
-      ModelChip(model: modelText, effort: effortText, height: height)
-    }
-    .tint(.primary)
-    .accessibilityLabel("Model and effort: \(modelText)\(effortText.map { ", \($0)" } ?? "")")
-  }
-}
