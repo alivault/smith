@@ -28,15 +28,11 @@ struct UserMessageView: View {
       if let images = item.images, !images.isEmpty {
         HStack {
           ForEach(images, id: \.url) { image in
-            AsyncImage(url: store.client.resource(image.url)) { phase in
-              if let picture = phase.image {
-                picture.resizable().scaledToFill()
-              } else {
-                Color(.secondarySystemBackground)
-              }
-            }
+            let url = store.client.resource(image.url)
+            RemoteImage(url: url) { _ in Color(.secondarySystemBackground) }
             .frame(width: 96, height: 96)
             .clipShape(.rect(cornerRadius: 12))
+            .lightboxSource(url, label: "Attached image")
           }
         }
       }

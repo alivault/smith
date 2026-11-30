@@ -548,15 +548,11 @@ struct ToolImages: View {
   var body: some View {
     HStack(spacing: 8) {
       ForEach(images, id: \.url) { image in
-        AsyncImage(url: store.client.resource(image.url)) { phase in
-          if let picture = phase.image {
-            picture.resizable().scaledToFill()
-          } else {
-            Color(.secondarySystemBackground)
-          }
-        }
+        let url = store.client.resource(image.url)
+        RemoteImage(url: url) { _ in Color(.secondarySystemBackground) }
         .frame(width: 96, height: 96)
         .clipShape(.rect(cornerRadius: 10))
+        .lightboxSource(url, label: "Tool image")
       }
     }
   }

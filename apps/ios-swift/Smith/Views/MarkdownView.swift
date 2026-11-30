@@ -51,7 +51,31 @@ struct MarkdownView: View {
       TableView(header: header, rows: rows)
     case .rule:
       Divider()
+    case .image(let alt, let url):
+      MarkdownImage(alt: alt, path: url)
     }
+  }
+}
+
+/// An image of the markdown: fitted, at most 260 pt high; a tap opens it.
+private struct MarkdownImage: View {
+  @Environment(Lightbox.self) private var lightbox: Lightbox?
+  let alt: String
+  let path: String
+
+  var body: some View {
+    let url = lightbox?.resolve(path) ?? URL(string: path)
+    RemoteImage(url: url, fill: false) { failed in
+      if failed {
+        Label(alt.isEmpty ? "Image" : alt, systemImage: "photo")
+          .foregroundStyle(.secondary)
+      } else {
+        Color(.secondarySystemBackground).frame(height: 160)
+      }
+    }
+    .frame(maxHeight: 260, alignment: .leading)
+    .clipShape(.rect(cornerRadius: 10))
+    .lightboxSource(url, label: alt.isEmpty ? "Image" : alt)
   }
 }
 

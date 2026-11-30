@@ -171,6 +171,7 @@ checks and screenshots (they are not saved):
 | `-autoJump first,next,latest`        | Tap the jump buttons in turn.    |
 | `-fakeUsage YES`                     | Show 5h and weekly usage.        |
 | `-prefill <text>`                    | Put this text in the composer.   |
+| `-openImage <n>`                     | Open the n-th image full screen. |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
@@ -295,6 +296,21 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Images open full screen** (`Lightbox.swift`): a tap on any image (of
+  your messages, of tools, and markdown images on their own line) opens a
+  black viewer with the zoom transition (`matchedTransitionSource` and
+  `.navigationTransition(.zoom)` on a `fullScreenCover`); the system zoom
+  also gives the drag down to close, with the fade. A paged `TabView`
+  swipes through all images of the conversation; each page is a UIKit
+  `UIScrollView` (pinch up to 4×, double tap to the point and back, pan,
+  rubber-banding), because SwiftUI gestures gave no smooth pinch with pan.
+  One tap hides the bar (Close, "n of m", Share with `ShareLink`, which has
+  Save Image and Copy). The status bar is hidden: its style follows the
+  conversation. Escape (VoiceOver) closes. With Reduce Motion there is no
+  zoom; the cover shows with the system's own transition. Images load
+  through one in-memory cache (`RemoteImage`, `ImageCache`), so the viewer
+  shows the full image at once; `AsyncImage` did not load the images of
+  your messages at all.
 - **Jump to First loads the head, as on the web** (`conversation-history-
   window.ts`): one page from item 0 (`/api/agent/history?after=0`, 50
   items), kept as `head` in `ConversationState`, with a gap to the tail

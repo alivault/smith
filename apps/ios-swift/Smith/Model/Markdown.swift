@@ -12,6 +12,8 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
   case quote(String)
   case table(header: [String], rows: [[String]])
   case rule
+  /// A line that is only an image: `![alt](url)`.
+  case image(alt: String, url: String)
 
   static func parse(_ markdown: String) -> [MarkdownBlock] {
     let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
@@ -55,6 +57,13 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
       if let heading = trimmed.firstMatch(of: /^(#{1,6})\s+(.*)$/) {
         flush()
         blocks.append(.heading(level: heading.1.count, text: String(heading.2)))
+        index += 1
+        continue
+      }
+
+      if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/) {
+        flush()
+        blocks.append(.image(alt: String(image.1), url: String(image.2)))
         index += 1
         continue
       }

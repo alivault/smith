@@ -35,6 +35,9 @@ struct ConversationView: View {
   @State private var showPanel = false
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var width: CGFloat = 0
+  /// The full-screen image viewer, and the namespace of its zoom.
+  @State private var lightbox = Lightbox()
+  @Namespace private var imageSpace
   /// The panel shows beside the conversation only with room for both (an
   /// iPad in landscape, or a wide window); else it is a sheet.
   private var panelBeside: Bool { sizeClass == .regular && width >= 700 }
@@ -56,6 +59,11 @@ struct ConversationView: View {
         }
         .animation(.default, value: showPanel && panelBeside)
         .environment(store)
+        .environment(lightbox)
+        .onAppear { setUpLightbox(store) }
+        .fullScreenCover(item: $lightbox.request) { request in
+          LightboxView(images: request.images, namespace: imageSpace, current: request.start)
+        }
       } else {
         loading
       }
@@ -419,6 +427,53 @@ struct ConversationView: View {
   }
 
   static let endID = "conversation-end"
+
+  private func setUpLightbox(_ store: ConversationStore) {
+    lightbox.namespace = imageSpace
+    lightbox.resolve = { [client = store.client] in client.resource($0) }
+    lightbox.collect = { [weak store] in
+      guard let store else { return [] }
+      return Self.images(store.state.shown) { store.client.resource($0) }
+    }
+    #if DEBUG
+      // Checks of the viewer: `-openImage 2` opens the second image.
+      let number = UserDefaults.standard.integer(forKey: "openImage")
+      if number > 0 {
+        Task {
+          try? await Task.sleep(for: .seconds(4))
+          let images = lightbox.collect()
+          if images.indices.contains(number - 1) { lightbox.open(images[number - 1]) }
+        }
+      }
+    #endif
+  }
+
+  /// The images of the conversation in order, for the viewer's swipes:
+  /// the images of your messages, of tools, and of markdown.
+  static func images(_ items: [ConversationItem], resolve: (String) -> URL?) -> [URL] {
+    var result: [URL] = []
+    var seen = Set<URL>()
+    func add(_ path: String) {
+      if let url = resolve(path), seen.insert(url).inserted { result.append(url) }
+    }
+    for item in items {
+      switch item {
+      case .user(let user):
+        user.images?.forEach { add($0.url) }
+      case .assistant(let assistant):
+        for block in assistant.blocks {
+          switch block {
+          case .tool(let tool): tool.images?.forEach { add($0.url) }
+          case .text(let text) where text.text.contains("!["):
+            for case .image(_, let url) in MarkdownBlock.parse(text.text) { add(url) }
+          default: break
+          }
+        }
+      case .other: break
+      }
+    }
+    return result
+  }
 
   /// The size of the round jump buttons. With the bar's 8 pt top padding,
   /// the column sits 12 pt above the composer (or the queue line).
