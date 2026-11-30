@@ -58,7 +58,7 @@ final class CodeBlockTests: XCTestCase {
 
   /// The Scroll to Bottom button floats above the composer with a gap, when
   /// the composer is closed and when it is open with the keyboard; a tap
-  /// goes to the end.
+  /// goes to the end, also while a fling still moves the content.
   func testScrollToBottomSitsAboveTheComposer() throws {
     let app = try launch("CODE_AGENT")
     XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 15))
@@ -81,5 +81,18 @@ final class CodeBlockTests: XCTestCase {
     let last = app.scrollViews["conversation"].staticTexts["markdown"]
     XCTAssertTrue(last.waitForExistence(timeout: 3), "the last block shows")
     XCTAssertLessThan(last.frame.maxY, box.frame.minY, "above the composer")
+
+    // A tap while a fling still moves the content: it stops and goes to the end.
+    app.buttons["Hide Keyboard"].tap()
+    Thread.sleep(forTimeInterval: 0.6)
+    let view = app.scrollViews["conversation"]
+    view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).press(
+      forDuration: 0.01, thenDragTo: view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)),
+      withVelocity: .fast, thenHoldForDuration: 0)
+    XCTAssertTrue(down.waitForExistence(timeout: 2))
+    down.tap()
+    let goneAfterFling = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: down)
+    wait(for: [goneAfterFling], timeout: 5)
+    XCTAssertTrue(last.waitForExistence(timeout: 3), "the last block shows after the fling")
   }
 }

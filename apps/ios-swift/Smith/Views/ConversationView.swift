@@ -16,6 +16,8 @@ struct ConversationView: View {
   @State private var reader: ScrollViewProxy?
   /// The height of the composer bar (with the queue line).
   @State private var barHeight: CGFloat = 0
+  /// The UIKit scroll view, to stop a fling before Scroll to Bottom.
+  @State private var scrollHandle = ScrollViewHandle()
   @State private var atBottom = true
   @State private var positioned = false
   /// The scroll geometry, kept outside SwiftUI state (it changes each frame).
@@ -321,6 +323,9 @@ struct ConversationView: View {
     tracker.anchorID = nil
     tracker.reserve = 0
     reserve = 0
+    // A tap during a fling: stop it first, as Messages does; else the
+    // scroll is lost.
+    scrollHandle.stopMoving()
     withAnimation { scrollToBottom() }
   }
 
@@ -416,6 +421,7 @@ struct ConversationView: View {
         // moved the content 16 pt sideways now and then.
         .coordinateSpace(.named(ScrollTracker.space))
         .padding(.horizontal)
+        .background { ScrollViewHandle.Probe(handle: scrollHandle) }
         .padding(.vertical, ScrollTracker.padding)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)

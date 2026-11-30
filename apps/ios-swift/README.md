@@ -478,8 +478,12 @@ scripts/                 fake Smith, simulator run, screenshots
   the queue line) and does not change the bar's height. Placed above the
   bar's top inside the bar, it did not take taps. It scrolls by the ID of a
   view at the end (`ScrollViewReader`): `ScrollPosition.scrollTo(edge:)`
-  did nothing after the first time. A UI test checks the gap (composer
-  closed and open) and that a tap goes to the end.
+  did nothing after the first time. A tap during a fling first stops it
+  (`ScrollViewHandle`, the UIKit scroll view: `setContentOffset` to where
+  it is), as a scroll while the content still moved was lost. A UI test
+  checks the gap (composer closed and open) and that a tap goes to the end,
+  also after a fling (XCUITest waits for the fling to end before a tap, so
+  the tap during a fling is tried on a device).
 - **Closed composer**: one row until you type or attach images, as in the
   Claude app. The same text view stays in both looks (one line, cut with
   "…", when closed), so the draft and the focus are kept.
