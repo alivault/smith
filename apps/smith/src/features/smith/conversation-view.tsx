@@ -40,6 +40,7 @@ import {
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
+  TraceChevron,
   TraceIcon,
 } from "@/components/ui/trace"
 import {
@@ -1714,6 +1715,8 @@ function AgentNoticeCard({
   )
   const { Icon, className: iconClassName } = noticeIcon(notice)
   const agentId = notice.agentId
+  // A message from an agent needs no state word; a job or a timer does.
+  const state = notice.state.startsWith("message") ? null : notice.state
 
   return (
     // A light box sets notices apart from the tool and thinking lines.
@@ -1739,6 +1742,7 @@ function AgentNoticeCard({
       >
         <TraceCollapsibleTrigger
           data-conversation-tool-collapsible-trigger="true"
+          chevron={false}
           className="shrink-0 text-inherit hover:text-inherit"
         >
           <TraceIcon>
@@ -1763,21 +1767,26 @@ function AgentNoticeCard({
         ) : null}
         {/* The trigger above is the keyboard control. */}
         <span aria-hidden="true" className="flex min-w-0 items-center gap-1">
-          <span className="shrink-0">·</span>
-          <span
-            className={cn(
-              "shrink-0 font-medium whitespace-nowrap",
-              NOTICE_TONE_CLASS[notice.tone]
-            )}
-          >
-            {notice.state}
-          </span>
+          {state ? (
+            <>
+              <span className="shrink-0">·</span>
+              <span
+                className={cn(
+                  "shrink-0 font-medium whitespace-nowrap",
+                  NOTICE_TONE_CLASS[notice.tone]
+                )}
+              >
+                {state}
+              </span>
+            </>
+          ) : null}
           {notice.summary ? (
             <span className="ml-1 min-w-0 truncate text-foreground">
               {notice.summary}
             </span>
           ) : null}
         </span>
+        <TraceChevron open={isOpen} />
       </div>
 
       {/* The notice is a box, and its body has a box: no rail. */}
