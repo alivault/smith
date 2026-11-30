@@ -156,28 +156,30 @@ scripts/run-sim.sh "iPhone 17 Pro" -server http://127.0.0.1:3263
 The script builds, installs, and starts the app. Launch arguments for
 checks and screenshots (they are not saved):
 
-| Argument                             | Effect                           |
-| ------------------------------------ | -------------------------------- |
-| `-server <url>`                      | Use this server (skips Connect). |
-| `-openAgent smith:s18`               | Open this agent.                 |
-| `-openSheet new\|archived\|settings` | Open a sheet.                    |
-| `-noNotificationPrompt YES`          | Do not ask for notifications.    |
-| `-openPanel YES`                     | Open the Agent panel.            |
-| `-historyDelay <seconds>`            | Hold back each earlier page.     |
-| `-openRows all\|work`                | Open all rows, or "Worked for".  |
-| `-keyboardCycle YES\|fast`           | Show and hide the keyboard.      |
-| `-editLast YES`                      | Edit your last message.          |
-| `-openQueue YES`                     | Open the queue drawer.           |
-| `-autoJump first,next,latest`        | Tap the jump buttons in turn.    |
-| `-fakeUsage YES`                     | Show 5h and weekly usage.        |
-| `-prefill <text>`                    | Put this text in the composer.   |
-| `-openImage <n>`                     | Open the n-th image full screen. |
-| `-seedRecents <url,url>`             | Remember these servers.          |
-| `-autoSend <text>`                   | Send this text after 6 s.        |
-| `-noTopEdge YES`                     | No soft edge under the top bar.  |
-| `-openUsage YES`                     | Open the usage sheet.            |
-| `-openModels YES`                    | Open the model sheet.            |
-| `-openProject <folder>`              | Open a project's Show All page.  |
+| Argument                             | Effect                                          |
+| ------------------------------------ | ----------------------------------------------- |
+| `-server <url>`                      | Use this server (skips Connect).                |
+| `-openAgent smith:s18`               | Open this agent.                                |
+| `-openSheet new\|archived\|settings` | Open a sheet.                                   |
+| `-noNotificationPrompt YES`          | Do not ask for notifications.                   |
+| `-openPanel YES`                     | Open the Agent panel.                           |
+| `-historyDelay <seconds>`            | Hold back each earlier page.                    |
+| `-openRows all\|work`                | Open all rows, or "Worked for".                 |
+| `-keyboardCycle YES\|fast`           | Show and hide the keyboard.                     |
+| `-editLast YES`                      | Edit your last message.                         |
+| `-openQueue YES`                     | Open the queue drawer.                          |
+| `-autoJump first,next,latest`        | Tap the jump buttons in turn.                   |
+| `-fakeUsage YES`                     | Show 5h and weekly usage.                       |
+| `-prefill <text>`                    | Put this text in the composer.                  |
+| `-openImage <n>`                     | Open the n-th image full screen.                |
+| `-seedRecents <url,url>`             | Remember these servers.                         |
+| `-fakeDevices YES`                   | Sample tailnet devices.                         |
+| `-openChangeServer YES`              | With `-openSheet settings`: open Change Server. |
+| `-autoSend <text>`                   | Send this text after 6 s.                       |
+| `-noTopEdge YES`                     | No soft edge under the top bar.                 |
+| `-openUsage YES`                     | Open the usage sheet.                           |
+| `-openModels YES`                    | Open the model sheet.                           |
+| `-openProject <folder>`              | Open a project's Show All page.                 |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -297,6 +299,14 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Smith on your tailnet.** Settings → Change Server asks the hub for
+  `GET /api/tailscale/devices` and shows the devices that run Smith over
+  Tailscale Serve (not the current server): the name, the `dnsName`, the
+  version. Tap one to switch (it is then a recent server). The online
+  devices without Smith are in a folded "Other Devices" row, not tappable.
+  The section is hidden when the route is missing (404, an older server),
+  fails, or answers `available: false`. Every field is optional, and a
+  device that does not decode is skipped, not the list.
 - **Recent servers.** The app keeps up to 8 servers it connected to (the
   full URL and the time, in UserDefaults), with the current one. The
   Connect screen and Settings → Change Server (a pushed page, with

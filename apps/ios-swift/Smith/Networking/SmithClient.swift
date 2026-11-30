@@ -114,6 +114,31 @@ nonisolated struct SmithClient: Sendable, Hashable {
     try await get("/api/system/health", timeout: timeout)
   }
 
+  /// The tailnet's devices, from the hub; nil when the server has no such
+  /// route (404, an older server) or cannot list them.
+  func tailnetDevices() async -> TailnetDevices? {
+    #if DEBUG
+      // Checks of the section: `-fakeDevices YES` gives sample devices.
+      if UserDefaults.standard.bool(forKey: "fakeDevices") {
+        let json = """
+          {"ok":true,"available":true,"devices":[
+          {"id":"1","name":"studio","dnsName":"studio.tail9da215.ts.net","os":"macOS","online":true,"ips":[],"smith":{"url":"https://studio.tail9da215.ts.net","version":"3.2.3"}},
+          {"id":"2","name":"mini","dnsName":"mini.tail9da215.ts.net","os":"macOS","online":true,"ips":[],"smith":{"url":"https://mini.tail9da215.ts.net"}},
+          {"id":"3","name":"iphone","dnsName":"iphone.tail9da215.ts.net","os":"iOS","online":true,"ips":[],"smith":null},
+          {"id":"4","name":"nas","dnsName":"nas.tail9da215.ts.net","os":"linux","online":true,"smith":null},
+          {"id":"5","name":"old-laptop","dnsName":"old-laptop.tail9da215.ts.net","online":false,"smith":null},
+          {"broken":true}
+          ]}
+          """
+        return try? JSONDecoder().decode(TailnetDevices.self, from: Data(json.utf8))
+      }
+    #endif
+    guard let devices: TailnetDevices = try? await get("/api/tailscale/devices", timeout: 8),
+      devices.available == true
+    else { return nil }
+    return devices
+  }
+
   func sidebarState() async throws -> SidebarState {
     try await get("/api/sidebar-state")
   }

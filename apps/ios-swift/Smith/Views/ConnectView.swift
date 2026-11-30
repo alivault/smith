@@ -17,6 +17,12 @@ struct ServerForm: View {
   @Environment(AppModel.self) private var app
   /// The logo and the introduction (the Connect screen).
   var intro = false
+  /// The Smith servers on the hub's tailnet (Settings → Change Server).
+  var tailnet = false
+  /// Shows a Disconnect button at the end (Settings → Change Server).
+  var onDisconnect: (() -> Void)?
+  @State private var devices: TailnetDevices?
+  @State private var showOthers = false
   @State private var address = ""
   @State private var checking = false
   @State private var error: String?
@@ -46,6 +52,10 @@ struct ServerForm: View {
           .frame(maxWidth: .infinity)
           .listRowBackground(Color.clear)
         }
+      }
+
+      if tailnet, let devices {
+        tailnetSections(devices)
       }
 
       if !app.recents.isEmpty {
@@ -99,13 +109,99 @@ struct ServerForm: View {
         }
         .disabled(checking || address.trimmingCharacters(in: .whitespaces).isEmpty)
       }
+
+      if let onDisconnect {
+        Section {
+          Button("Disconnect", role: .destructive, action: onDisconnect)
+        } footer: {
+          Text("Go back to the Connect screen. The recent servers stay.")
+        }
+      }
     }
     .scrollEdgeEffectStyle(.soft, for: .all)
     .sensoryFeedback(.success, trigger: succeeded)
     .sensoryFeedback(.error, trigger: failed)
     .onAppear { focused = intro && address.isEmpty && app.recents.isEmpty }
     .task { await checkRecents() }
-    .refreshable { await checkRecents() }
+    .task { await loadDevices() }
+    .refreshable {
+      async let recents: Void = checkRecents()
+      async let tailnet: Void = loadDevices()
+      _ = await (recents, tailnet)
+    }
+  }
+
+  private func loadDevices() async {
+    guard tailnet, let client = app.client else { return }
+    devices = await client.tailnetDevices()
+  }
+
+  /// "Smith on your tailnet": the devices with a Smith (not this one), to
+  /// switch to; then, folded, the other online devices.
+  @ViewBuilder
+  private func tailnetSections(_ devices: TailnetDevices) -> some View {
+    let current = app.client?.base
+    let servers = devices.devices.filter { $0.smithURL != nil && $0.smithURL != current }
+    let others = devices.devices.filter { $0.smith == nil && $0.online == true }
+    if !servers.isEmpty {
+      Section("Smith on Your Tailnet") {
+        ForEach(servers) { device in
+          Button {
+            if let url = device.smithURL { connect(url.absoluteString) }
+          } label: {
+            HStack(spacing: 12) {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(device.name).foregroundStyle(.primary)
+                if let dns = device.dnsName {
+                  Text(verbatim: dns)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                }
+              }
+              Spacer(minLength: 8)
+              if let version = device.smith?.version {
+                Text(version)
+                  .font(.footnote)
+                  .foregroundStyle(.secondary)
+                  .monospacedDigit()
+              }
+            }
+            .contentShape(.rect)
+          }
+          .buttonStyle(.plain)
+          .disabled(checking)
+          .accessibilityElement(children: .combine)
+          .accessibilityHint("Connects to the Smith on this device")
+        }
+      }
+    }
+    if !others.isEmpty {
+      Section {
+        DisclosureGroup(isExpanded: $showOthers) {
+          ForEach(others) { device in
+            VStack(alignment: .leading, spacing: 2) {
+              Text(device.name)
+              if let dns = device.dnsName {
+                Text(verbatim: dns)
+                  .font(.footnote)
+                  .lineLimit(1)
+                  .truncationMode(.middle)
+              }
+            }
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Smith does not answer here")
+          }
+        } label: {
+          Text("Other Devices")
+            .badge(others.count)
+        }
+      } footer: {
+        if showOthers { Text("Smith does not answer on these devices.") }
+      }
+    }
   }
 
   private func recentRow(_ server: RecentServer) -> some View {
@@ -195,10 +291,11 @@ struct SettingsView: View {
   @Environment(AgentsStore.self) private var agents
   @Environment(\.dismiss) private var dismiss
   @State private var confirmDisconnect = false
+  @State private var path: [String] = []
   @AppStorage("showMessagePreviews") private var showPreviews = false
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       Form {
         Section("Server") {
           LabeledContent("Address", value: app.client?.base.absoluteString ?? "")
@@ -218,23 +315,7 @@ struct SettingsView: View {
           }
         }
         Section {
-          NavigationLink("Change Server") {
-            ServerForm()
-              .navigationTitle("Change Server")
-              .toolbar {
-                ToolbarItem(placement: .bottomBar) {
-                  Button("Disconnect", role: .destructive) { confirmDisconnect = true }
-                }
-              }
-              .confirmationDialog(
-                "Disconnect from this server?", isPresented: $confirmDisconnect, titleVisibility: .visible
-              ) {
-                Button("Disconnect", role: .destructive) {
-                  dismiss()
-                  app.disconnect()
-                }
-              }
-          }
+          NavigationLink("Change Server", value: "changeServer")
         }
         Section {
           Toggle("Show Message Previews", isOn: $showPreviews)
@@ -259,7 +340,24 @@ struct SettingsView: View {
           Button("Done") { dismiss() }
         }
       }
+      .navigationDestination(for: String.self) { _ in
+        ServerForm(tailnet: true, onDisconnect: { confirmDisconnect = true })
+          .navigationTitle("Change Server")
+          .navigationBarTitleDisplayMode(.inline)
+          .confirmationDialog(
+            "Disconnect from this server?", isPresented: $confirmDisconnect, titleVisibility: .visible
+          ) {
+            Button("Disconnect", role: .destructive) {
+              dismiss()
+              app.disconnect()
+            }
+          }
+      }
       .task { await app.refreshHealth() }
+      #if DEBUG
+        // Checks of the page: `-openSheet settings -openChangeServer YES`.
+        .onAppear { if UserDefaults.standard.bool(forKey: "openChangeServer") { path = ["changeServer"] } }
+      #endif
     }
   }
 }
