@@ -104,6 +104,16 @@ struct ComposerView: View {
           focused = value
         }
       }
+      // Checks of the place of a sent message: `-autoSend <text>` focuses
+      // the composer, then sends the text, 3 s apart.
+      .task {
+        guard let message = UserDefaults.standard.string(forKey: "autoSend") else { return }
+        try? await Task.sleep(for: .seconds(3))
+        focused = true
+        try? await Task.sleep(for: .seconds(3))
+        text = message
+        send(nil)
+      }
     #endif
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("composer-box")

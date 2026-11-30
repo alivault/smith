@@ -50,6 +50,21 @@ final class ScrollViewHandle {
     return true
   }
 
+  /// Scroll to a content offset (UIKit's, from the top of the content
+  /// with the inset below it), in a short animation; within the content.
+  /// False when there is no scroll view yet.
+  func scroll(to offset: CGFloat) -> Bool {
+    guard let scrollView else { return false }
+    let inset = scrollView.adjustedContentInset
+    let end = max(-inset.top, scrollView.contentSize.height + inset.bottom - scrollView.bounds.height)
+    let target = min(max(offset, -inset.top), end)
+    guard abs(target - scrollView.contentOffset.y) > 0.5 else { return true }
+    UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+      scrollView.contentOffset.y = target
+    }
+    return true
+  }
+
   struct Probe: UIViewRepresentable {
     let handle: ScrollViewHandle
 

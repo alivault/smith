@@ -150,6 +150,9 @@ checks and screenshots (they are not saved):
 | `-openPanel YES`                     | Open the Agent panel.            |
 | `-historyDelay <seconds>`            | Hold back each earlier page.     |
 | `-openRows all\|work`                | Open all rows, or "Worked for".  |
+| `-keyboardCycle YES`                 | Show, hide, show the keyboard.   |
+| `-autoSend <text>`                   | Send this text after 6 s.        |
+| `-noTopEdge YES`                     | No soft edge under the top bar.  |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -269,6 +272,13 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **A message you send stops below the soft edge.** The soft scroll edge
+  reaches about 28 pt below the top bar (measured by screenshots with and
+  without it, `-noTopEdge`; no API reports it), so the message stops 38 pt
+  below the measured top inset. The scroll goes by the UIKit scroll view to
+  that offset: `scrollTo(id, anchor: .top)` stops at the bar, and an ID on
+  a marker in a row's background was not found. The debug launch
+  arguments in the table above are only in Debug builds.
 - **The project limit counts the rows of the tree** (an open parent's
   subagents too), in list order, like the web's flat list of agent keys. A
   closed parent with a busy subagent counts as busy. "Show less" is the

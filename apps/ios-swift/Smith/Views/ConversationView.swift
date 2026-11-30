@@ -302,9 +302,13 @@ struct ConversationView: View {
         guard let frame = tracker.rows[id] else { continue }
         let y = frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap
         if abs(y - tracker.offset) > 1 {
-          // By ID: a pixel scroll lands in another place while the keyboard
-          // shows.
-          withAnimation(.smooth(duration: 0.3)) { reader?.scrollTo(id, anchor: .top) }
+          // To the place, `anchorGap` below the bar, by the UIKit scroll
+          // view: `scrollTo(id, anchor: .top)` stops at the bar, under the
+          // soft edge, and a SwiftUI pixel scroll landed in another place
+          // while the keyboard went away. The next steps correct it.
+          if !scrollHandle.scroll(to: y - tracker.topInset) {
+            withAnimation(.smooth(duration: 0.3)) { reader?.scrollTo(id, anchor: .top) }
+          }
         }
       }
       tracker.anchoring = false
@@ -435,6 +439,10 @@ struct ConversationView: View {
       }
       .accessibilityIdentifier("conversation")
       .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+      #if DEBUG
+        // Measurements of the soft edge: `-noTopEdge YES` turns it off.
+        .scrollEdgeEffectHidden(UserDefaults.standard.bool(forKey: "noTopEdge"), for: .top)
+      #endif
       // A bar, not a plain inset: the scroll view's soft edge (the progressive
       // blur) goes under the composer and the queue line, as under the
       // navigation bar.
@@ -476,6 +484,7 @@ struct ConversationView: View {
           bottomInset: geometry.contentInsets.bottom)
       } action: { old, geometry in
         tracker.offset = geometry.offset
+        tracker.topInset = geometry.topInset
         tracker.height = geometry.height
         // The container is the room between the bars (and above the keyboard).
         tracker.visible = geometry.container
@@ -627,8 +636,14 @@ private final class ScrollTracker {
 
   nonisolated static let space = "conversation-content"
   nonisolated static let padding: CGFloat = 12
-  /// The gap above a message that sits at the top of the view.
-  nonisolated static let anchorGap: CGFloat = 8
+  /// How far the soft scroll edge reaches below the top bar (the safe area):
+  /// measured on iOS 26 (iPhone 16 Pro, inline title) as the rows where the
+  /// screen with the edge and without it differ. No API reports it.
+  nonisolated static let softEdgeHeight: CGFloat = 28
+  /// The gap above a message that sits at the top of the view, below the
+  /// safe area (`scrollTo` stops at the safe area): past the soft edge, so
+  /// its first line is sharp.
+  nonisolated static let anchorGap: CGFloat = softEdgeHeight + 10
 
   /// The row of the message you sent last, which sits at the top.
   var anchorID: String?
@@ -645,6 +660,8 @@ private final class ScrollTracker {
   }
 
   var offset: CGFloat = 0
+  /// The top bar's height (the top safe area of the scroll view).
+  var topInset: CGFloat = 0
   var height: CGFloat = 0
   /// The height of the visible area (between the bars).
   var visible: CGFloat = 0
