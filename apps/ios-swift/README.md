@@ -296,6 +296,15 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Tool lines show how long the call took**, as on the web (`ToolHeader`,
+  `formatDuration`): "0.4s", "12s", "1m 4s", "1h 2m", from the tool
+  block's `startedAt` and `endedAt` (epoch ms), at the end of the line
+  before the chevron, muted, in monospaced digits, never compressed (the
+  summary truncates first). A running call counts up from one shared
+  `SecondClock` that ticks once a second while a running line shows; a
+  call without `startedAt`, or one that ended without a result, shows
+  nothing. VoiceOver adds ", took 1 minute, 4 seconds" or ", running for
+  12 seconds".
 - **Previous and Next stop once per message.** The stops are your
   prompts and the notices of other agents (user items), as on the web;
   replies, tools, and "Worked for" are not. After a jump, a settle loop

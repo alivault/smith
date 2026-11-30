@@ -337,7 +337,8 @@ struct ToolRow: View {
       }
     }
     .accessibilityElement(children: .combine)
-    .accessibilityLabel("\(ToolText.displayName(block.name)): \(ToolText.summary(block))")
+    .accessibilityLabel(
+      "\(ToolText.displayName(block.name)): \(ToolText.summary(block))\(ToolDuration.spokenSuffix(block))")
     .accessibilityValue(block.running ? "Running" : block.isError ? "Failed" : "Done")
   }
 
@@ -364,6 +365,12 @@ struct ToolRow: View {
         .fixedSize()
         .accessibilityLabel("\(stats.added) lines added, \(stats.removed) lines removed")
       }
+      if ToolDuration.shows(block) {
+        ToolDuration(block: block)
+          // Never compressed: the summary truncates first.
+          .fixedSize()
+          .layoutPriority(1)
+      }
     }
   }
 
@@ -376,6 +383,108 @@ struct ToolRow: View {
     let fileText = file + rest[rest.startIndex..<end]
     let link = Text(fileText).foregroundStyle(Color.primary.opacity(0.85)).underline(color: .secondary.opacity(0.5))
     return Text("\(link)\(String(rest[end...]))")
+  }
+}
+
+/// How long a call ran, or runs (the web's `ToolDuration`): at the end of
+/// the tool line, muted, in monospaced digits. A running call counts up
+/// with the shared `SecondClock`; a call that ended without a result has no
+/// end and shows nothing.
+struct ToolDuration: View {
+  let block: ToolBlock
+
+  static func shows(_ block: ToolBlock) -> Bool {
+    block.startedAt != nil && (block.running || block.endedAt != nil)
+  }
+
+  var body: some View {
+    if let start = block.startedAt {
+      Group {
+        if block.running {
+          RunningDuration(start: start)
+        } else {
+          Text(Self.format((block.endedAt ?? start) - start))
+        }
+      }
+      .monospacedDigit()
+      .foregroundStyle(.secondary)
+      .accessibilityHidden(true)
+    }
+  }
+
+  /// "0.4s" under a second, "12s", "1m 4s", "1h 2m" (`formatDuration`).
+  static func format(_ milliseconds: Double) -> String {
+    let ms = max(0, milliseconds)
+    if ms < 950 { return String(format: "%.1fs", ms / 1000) }
+    let total = Int((ms / 1000).rounded())
+    let hours = total / 3600
+    let minutes = (total % 3600) / 60
+    let seconds = total % 60
+    if hours > 0 { return "\(hours)h \(minutes)m" }
+    if minutes > 0 { return "\(minutes)m \(seconds)s" }
+    return "\(seconds)s"
+  }
+
+  /// ", took 1 minute, 4 seconds" or ", running for 12 seconds", for the
+  /// row's VoiceOver label; empty without a time.
+  @MainActor
+  static func spokenSuffix(_ block: ToolBlock) -> String {
+    guard shows(block), let start = block.startedAt else { return "" }
+    let ms = max(0, (block.running ? Date.now.timeIntervalSince1970 * 1000 : block.endedAt ?? start) - start)
+    return block.running ? ", running for \(spoken(ms))" : ", took \(spoken(ms))"
+  }
+
+  static func spoken(_ ms: Double) -> String {
+    if ms < 950 { return String(format: "%.1f seconds", ms / 1000) }
+    let total = (ms / 1000).rounded()
+    let formatter = DateComponentsFormatter()
+    formatter.unitsStyle = .full
+    formatter.allowedUnits = total >= 3600 ? [.hour, .minute] : [.minute, .second]
+    return formatter.string(from: total) ?? "\(Int(total)) seconds"
+  }
+}
+
+/// The time of a running call, from the one shared clock.
+private struct RunningDuration: View {
+  let start: Double
+  @State private var clock = SecondClock.shared
+
+  var body: some View {
+    Text(ToolDuration.format(clock.now * 1000 - start))
+      .onAppear { clock.retain() }
+      .onDisappear { clock.release() }
+  }
+}
+
+/// One clock for all running durations (the web's `useSecondClock`): it
+/// ticks once a second while a view shows it, and stops when none does.
+@MainActor
+@Observable
+final class SecondClock {
+  static let shared = SecondClock()
+  /// The time in seconds since 1970, updated once a second.
+  private(set) var now = Date.now.timeIntervalSince1970
+  @ObservationIgnored private var users = 0
+  @ObservationIgnored private var task: Task<Void, Never>?
+
+  func retain() {
+    users += 1
+    guard task == nil else { return }
+    now = Date.now.timeIntervalSince1970
+    task = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(1))
+        self?.now = Date.now.timeIntervalSince1970
+      }
+    }
+  }
+
+  func release() {
+    users = max(0, users - 1)
+    if users == 0 {
+      task?.cancel()
+      task = nil
+    }
   }
 }
 

@@ -165,12 +165,18 @@ nonisolated struct ToolBlock: Codable, Sendable, Hashable {
   var images: [ConversationImage]?
   var isError: Bool
   var running: Bool
+  /// When the call started and when its result came, in epoch ms (newer
+  /// servers; old conversations have neither).
+  var startedAt: Double?
+  var endedAt: Double?
 
   init(
     blockKey: String? = nil, callId: String? = nil, name: String? = nil, args: JSONValue? = nil,
     output: String = "", details: JSONValue? = nil, images: [ConversationImage]? = nil,
-    isError: Bool = false, running: Bool = false
+    isError: Bool = false, running: Bool = false, startedAt: Double? = nil, endedAt: Double? = nil
   ) {
+    self.startedAt = startedAt
+    self.endedAt = endedAt
     self.blockKey = blockKey
     self.callId = callId
     self.name = name
@@ -193,6 +199,8 @@ nonisolated struct ToolBlock: Codable, Sendable, Hashable {
     images = try container.decodeIfPresent([ConversationImage].self, forKey: .images)
     isError = try container.decodeIfPresent(Bool.self, forKey: .isError) ?? false
     running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
+    startedAt = try container.decodeIfPresent(Double.self, forKey: .startedAt)
+    endedAt = try container.decodeIfPresent(Double.self, forKey: .endedAt)
   }
 }
 
