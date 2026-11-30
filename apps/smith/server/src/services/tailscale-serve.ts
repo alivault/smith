@@ -17,7 +17,10 @@ import type { IncomingHttpHeaders } from "node:http"
 import { dirname } from "node:path"
 
 /** Runs the tailscale CLI with the arguments and returns its output. */
-export type TailscaleRunner = (args: string[]) => Promise<string>
+export type TailscaleRunner = (
+  args: string[],
+  options?: { timeoutMs?: number }
+) => Promise<string>
 
 type Entry = { port: number; target: string }
 
@@ -58,12 +61,12 @@ export function tailscaleHttpsHost(headers: IncomingHttpHeaders) {
   return fromTailscale ? hostname : undefined
 }
 
-function execTailscale(file: string, args: string[]) {
+function execTailscale(file: string, args: string[], timeoutMs: number) {
   return new Promise<string>((resolve, reject) => {
     execFile(
       file,
       args,
-      { timeout: COMMAND_TIMEOUT_MS },
+      { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => {
         if (!error) {
           resolve(stdout)
@@ -84,18 +87,35 @@ function execTailscale(file: string, args: string[]) {
   })
 }
 
-/** The tailscale CLI from the PATH, or the one in the macOS app. */
-export const runTailscaleCli: TailscaleRunner = async (args) => {
-  try {
-    return await execTailscale("tailscale", args)
-  } catch (error) {
-    if (
-      process.platform !== "darwin" ||
-      (error as NodeJS.ErrnoException).code !== "ENOENT"
-    )
-      throw error
-    return await execTailscale(MAC_APP_CLI, args)
+/** Where to look for the tailscale CLI, in order. */
+function tailscaleCandidates() {
+  return [
+    "tailscale",
+    ...(process.platform === "darwin" ? [MAC_APP_CLI] : []),
+    "/usr/bin/tailscale",
+    "/usr/local/bin/tailscale",
+  ]
+}
+
+/**
+ * The tailscale CLI: the first of the PATH, the macOS app, `/usr/bin`, and
+ * `/usr/local/bin`.
+ */
+export const runTailscaleCli: TailscaleRunner = async (args, options) => {
+  const timeoutMs = options?.timeoutMs ?? COMMAND_TIMEOUT_MS
+  const candidates = tailscaleCandidates()
+  for (const [index, file] of candidates.entries()) {
+    try {
+      return await execTailscale(file, args, timeoutMs)
+    } catch (error) {
+      if (
+        (error as NodeJS.ErrnoException).code !== "ENOENT" ||
+        index === candidates.length - 1
+      )
+        throw error
+    }
   }
+  throw new Error("The tailscale command is not installed")
 }
 
 /** The Serve proxy target on this machine for a listener. */

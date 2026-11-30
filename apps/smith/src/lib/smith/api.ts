@@ -45,6 +45,41 @@ export type PiPerformanceSettingsResponse =
     }
   | ApiErrorResponse
 
+export type TailscaleSmith = { url: string; version?: string }
+
+export type TailscaleDevice = {
+  id: string
+  /** The short MagicDNS name (the first label), or the host name. */
+  name: string
+  /** The MagicDNS name without the trailing dot. */
+  dnsName: string
+  os: string
+  online: boolean
+  /** ISO time; offline devices only. */
+  lastSeen?: string
+  ips: Array<string>
+  /** Smith over Tailscale Serve at `https://<dnsName>`, if it answers. */
+  smith: TailscaleSmith | null
+}
+
+/** `GET /api/tailscale/devices`. */
+export type TailscaleDevicesResponse =
+  | {
+      ok: true
+      available: boolean
+      /** Why Tailscale cannot list devices, when `available` is false. */
+      reason?: string
+      self?: {
+        name: string
+        dnsName: string
+        os: string
+        ips: Array<string>
+        smith?: TailscaleSmith | null
+      }
+      devices: Array<TailscaleDevice>
+    }
+  | ApiErrorResponse
+
 export type ClientManifestResponse =
   | {
       ok: true
