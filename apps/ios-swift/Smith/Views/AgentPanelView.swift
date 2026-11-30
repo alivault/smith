@@ -118,6 +118,20 @@ struct AgentPanelView: View {
 
   private func list(_ panel: AgentPanelState) -> some View {
     List {
+      if !panel.subagents.isEmpty {
+        Section {
+          ForEach(panel.subagents) { subagent in
+            Button {
+              onOpen(subagent.path)
+            } label: {
+              SubagentRow(subagent: subagent, live: agents.agent(path: subagent.path))
+            }
+            .buttonStyle(.plain)
+          }
+        } header: {
+          header("Subagents", panel.workingSubagents.isEmpty ? nil : "\(panel.workingSubagents.count) working")
+        }
+      }
       if !panel.todo.isEmpty {
         Section {
           ForEach(panel.todo) { item in TodoRow(item: item) }
@@ -164,20 +178,6 @@ struct AgentPanelView: View {
           }
         } header: {
           header("Timers and Watches", panel.pendingTimers.isEmpty ? nil : "\(panel.pendingTimers.count) waiting")
-        }
-      }
-      if !panel.subagents.isEmpty {
-        Section {
-          ForEach(panel.subagents) { subagent in
-            Button {
-              onOpen(subagent.path)
-            } label: {
-              SubagentRow(subagent: subagent, live: agents.agent(path: subagent.path))
-            }
-            .buttonStyle(.plain)
-          }
-        } header: {
-          header("Subagents", panel.workingSubagents.isEmpty ? nil : "\(panel.workingSubagents.count) working")
         }
       }
     }

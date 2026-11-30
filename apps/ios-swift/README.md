@@ -80,10 +80,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Go, Rust, diff, and Markdown; a language label, a copy button, and a
   sideways scroll. A diff has green and red lines.
 - **Agent panel** (More, Agent Panel): a sheet on iPhone (medium and
-  large), an inspector next to the conversation on iPad. It has the plan
-  (todo), jobs (tap for the live output, which follows the end; swipe or
-  Stop), timers and watches (swipe to cancel, with a confirmation), and
-  subagents (tap to open). It updates live (`agent_extensions` events).
+  large), an inspector next to the conversation on iPad. It has the
+  subagents first (tap to open), then the plan (todo), jobs (tap for the
+  live output, which follows the end; swipe or Stop), and timers and
+  watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
 - **Composer**, like the Claude app: one Liquid Glass container, always
   in full, with the attached images, the multiline text ("Reply to
   Smith…"), and a toolbar row: "+" (Photo Library, Camera, Files, Paste
