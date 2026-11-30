@@ -177,7 +177,10 @@ import {
   requestDesktopNotificationPermission,
   type DesktopNotificationPermission,
 } from "@/features/smith/agent-done-notifications"
-import { useAppShellPromptMutations } from "@/features/smith/use-app-shell-prompt-mutations"
+import {
+  useAppShellPromptMutations,
+  type ProjectPathOptions,
+} from "@/features/smith/use-app-shell-prompt-mutations"
 import { useSmithTheme } from "@/features/smith/use-smith-theme"
 import {
   applyProjectIndexRename,
@@ -2492,6 +2495,7 @@ function useAppShellAgentWorkspaceView({
   const {
     abortAgent,
     addProjectPath,
+    resolveProjectDirectory,
     createAgent: requestCreateAgent,
     holdPendingQueue,
     savePendingQueue,
@@ -2570,8 +2574,11 @@ function useAppShellAgentWorkspaceView({
     )
   }
 
-  const addProjectPathForDialog = async (path: string) => {
-    const result = await addProjectPath(path)
+  const addProjectPathForDialog = async (
+    path: string,
+    options?: ProjectPathOptions
+  ) => {
+    const result = await addProjectPath(path, options)
     if (typeof result === "string") {
       switchEmptyDraftProject(result)
     }
@@ -3103,11 +3110,29 @@ function useAppShellAgentWorkspaceView({
     return true
   }
 
-  const moveAgentProjectTargetToPath = async (project: string) => {
+  const moveAgentProjectTargetToPath = async (
+    project: string,
+    options?: ProjectPathOptions
+  ) => {
     const target = moveAgentProjectTargetRef.current
     if (!target) return false
 
-    const moved = await moveAgentToProject(target, project)
+    let nextProject = project
+    if (options?.create) {
+      // Make the folder first; the move needs an existing folder.
+      const created = await settle(resolveProjectDirectory(project, options))
+      if (!created.ok) {
+        toast.error(
+          created.error instanceof Error
+            ? created.error.message
+            : "Failed to create project folder"
+        )
+        return false
+      }
+      nextProject = created.value.path
+    }
+
+    const moved = await moveAgentToProject(target, nextProject)
     if (moved) {
       moveAgentProjectTargetRef.current = null
     }

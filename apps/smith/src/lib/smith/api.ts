@@ -77,10 +77,25 @@ export type CompletionItem = {
   isDirectory: boolean
 }
 
+/** `POST /api/directory/resolve` with `{ path, create? }`. */
 export type DirectoryResolveResponse =
   | {
       ok: true
       path: string
+    }
+  | ApiErrorResponse
+
+/**
+ * `POST /api/directory/resolve` with `{ path, check: true }`. It makes
+ * nothing. `canCreate` is true only for a missing folder that Smith can make.
+ */
+export type DirectoryCheckResponse =
+  | {
+      ok: true
+      exists: boolean
+      path?: string
+      canCreate: boolean
+      reason?: string
     }
   | ApiErrorResponse
 

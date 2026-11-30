@@ -8,6 +8,7 @@ import { toast } from "@/lib/smith/toast"
 import {
   AppShellAddProjectDialogController,
   type AppShellAddProjectDialogHandle,
+  type DirectoryPathCheck,
 } from "@/features/smith/app-shell-add-project-dialog"
 import {
   AppShellAuthDialogController,
@@ -66,6 +67,7 @@ import type { AgentState, ThemeColorMode, ThemeFamily } from "@/lib/smith"
 import { isApiErrorResponse } from "@/lib/smith/api"
 import type {
   AgentListEntry,
+  DirectoryCheckResponse,
   DirectorySearchResponse,
   PathCompletionsResponse,
 } from "@/lib/smith/api"
@@ -225,6 +227,33 @@ const AppShellAgentsDialogHost = React.memo(function AppShellAgentsDialogHost({
   )
 })
 
+/** Asks the server whether a typed folder exists, or whether it can make it. */
+function useDirectoryCheck(
+  viewerContextId: string | undefined,
+  activeAgentId: string | undefined
+) {
+  const machineId = useMachineId()
+  return useStableEvent(
+    async (path: string): Promise<DirectoryPathCheck | null> => {
+      if (!viewerContextId) return null
+
+      const response = await fetchJson<DirectoryCheckResponse>(
+        buildRequestUrl("/api/directory/resolve", {
+          machineId,
+          contextId: viewerContextId,
+          agentId: activeAgentId,
+        }),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ path, check: true }),
+        }
+      )
+      return isApiErrorResponse(response) ? null : response
+    }
+  )
+}
+
 const AppShellAddProjectDialogHost = React.memo(
   function AppShellAddProjectDialogHost({
     addProjectDialogRef,
@@ -290,6 +319,7 @@ const AppShellAddProjectDialogHost = React.memo(
       )
       return isApiErrorResponse(response) ? [] : response.items
     })
+    const checkPath = useDirectoryCheck(viewerContextId, activeAgentId)
 
     return (
       <AppShellAddProjectDialogController
@@ -301,6 +331,7 @@ const AppShellAddProjectDialogHost = React.memo(
         knownProjects={knownProjects}
         useForNewAgent={useForNewAgent}
         onAddProjectPath={addProjectPath}
+        onCheckPath={checkPath}
         onRequestPathCompletions={requestPathCompletions}
         onSearchDirectories={searchDirectories}
       />
@@ -367,6 +398,7 @@ const AppShellMoveAgentProjectDialogHost = React.memo(
       )
       return isApiErrorResponse(response) ? [] : response.items
     })
+    const checkPath = useDirectoryCheck(viewerContextId, activeAgentId)
 
     return (
       <AppShellAddProjectDialogController
@@ -378,6 +410,7 @@ const AppShellMoveAgentProjectDialogHost = React.memo(
         knownProjects={knownProjects}
         useForMoveAgent
         onAddProjectPath={moveAgentProjectTargetToPath}
+        onCheckPath={checkPath}
         onRequestPathCompletions={requestPathCompletions}
         onSearchDirectories={searchDirectories}
       />
