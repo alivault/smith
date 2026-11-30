@@ -436,6 +436,8 @@ type AssistantMessagesShellSnapshot = {
   working: boolean
   copyText: string
   modelLabel: string
+  /** When the turn ended (epoch ms), or 0 while it works or when unknown. */
+  endedAt: number
 }
 
 type AssistantMessagesShellStore = {
@@ -567,7 +569,8 @@ function sameAssistantMessagesShellSnapshot(
     left.streaming === right.streaming &&
     left.working === right.working &&
     left.copyText === right.copyText &&
-    left.modelLabel === right.modelLabel
+    left.modelLabel === right.modelLabel &&
+    left.endedAt === right.endedAt
   )
 }
 
@@ -715,7 +718,11 @@ function assistantMessagesShellSnapshotFromBlocks(
   // The footer shows only when the message is not working. Do not join the
   // text of a working message on each streamed update.
   const copyText = working ? "" : assistantCopyTextFromItems(snapshot.items)
-  const hasFooter = Boolean(copyText.trim() || modelLabel)
+  // When the agent stopped: the end of the turn's last message.
+  const endedAt = working
+    ? 0
+    : Math.max(0, ...snapshot.items.map((item) => item.endedAt ?? 0))
+  const hasFooter = Boolean(copyText.trim() || modelLabel || endedAt)
 
   return {
     hasBlocks: blocks.length > 0,
@@ -726,7 +733,27 @@ function assistantMessagesShellSnapshotFromBlocks(
     working,
     copyText,
     modelLabel,
+    endedAt,
   }
+}
+
+/** "3:42 PM" today, "Mon 3:42 PM" this week, else "Nov 28, 3:42 PM". */
+function formatTurnEnd(at: number, now = Date.now()) {
+  const date = new Date(at)
+  const time = date.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  })
+  const today = new Date(now)
+  if (date.toDateString() === today.toDateString()) return time
+  const days = (now - at) / 86_400_000
+  if (days < 6)
+    return `${date.toLocaleDateString([], { weekday: "short" })} ${time}`
+  return `${date.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
+  })}, ${time}`
 }
 
 function createAssistantBlockStore(
@@ -2409,10 +2436,12 @@ function MessageFooterCopyButton({
 
 function AssistantMessageFooter({
   copyText,
+  endedAt,
   modelLabel,
   streaming,
 }: {
   copyText: string
+  endedAt: number
   modelLabel: string
   streaming: boolean
 }) {
@@ -2420,7 +2449,7 @@ function AssistantMessageFooter({
 
   const showCopyButton = Boolean(copyText.trim())
 
-  if (!showCopyButton && !modelLabel) return null
+  if (!showCopyButton && !modelLabel && !endedAt) return null
 
   return (
     <MessageFooter className="-mt-2 gap-1.5 px-0">
@@ -2432,6 +2461,19 @@ function AssistantMessageFooter({
         />
       ) : null}
       {modelLabel ? <span className="truncate">{modelLabel}</span> : null}
+      {endedAt ? (
+        <>
+          {modelLabel ? <span aria-hidden="true">·</span> : null}
+          <TitleTooltip title={new Date(endedAt).toLocaleString()}>
+            <time
+              dateTime={new Date(endedAt).toISOString()}
+              className="shrink-0 tabular-nums"
+            >
+              {formatTurnEnd(endedAt)}
+            </time>
+          </TitleTooltip>
+        </>
+      ) : null}
     </MessageFooter>
   )
 }
@@ -2506,6 +2548,7 @@ export function AssistantMessagesStoreCard({
         {showFooter ? (
           <AssistantMessageFooter
             copyText={shellSnapshot.copyText}
+            endedAt={shellSnapshot.endedAt}
             modelLabel={shellSnapshot.modelLabel}
             streaming={shellSnapshot.streaming}
           />
