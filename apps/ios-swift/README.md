@@ -292,6 +292,13 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Agent rows align their icons to the title line.** The nesting arrow
+  and the status (spinner, dot, clock, "?") sit in fixed columns
+  (`@ScaledMetric`), each over a hidden line of the title's font, so they
+  are centered on the title's first line in a `.firstTextBaseline` stack.
+  A spinner or a dot has no baseline, and it sat off the line before. The
+  subagent count with its chevron is in the title line, not an overlay
+  with reserved room, so a row without a preview is one line.
 - **Messages: Copy and Edit as on the web.** A long press on a message of
   yours opens a context menu with the bubble as the preview: Copy (with a
   light tap) and Edit. Edit does what the web's pencil does: `POST

@@ -243,25 +243,37 @@ struct AgentRow: View {
   var showProject = false
   var showPreview = false
   var onToggle: ((Bool) -> Void)?
+  /// The columns of the nesting arrow and the status: fixed, so titles
+  /// line up, and as large as the text.
+  @ScaledMetric(relativeTo: .body) private var arrowWidth: CGFloat = 14
+  @ScaledMetric(relativeTo: .body) private var statusWidth: CGFloat = 16
 
   private var agent: AgentSummary { row.agent }
   private var nested: Bool { row.depth > 0 }
 
   var body: some View {
     let status = AgentStatus(agent)
+    let titleFont = (nested ? Font.subheadline : .body).weight(status == .done ? .semibold : .regular)
     HStack(alignment: .firstTextBaseline, spacing: 8) {
-      if nested {
-        Image(systemName: "arrow.turn.down.right")
-          .font(.caption2.weight(.semibold))
-          .foregroundStyle(.tertiary)
+      // The nesting arrow and the status, each in a fixed column, centered
+      // on the title's first line (see `TitleLineIcon`).
+      HStack(alignment: .firstTextBaseline, spacing: 4) {
+        if nested {
+          TitleLineIcon(font: titleFont, width: arrowWidth) {
+            Image(systemName: "arrow.turn.down.right")
+              .font(.caption2.weight(.semibold))
+              .foregroundStyle(.tertiary)
+          }
           .accessibilityHidden(true)
+        }
+        TitleLineIcon(font: titleFont, width: statusWidth) {
+          StatusIndicator(status: status)
+        }
       }
-      StatusIndicator(status: status)
-        .frame(width: 14)
       VStack(alignment: .leading, spacing: 3) {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
           Text(agent.displayTitle)
-            .font((nested ? Font.subheadline : .body).weight(status == .done ? .semibold : .regular))
+            .font(titleFont)
             .lineLimit(1)
           Spacer(minLength: 4)
           TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -270,25 +282,22 @@ struct AgentRow: View {
               .foregroundStyle(.secondary)
               .monospacedDigit()
           }
+          .fixedSize()
+          if row.hasChildren, let onToggle {
+            Disclosure(row: row) { onToggle(!row.expanded) }
+          }
         }
         if let subtitle {
           Text(subtitle)
             .font(nested ? .footnote : .subheadline)
             .foregroundStyle(status == .waiting ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
             .lineLimit(nested ? 1 : 2)
-            .padding(.trailing, row.hasChildren ? 64 : 0)
         }
       }
-      .frame(minHeight: row.hasChildren ? 40 : nil, alignment: .top)
       .accessibilityElement(children: .combine)
       .accessibilityLabel(agent.displayTitle)
       .accessibilityValue(accessibilityValue(status))
       .accessibilityIdentifier(nested ? "subagent-row" : "agent-row")
-    }
-    .overlay(alignment: .bottomTrailing) {
-      if row.hasChildren, let onToggle {
-        Disclosure(row: row) { onToggle(!row.expanded) }
-      }
     }
     .padding(.vertical, nested ? 0 : 2)
     .padding(.leading, CGFloat(max(row.depth - 1, 0)) * 16)
@@ -361,6 +370,24 @@ private struct Disclosure: View {
     .accessibilityLabel(
       "\(row.expanded ? "Hide" : "Show") \(row.descendantCount) \(row.descendantCount == 1 ? "subagent" : "subagents") of \(row.agent.displayTitle)"
     )
+  }
+}
+
+/// An icon in a fixed-width column, centered on a line of text in `font`:
+/// a hidden line of that font gives the height and the first baseline, so
+/// the icon lines up with the title in a `.firstTextBaseline` stack (a
+/// spinner or a dot has no baseline of its own, and sat too high or low).
+private struct TitleLineIcon<Icon: View>: View {
+  let font: Font
+  let width: CGFloat
+  @ViewBuilder let icon: () -> Icon
+
+  var body: some View {
+    Text(verbatim: "X")
+      .font(font)
+      .hidden()
+      .frame(width: width)
+      .overlay { icon() }
   }
 }
 
