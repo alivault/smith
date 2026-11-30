@@ -16,9 +16,13 @@ struct QueueView: View {
         open = true
       } label: {
         HStack(spacing: 10) {
-          Image(systemName: paused ? "pause.circle.fill" : "tray.full.fill")
-            .font(.body)
-            .foregroundStyle(paused ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+          // No inbox icon: the text says what it is. A held queue keeps
+          // its orange pause sign.
+          if paused {
+            Image(systemName: "pause.circle.fill")
+              .font(.body)
+              .foregroundStyle(.orange)
+          }
           VStack(alignment: .leading, spacing: 1) {
             Text(paused ? "Paused · \(rows.count) queued" : "\(rows.count) queued")
               .font(.caption.weight(.semibold))
