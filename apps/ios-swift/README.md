@@ -296,6 +296,15 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Usage bars sit on the middle of the capitals.** A custom
+  `VerticalAlignment.capCenter` puts each text at its first baseline minus
+  half the cap height of `.footnote` at the current text size, and each
+  bar at its center. The real offset came from `UsageBar`: its marks made
+  the stack 8 pt tall, the GeometryReader put the stack at its top, and the
+  capsules took the stack's height, so the bar was 8 pt thick and 2 pt low.
+  Measured in screenshots (3 px per pt): bar and glyph centers within
+  0.5 px in light and dark, at the default size and XXL; the content is
+  centered in the capsule within 0.5 px.
 - **Images open full screen** (`Lightbox.swift`): a tap on any image (of
   your messages, of tools, and markdown images on their own line) opens a
   black viewer with the zoom transition (`matchedTransitionSource` and

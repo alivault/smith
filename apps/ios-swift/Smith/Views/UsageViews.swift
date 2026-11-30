@@ -17,20 +17,40 @@ private func usageColor(_ percent: Double, pace: Double?) -> Color {
 /// window, the 5h, and the weekly usage, each with its percent. A mark on a
 /// bar is the compaction point, or how much of the window passed (usage
 /// left of it is on pace).
+extension VerticalAlignment {
+  /// The middle of the capitals and digits of a line of text.
+  private enum CapCenter: AlignmentID {
+    static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+  }
+
+  static let capCenter = VerticalAlignment(CapCenter.self)
+}
+
 struct UsageGauges: View {
   /// Labels, bars, and percents; bars and percents; or only the bars.
   enum Style { case full, bars, barsOnly }
 
   let view: UsageView
   let style: Style
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  /// The cap height of the footnote font at the current text size: the
+  /// bars line up with the middle of the capitals and digits, not with the
+  /// middle of the text's line (which has room for descenders).
+  private var capHeight: CGFloat {
+    let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+    return UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).capHeight
+  }
 
   var body: some View {
-    HStack(spacing: 8) {
+    let cap = capHeight
+    HStack(alignment: .capCenter, spacing: 8) {
       ForEach(view.rings) { ring in
-        HStack(alignment: .center, spacing: 4) {
+        HStack(alignment: .capCenter, spacing: 4) {
           if style == .full {
             Text(label(ring))
               .foregroundStyle(.secondary)
+              .alignmentGuide(.capCenter) { $0[.firstTextBaseline] - cap / 2 }
           }
           UsageBar(
             percent: ring.percent ?? 0,
@@ -38,9 +58,11 @@ struct UsageGauges: View {
             color: ring.percent.map { usageColor($0, pace: ring.pacePercent) } ?? .secondary, height: 4
           )
           .frame(width: 36)
+          .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
           if style != .barsOnly {
             Text(ring.percent.map { "\(Int($0.rounded()))%" } ?? "–")
               .monospacedDigit()
+              .alignmentGuide(.capCenter) { $0[.firstTextBaseline] - cap / 2 }
           }
         }
         .lineLimit(1)
@@ -202,8 +224,8 @@ private struct UsageBar: View {
       let width = proxy.size.width
       ZStack(alignment: .leading) {
         // Strong enough to read on glass, in light and dark.
-        Capsule().fill(Color.primary.opacity(0.16))
-        Capsule().fill(color).frame(width: max(4, width * min(max(percent, 0), 100) / 100))
+        Capsule().fill(Color.primary.opacity(0.16)).frame(height: height)
+        Capsule().fill(color).frame(width: max(4, width * min(max(percent, 0), 100) / 100), height: height)
         ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
           Rectangle()
             .fill(Color.primary.opacity(0.7))
@@ -211,6 +233,10 @@ private struct UsageBar: View {
             .offset(x: width * min(max(mark, 0), 100) / 100 - 1)
         }
       }
+      // Centered in the bar's height: a GeometryReader puts its content at
+      // the top, and the marks make the stack taller than the bar, so the
+      // bar was drawn lower than its frame (2 pt for a 4 pt bar).
+      .frame(width: width, height: proxy.size.height)
     }
     .frame(height: height)
   }
