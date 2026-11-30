@@ -299,34 +299,54 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
-- **Conversation and Agent are tabs.** The Agent panel is the second page
-  of a `TabView` with `.page` style (no index dots), under a switcher like
-  Photos → Memories: a full-width glass capsule (`GlassEffectContainer`,
-  `glassEffect(.regular.interactive())`) with a darker pill that moves
-  (`matchedGeometryEffect`), and a count badge on Agent when jobs, timers,
-  or subagents run ("Agent, 2 running" to VoiceOver). Tried first:
-  - A segmented `Picker` in a top `safeAreaBar` on the pager. The bar
-    belonged to the pager's own scroll view: the pages were cut sharply
-    under it (no soft edge), and the pager's edge effect blurred the
-    composer.
-  - The Picker in `ToolbarItem(placement: .subtitle)`. It got the glass
-    look, but it sat in the row of the buttons and pushed the title up.
-    UIKit's navigation bar palette has no public API.
+- **Conversation and Agent are tabs, in our own pager.** The two pages
+  sit side by side and move with an offset (`Pager`, with its own drag
+  state, so a drag does not build the conversation again). Both stay
+  alive, so each keeps its scroll position; an agent opens on
+  Conversation. Above them floats a switcher like Photos → Memories: a
+  Liquid Glass capsule (`glassEffect(.regular, in: .capsule)`) with a
+  tinted glass pill (`.regular.tint(…).interactive()`), and a count
+  badge on Agent when jobs, timers, or subagents run ("Agent, 2 running"
+  to VoiceOver; the segments are buttons with an action).
+  - **The swipe** is a UIKit pan (`UIGestureRecognizerRepresentable`). It
+    begins only when the drag is mostly sideways and toward the other
+    page. It does not begin in a sideways scroll view that can still
+    scroll that way (a code block). The navigation pans (the edge swipe,
+    and iOS 26's swipe from anywhere) wait for it to fail. So on
+    Conversation a swipe to the right is Back, and on Agent it shows the
+    conversation.
+  - **The switcher takes its own drag** (`highPriorityGesture`,
+    `DragGesture(minimumDistance: 0)`). The pill follows the finger,
+    clamped to the bar, and lands on the nearest segment with a spring.
+    It gives a selection haptic when it crosses a segment. A tap selects.
+    The pages move only when the selection changes.
+  - **The soft edge:** each page has a clear `safeAreaBar` of the
+    switcher's height, so the page's own scroll view goes under the
+    navigation bar and the switcher with the system soft edge.
+  - **Tried first:**
+    - A `TabView` with `.page` style. Its own scroll view stopped the pages
+      at the navigation bar, and their scroll views drew no soft edge
+      (screenshots with and without `-noTopEdge` were the same, pixel for
+      pixel). When the pager's own edge effect was on, it blurred the
+      composer.
+    - A segmented `Picker` in `ToolbarItem(placement: .subtitle)`. It sat
+      in the row of the buttons and pushed the title up. UIKit's
+      navigation bar palette has no public API.
+  - **Other changes:** the More menu lost the Agent Panel item, the
+    Subagents submenu, and its dot. The detail column is a
+    `NavigationStack`, so a job's output is pushed on iPad too.
+  - **Checked** with a temporary XCUITest:
+    - vertical scrolling;
+    - swipes both ways (no swipe past the ends);
+    - segment taps, and dragging the pill both ways;
+    - a fast drag to the right on the bar, which does not go Back;
+    - the same scroll position after a round trip;
+    - a drag in a code block;
+    - the edge swipe;
+    - a job push, and back.
 
-  So the switcher is an overlay on the pager (it stays still while the
-  pages move), and each page has a clear `safeAreaBar` of its height, so
-  its own scroll view goes under the switcher with the soft edge. The
-  pager hides its edge effect, and goes down to the bottom of the screen
-  (else a strip showed under the composer). The pages keep their scroll
-  position; an agent opens on Conversation. A drag in a code block
-  scrolls the code; from the left edge, Back still wins. The More menu
-  lost the Agent Panel item, the Subagents submenu, and its dot. The
-  detail column is now a `NavigationStack`, so a job's output is pushed
-  on iPad too; the destination is on the conversation, because one
-  inside a page of the pager is ignored. Checked with a temporary
-  XCUITest: swipes both ways, the segment taps, the scroll position after
-  a round trip, a drag in a code block, the edge swipe, and a job push and
-  back.
+    The soft edge was checked with the top band of screenshots with and
+    without `-noTopEdge`: they differ, while the middle band is the same.
 
 - **Smith on your tailnet.** Settings → Change Server asks the hub for
   `GET /api/tailscale/devices` and shows the devices that run Smith over
