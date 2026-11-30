@@ -45,6 +45,7 @@
 		E281F6A264E9A07F5C30B527 /* NewAgentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10215EC2B92081944350A3B0 /* NewAgentView.swift */; };
 		E5E46D448964E70119C1D015 /* Usage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 597B29C84076FDE10D6BD2E8 /* Usage.swift */; };
 		F104B4416CDDC80E032BF0E5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 61E6BB6472C2E7F8287F8072 /* Assets.xcassets */; };
+		F989A031AFBF7A32960585CE /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48300CC6CA3E89EA9A85888 /* ServerAddress.swift */; };
 		FE7844E2174F013B9F122E57 /* AgentListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D156406AA5D8DC71B968352 /* AgentListView.swift */; };
 /* End PBXBuildFile section */
 
@@ -82,6 +83,7 @@
 		94024FB9633CAF7F05751280 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		9451866288241AE47A40845A /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
 		A1DC802F89CF9389BEA26DF7 /* Smith.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Smith.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A48300CC6CA3E89EA9A85888 /* ServerAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
 		B58EC6F4377DF2289901583A /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
 		CC1E5758B6C2DE01298DC33C /* ConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectView.swift; sourceTree = "<group>"; };
 		DD7EC88DD02B8A97B510C37E /* ScrollViewHandle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollViewHandle.swift; sourceTree = "<group>"; };
@@ -175,6 +177,7 @@
 			isa = PBXGroup;
 			children = (
 				7692B792A7434A1D71F7D120 /* EventStream.swift */,
+				A48300CC6CA3E89EA9A85888 /* ServerAddress.swift */,
 				2BB4965801FCE282D59C402F /* SmithClient.swift */,
 			);
 			path = Networking;
@@ -299,6 +302,7 @@
 				4227E7B732E5F9EBD90BBECF /* Queue.swift in Sources */,
 				B8BD4F8B6772C67C41B9023F /* QueueView.swift in Sources */,
 				34D762429A3256CD62FC8D10 /* ScrollViewHandle.swift in Sources */,
+				F989A031AFBF7A32960585CE /* ServerAddress.swift in Sources */,
 				CB8D3DF4D1DC6F0A7CE29A2D /* SmithApp.swift in Sources */,
 				5D5336C3CFC1C4E9B41D3EDB /* SmithClient.swift in Sources */,
 				47C50D9D0399FDE9D98E1CBD /* SyntaxHighlighter.swift in Sources */,

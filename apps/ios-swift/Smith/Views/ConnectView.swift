@@ -8,6 +8,8 @@ struct ConnectView: View {
   @State private var error: String?
   @State private var succeeded = 0
   @State private var failed = 0
+  /// The URL being checked, then the one that answered.
+  @State private var status: String?
   @FocusState private var focused: Bool
 
   var body: some View {
@@ -30,7 +32,7 @@ struct ConnectView: View {
         }
 
         Section {
-          TextField(text: $address, prompt: Text(verbatim: "https://mac.tailnet.ts.net")) {
+          TextField(text: $address, prompt: Text(verbatim: "macbook-pro or mac.tailnet.ts.net")) {
             Text("Server Address")
           }
             .textContentType(.URL)
@@ -46,8 +48,13 @@ struct ConnectView: View {
           if let error {
             Label(error, systemImage: "exclamationmark.triangle.fill")
               .foregroundStyle(.red)
+          } else if let status {
+            Text(verbatim: status)
           } else {
-            Text(verbatim: "For example http://127.0.0.1:3141 in the simulator.")
+            Text(
+              verbatim:
+                "A Tailscale machine name works (macbook-pro); the app finds its full name. In the simulator: http://127.0.0.1:3141."
+            )
           }
         }
 
@@ -80,11 +87,19 @@ struct ConnectView: View {
     guard !checking else { return }
     checking = true
     error = nil
+    status = nil
     Task {
       do {
-        _ = try await app.connect(address)
+        let (url, health) = try await app.probe(address) { url in
+          status = "Trying \(url.absoluteString)…"
+        }
+        status = "Connected to \(url.absoluteString)"
         succeeded += 1
+        // A moment to read where it connected, then the agents.
+        try? await Task.sleep(for: .seconds(1.2))
+        app.use(url, health: health)
       } catch {
+        status = nil
         self.error = error.localizedDescription
         failed += 1
       }

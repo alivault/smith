@@ -296,6 +296,19 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Connect takes a Tailscale machine name.** Tailscale Serve's
+  certificate names the full MagicDNS name, so `https://macbook-pro` fails
+  TLS, and the Smith itself listens only on 127.0.0.1. A short name (no
+  dot) is looked up on the device with `getaddrinfo` and `AI_CANONNAME`
+  (MagicDNS's search domain gives `macbook-pro.tail9da215.ts.net`), a
+  Tailscale IP (100.64.0.0/10) with a reverse lookup (`getnameinfo`), off
+  the main thread. Then `https://<name>.ts.net`, the input as typed, and
+  `http://<input>` are checked in order with the health call; the first
+  that answers is saved as a full URL, so the next launch needs no lookup.
+  Connect shows "Trying …", then "Connected to …"; on failure it says to
+  use the full `.ts.net` name and Tailscale Serve. `ServerAddress` holds
+  the pure candidate order (checked with a Swift script: 11 inputs) and the
+  lookup (on this Mac, `macbook-pro` gave `macbook-pro.tail9da215.ts.net`).
 - **A finished turn's footer says when the agent stopped**, as on the web
   (`formatTurnEnd`): the copy button, the model (its name, or its ID with
   "GPT"), and the latest `endedAt` of the turn ("fake · 11:33 AM"; "Sat
