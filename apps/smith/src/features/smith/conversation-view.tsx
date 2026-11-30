@@ -91,6 +91,7 @@ import {
 import { cn } from "@/lib/utils"
 import "@/features/smith/agent/register"
 import { toolRenderer } from "@/features/smith/tool-renderers/registry"
+import { formatDuration } from "@/lib/smith/duration"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
   isLocalAgentId,
@@ -661,14 +662,9 @@ function assistantMessagesModelLabel(
   return ""
 }
 
+/** At least "1s": a turn's work does not show tenths of a second. */
 function formatWorkDuration(milliseconds: number) {
-  const totalSeconds = Math.max(1, Math.round(milliseconds / 1000))
-  const hours = Math.floor(totalSeconds / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
-  const seconds = totalSeconds % 60
-  if (hours > 0) return `${hours}h ${minutes}m`
-  if (minutes > 0) return `${minutes}m ${seconds}s`
-  return `${seconds}s`
+  return formatDuration(Math.max(1000, milliseconds))
 }
 
 /** "Worked for 4m 3s", from the first response start to the last end. */
@@ -844,6 +840,8 @@ type ToolBlockHeaderSnapshot = {
   testCounts: { passed: number; failed: number } | null
   images: ConversationImage[]
   openStateKey: string
+  startedAt: number | undefined
+  endedAt: number | undefined
 }
 
 // One parse for each block: the header snapshot is built again on each
@@ -913,6 +911,8 @@ function buildToolBlockHeaderSnapshot(
         ? EMPTY_TOOL_IMAGES
         : (block.images ?? EMPTY_TOOL_IMAGES),
     openStateKey: rememberedToolCollapsibleStateKey(block),
+    startedAt: block.startedAt,
+    endedAt: block.endedAt,
   }
 }
 
@@ -934,7 +934,9 @@ function sameToolBlockHeaderSnapshot(
     left.testCounts?.passed === right.testCounts?.passed &&
     left.testCounts?.failed === right.testCounts?.failed &&
     sameConversationImages(left.images, right.images) &&
-    left.openStateKey === right.openStateKey
+    left.openStateKey === right.openStateKey &&
+    left.startedAt === right.startedAt &&
+    left.endedAt === right.endedAt
   )
 }
 
@@ -1588,9 +1590,11 @@ function ToolBlockCardContent({
   return (
     <Tool open={isOpen} onOpenChange={setIsOpen}>
       <ToolHeader
+        endedAt={header.endedAt}
         isError={header.isError}
         label={toolDisplayName(header.name)}
         running={header.running}
+        startedAt={header.startedAt}
         summary={
           <ToolSummaryText summary={header.summary} file={header.file} />
         }

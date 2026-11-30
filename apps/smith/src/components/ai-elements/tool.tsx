@@ -10,6 +10,12 @@ import {
   TraceTitle,
 } from "@/components/ui/trace"
 import { traceStatus } from "@/components/ai-elements/status-icon"
+import { TitleTooltip } from "@/components/ui/tooltip"
+import {
+  formatClockTime,
+  formatDuration,
+  useSecondClock,
+} from "@/lib/smith/duration"
 import { cn } from "@/lib/utils"
 
 /**
@@ -32,22 +38,63 @@ function Tool({
   )
 }
 
+/** How long a call ran, or runs: it counts up while `endedAt` is absent. */
+function ToolDuration({
+  endedAt,
+  running,
+  startedAt,
+}: {
+  endedAt?: number
+  running: boolean
+  startedAt: number
+}) {
+  const title =
+    endedAt === undefined
+      ? `Started ${formatClockTime(startedAt)}`
+      : `Started ${formatClockTime(startedAt)} · Ended ${formatClockTime(endedAt)}`
+  return (
+    <TitleTooltip title={title}>
+      <TraceDescription data-tool-duration="true">
+        {running ? (
+          <RunningDuration startedAt={startedAt} />
+        ) : (
+          formatDuration((endedAt ?? startedAt) - startedAt)
+        )}
+      </TraceDescription>
+    </TitleTooltip>
+  )
+}
+
+function RunningDuration({ startedAt }: { startedAt: number }) {
+  const now = useSecondClock()
+  return formatDuration(now - startedAt)
+}
+
 function ToolHeader({
   children,
+  endedAt,
   isError = false,
   label,
   running = false,
+  startedAt,
   summary,
   summaryClassName,
 }: {
   /** Trailing facts, as the line counts of an edit. */
   children?: React.ReactNode
+  /** When the result arrived, in epoch milliseconds. */
+  endedAt?: number
   isError?: boolean
   label: React.ReactNode
   running?: boolean
+  /** When the call started, in epoch milliseconds. Without it, no time shows. */
+  startedAt?: number
   summary?: React.ReactNode
   summaryClassName?: string
 }) {
+  // A call that ended without a result (stopped, interrupted) has no end.
+  const showDuration =
+    startedAt !== undefined && (running || endedAt !== undefined)
   return (
     <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
       <TraceLine status={traceStatus(running, isError)}>
@@ -58,6 +105,13 @@ function ToolHeader({
           <TraceSummary className={summaryClassName}>{summary}</TraceSummary>
         ) : null}
         {children ? <TraceDescription>{children}</TraceDescription> : null}
+        {showDuration ? (
+          <ToolDuration
+            endedAt={running ? undefined : endedAt}
+            running={running}
+            startedAt={startedAt}
+          />
+        ) : null}
       </TraceLine>
     </TraceCollapsibleTrigger>
   )

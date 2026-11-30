@@ -198,6 +198,10 @@ export type ToolBlock = {
   images?: ConversationImage[]
   isError: boolean
   running: boolean
+  /** Wall-clock milliseconds when the call started. */
+  startedAt?: number
+  /** Wall-clock milliseconds when the result arrived. Absent while it runs. */
+  endedAt?: number
 }
 
 /**
