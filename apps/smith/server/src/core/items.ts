@@ -58,6 +58,13 @@ export type ToolBlock = {
   images?: ConversationImage[]
   isError: boolean
   running: boolean
+  /**
+   * Wall-clock milliseconds when the call started: the end of the assistant
+   * message that made it. All calls of one message share it.
+   */
+  startedAt?: number
+  /** Wall-clock milliseconds when the result arrived. Absent while it runs. */
+  endedAt?: number
 }
 
 export type CompactionBlock = {
@@ -222,7 +229,10 @@ function validTime(value: unknown): number | undefined {
     : undefined
 }
 
-function assistantTimes(message: MessageLike) {
+function assistantTimes(message: MessageLike): {
+  startedAt?: number
+  endedAt?: number
+} {
   const startedAt = validTime(message.timestamp)
   if (startedAt === undefined) return {}
   const duration = validTime(message.durationMs)
@@ -230,6 +240,15 @@ function assistantTimes(message: MessageLike) {
     startedAt,
     ...(duration !== undefined ? { endedAt: startedAt + duration } : {}),
   }
+}
+
+/**
+ * When the tool calls of a finished assistant message start: when the message
+ * ends, or when it started if its duration is unknown.
+ */
+function toolCallsStart(message: MessageLike): number | undefined {
+  const { startedAt, endedAt } = assistantTimes(message)
+  return endedAt ?? startedAt
 }
 
 function stopMessage(message: MessageLike): string {
@@ -385,6 +404,13 @@ export function itemsFromEntries(
     if (entry.kind === "pi.assistant") {
       const message = (entry.model?.[0] ?? {}) as MessageLike
       const blocks = assistantBlocks(message, key)
+      const toolsStart = toolCallsStart(message)
+      if (toolsStart !== undefined) {
+        for (const block of blocks) {
+          if (block.type === "tool" && block.running)
+            block.startedAt = toolsStart
+        }
+      }
       const tokens = contextTokens(message.usage)
       if (tokens) lastContextTokens = tokens
       const item: AssistantItem = {
@@ -420,6 +446,8 @@ export function itemsFromEntries(
       location.block.isError = Boolean(message.isError)
       location.block.running = false
       const resultAt = validTime(message.timestamp)
+      if (resultAt !== undefined && location.block.startedAt !== undefined)
+        location.block.endedAt = Math.max(resultAt, location.block.startedAt)
       if (
         resultAt !== undefined &&
         resultAt > (location.item.endedAt ?? location.item.startedAt ?? 0)
@@ -452,11 +480,13 @@ export function itemsFromEntries(
 /**
  * Apply the current tool round's running output from `pi.live` to the items,
  * and finish tool blocks that can no longer run: no live slot and no result.
+ * `startedAt` gives the start of a running call whose message has no time.
  */
 export function applyLiveTools(
   items: ConversationItem[],
   live: LiveState | undefined,
-  busy: boolean
+  busy: boolean,
+  startedAt?: (callId: string) => number | undefined
 ): ConversationItem[] {
   const slots = new Map((live?.tools ?? []).map((slot) => [slot.callId, slot]))
   let changed = false
@@ -468,12 +498,22 @@ export function applyLiveTools(
       const slot = block.callId ? slots.get(block.callId) : undefined
       if (slot) {
         const output = slot.output ?? ""
-        if (output === block.output && slot.details === undefined) return block
+        const start =
+          block.startedAt === undefined && block.callId
+            ? startedAt?.(block.callId)
+            : undefined
+        if (
+          output === block.output &&
+          slot.details === undefined &&
+          start === undefined
+        )
+          return block
         blocksChanged = true
         return {
           ...block,
           output,
           ...(slot.details !== undefined ? { details: slot.details } : {}),
+          ...(start !== undefined ? { startedAt: start } : {}),
         }
       }
       if (busy) return block
@@ -493,18 +533,36 @@ export function applyLiveTools(
   return changed ? next : items
 }
 
-/** The streaming assistant item for the in-flight answer, if a generation is producing one. */
+/**
+ * The streaming assistant item for the in-flight answer, if a generation is
+ * producing one. Its tool calls get a start only from `startedAt`, the start
+ * of a call that already runs.
+ */
 export function streamingItem(
-  live: LiveState | undefined
+  live: LiveState | undefined,
+  startedAt?: (callId: string) => number | undefined
 ): AssistantItem | undefined {
   const message = live?.generation?.message as MessageLike | undefined
   if (!message) return undefined
   const model = assistantModel(message)
+  const blocks = assistantBlocks(
+    { ...message, stopReason: undefined },
+    "streaming"
+  )
+  if (startedAt) {
+    for (const block of blocks) {
+      const start =
+        block.type === "tool" && block.callId
+          ? startedAt(block.callId)
+          : undefined
+      if (block.type === "tool" && start !== undefined) block.startedAt = start
+    }
+  }
   return {
     kind: "assistant",
     itemKey: "streaming",
     renderKey: "streaming",
-    blocks: assistantBlocks({ ...message, stopReason: undefined }, "streaming"),
+    blocks,
     streaming: true,
     done: false,
     ...(model ? { model } : {}),

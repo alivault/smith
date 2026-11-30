@@ -1,0 +1,154 @@
+/** Tool blocks carry when their call started and when its result arrived. */
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import {
+  applyLiveTools,
+  itemsFromEntries,
+  streamingItem,
+  type ConversationItem,
+  type ToolBlock,
+} from "../src/core/items.ts"
+
+function toolCall(id: string) {
+  return { type: "toolCall", id, name: "bash", arguments: { command: id } }
+}
+
+function assistant(
+  id: number,
+  calls: string[],
+  times: { timestamp?: number; durationMs?: number } = {}
+) {
+  return {
+    id,
+    kind: "pi.assistant",
+    model: [{ role: "assistant", content: calls.map(toolCall), ...times }],
+  }
+}
+
+function result(id: number, callId: string, timestamp?: number) {
+  return {
+    id,
+    kind: "pi.tool-result",
+    model: [
+      {
+        role: "toolResult",
+        toolCallId: callId,
+        content: [{ type: "text", text: `done ${callId}` }],
+        ...(timestamp !== undefined ? { timestamp } : {}),
+      },
+    ],
+  }
+}
+
+function tools(items: ConversationItem[]): ToolBlock[] {
+  return items.flatMap((item) =>
+    item.kind === "assistant"
+      ? item.blocks.filter((block): block is ToolBlock => block.type === "tool")
+      : []
+  )
+}
+
+void test("a finished tool starts when its message ends and ends with its result", () => {
+  const items = itemsFromEntries(
+    [
+      assistant(1, ["a"], { timestamp: 1_000, durationMs: 500 }),
+      result(2, "a", 4_000),
+    ] as never,
+    "abc"
+  )
+  const [block] = tools(items)
+  assert.equal(block?.running, false)
+  assert.equal(block?.startedAt, 1_500)
+  assert.equal(block?.endedAt, 4_000)
+})
+
+void test("a running tool has a start and no end", () => {
+  const items = itemsFromEntries(
+    [assistant(1, ["a"], { timestamp: 1_000, durationMs: 500 })] as never,
+    "abc"
+  )
+  const live = {
+    run: {},
+    tools: [{ callId: "a", name: "bash", status: "running", output: "x" }],
+  }
+  const [block] = tools(applyLiveTools(items, live as never, true))
+  assert.equal(block?.running, true)
+  assert.equal(block?.output, "x")
+  assert.equal(block?.startedAt, 1_500)
+  assert.equal("endedAt" in (block ?? {}), false)
+})
+
+void test("parallel calls share their start and have their own ends", () => {
+  const items = itemsFromEntries(
+    [
+      assistant(1, ["a", "b", "c"], { timestamp: 1_000, durationMs: 250 }),
+      result(2, "b", 2_000),
+      result(3, "a", 3_000),
+    ] as never,
+    "abc"
+  )
+  const [a, b, c] = tools(items)
+  assert.deepEqual(
+    [a, b, c].map((block) => [block?.startedAt, block?.endedAt]),
+    [
+      [1_250, 3_000],
+      [1_250, 2_000],
+      [1_250, undefined],
+    ]
+  )
+  assert.equal(c?.running, true)
+})
+
+void test("a message without a duration starts its calls at its timestamp", () => {
+  const items = itemsFromEntries(
+    [assistant(1, ["a"], { timestamp: 1_000 }), result(2, "a", 1_400)] as never,
+    "abc"
+  )
+  const [block] = tools(items)
+  assert.equal(block?.startedAt, 1_000)
+  assert.equal(block?.endedAt, 1_400)
+})
+
+void test("tools without times have no time fields", () => {
+  const items = itemsFromEntries(
+    [assistant(1, ["a", "b"]), result(2, "a")] as never,
+    "abc"
+  )
+  for (const block of tools(items)) {
+    assert.equal("startedAt" in block, false)
+    assert.equal("endedAt" in block, false)
+  }
+})
+
+void test("a running call without a message time takes its live start", () => {
+  const items = itemsFromEntries([assistant(1, ["a"])] as never, "abc")
+  const live = {
+    run: {},
+    tools: [{ callId: "a", name: "bash", status: "running" }],
+  }
+  const starts = new Map([["a", 7_000]])
+  const [block] = tools(
+    applyLiveTools(items, live as never, true, (callId) => starts.get(callId))
+  )
+  assert.equal(block?.startedAt, 7_000)
+})
+
+void test("a streaming message's calls have no start until they run", () => {
+  const live = {
+    run: {},
+    generation: {
+      attempt: 1,
+      message: {
+        role: "assistant",
+        content: [toolCall("a"), toolCall("b")],
+        timestamp: 1_000,
+      },
+    },
+  }
+  const starts = new Map([["b", 5_000]])
+  const item = streamingItem(live as never, (callId) => starts.get(callId))
+  const [a, b] = tools(item ? [item] : [])
+  assert.equal(a?.startedAt, undefined)
+  assert.equal(b?.startedAt, 5_000)
+})
