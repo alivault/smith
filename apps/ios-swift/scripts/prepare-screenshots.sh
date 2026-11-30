@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prepare a fresh fake Smith (scripts/fake-smith.mjs) for the screenshots:
 # a pinned and renamed agent, two agents that wait for an answer (choice
-# and form), and two archived agents. Prints the TEST_RUNNER_SHOT_AGENTS line.
+# and form), and two archived agents. Prints the SHOT_AGENTS line for screenshots.sh.
 #
 #   scripts/prepare-screenshots.sh http://127.0.0.1:3263
 set -eu
@@ -32,4 +32,4 @@ form=$(start "$website" "Set up the project: ask form" shots-form)
 choice=$(start "$demo" "Pick a database for the app: ask" shots-choice)
 post /api/sidebar-state "{\"projects\":[\"$demo\",\"$website\"],\"pinnedAgentKeys\":[\"path:$think\"]}" >/dev/null
 post /api/agent/rename "{\"path\":\"$think\",\"name\":\"Add a test for greet()\"}" >/dev/null
-echo "TEST_RUNNER_SHOT_AGENTS=$think,$summary,$choice,$form"
+echo "SHOT_AGENTS=$think,$summary,$choice,$form"

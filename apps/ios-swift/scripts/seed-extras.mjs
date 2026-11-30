@@ -11,7 +11,7 @@
  *
  *   node scripts/seed-extras.mjs http://127.0.0.1:3263 <project folder>
  *
- * It prints the agent paths as `TEST_RUNNER_*` lines for the UI tests.
+ * It prints the agent paths, to open them in the app by hand (`-openAgent`).
  */
 const [server, project] = process.argv.slice(2)
 if (!server || !project) {
@@ -98,6 +98,6 @@ const plan = await start(
 )
 await waitIdle(plan.path)
 
-console.log(`TEST_RUNNER_HISTORY_AGENT=${history.path}`)
-console.log(`TEST_RUNNER_CODE_AGENT=${code.path}`)
-console.log(`TEST_RUNNER_PANEL_AGENT=${plan.path}`)
+console.log(`HISTORY_AGENT=${history.path}`)
+console.log(`CODE_AGENT=${code.path}`)
+console.log(`PANEL_AGENT=${plan.path}`)

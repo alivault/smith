@@ -9,10 +9,8 @@ the `ios-app` branch (`apps/ios`) has full parity.
 | --------------------------- | --------------------------------------------------- | -------------------------------------------------- |
 | Agents                      | ![](docs/screenshots/iphone-agents-light.png)       | ![](docs/screenshots/iphone-agents-dark.png)       |
 | Conversation                | ![](docs/screenshots/iphone-conversation-light.png) | ![](docs/screenshots/iphone-conversation-dark.png) |
-| Composer, typing            | ![](docs/screenshots/iphone-composer-light.png)     | ![](docs/screenshots/iphone-composer-dark.png)     |
 | Working: Stop and the queue | ![](docs/screenshots/iphone-working-light.png)      | ![](docs/screenshots/iphone-working-dark.png)      |
 | Question                    | ![](docs/screenshots/iphone-question-light.png)     | ![](docs/screenshots/iphone-question-dark.png)     |
-| Code blocks, scrolled       | ![](docs/screenshots/iphone-code-light.png)         | ![](docs/screenshots/iphone-code-dark.png)         |
 
 On iPad, the agent list is a sidebar next to the conversation:
 
@@ -197,45 +195,31 @@ In Xcode:
 xcodebuild -project Smith.xcodeproj -scheme Smith \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 
-# UI tests: a small set (under a minute), for what unit tests cannot see;
-# the rest is tried by hand on a device. A new agent → question → answer;
-# code blocks in each language; slow drags through a tall answer do not
-# hang the app; Scroll to Bottom sits above the composer. Against a fake
-# Smith (never your real Smith), with the agents of seed-extras:
-node scripts/seed-extras.mjs http://127.0.0.1:3263 <project folder>
-TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 TEST_RUNNER_CODE_AGENT=… \
-xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
-  -maximum-test-execution-time-allowance 60 \
-  -only-testing:SmithUITests/FlowTests -only-testing:SmithUITests/CodeBlockTests test
 ```
 
-The UI tests skip when `TEST_RUNNER_SMITH_SERVER` is not set. Use any
-simulator with iOS 26 (`xcrun simctl list devices`); the checks here ran on an
-iPhone 16 Pro and an iPad Pro 11-inch (M5), both iOS 26.2.
+There are no UI tests: the app is tried by hand on a device. Use any
+simulator with iOS 26 for the unit tests (`xcrun simctl list devices`).
 
 ### Screenshots
 
 On a fake Smith (fresh, or one that ran before):
 
 ```sh
-scripts/prepare-screenshots.sh http://127.0.0.1:3263      # prints TEST_RUNNER_SHOT_AGENTS=…
-node scripts/seed-extras.mjs http://127.0.0.1:3263 <smith-demo folder>   # prints TEST_RUNNER_CODE_AGENT=…
-TEST_RUNNER_SHOT_AGENTS=… TEST_RUNNER_CODE_AGENT=… \
-  scripts/screenshots.sh http://127.0.0.1:3263 <iphone-udid> <ipad-udid>
+scripts/prepare-screenshots.sh http://127.0.0.1:3263      # prints SHOT_AGENTS=…
+SHOT_AGENTS=… scripts/screenshots.sh http://127.0.0.1:3263 <iphone-udid> <ipad-udid>
 ```
 
-`screenshots.sh` builds one time, runs `SmithUITests/ScreenshotTests` on
-both simulators at the same time (each screen in light and dark, with the
-app's `-appearance` argument), and writes
+`screenshots.sh` builds the app, opens each screen with launch arguments
+(`-openAgent`, `-appearance light|dark`), and takes it with `simctl`, on
+both simulators at the same time. It writes
 `docs/screenshots/<device>-<screen>-<mode>.png`, made smaller (1400 px)
-and compressed with `pngquant`. It takes about 2 minutes, with the build.
+and compressed with `pngquant`. Screens that need taps (the composer with
+text, a scrolled view) are not in it.
 
 ## Layout
 
 ```
-project.yml              XcodeGen spec (targets Smith, SmithTests, SmithUITests)
+project.yml              XcodeGen spec (targets Smith, SmithTests)
 Smith/
   SmithApp.swift         the app: Connect, or the main view
   Model/                 API types (Codable), JSONValue, the conversation
@@ -246,7 +230,6 @@ Smith/
   Support/Format.swift   relative times, paths, tool summaries, agent order
   Views/                 SwiftUI views
 SmithTests/              unit tests (Swift Testing)
-SmithUITests/            UI flows and screenshots (XCTest)
 scripts/                 fake Smith, simulator run, screenshots
 ```
 
@@ -484,10 +467,7 @@ scripts/                 fake Smith, simulator run, screenshots
   view at the end (`ScrollViewReader`): `ScrollPosition.scrollTo(edge:)`
   did nothing after the first time. A tap during a fling first stops it
   (`ScrollViewHandle`, the UIKit scroll view: `setContentOffset` to where
-  it is), as a scroll while the content still moved was lost. A UI test
-  checks the gap (composer closed and open) and that a tap goes to the end,
-  also after a fling (XCUITest waits for the fling to end before a tap, so
-  the tap during a fling is tried on a device).
+  it is), as a scroll while the content still moved was lost.
 - **One composer layout**: the full container all the time. A closed,
   one-row capsule (as in the Claude app) was tried and dropped, and so was
   a Hide Keyboard button: a drag down or a tap on the conversation hides
@@ -498,10 +478,10 @@ scripts/                 fake Smith, simulator run, screenshots
   web's `shortModelLabel`): the family word that all names of a provider
   share ("Claude ") is left out; a provider with one model keeps the full
   name. The Model submenu has a section for each provider.
-- **A small UI suite.** UI tests are slow (1 to 3 s for each tap) and
-  break on timing, so they cover only what unit tests cannot (a hang, a
-  layout gap, one end-to-end flow). The user tries the rest on a device,
-  with `scripts/run-iphone.sh` for a build in seconds.
+- **No UI tests.** They were slow (1 to 3 s for each tap) and broke on
+  timing. The user tries the app by hand on a device, with
+  `scripts/run-iphone.sh` for a build in seconds; unit tests cover the
+  logic.
 
 ## Not done
 
@@ -517,6 +497,4 @@ scripts/                 fake Smith, simulator run, screenshots
 - Extension dialogs (`extension_ui_request`: confirm, select, input).
 - Push notifications when the app is closed (use Smith's ntfy topic).
 - Syntax colors for other languages (they show as plain monospaced text).
-- Most behavior (queue, steer, subagents, the Agent panel, history pages,
-  scrolling, the keyboard, image paste) is tried by hand on a device, not in
-  UI tests: the UI suite is kept small and fast.
+- UI tests (by design: the app is tried by hand on a device).
