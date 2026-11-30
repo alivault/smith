@@ -6,6 +6,8 @@ import { createHash, randomBytes } from "node:crypto"
 import type { Dirent } from "node:fs"
 import {
   chmod,
+  lstat,
+  mkdir,
   readdir,
   readFile,
   realpath,
@@ -22,6 +24,7 @@ import {
   isAbsolute,
   join,
   relative,
+  resolve,
   sep,
 } from "node:path"
 
@@ -85,16 +88,130 @@ function expandHome(path: string) {
 
 const display = (path: string) => path.split(sep).join("/")
 
-export async function resolveDirectory(input: string, baseCwd: string) {
+export type DirectoryCheck = {
+  /** The path is an existing folder. */
+  exists: boolean
+  /** The real path of the existing folder. */
+  path?: string
+  /** The path does not exist, and Smith can make it. */
+  canCreate: boolean
+  /** Why the path is not usable or cannot be made. */
+  reason?: string
+}
+
+const isInside = (parent: string, child: string) => {
+  const rel = relative(parent, child)
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+  )
+}
+
+async function realHome() {
+  const home = resolve(homedir())
+  return { home, real: await realpath(home).catch(() => home) }
+}
+
+/**
+ * Finds the folder that `candidate` would be, when it does not exist: the
+ * real path of its closest existing ancestor and the missing names under it.
+ * Returns a reason when Smith must not make it.
+ */
+async function plannedDirectory(
+  candidate: string,
+  trimmed: string
+): Promise<{ target: string } | { reason: string }> {
+  const { home, real } = await realHome()
+  // Normalized (`resolve` removes `..`), so a `..` that leaves home fails.
+  if (
+    (!isInside(home, candidate) && !isInside(real, candidate)) ||
+    candidate === home ||
+    candidate === real
+  )
+    return { reason: `Smith only creates folders inside ${home}` }
+  let ancestor = candidate
+  const missing: string[] = []
+  for (;;) {
+    const exists = await lstat(ancestor).then(
+      () => true,
+      () => false
+    )
+    if (exists) break
+    const parent = dirname(ancestor)
+    if (parent === ancestor) return { reason: `Cannot create ${trimmed}` }
+    missing.unshift(basename(ancestor))
+    ancestor = parent
+  }
+  let realAncestor: string
+  try {
+    realAncestor = await realpath(ancestor)
+  } catch {
+    return { reason: `${display(ancestor)} is a broken link` }
+  }
+  if (!(await stat(realAncestor)).isDirectory())
+    return { reason: `${display(ancestor)} is not a folder` }
+  const target = join(realAncestor, ...missing)
+  if (!isInside(real, target) || target === real)
+    return { reason: `Smith only creates folders inside ${home}` }
+  return { target }
+}
+
+function directoryCandidate(input: string, baseCwd: string) {
   const trimmed = input.trim()
   if (!trimmed) throw badRequest("path is required")
-  const expanded = expandHome(trimmed)
-  const candidate = isAbsolute(expanded) ? expanded : join(baseCwd, expanded)
+  return { trimmed, candidate: resolve(baseCwd, expandHome(trimmed)) }
+}
+
+/** Tells whether a typed folder exists, or whether Smith can create it. */
+export async function checkDirectory(
+  input: string,
+  baseCwd: string
+): Promise<DirectoryCheck> {
+  const { trimmed, candidate } = directoryCandidate(input, baseCwd)
+  const resolved = await realpath(candidate).catch(() => undefined)
+  if (resolved) {
+    if ((await stat(resolved)).isDirectory())
+      return { exists: true, path: resolved, canCreate: false }
+    return {
+      exists: false,
+      canCreate: false,
+      reason: `Not a directory: ${trimmed}`,
+    }
+  }
+  const planned = await plannedDirectory(candidate, trimmed)
+  return "reason" in planned
+    ? { exists: false, canCreate: false, reason: planned.reason }
+    : { exists: false, canCreate: true }
+}
+
+/**
+ * Resolves a typed folder to its real path. With `create`, a missing folder
+ * inside the home folder is made first (`mkdir -p`).
+ */
+export async function resolveDirectory(
+  input: string,
+  baseCwd: string,
+  options: { create?: boolean } = {}
+) {
+  const { trimmed, candidate } = directoryCandidate(input, baseCwd)
   let resolved: string
   try {
     resolved = await realpath(candidate)
   } catch {
-    throw badRequest(`Directory not found: ${trimmed}`)
+    if (!options.create) throw badRequest(`Directory not found: ${trimmed}`)
+    const planned = await plannedDirectory(candidate, trimmed)
+    if ("reason" in planned) throw badRequest(planned.reason)
+    try {
+      await mkdir(planned.target, { recursive: true })
+      resolved = await realpath(planned.target)
+    } catch (error) {
+      throw badRequest(
+        `Cannot create ${trimmed}: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+    const { real } = await realHome()
+    if (!isInside(real, resolved))
+      throw badRequest(`Smith only creates folders inside ${homedir()}`)
   }
   if (!(await stat(resolved)).isDirectory())
     throw badRequest(`Not a directory: ${trimmed}`)

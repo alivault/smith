@@ -823,13 +823,24 @@ export function createApi(api: ApiContext) {
   // Directories and files
 
   router.post("/api/directory/resolve", async (request) => {
-    const body = await request.body<{ path?: string }>()
+    const body = await request.body<{
+      path?: string
+      create?: boolean
+      check?: boolean
+    }>()
+    const path = String(body.path ?? "")
+    // `check` only looks: it tells the dialog whether the folder exists or
+    // can be made, and makes nothing.
+    if (body.check === true)
+      return {
+        ok: true,
+        ...(await files.checkDirectory(path, baseCwd(request))),
+      }
     return {
       ok: true,
-      path: await files.resolveDirectory(
-        String(body.path ?? ""),
-        baseCwd(request)
-      ),
+      path: await files.resolveDirectory(path, baseCwd(request), {
+        create: body.create === true,
+      }),
     }
   })
 

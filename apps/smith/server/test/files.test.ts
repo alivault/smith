@@ -1,13 +1,22 @@
 import assert from "node:assert/strict"
-import { mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises"
+import {
+  mkdir,
+  readFile,
+  realpath,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 
 import {
+  checkDirectory,
   projectFavicon,
   projectImageFile,
   projectTree,
   readProjectFile,
+  resolveDirectory,
   searchDirectories,
   writeProjectFile,
 } from "../src/services/files.ts"
@@ -157,6 +166,69 @@ void test("folder search matches words across separators, not every subfolder", 
       "/code/pi-trader",
       "/code/pico",
     ])
+  } finally {
+    process.env.HOME = previousHome
+  }
+})
+
+void test("resolveDirectory creates a missing folder only inside the home folder", async () => {
+  const home = await tempDir("smith-create-home-")
+  const outside = await tempDir("smith-create-outside-")
+  const realHome = await realpath(home)
+  await mkdir(join(home, "code", "existing"), { recursive: true })
+  await writeFile(join(home, "file"), "not a folder")
+  await symlink(outside, join(home, "escape"))
+  const previousHome = process.env.HOME
+  process.env.HOME = home
+  try {
+    // Check mode reports and makes nothing.
+    assert.deepEqual(await checkDirectory("~/code/existing", "/"), {
+      exists: true,
+      path: join(realHome, "code", "existing"),
+      canCreate: false,
+    })
+    assert.deepEqual(await checkDirectory("~/code/new/deep", "/"), {
+      exists: false,
+      canCreate: true,
+    })
+    await assert.rejects(stat(join(home, "code", "new")))
+    const refused = async (input: string, reason: RegExp) => {
+      const check = await checkDirectory(input, home)
+      assert.equal(check.exists, false)
+      assert.equal(check.canCreate, false)
+      assert.match(check.reason ?? "", reason)
+      await assert.rejects(
+        resolveDirectory(input, home, { create: true }),
+        reason
+      )
+    }
+    await refused(join(outside, "new"), /only creates folders inside/)
+    await refused("~/../new", /only creates folders inside/)
+    await refused("code/../../new", /only creates folders inside/)
+    await refused("~/escape/new", /only creates folders inside/)
+    await refused("~/file/new", /is not a folder/)
+    await refused("~/file", /Not a directory/)
+    await assert.rejects(
+      resolveDirectory(" ", home, { create: true }),
+      /required/
+    )
+    await assert.rejects(
+      resolveDirectory("~/code/new", home),
+      /Directory not found/
+    )
+
+    // Create makes the nested folder; an existing folder is unchanged.
+    const created = await resolveDirectory("~/code/new/deep", "/", {
+      create: true,
+    })
+    assert.equal(created, join(realHome, "code", "new", "deep"))
+    assert.ok((await stat(created)).isDirectory())
+    assert.equal(
+      await resolveDirectory("code/existing", home, { create: true }),
+      join(realHome, "code", "existing")
+    )
+    assert.equal(await resolveDirectory("~", "/", { create: true }), realHome)
+    assert.equal((await checkDirectory("~/code/new/deep", "/")).exists, true)
   } finally {
     process.env.HOME = previousHome
   }
