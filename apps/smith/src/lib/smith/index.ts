@@ -183,6 +183,10 @@ type ThinkingBlock = {
   renderKey?: string
   text: string
   summaryLabel?: string
+  /** Wall-clock milliseconds when the thinking started to stream. */
+  startedAt?: number
+  /** When it ended. Absent while it streams. */
+  endedAt?: number
 }
 
 export type ToolBlock = {
@@ -198,7 +202,12 @@ export type ToolBlock = {
   images?: ConversationImage[]
   isError: boolean
   running: boolean
-  /** Wall-clock milliseconds when the call started. */
+  /**
+   * Wall-clock milliseconds when the model started to write the call. The
+   * whole call, arguments and run, goes from here to `endedAt`.
+   */
+  callStartedAt?: number
+  /** Wall-clock milliseconds when the call started to run. */
   startedAt?: number
   /** Wall-clock milliseconds when the result arrived. Absent while it runs. */
   endedAt?: number
@@ -218,6 +227,10 @@ type CompactionBlock = {
   summary: string
   tokensBefore: number
   estimatedTokensAfter?: number
+  /** Wall-clock milliseconds when the compaction started. */
+  startedAt?: number
+  /** When its summary was written. */
+  endedAt?: number
 }
 
 export type AssistantBlock =
@@ -306,6 +319,8 @@ export type AgentState = {
   replaying: boolean
   streaming: boolean
   compacting: boolean
+  /** While it compacts: when the compaction started, if the server knows. */
+  compactionStartedAt?: number
   draft: boolean
   messages: Array<MessagePayload>
   items: Array<ConversationItem>
@@ -390,6 +405,7 @@ export type StateSyncPayload = {
   draft?: boolean
   streaming?: boolean
   compacting?: boolean
+  compactionStartedAt?: number
   streamingMessage?: MessagePayload
   historyOffset?: number
   historyTotalCount?: number

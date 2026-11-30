@@ -437,6 +437,13 @@ export function updateStateFromSync(
     typeof sync.streaming === "boolean" ? sync.streaming : base.streaming
   const compacting =
     typeof sync.compacting === "boolean" ? sync.compacting : base.compacting
+  // A sync that says whether it compacts also says when it started.
+  const compactionStartedAt =
+    typeof sync.compacting === "boolean"
+      ? sync.compacting && typeof sync.compactionStartedAt === "number"
+        ? sync.compactionStartedAt
+        : undefined
+      : base.compactionStartedAt
   const draft = typeof sync.draft === "boolean" ? sync.draft : base.draft
   const syncForItems = sync.itemsPatch
     ? {
@@ -561,6 +568,7 @@ export function updateStateFromSync(
     !previous.replaying &&
     previous.streaming === streaming &&
     previous.compacting === compacting &&
+    previous.compactionStartedAt === compactionStartedAt &&
     previous.draft === draft &&
     previous.messages === messages &&
     previous.items === items &&
@@ -594,6 +602,7 @@ export function updateStateFromSync(
     replaying: false,
     streaming,
     compacting,
+    compactionStartedAt,
     draft,
     messages,
     items,

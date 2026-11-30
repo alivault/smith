@@ -8,6 +8,8 @@ export type AppShellWorkingState = {
   done?: boolean
   error?: boolean
   cancelable?: boolean
+  /** When the work started, in epoch milliseconds: the line counts up. */
+  startedAt?: number
 }
 
 export function sameWorkingState(
@@ -19,6 +21,7 @@ export function sameWorkingState(
     left?.summary === right?.summary &&
     left?.done === right?.done &&
     left?.error === right?.error &&
-    left?.cancelable === right?.cancelable
+    left?.cancelable === right?.cancelable &&
+    left?.startedAt === right?.startedAt
   )
 }

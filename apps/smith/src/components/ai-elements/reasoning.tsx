@@ -21,9 +21,12 @@ function Reasoning(props: React.ComponentProps<typeof TraceCollapsible>) {
 }
 
 function ReasoningTrigger({
+  children,
   label,
   streaming = false,
 }: {
+  /** Trailing facts, as how long the thinking took. */
+  children?: React.ReactNode
   label: React.ReactNode
   streaming?: boolean
 }) {
@@ -31,6 +34,7 @@ function ReasoningTrigger({
     <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
       <TraceLine status={traceStatus(streaming, false)}>
         <TraceTitle>{label}</TraceTitle>
+        {children}
       </TraceLine>
     </TraceCollapsibleTrigger>
   )

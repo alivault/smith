@@ -60,6 +60,7 @@ import {
   TestResults,
   TestResultsCounts,
 } from "@/components/ai-elements/test-results"
+import { Elapsed } from "@/components/ai-elements/elapsed"
 import { Tool, ToolContent, ToolHeader } from "@/components/ai-elements/tool"
 import { Badge } from "@/components/ui/badge"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -867,6 +868,7 @@ type ToolBlockHeaderSnapshot = {
   testCounts: { passed: number; failed: number } | null
   images: ConversationImage[]
   openStateKey: string
+  callStartedAt: number | undefined
   startedAt: number | undefined
   endedAt: number | undefined
 }
@@ -938,6 +940,7 @@ function buildToolBlockHeaderSnapshot(
         ? EMPTY_TOOL_IMAGES
         : (block.images ?? EMPTY_TOOL_IMAGES),
     openStateKey: rememberedToolCollapsibleStateKey(block),
+    callStartedAt: block.callStartedAt,
     startedAt: block.startedAt,
     endedAt: block.endedAt,
   }
@@ -962,6 +965,7 @@ function sameToolBlockHeaderSnapshot(
     left.testCounts?.failed === right.testCounts?.failed &&
     sameConversationImages(left.images, right.images) &&
     left.openStateKey === right.openStateKey &&
+    left.callStartedAt === right.callStartedAt &&
     left.startedAt === right.startedAt &&
     left.endedAt === right.endedAt
   )
@@ -1617,6 +1621,7 @@ function ToolBlockCardContent({
   return (
     <Tool open={isOpen} onOpenChange={setIsOpen}>
       <ToolHeader
+        callStartedAt={header.callStartedAt}
         endedAt={header.endedAt}
         isError={header.isError}
         label={toolDisplayName(header.name)}
@@ -1654,6 +1659,14 @@ const CompactionBlockCard = React.memo(function CompactionBlockCard({
     <TraceCollapsible className="rounded-xl border bg-muted/20 px-3 py-2">
       <TraceCollapsibleTrigger className="text-sm font-medium text-foreground">
         <span>{compactionTriggerText(block)}</span>
+        {block.startedAt !== undefined ? (
+          <Elapsed
+            className="ml-1 font-normal"
+            data-compaction-duration="true"
+            endedAt={block.endedAt}
+            startedAt={block.startedAt}
+          />
+        ) : null}
       </TraceCollapsibleTrigger>
       {/* A box with a divider, as before: no rail. */}
       <TraceCollapsibleContent rail={false} className="mt-3 border-t pt-3">
@@ -2206,6 +2219,27 @@ function useThinkingBlockLabel(store: AssistantBlockStore, key: string) {
   )
 }
 
+/**
+ * When a thinking block started or ended to stream. A number, so the row
+ * renders again only when the time changes, not for each token.
+ */
+function useThinkingBlockTime(
+  store: AssistantBlockStore,
+  key: string,
+  field: "startedAt" | "endedAt"
+) {
+  const getSnapshot = () => {
+    const block = store.getBlock(key)
+    return block?.type === "thinking" ? block[field] : undefined
+  }
+
+  return React.useSyncExternalStore(
+    (listener) => store.subscribeBlocks([key], listener),
+    getSnapshot,
+    getSnapshot
+  )
+}
+
 /** The text of an open hidden thinking block. It subscribes to the text. */
 function OpenThinkingBlockBody({
   blockKey,
@@ -2241,6 +2275,8 @@ function CollapsedThinkingBlock({
   streaming: boolean
 }) {
   const label = useThinkingBlockLabel(store, blockKey)
+  const startedAt = useThinkingBlockTime(store, blockKey, "startedAt")
+  const endedAt = useThinkingBlockTime(store, blockKey, "endedAt")
   const [isOpen, setIsOpen] = useRememberedToolCollapsibleOpen(
     `thinking:${blockKey}`
   )
@@ -2251,7 +2287,16 @@ function CollapsedThinkingBlock({
         label={label || "Thinking"}
         // Only the thinking that streams now shimmers.
         streaming={streaming && isLast}
-      />
+      >
+        {/* It counts up while it streams: a start without an end. */}
+        {startedAt !== undefined ? (
+          <Elapsed
+            data-thinking-duration="true"
+            endedAt={endedAt}
+            startedAt={startedAt}
+          />
+        ) : null}
+      </ReasoningTrigger>
       <TraceCollapsibleContent>
         <OpenThinkingBlockBody
           blockKey={blockKey}

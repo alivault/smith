@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { formatDuration } from "./duration"
+import { formatClockTime, formatDuration, toolDurationTitle } from "./duration"
 
 describe("formatDuration", () => {
   it("shows tenths of a second under one second", () => {
@@ -29,5 +29,30 @@ describe("formatDuration", () => {
 
   it("shows a negative duration as zero", () => {
     expect(formatDuration(-5_000)).toBe("0.0s")
+  })
+})
+
+describe("toolDurationTitle", () => {
+  const at = (seconds: number) => Date.UTC(2026, 0, 1, 10, 42, seconds)
+
+  it("splits a call into writing and running", () => {
+    const title = toolDurationTitle({
+      callStartedAt: at(3),
+      startedAt: at(37),
+      endedAt: at(37) + 100,
+    })
+    expect(title).toBe(
+      `Writing 34s · Ran 0.1s · Started ${formatClockTime(at(3))} · Ended ${formatClockTime(at(37) + 100)}`
+    )
+  })
+
+  it("leaves out what is unknown", () => {
+    expect(toolDurationTitle({ callStartedAt: at(3) })).toBe(
+      `Started ${formatClockTime(at(3))}`
+    )
+    expect(toolDurationTitle({ startedAt: at(3), endedAt: at(5) })).toBe(
+      `Ran 2s · Started ${formatClockTime(at(3))} · Ended ${formatClockTime(at(5))}`
+    )
+    expect(toolDurationTitle({})).toBe("")
   })
 })
