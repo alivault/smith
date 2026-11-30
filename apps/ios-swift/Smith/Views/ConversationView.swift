@@ -14,6 +14,8 @@ struct ConversationView: View {
   /// Scrolls to a row by its ID. `ScrollPosition.scrollTo(id:)` needs the
   /// rows as scroll targets, which hung the app (see `messages`).
   @State private var reader: ScrollViewProxy?
+  /// The height of the composer bar (with the queue line).
+  @State private var barHeight: CGFloat = 0
   @State private var atBottom = true
   @State private var positioned = false
   /// The scroll geometry, kept outside SwiftUI state (it changes each frame).
@@ -223,9 +225,9 @@ struct ConversationView: View {
   private func placeAtEnd() {
     guard !positioned else { return }
     Task {
-      position.scrollTo(edge: .bottom)
+      scrollToBottom()
       try? await Task.sleep(for: .milliseconds(60))
-      position.scrollTo(edge: .bottom)
+      scrollToBottom()
       try? await Task.sleep(for: .milliseconds(40))
       positioned = true
     }
@@ -319,8 +321,22 @@ struct ConversationView: View {
     tracker.anchorID = nil
     tracker.reserve = 0
     reserve = 0
-    withAnimation { position.scrollTo(edge: .bottom) }
+    withAnimation { scrollToBottom() }
   }
+
+  /// To the end of the content (below the room for an anchored message).
+  /// By the ID of a view at the end: `ScrollPosition.scrollTo(edge:)` did
+  /// nothing after the first time, as the position keeps the same edge
+  /// value without scroll targets.
+  private func scrollToBottom() {
+    if let reader {
+      reader.scrollTo(Self.endID, anchor: .bottom)
+    } else {
+      position.scrollTo(edge: .bottom)
+    }
+  }
+
+  static let endID = "conversation-end"
 
   /// The round Scroll to Bottom button. With the bar's 8 pt top padding,
   /// it sits 12 pt above the composer (or the queue line).
@@ -384,6 +400,7 @@ struct ConversationView: View {
               tracker.endTop = top
               updateReserve()
             }
+          Color.clear.frame(height: 1).id(Self.endID)
           if state.items.isEmpty && !state.streaming && state.older.isEmpty {
             ContentUnavailableView(
               "No Messages", systemImage: "bubble.left",
@@ -417,21 +434,20 @@ struct ConversationView: View {
       // navigation bar.
       .safeAreaBar(edge: .bottom, spacing: 0) {
         ComposerView()
-          // A small round button in the middle, just above the composer (and
-          // the queue line), as in the Claude app. Above the bar, so that it
-          // does not change the bar's height.
-          .overlay(alignment: .top) {
-            if !atBottom && positioned {
-              // Its top at the bar's top, then up by its height and a gap:
-              // a fixed offset from the measured bar, as an alignment
-              // guide in an overlay was not kept on a device.
-              scrollToBottomButton
-                .offset(y: -(Self.downButtonSize + 4))
-                .transition(.opacity)
-            }
-          }
-          .animation(.easeInOut(duration: 0.2), value: !atBottom && positioned)
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
       }
+      // A small round button in the middle, just above the composer (and the
+      // queue line), as in the Claude app. An overlay of the whole view, up
+      // by the bar's measured height: in the bar (above its top) it did not
+      // take taps, and inside the bar it would change the bar's height.
+      .overlay(alignment: .bottom) {
+        if !atBottom && positioned {
+          scrollToBottomButton
+            .padding(.bottom, barHeight + 4)
+            .transition(.opacity)
+        }
+      }
+      .animation(.easeInOut(duration: 0.2), value: !atBottom && positioned)
       .defaultScrollAnchor(.bottom, for: .initialOffset)
       // One fixed anchor: new content below does not move the rows on screen,
       // and the view does not follow the end (as on the web). A changing
@@ -466,7 +482,7 @@ struct ConversationView: View {
         if atBottom && positioned && tracker.anchorID == nil
           && (old.container != geometry.container || old.bottomInset != geometry.bottomInset)
         {
-          position.scrollTo(edge: .bottom)
+          scrollToBottom()
           return
         }
         if bottom != atBottom { atBottom = bottom }

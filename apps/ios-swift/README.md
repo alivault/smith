@@ -473,10 +473,13 @@ scripts/                 fake Smith, simulator run, screenshots
   scroll view's soft edge goes under it as under the navigation bar. In
   that bar, a `Menu` with a primary action did not take a tap, so the Send
   button while the agent works is a `Button` with a context menu (steer).
-- **Scroll to Bottom is an overlay on the composer bar**, moved up by its
-  own height: it floats above the composer (and the queue line) and does
-  not change the bar's height. A UI test checks the gap, with the composer
-  closed and open.
+- **Scroll to Bottom is an overlay of the conversation**, up by the
+  measured height of the composer bar: it floats above the composer (and
+  the queue line) and does not change the bar's height. Placed above the
+  bar's top inside the bar, it did not take taps. It scrolls by the ID of a
+  view at the end (`ScrollViewReader`): `ScrollPosition.scrollTo(edge:)`
+  did nothing after the first time. A UI test checks the gap (composer
+  closed and open) and that a tap goes to the end.
 - **Closed composer**: one row until you type or attach images, as in the
   Claude app. The same text view stays in both looks (one line, cut with
   "…", when closed), so the draft and the focus are kept.

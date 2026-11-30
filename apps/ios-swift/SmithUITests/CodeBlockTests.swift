@@ -57,7 +57,8 @@ final class CodeBlockTests: XCTestCase {
   }
 
   /// The Scroll to Bottom button floats above the composer with a gap, when
-  /// the composer is closed and when it is open with the keyboard.
+  /// the composer is closed and when it is open with the keyboard; a tap
+  /// goes to the end.
   func testScrollToBottomSitsAboveTheComposer() throws {
     let app = try launch("CODE_AGENT")
     XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 15))
@@ -72,5 +73,13 @@ final class CodeBlockTests: XCTestCase {
     Thread.sleep(forTimeInterval: 0.6)
     XCTAssertTrue(down.exists)
     XCTAssertLessThanOrEqual(down.frame.maxY, box.frame.minY - 8, "above the open composer")
+
+    // A tap goes to the end: the last block shows and the button goes away.
+    down.tap()
+    let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: down)
+    wait(for: [gone], timeout: 5)
+    let last = app.scrollViews["conversation"].staticTexts["markdown"]
+    XCTAssertTrue(last.waitForExistence(timeout: 3), "the last block shows")
+    XCTAssertLessThan(last.frame.maxY, box.frame.minY, "above the composer")
   }
 }
