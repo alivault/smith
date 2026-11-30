@@ -200,76 +200,79 @@ struct ComposerView: View {
 
   // MARK: - Status row
 
-  /// The row under the composer, as on the web: the model and the effort
-  /// (each opens the model sheet), then the usage (it opens the usage
-  /// sheet). On a narrow row the usage drops its labels, then its bars;
-  /// it never wraps.
+  /// The row under the composer: one Liquid Glass capsule for the model
+  /// and the effort (it opens the model sheet), and one for the usage (it
+  /// opens the usage sheet). On a narrow row the usage drops its labels,
+  /// then its percents; it never wraps.
   @ViewBuilder
   private func statusRow(_ state: ConversationState) -> some View {
     let hasModels = !state.availableModels.isEmpty
-    let model = state.model.map { ModelOption.shortLabel($0, in: state.availableModels) } ?? "Model"
+    let model = hasModels ? state.model.map { ModelOption.shortLabel($0, in: state.availableModels) } ?? "Model" : nil
     let effort = state.availableThinkingLevels.isEmpty ? nil : state.thinkingLevel.map(Self.effortLabel)
     let usage = UsageView(state.contextUsage, windows: store.providerUsage)
-    if hasModels || effort != nil || usage != nil {
-      ViewThatFits(in: .horizontal) {
-        statusRow(model: hasModels ? model : nil, effort: effort, usage: usage, style: .full)
-        statusRow(model: hasModels ? model : nil, effort: effort, usage: usage, style: .short)
-        statusRow(model: hasModels ? model : nil, effort: effort, usage: usage, style: .percent)
+    if model != nil || effort != nil || usage != nil {
+      GlassEffectContainer(spacing: 8) {
+        // Narrower and narrower: the gauge labels go first; then the
+        // effort (it is in the sheet), to keep the percents; then the
+        // percents; at last the model name truncates.
+        ViewThatFits(in: .horizontal) {
+          statusRow(model: model, effort: effort, usage: usage, style: .full)
+          statusRow(model: model, effort: effort, usage: usage, style: .bars)
+          if model != nil && effort != nil {
+            statusRow(model: model, effort: nil, usage: usage, style: .bars)
+          }
+          statusRow(model: model, effort: effort, usage: usage, style: .barsOnly)
+          statusRow(model: model, effort: nil, usage: usage, style: .barsOnly)
+        }
       }
       .font(.footnote)
-      .foregroundStyle(.secondary)
     }
   }
 
   private func statusRow(model: String?, effort: String?, usage: UsageView?, style: UsageGauges.Style)
     -> some View
   {
-    HStack(spacing: 14) {
-      if let model {
-        menuLabel(model) { showModels = true }
-          .accessibilityLabel("Model")
-          .accessibilityValue(model)
-          // The model name truncates last, in the narrowest row.
-          .layoutPriority(-1)
+    HStack(spacing: 8) {
+      if model != nil || effort != nil {
+        let text = [model, effort].compactMap { $0 }.joined(separator: " · ")
+        Button {
+          showModels = true
+        } label: {
+          HStack(spacing: 4) {
+            Text(text)
+              .lineLimit(1)
+              .truncationMode(.tail)
+            Image(systemName: "chevron.down")
+              .font(.caption2.weight(.semibold))
+              .foregroundStyle(.secondary)
+          }
+          .frame(minHeight: Self.statusHeight)
+        }
+        .buttonStyle(.glass)
+        .accessibilityLabel(effort == nil ? "Model" : "Model and effort")
+        .accessibilityValue(text)
+        .accessibilityHint("Shows the models and the effort")
+        // The model name truncates last, in the narrowest row.
+        .layoutPriority(-1)
       }
-      if let effort {
-        menuLabel(effort) { showModels = true }
-          .accessibilityLabel("Effort")
-          .accessibilityValue(effort)
-      }
-      Spacer(minLength: 8)
+      Spacer(minLength: 0)
       if let usage {
         Button {
           showUsage = true
         } label: {
           UsageGauges(view: usage, style: style)
-            .padding(.vertical, 6)
-            .contentShape(.rect)
+            .frame(minHeight: Self.statusHeight)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
         .fixedSize()
         .accessibilityHint("Shows the context and the usage limits")
       }
     }
   }
 
-  /// A plain label with a small chevron that opens a sheet.
-  private func menuLabel(_ text: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      HStack(spacing: 3) {
-        Text(text)
-          .lineLimit(1)
-          .truncationMode(.tail)
-        Image(systemName: "chevron.down")
-          .font(.caption2.weight(.semibold))
-          .imageScale(.small)
-      }
-      .padding(.vertical, 6)
-      .contentShape(.rect)
-    }
-    .buttonStyle(.plain)
-    .accessibilityHint("Shows the models and the effort")
-  }
+  /// The height of the content of the status capsules (the glass style
+  /// adds its padding: about 32 pt in all).
+  private static let statusHeight: CGFloat = 18
 
   private func attachMenu(size: CGFloat) -> some View {
     Menu {

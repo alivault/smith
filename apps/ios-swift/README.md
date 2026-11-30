@@ -93,8 +93,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   in full, with the attached images, the multiline text ("Reply to
   Smith…"), and a toolbar row with only "+" (Photo Library, Camera,
   Files, Paste Image) and Send. Below the container, as on the web, a
-  plain row in footnote size: the model and the effort ("Opus 5.5 ⌄",
-  "Medium ⌄"; each opens the Model sheet, with the effort levels of the
+  row of two glass capsules: the model and the effort ("Opus 5.5 · Medium
+  ⌄"; it opens the Model sheet, with the effort levels of the
   model at the top and the models in a section for each provider, with
   short names as on the web, the model ID, a Reasoning tag, and a
   checkmark; a search field with more than 8 models), then the usage:
@@ -169,6 +169,7 @@ checks and screenshots (they are not saved):
 | `-editLast YES`                      | Edit your last message.          |
 | `-openQueue YES`                     | Open the queue drawer.           |
 | `-autoJump first,next,latest`        | Tap the jump buttons in turn.    |
+| `-fakeUsage YES`                     | Show 5h and weekly usage.        |
 | `-autoSend <text>`                   | Send this text after 6 s.        |
 | `-noTopEdge YES`                     | No soft edge under the top bar.  |
 | `-openUsage YES`                     | Open the usage sheet.            |
@@ -361,10 +362,12 @@ scripts/                 fake Smith, simulator run, screenshots
   `GET /api/provider-usage`, labels, and colors (yellow only when usage is
   ahead of the pace). The usage is in a row under the composer, not in
   its toolbar, so the toolbar has room for the Follow-up, Steer, and Stop
-  buttons. Native style, not a copy of the web: plain buttons in
-  footnote size and secondary color. A `ViewThatFits` drops the gauge
-  labels first ("Context" becomes "C"), then the bars; the row never
-  wraps. VoiceOver reads "Context, 19 percent used". Send, Follow-up,
+  buttons. Two Liquid Glass capsules (`.buttonStyle(.glass)`, about 32
+  pt tall, in a `GlassEffectContainer`): "Opus 5.5 · Medium ⌄" opens the
+  model sheet, and the gauges ("C ▬ 19%", 36 pt bars with the pace mark,
+  centered with their text) open the usage sheet. A `ViewThatFits` drops
+  the gauge labels first, then the effort (to keep the percents), then
+  the percents; the row never wraps. VoiceOver reads "Context, 19 percent used". Send, Follow-up,
   Steer, and Stop share one face (`RoundFace`): one diameter, one hit
   area, glyphs at 45% of it in bold. Settings has the web's "Compact at" (`compactAtTokens`, `POST
   /api/settings/agent`), with its token format ("200k", "1.5M", empty =

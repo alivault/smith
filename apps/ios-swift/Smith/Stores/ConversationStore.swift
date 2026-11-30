@@ -41,6 +41,17 @@ final class ConversationStore {
   /// Get the provider usage again, as the web does when its usage menu
   /// opens and when a turn ends (each request changes it).
   func refreshProviderUsage() {
+    #if DEBUG
+      // Checks of the usage gauges: `-fakeUsage YES` shows a 5h and a
+      // weekly window.
+      if UserDefaults.standard.bool(forKey: "fakeUsage") {
+        providerUsage = [
+          ProviderUsageWindow(label: "5h", usedPercent: 19, resetsIn: "2h 10m", elapsedPercent: 55),
+          ProviderUsageWindow(label: "Week", usedPercent: 32, resetsIn: "3d", elapsedPercent: 40),
+        ]
+        return
+      }
+    #endif
     guard let provider = state.model?.provider, !provider.isEmpty else {
       providerUsage = []
       return

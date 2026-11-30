@@ -18,28 +18,30 @@ private func usageColor(_ percent: Double, pace: Double?) -> Color {
 /// bar is the compaction point, or how much of the window passed (usage
 /// left of it is on pace).
 struct UsageGauges: View {
-  /// Labeled ("Context"), short ("C"), or only the percents.
-  enum Style { case full, short, percent }
+  /// Labels, bars, and percents; bars and percents; or only the bars.
+  enum Style { case full, bars, barsOnly }
 
   let view: UsageView
   let style: Style
 
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 8) {
       ForEach(view.rings) { ring in
-        HStack(spacing: 4) {
-          if style != .percent {
+        HStack(alignment: .center, spacing: 4) {
+          if style == .full {
             Text(label(ring))
-            UsageBar(
-              percent: ring.percent ?? 0,
-              marks: [ring.id == "context" ? view.compactAtPercent : nil, ring.pacePercent].compactMap { $0 },
-              color: ring.percent.map { usageColor($0, pace: ring.pacePercent) } ?? .secondary, height: 4
-            )
-            .frame(width: 28)
+              .foregroundStyle(.secondary)
           }
-          Text(ring.percent.map { "\(Int($0.rounded()))%" } ?? "–")
-            .monospacedDigit()
-            .foregroundStyle(.primary.opacity(0.8))
+          UsageBar(
+            percent: ring.percent ?? 0,
+            marks: [ring.id == "context" ? view.compactAtPercent : nil, ring.pacePercent].compactMap { $0 },
+            color: ring.percent.map { usageColor($0, pace: ring.pacePercent) } ?? .secondary, height: 4
+          )
+          .frame(width: 36)
+          if style != .barsOnly {
+            Text(ring.percent.map { "\(Int($0.rounded()))%" } ?? "–")
+              .monospacedDigit()
+          }
         }
         .lineLimit(1)
         .accessibilityElement(children: .ignore)
@@ -53,9 +55,9 @@ struct UsageGauges: View {
 
   private func label(_ ring: UsageView.Ring) -> String {
     switch ring.id {
-    case "context": style == .full ? "Context" : "C"
+    case "context": "C"
     case "five-hour": "5h"
-    default: style == .full ? "Week" : "W"
+    default: "W"
     }
   }
 
@@ -199,7 +201,8 @@ private struct UsageBar: View {
     GeometryReader { proxy in
       let width = proxy.size.width
       ZStack(alignment: .leading) {
-        Capsule().fill(Color(.tertiarySystemFill))
+        // Strong enough to read on glass, in light and dark.
+        Capsule().fill(Color.primary.opacity(0.16))
         Capsule().fill(color).frame(width: max(4, width * min(max(percent, 0), 100) / 100))
         ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
           Rectangle()
