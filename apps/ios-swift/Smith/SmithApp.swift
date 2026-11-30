@@ -4,6 +4,14 @@ import SwiftUI
 struct SmithApp: App {
   @State private var app = AppModel()
 
+  private static var appearance: ColorScheme? {
+    switch UserDefaults.standard.string(forKey: "appearance") {
+    case "dark": .dark
+    case "light": .light
+    default: nil
+    }
+  }
+
   var body: some Scene {
     WindowGroup {
       Group {
@@ -15,6 +23,9 @@ struct SmithApp: App {
         }
       }
       .environment(app)
+      // For the screenshots: `-appearance dark` or `light` (one run takes
+      // both, without a change of the simulator).
+      .preferredColorScheme(Self.appearance)
     }
   }
 }

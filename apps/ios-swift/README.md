@@ -5,45 +5,19 @@ SwiftUI. It talks to a Smith server over its HTTP API and its event stream
 (Server-Sent Events). It has the main features only; the React Native app on
 the `ios-app` branch (`apps/ios`) has full parity.
 
-|                                 | Light                                                        | Dark                                                        |
-| ------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Agents                          | ![](docs/screenshots/iphone-agents-light.png)                | ![](docs/screenshots/iphone-agents-dark.png)                |
-| Subagents                       | ![](docs/screenshots/iphone-subagents-light.png)             | ![](docs/screenshots/iphone-subagents-dark.png)             |
-| Subagents, parent closed        | ![](docs/screenshots/iphone-subagents-collapsed-light.png)   | ![](docs/screenshots/iphone-subagents-collapsed-dark.png)   |
-| Subagent and its parent link    | ![](docs/screenshots/iphone-subagent-conversation-light.png) | ![](docs/screenshots/iphone-subagent-conversation-dark.png) |
-| Parent's Subagents menu         | ![](docs/screenshots/iphone-subagents-menu-light.png)        | ![](docs/screenshots/iphone-subagents-menu-dark.png)        |
-| Conversation                    | ![](docs/screenshots/iphone-conversation-light.png)          | ![](docs/screenshots/iphone-conversation-dark.png)          |
-| Code blocks                     | ![](docs/screenshots/iphone-code-light.png)                  | ![](docs/screenshots/iphone-code-dark.png)                  |
-| Code blocks, diff               | ![](docs/screenshots/iphone-code-diff-light.png)             | ![](docs/screenshots/iphone-code-diff-dark.png)             |
-| Earlier messages load           | ![](docs/screenshots/iphone-history-loading-light.png)       | ![](docs/screenshots/iphone-history-loading-dark.png)       |
-| More menu                       | ![](docs/screenshots/iphone-more-menu-light.png)             | ![](docs/screenshots/iphone-more-menu-dark.png)             |
-| Agent panel                     | ![](docs/screenshots/iphone-agent-panel-light.png)           | ![](docs/screenshots/iphone-agent-panel-dark.png)           |
-| Job output                      | ![](docs/screenshots/iphone-job-output-light.png)            | ![](docs/screenshots/iphone-job-output-dark.png)            |
-| Model menu                      | ![](docs/screenshots/iphone-model-menu-light.png)            | ![](docs/screenshots/iphone-model-menu-dark.png)            |
-| Effort menu                     | ![](docs/screenshots/iphone-effort-menu-light.png)           | ![](docs/screenshots/iphone-effort-menu-dark.png)           |
-| Composer                        | ![](docs/screenshots/iphone-composer-empty-light.png)        | ![](docs/screenshots/iphone-composer-empty-dark.png)        |
-| Composer, text                  | ![](docs/screenshots/iphone-composer-text-light.png)         | ![](docs/screenshots/iphone-composer-text-dark.png)         |
-| Composer, several lines         | ![](docs/screenshots/iphone-composer-multiline-light.png)    | ![](docs/screenshots/iphone-composer-multiline-dark.png)    |
-| Composer, pasted images         | ![](docs/screenshots/iphone-composer-images-light.png)       | ![](docs/screenshots/iphone-composer-images-dark.png)       |
-| Working: Stop and the queue     | ![](docs/screenshots/iphone-working-light.png)               | ![](docs/screenshots/iphone-working-dark.png)               |
-| Queue line while it works       | ![](docs/screenshots/iphone-queue-light.png)                 | ![](docs/screenshots/iphone-queue-dark.png)                 |
-| Queue drawer                    | ![](docs/screenshots/iphone-queue-drawer-light.png)          | ![](docs/screenshots/iphone-queue-drawer-dark.png)          |
-| Queue drawer, paused after Stop | ![](docs/screenshots/iphone-queue-paused-light.png)          | ![](docs/screenshots/iphone-queue-paused-dark.png)          |
-| Question (choice)               | ![](docs/screenshots/iphone-question-light.png)              | ![](docs/screenshots/iphone-question-dark.png)              |
-| Question (form)                 | ![](docs/screenshots/iphone-question-form-light.png)         | ![](docs/screenshots/iphone-question-form-dark.png)         |
-| New agent                       | ![](docs/screenshots/iphone-new-agent-light.png)             | ![](docs/screenshots/iphone-new-agent-dark.png)             |
-| Archived                        | ![](docs/screenshots/iphone-archived-light.png)              | ![](docs/screenshots/iphone-archived-dark.png)              |
-| Settings                        | ![](docs/screenshots/iphone-settings-light.png)              | ![](docs/screenshots/iphone-settings-dark.png)              |
-| Connect                         | ![](docs/screenshots/iphone-connect-light.png)               | ![](docs/screenshots/iphone-connect-dark.png)               |
+|                             | Light                                               | Dark                                               |
+| --------------------------- | --------------------------------------------------- | -------------------------------------------------- |
+| Agents                      | ![](docs/screenshots/iphone-agents-light.png)       | ![](docs/screenshots/iphone-agents-dark.png)       |
+| Conversation                | ![](docs/screenshots/iphone-conversation-light.png) | ![](docs/screenshots/iphone-conversation-dark.png) |
+| Composer, open              | ![](docs/screenshots/iphone-composer-light.png)     | ![](docs/screenshots/iphone-composer-dark.png)     |
+| Working: Stop and the queue | ![](docs/screenshots/iphone-working-light.png)      | ![](docs/screenshots/iphone-working-dark.png)      |
+| Question                    | ![](docs/screenshots/iphone-question-light.png)     | ![](docs/screenshots/iphone-question-dark.png)     |
+| Code blocks, scrolled       | ![](docs/screenshots/iphone-code-light.png)         | ![](docs/screenshots/iphone-code-dark.png)         |
 
 On iPad, the agent list is a sidebar next to the conversation:
 
 ![](docs/screenshots/ipad-agents-light.png)
 ![](docs/screenshots/ipad-agents-dark.png)
-![](docs/screenshots/ipad-subagents-light.png)
-![](docs/screenshots/ipad-subagents-dark.png)
-![](docs/screenshots/ipad-agent-panel-light.png)
-![](docs/screenshots/ipad-agent-panel-dark.png)
 
 More iPad screens are in [docs/screenshots](docs/screenshots).
 
@@ -73,12 +47,15 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   More shows when a job runs or a subagent works.
 - **Conversation**: your messages as bubbles, the agent's answers as
   Markdown (headings, lists, quotes, tables, and code blocks). Thinking is
-  collapsed. Tool calls are one-line rows; a tap
+  collapsed. Tool calls are one-line rows as on the web, without an icon:
+  the tool's name (red when it failed), then the command or path; a tap
   shows the arguments and the output. The answer streams live. As on the
   web, a message you send moves to the top of the view (the keyboard goes
   away), and the reply grows below it into reserved room; the view does not
   follow the reply, and your own scroll stays where you put it. Scroll to
-  Bottom shows when the end is below the view. The conversation shows only
+  Bottom (a small round button in the middle, above the composer) shows
+  when the end is below the view. Soft edges (a progressive blur) are
+  under the header and behind the composer. The conversation shows only
   when it is loaded and placed at its end ("Loading agent…" until then).
 - **Earlier messages**: the server sends the newest items; scroll up and a
   spinner at the top loads the page before (50 items,
@@ -94,14 +71,21 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   (todo), jobs (tap for the live output, which follows the end; swipe or
   Stop), timers and watches (swipe to cancel, with a confirmation), and
   subagents (tap to open). It updates live (`agent_extensions` events).
-- **Composer**, like the Claude app: one Liquid Glass container with the
-  attached images (thumbnails with a remove button), the multiline text,
-  and a toolbar row: "+" (Photo Library, Camera, Files, Paste Image), one
-  model-and-effort button ("Fake Model Medium": a menu with a Model and an
-  Effort submenu, each with the current choice as a subtitle), a
-  context-use ring, and Send. Send becomes Stop while
-  the agent works; with text, it queues a follow-up, and touch and hold
-  steers instead.
+- **Composer**, like the Claude app. Closed (not typing, no images): one
+  glass capsule with "+", the first line of a draft or "Reply to Smith…"
+  ("Answer…" while a question waits), and Send or Stop. A tap opens it
+  (spring) into one container with the attached images, the multiline
+  text, and a toolbar row: "+" (Photo Library, Camera, Files, Paste
+  Image), the model-and-effort button ("Opus 5.5 Medium": a menu with a
+  Model and an Effort submenu, without icons, each with the current choice
+  as a subtitle; models in a section for each provider, with short names
+  as on the web), a context-use ring, Hide Keyboard, and Send. It closes
+  again when the keyboard goes and keeps the draft. Send becomes Stop
+  while the agent works; with text, it queues a follow-up, and touch and
+  hold steers instead. While a question waits, Send answers it. The
+  keyboard has no QuickType bar (no predictions or autocorrection) and
+  goes away with Hide Keyboard, a drag down on the conversation, or a tap
+  on it.
 - **Steer and queue**: above the composer, one line shows the count and
   the next message. A tap opens the queue drawer, with a Steer and a
   Follow-up section as on the web. Touch and hold a message and drag it to
@@ -175,11 +159,20 @@ A prompt with "slow" streams slowly (to try Stop and the queue), "think"
 streams a thinking block, "no tools" skips the `ls` tool call, and "ask"
 makes the model ask a question first (add "multi", "confirm", "text", or
 "form" for the other kinds; it asks again in a later turn). It has two
-models, Fake Model and Fake Model Fast. "code samples" answers with a code block in
+models, Claude Opus 5.5 and Claude Sonnet 5 (shown as Opus 5.5 and Sonnet 5). "code samples" answers with a code block in
 each language. It is adapted from `apps/ios/scripts/fake-smith.mjs`
 on the `ios-app` branch, without its fake GitHub.
 
 ### Run it on an iPhone or iPad
+
+Quick loop: with the iPhone paired (USB or the same network),
+`scripts/run-iphone.sh` builds the working tree (no commit needed),
+installs it, and starts it. The build folder stays, so after a small change
+it takes about 5 s (Debug); `scripts/run-iphone.sh release` makes a Release
+build. Set `SMITH_IOS_DEVICE` (UDID) and `SMITH_IOS_TEAM` when the defaults
+do not fit.
+
+In Xcode:
 
 1. Open `Smith.xcodeproj` in Xcode. In the Smith target, Signing &
    Capabilities, pick your team (and change the bundle ID
@@ -200,53 +193,18 @@ on the `ios-app` branch, without its fake GitHub.
 xcodebuild -project Smith.xcodeproj -scheme Smith \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 
-# UI flows against a fake Smith (they start agents; never use your real Smith):
-# new agent → question → answer; send, queue, and stop; a notification;
-# paste two images, then text, then one more image (Paste menu);
-# queue then Steer Now (the steer goes in during the turn, the follow-up
-# after it, each message once in order); in the drawer: edit, remove,
-# drag to reorder, Stop → paused, drag into the empty Steer section, Move to
-# Follow-up, Resume; a queue change from another client shows live.
-TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 \
-xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -only-testing:SmithUITests/FlowTests -only-testing:SmithUITests/QueueFlowTests test
-
-# Subagents: open by default, close and open (also after a restart), a
-# nested parent, an orphan, open a subagent, its parent link, the parent's
-# Subagents menu, search with the parent's name, a pinned parent's tree.
-# Make the tree first (two levels; working, waiting, and done subagents):
-node scripts/seed-subagents.mjs http://127.0.0.1:3263 <project folder>
-TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 \
-xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -only-testing:SmithUITests/SubagentTests test
-
-# The model chip's Model and Effort submenus open and pick (idle and while
-# a turn streams); a composer message answers an open question; a sent
-# message goes to the top and stays while the reply streams, your scroll
-# stays, a tool row does not move the view. Any agent of the fake:
-TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 TEST_RUNNER_MENU_AGENT=smith:s18 \
-xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-  -maximum-test-execution-time-allowance 400 \
-  -only-testing:SmithUITests/ModelMenuTests -only-testing:SmithUITests/ChatAnswerTests \
-  -only-testing:SmithUITests/ScrollBehaviorTests test
-
-# Earlier messages (scroll up while an answer streams: each page goes in
-# without a move, up to "Start of conversation", each message once), code
-# blocks in each language, and the Agent panel (the More dot and text, the
-# plan, a job's output that streams, a timer's confirmation, a subagent).
-# Make the agents first; it prints the TEST_RUNNER_*_AGENT lines:
+# UI tests: a small set (under a minute), for what unit tests cannot see;
+# the rest is tried by hand on a device. A new agent → question → answer;
+# code blocks in each language; slow drags through a tall answer do not
+# hang the app; Scroll to Bottom sits above the composer. Against a fake
+# Smith (never your real Smith), with the agents of seed-extras:
 node scripts/seed-extras.mjs http://127.0.0.1:3263 <project folder>
-TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 TEST_RUNNER_HISTORY_AGENT=… \
-TEST_RUNNER_CODE_AGENT=… TEST_RUNNER_PANEL_AGENT=… \
+TEST_RUNNER_SMITH_SERVER=http://127.0.0.1:3263 TEST_RUNNER_CODE_AGENT=… \
 xcodebuild -project Smith.xcodeproj -scheme SmithUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 420 \
-  -maximum-test-execution-time-allowance 480 \
-  -only-testing:SmithUITests/HistoryTests test
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
+  -maximum-test-execution-time-allowance 60 \
+  -only-testing:SmithUITests/FlowTests -only-testing:SmithUITests/CodeBlockTests test
 ```
 
 The UI tests skip when `TEST_RUNNER_SMITH_SERVER` is not set. Use any
@@ -255,19 +213,20 @@ iPhone 16 Pro and an iPad Pro 11-inch (M5), both iOS 26.2.
 
 ### Screenshots
 
-On a fresh fake Smith:
+On a fake Smith (fresh, or one that ran before):
 
 ```sh
 scripts/prepare-screenshots.sh http://127.0.0.1:3263      # prints TEST_RUNNER_SHOT_AGENTS=…
-node scripts/seed-subagents.mjs http://127.0.0.1:3263 <smith-demo folder>
-node scripts/seed-extras.mjs http://127.0.0.1:3263 <smith-demo folder>
-# TEST_RUNNER_SHOT_EXTRAS=<HISTORY_AGENT>,<CODE_AGENT>,<PANEL_AGENT> from seed-extras:
-TEST_RUNNER_SHOT_AGENTS=… TEST_RUNNER_SHOT_EXTRAS=… \
+node scripts/seed-extras.mjs http://127.0.0.1:3263 <smith-demo folder>   # prints TEST_RUNNER_CODE_AGENT=…
+TEST_RUNNER_SHOT_AGENTS=… TEST_RUNNER_CODE_AGENT=… \
   scripts/screenshots.sh http://127.0.0.1:3263 <iphone-udid> <ipad-udid>
 ```
 
-`screenshots.sh` runs `SmithUITests/ScreenshotTests` in light and dark mode
-on each simulator and writes `docs/screenshots/<device>-<screen>-<mode>.png`.
+`screenshots.sh` builds one time, runs `SmithUITests/ScreenshotTests` on
+both simulators at the same time (each screen in light and dark, with the
+app's `-appearance` argument), and writes
+`docs/screenshots/<device>-<screen>-<mode>.png`, made smaller (1400 px)
+and compressed with `pngquant`. It takes about 2 minutes, with the build.
 
 ## Layout
 
@@ -504,6 +463,34 @@ scripts/                 fake Smith, simulator run, screenshots
   `call spawn_subagent {json}`**. The fake reads trigger words ("slow
   steps", "ask") anywhere in a prompt, so the goals of nested subagents
   hold them as `\u` escapes, and the parent does not act on them itself.
+- **No `scrollTargetLayout` on the conversation.** With the rows as scroll
+  targets, a slow drag that brought a very tall row into the lazy stack (an
+  answer with a code block in each language) hung the app in layout, and
+  the content moved 16 pt sideways now and then. A scroll to a row uses
+  `ScrollViewReader` instead; edge and pixel scrolls use `ScrollPosition`.
+  `CodeBlockTests.testSlowDragsThroughATallAnswer` hangs without the fix.
+- **The composer is a `safeAreaBar`**, not a `safeAreaInset`, so the
+  scroll view's soft edge goes under it as under the navigation bar. In
+  that bar, a `Menu` with a primary action did not take a tap, so the Send
+  button while the agent works is a `Button` with a context menu (steer).
+- **Scroll to Bottom is an overlay on the composer bar**, moved up by its
+  own height: it floats above the composer (and the queue line) and does
+  not change the bar's height. A UI test checks the gap, with the composer
+  closed and open.
+- **Closed composer**: one row until you type or attach images, as in the
+  Claude app. The same text view stays in both looks (one line, cut with
+  "…", when closed), so the draft and the focus are kept.
+- **No QuickType bar**: autocorrection, spell checking, inline
+  predictions, smart quotes and dashes are off in the composer, and the
+  iPad shortcut bar is empty; agents get the text as typed.
+- **Short model names, as on the web** (`ModelOption.shortLabel`, the
+  web's `shortModelLabel`): the family word that all names of a provider
+  share ("Claude ") is left out; a provider with one model keeps the full
+  name. The Model submenu has a section for each provider.
+- **A small UI suite.** UI tests are slow (1 to 3 s for each tap) and
+  break on timing, so they cover only what unit tests cannot (a hang, a
+  layout gap, one end-to-end flow). The user tries the rest on a device,
+  with `scripts/run-iphone.sh` for a build in seconds.
 
 ## Not done
 
@@ -519,7 +506,6 @@ scripts/                 fake Smith, simulator run, screenshots
 - Extension dialogs (`extension_ui_request`: confirm, select, input).
 - Push notifications when the app is closed (use Smith's ntfy topic).
 - Syntax colors for other languages (they show as plain monospaced text).
-- Tested in the simulator only, not on a physical device. The UI test
-  pastes with the Paste menu; XCUITest's `typeKey("v", .command)` does not
-  reach the app with the simulator's software keyboard, so ⌘V on a hardware
-  keyboard is not tested (it calls the same `paste(_:)`).
+- Most behavior (queue, steer, subagents, the Agent panel, history pages,
+  scrolling, the keyboard, image paste) is tried by hand on a device, not in
+  UI tests: the UI suite is kept small and fast.
