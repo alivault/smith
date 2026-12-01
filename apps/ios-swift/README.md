@@ -303,6 +303,10 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **No status line under the agents list.** The server address, version,
+  and connection state are in Settings (Server: Address, Version,
+  Status); the list ends with its last project.
+
 - **Project icons and folding.**
   - **Icons:** as the web's `ProjectIcon`, `GET /api/files/favicon`
     (with the list's viewer context, kept 5 minutes), then the bytes from

@@ -1,10 +1,9 @@
 import SwiftUI
 
 struct AgentListView: View {
-  @Environment(AppModel.self) private var app
   @Environment(AgentsStore.self) private var agents
   /// The "Show All" page of one project: all its agents, without the
-  /// Pinned section, the footer, or the More menu.
+  /// Pinned section or the More menu.
   var project: String? = nil
   @Binding var selection: String?
   @Binding var showNewAgent: Bool
@@ -45,12 +44,6 @@ struct AgentListView: View {
       }
       if !search.isEmpty && sections.allSatisfy(\.rows.isEmpty) {
         ContentUnavailableView.search(text: search)
-      }
-      if project == nil {
-        Section {
-        } footer: {
-          footer
-        }
       }
     }
     .listStyle(.sidebar)
@@ -229,25 +222,6 @@ struct AgentListView: View {
         working > 0 ? "\(working) working" : nil,
         waiting > 0 ? "\(waiting) waiting for you" : nil,
       ].compactMap { $0 }.joined(separator: ", "))
-  }
-
-  private var footer: some View {
-    HStack(spacing: 6) {
-      Circle()
-        .fill(agents.connected ? Color.green : Color.secondary)
-        .frame(width: 7, height: 7)
-      if let version = app.health?.version {
-        Text("Smith \(version)")
-      } else {
-        Text("Smith")
-      }
-      Text("·")
-      Text(app.client?.base.host() ?? "")
-        .lineLimit(1)
-    }
-    .font(.footnote)
-    .foregroundStyle(.secondary)
-    .accessibilityElement(children: .combine)
   }
 
   @ViewBuilder
