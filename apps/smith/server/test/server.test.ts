@@ -64,6 +64,12 @@ void test("server needs no token, refuses a second owner, and stops cleanly", as
       await fetch(`${url}/api/client/manifest`)
     ).json()) as { authentication: { type: string } }
     assert.equal(manifest.authentication.type, "none")
+    // Which ports listen, for the Preview's list of dev servers: this
+    // server's port listens; bad and repeated ports are left out.
+    const ports = (await (
+      await fetch(`${url}/api/listening-ports?ports=${port},abc,0,${port}`)
+    ).json()) as { ok: boolean; listening: number[] }
+    assert.deepEqual(ports, { ok: true, listening: [port] })
     const sidebar = async (path: string, body?: unknown) =>
       (await (
         await fetch(`${url}${path}`, {
@@ -131,6 +137,29 @@ void test("server needs no token, refuses a second owner, and stops cleanly", as
       400
     )
     assert.equal((await exists("src/a.ts")).status, 400)
+    // The color scheme of the agent's browser, from the web client's theme.
+    const scheme = (body: unknown) =>
+      fetch(`${url}/api/browser/color-scheme`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      })
+    assert.deepEqual(
+      await (await fetch(`${url}/api/browser/color-scheme`)).json(),
+      { ok: true, scheme: "light" }
+    )
+    assert.deepEqual(await (await scheme({ scheme: "dark" })).json(), {
+      ok: true,
+      scheme: "dark",
+      changed: true,
+    })
+    assert.equal((await scheme({ scheme: "blue" })).status, 400)
+    assert.deepEqual(
+      JSON.parse(
+        await readFile(join(data, "browser", "color-scheme.json"), "utf8")
+      ),
+      { colorScheme: "dark" }
+    )
     // A second owner reports the running server and exits with code 0, so a
     // supervisor with Restart=on-failure does not start it again.
     const duplicate = spawn(process.execPath, args, {

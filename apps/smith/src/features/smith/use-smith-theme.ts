@@ -12,6 +12,7 @@ import {
   readStoredTheme,
   readStoredThemeColorMode,
   safeLocalStorageSetItem,
+  themeColorScheme,
   themeFamilyFixedMode,
   type ThemeColorMode,
   type ThemeFamily,
@@ -141,6 +142,28 @@ export function useSmithTheme() {
     systemTheme,
     themeFamily,
   }
+}
+
+/**
+ * The light or dark scheme of the theme that applies, for the agent's
+ * browser. Undefined while "System" waits for the system scheme: next-themes
+ * reads it from `matchMedia` after the first render, and it follows a change
+ * of the system appearance.
+ */
+export function useThemeColorScheme() {
+  const { systemTheme } = useTheme()
+  const { themeFamily, colorMode } = React.useSyncExternalStore(
+    subscribeTheme,
+    getThemeSnapshot,
+    getThemeSnapshot
+  )
+  if (
+    colorMode === "auto" &&
+    !themeFamilyFixedMode(themeFamily) &&
+    !systemTheme
+  )
+    return undefined
+  return themeColorScheme(themeFamily, colorMode, systemTheme)
 }
 
 /** Set `<meta name="theme-color">` to the page background, one tag only. */

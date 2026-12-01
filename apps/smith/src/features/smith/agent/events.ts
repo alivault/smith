@@ -19,6 +19,8 @@ export type SmithEventMap = {
     cwd: string
     port: number
     path: string
+    /** The name of the job that printed it, or "Agent browser". */
+    label?: string
     /** The user asked for it, as with a click on a job: show it always. */
     open?: boolean
   }

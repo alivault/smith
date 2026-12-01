@@ -26,7 +26,7 @@ import { PartTimesStore } from "./core/part-times.ts"
 import { Viewers } from "./core/viewers.ts"
 import { EventHub, SERVER_RESTARTING_EVENT } from "./events.ts"
 import { HostBridge } from "./extensions/host.ts"
-import { BrowserManager } from "./services/browser.ts"
+import { BrowserManager, isBrowserColorScheme } from "./services/browser.ts"
 import {
   CookieImporter,
   publicProfile,
@@ -55,6 +55,7 @@ import {
   type TransportFactory,
 } from "./machines/manager.ts"
 import { MachineProxy } from "./machines/proxy.ts"
+import { listeningPorts } from "./services/dev-server-url.ts"
 import {
   handlePreviewProxy,
   PreviewProxy,
@@ -408,6 +409,15 @@ export async function startServer(options: {
       )
     }
   })
+  // Which dev server ports of this machine listen now, for the list of dev
+  // servers in the Preview: `?ports=5173,3000`. A machine route, not a hub
+  // route: the hub sends it on to a remote machine.
+  router.get("/api/listening-ports", async (request) => ({
+    ok: true,
+    listening: await listeningPorts(
+      (request.query.get("ports") ?? "").split(",").filter(Boolean)
+    ),
+  }))
   // Cookies from the user's own browsers for the agent's browser
   // (services/browser-cookie-import.ts). Cookie values never leave the server.
   const cookieImporter = new CookieImporter()
@@ -466,6 +476,20 @@ export async function startServer(options: {
   router.delete("/api/browser/cookies", async () => {
     await browser.removeImportedCookies()
     return { ok: true, ...(await browser.importStatus()) }
+  })
+  // The color scheme of the agent's browser follows the Smith theme of the
+  // web client. Each machine has its own browser, so the client sends it to
+  // each machine (through the hub's proxy). The last viewer wins.
+  router.get("/api/browser/color-scheme", () => ({
+    ok: true,
+    scheme: browser.colorScheme,
+  }))
+  router.post("/api/browser/color-scheme", async (request) => {
+    const body = await request.body<{ scheme?: unknown }>()
+    if (!isBrowserColorScheme(body.scheme))
+      throw new ApiError(400, 'scheme must be "light" or "dark"')
+    const changed = await browser.setColorScheme(body.scheme)
+    return { ok: true, scheme: browser.colorScheme, changed }
   })
   router.post("/api/system/shutdown", (request) => {
     const remote = request.raw.socket.remoteAddress ?? ""

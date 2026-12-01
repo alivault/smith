@@ -18,7 +18,12 @@ export type PreviewAvailableEvent = {
   cwd: string
   port: number
   path: string
+  /** What found it: a job's output, or the agent's browser. */
+  source?: PreviewSource
 }
+
+/** Where a dev server address came from, for its label in the client. */
+export type PreviewSource = { kind: "job"; name: string } | { kind: "browser" }
 
 const LOCAL_URL =
   /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})(\/[^\s"'<>`)\]]*)?/gi
@@ -49,6 +54,31 @@ export function isListening(port: number, timeoutMs = 1000) {
   })
 }
 
+/** The most ports that one `listeningPorts` call checks. */
+const MAX_CHECKED_PORTS = 32
+
+/**
+ * The ports of a list that listen now, in order, for the Preview's list of
+ * dev servers. Bad and repeated ports are left out.
+ */
+export async function listeningPorts(ports: readonly unknown[]) {
+  const valid = [
+    ...new Set(
+      ports
+        .map((port) => (typeof port === "string" ? Number(port) : port))
+        .filter(
+          (port): port is number =>
+            typeof port === "number" &&
+            Number.isInteger(port) &&
+            port > 0 &&
+            port < 65536
+        )
+    ),
+  ].slice(0, MAX_CHECKED_PORTS)
+  const results = await Promise.all(valid.map((port) => isListening(port, 500)))
+  return valid.filter((_, index) => results[index])
+}
+
 /**
  * Whether a Smith server listens on a local port: this one or another. An
  * agent that opens Smith in its browser does not start a dev server, and
@@ -75,7 +105,8 @@ export async function announcePreview(
   services: Pick<HostServices, "agents" | "events">,
   conversationId: ConversationId,
   cwd: string,
-  url: { port: number; path: string }
+  url: { port: number; path: string },
+  source?: PreviewSource
 ) {
   // Some servers print the address a moment before they listen.
   let listening = false
@@ -93,6 +124,7 @@ export async function announcePreview(
     cwd,
     port: url.port,
     path: url.path,
+    ...(source ? { source } : {}),
   }
   services.events.push(event, { agentId })
   return true

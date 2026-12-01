@@ -1354,6 +1354,8 @@ export type PreviewAvailableEvent = {
   cwd: string
   port: number
   path: string
+  /** What found it: a job's output, or the agent's browser. */
+  source?: { kind: "job"; name: string } | { kind: "browser" }
 }
 
 /** An agent called `open_file` (server extensions/open-file.ts). */

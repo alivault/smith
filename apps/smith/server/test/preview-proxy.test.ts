@@ -11,6 +11,7 @@ import {
   announcePreview,
   DevServerScanner,
   findLocalUrls,
+  listeningPorts,
 } from "../src/services/dev-server-url.ts"
 import {
   handlePreviewProxy,
@@ -297,6 +298,51 @@ void test("announcePreview tells the clients when the port listens", async () =>
       port,
       path: "/",
     })
+  } finally {
+    server.close()
+  }
+})
+
+void test("announcePreview tells where the address came from", async () => {
+  const server = createServer()
+  const port = await listen(server)
+  const pushed: Array<unknown> = []
+  const services = {
+    agents: { current: () => undefined },
+    events: { push: (payload: unknown) => pushed.push(payload) },
+  } as unknown as Parameters<typeof announcePreview>[0]
+  try {
+    await announcePreview(
+      services,
+      "7" as never,
+      "/work/app",
+      { port, path: "/app" },
+      { kind: "job", name: "web dev" }
+    )
+    assert.deepEqual(pushed[0], {
+      type: "preview_available",
+      agentId: "s7",
+      cwd: "/work/app",
+      port,
+      path: "/app",
+      source: { kind: "job", name: "web dev" },
+    })
+  } finally {
+    server.close()
+  }
+})
+
+void test("listeningPorts keeps the valid ports that listen", async () => {
+  const server = createServer()
+  const port = await listen(server)
+  const closed = createServer()
+  const closedPort = await listen(closed)
+  await new Promise<void>((resolve) => closed.close(() => resolve()))
+  try {
+    assert.deepEqual(
+      await listeningPorts([String(port), closedPort, "x", 0, 70000, port]),
+      [port]
+    )
   } finally {
     server.close()
   }

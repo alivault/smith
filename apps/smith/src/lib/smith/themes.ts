@@ -204,6 +204,21 @@ export function appliedThemeClass(
   return definition.classes[resolvedMode]
 }
 
+/**
+ * The `prefers-color-scheme` of a theme: the theme's own mode, else the
+ * chosen mode, where "auto" follows the system. The agent's browser uses it.
+ */
+export function themeColorScheme(
+  family: ThemeFamily,
+  mode: ThemeColorMode,
+  systemTheme?: string
+): ResolvedThemeMode {
+  return (
+    themeDefinitionMode(getThemeDefinition(normalizeThemeFamily(family))) ??
+    resolvedThemeMode(mode, systemTheme)
+  )
+}
+
 export function themeFamilyLabel(theme: ThemeFamily) {
   return getThemeDefinition(normalizeThemeFamily(theme)).label
 }
