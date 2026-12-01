@@ -1,17 +1,18 @@
 import SwiftUI
 
-/// Start an agent: pick a project (or type a folder on the Mac), then send
-/// the first prompt. The server keeps the choice in a draft of this
-/// screen's viewer context (`/api/agent/new`).
+/// Start an agent: pick a machine (with several) and a project (or type a
+/// folder on it), then send the first prompt. The server keeps the choice
+/// in a draft of this screen's viewer context (`/api/agent/new`).
 struct NewAgentView: View {
   @Environment(AppModel.self) private var app
-  @Environment(AgentsStore.self) private var agents
+  @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
-  /// The project chosen when the sheet opens (a project's New Agent
-  /// button); nil for the first project.
-  var initialProject: String? = nil
-  var onStarted: (String) -> Void
+  /// The machine and project chosen when the sheet opens (a project's New
+  /// Agent button); nil for the local machine's first project.
+  var initial: ProjectRef? = nil
+  var onStarted: (AgentRef) -> Void
 
+  @State private var machine: String?
   @State private var project: String?
   @State private var otherPath = ""
   @State private var prompt = ""
@@ -27,13 +28,35 @@ struct NewAgentView: View {
       ? otherPath.trimmingCharacters(in: .whitespacesAndNewlines) : project!
   }
 
+  private var machineId: String { machine ?? initial?.machine ?? SmithClient.localMachine }
+  private var agents: AgentsStore { machines.store(machineId) }
+
   private var canStart: Bool {
-    !cwd.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
+    machines.machine(machineId)?.reachable != false && !cwd.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
   }
 
   var body: some View {
     NavigationStack {
       Form {
+        if machines.multiple {
+          Section {
+            Picker("Machine", selection: machineBinding) {
+              ForEach(machines.machines) { machine in
+                Label {
+                  Text(machine.reachable ? machine.name : "\(machine.name) (\(machine.stateText))")
+                } icon: {
+                  Image(systemName: machine.isLocal ? "laptopcomputer" : "server.rack")
+                }
+                .tag(machine.id)
+                .selectionDisabled(!machine.reachable)
+              }
+            }
+          } footer: {
+            if let shown = machines.machine(machineId), !shown.reachable {
+              Text("\(shown.name) is \(shown.stateText.lowercased()). Choose another machine.")
+            }
+          }
+        }
         Section("Project") {
           Picker("Project", selection: $project) {
             ForEach(agents.projects, id: \.self) { path in
@@ -81,7 +104,8 @@ struct NewAgentView: View {
       }
       .sensoryFeedback(.success, trigger: started)
       .onAppear {
-        if project == nil { project = initialProject ?? agents.projects.first ?? Self.other }
+        if machine == nil { machine = initial?.machine ?? SmithClient.localMachine }
+        if project == nil { project = initial?.project ?? agents.projects.first ?? Self.other }
         promptFocused = true
       }
       .onChange(of: agents.projects) { _, projects in
@@ -91,8 +115,21 @@ struct NewAgentView: View {
     }
   }
 
+  /// A new machine starts at its first project.
+  private var machineBinding: Binding<String> {
+    Binding(
+      get: { machineId },
+      set: { next in
+        guard next != machineId else { return }
+        machine = next
+        project = machines.store(next).projects.first ?? Self.other
+      })
+  }
+
   private func start() {
-    guard canStart, let client = app.client else { return }
+    guard canStart else { return }
+    let agents = agents
+    let client = agents.client
     sending = true
     error = nil
     let context = app.newAgentContext
@@ -113,7 +150,7 @@ struct NewAgentView: View {
         started += 1
         await agents.ensureProject(draft.cwd)
         dismiss()
-        onStarted(result.agentPath)
+        onStarted(AgentRef(client.machine, result.agentPath))
       } catch {
         self.error = error.localizedDescription
         sending = false
@@ -122,12 +159,15 @@ struct NewAgentView: View {
   }
 }
 
-/// The archived agents, newest first. Restore brings one back to the list.
+/// The archived agents of a machine, newest first. Restore brings one back
+/// to the list. With several machines, a picker chooses the machine.
 struct ArchivedView: View {
-  @Environment(AppModel.self) private var app
-  @Environment(AgentsStore.self) private var agents
+  @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
-  var onOpen: (String) -> Void
+  var onOpen: (AgentRef) -> Void
+
+  @State private var machine = SmithClient.localMachine
+  private var agents: AgentsStore { machines.store(machine) }
 
   @State private var archived: [AgentSummary]?
   @State private var search = ""
@@ -146,6 +186,13 @@ struct ArchivedView: View {
   var body: some View {
     NavigationStack {
       List {
+        if machines.multiple {
+          Picker("Machine", selection: $machine) {
+            ForEach(machines.machines) { machine in
+              Text(machine.name).tag(machine.id)
+            }
+          }
+        }
         if let error {
           Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
         }
@@ -196,12 +243,15 @@ struct ArchivedView: View {
         }
       }
       .sensoryFeedback(.success, trigger: restored)
-      .task { await load() }
+      .task(id: machine) {
+        archived = nil
+        await load()
+      }
     }
   }
 
   private func load() async {
-    guard let client = app.client else { return }
+    let client = agents.client
     do {
       archived = try await client.archivedAgents()
       error = nil
@@ -219,7 +269,7 @@ struct ArchivedView: View {
         archived?.removeAll { $0.id == agent.id }
         if open {
           dismiss()
-          onOpen(agent.path)
+          onOpen(AgentRef(machine, agent.path))
         }
       } catch {
         self.error = error.localizedDescription

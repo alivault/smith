@@ -295,6 +295,7 @@ struct ServerForm: View {
 struct SettingsView: View {
   @Environment(AppModel.self) private var app
   @Environment(AgentsStore.self) private var agents
+  @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
   @State private var confirmDisconnect = false
   @State private var path: [String] = []
@@ -322,6 +323,17 @@ struct SettingsView: View {
         }
         Section {
           NavigationLink("Change Server", value: "changeServer")
+        }
+        if machines.supported {
+          Section {
+            ForEach(machines.machines) { machine in
+              MachineSettingsRow(machine: machine)
+            }
+          } header: {
+            Text("Machines")
+          } footer: {
+            Text("Add, repair, or update machines in Smith on the web.")
+          }
         }
         Section {
           Toggle("Show Message Previews", isOn: $showPreviews)
@@ -435,5 +447,45 @@ private struct CompactAtSection: View {
         message = error.localizedDescription
       }
     }
+  }
+}
+
+/// A machine in Settings: its name and state, its SSH target, and version.
+private struct MachineSettingsRow: View {
+  let machine: MachineInfo
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(systemName: machine.isLocal ? "laptopcomputer" : "server.rack")
+        .foregroundStyle(.secondary)
+        .frame(width: 28)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(machine.name)
+        Text(detail)
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+          .lineLimit(2)
+      }
+      Spacer(minLength: 8)
+      HStack(spacing: 6) {
+        MachineStateDot(machine: machine)
+        Text(machine.stateText)
+          .foregroundStyle(.secondary)
+      }
+      .font(.subheadline)
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  private var detail: String {
+    var parts: [String] = []
+    if machine.isLocal {
+      parts.append("This hub")
+    } else if let target = machine.target, !target.isEmpty {
+      parts.append(target)
+    }
+    if let version = machine.shownVersion { parts.append("Smith \(version)") }
+    if !machine.reachable, let problem = machine.problem?.message { parts.append(problem) }
+    return parts.joined(separator: " · ")
   }
 }

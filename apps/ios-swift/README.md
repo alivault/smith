@@ -25,6 +25,17 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   `http://127.0.0.1:3141` in the simulator). The app checks
   `/api/system/health` and saves the address. Settings shows the server
   version and lets you change the server.
+- **Machines**: with a hub that has remote machines (Smith's machines over
+  SSH), the list has a heading for each machine: this Mac first, then the
+  remote machines in the hub's order. Each heading has the machine's name,
+  a state dot (green online, orange needs attention, gray offline or
+  turned off), and folds with a tap; folded, it shows what works or waits
+  there. Under it are the machine's projects and agents, as for the local
+  machine. A machine that is not online shows its state or problem and no
+  rows. Conversations, New Agent (with a machine picker), Archived (with a
+  machine picker), and all actions go to the agent's machine. Settings
+  lists the machines with their state, SSH target, and version; add or
+  repair machines in Smith on the web.
 - **Agents**: grouped by project in the order of the web sidebar, with a
   Pinned section, the time of the last activity, and the state (working,
   waiting for you, pending, unread). Search, pull to refresh, and live
@@ -187,6 +198,7 @@ checks and screenshots (they are not saved):
 | `-openUsage YES`                     | Open the usage sheet.                                                                |
 | `-openModels YES`                    | Open the model sheet.                                                                |
 | `-openProject <folder>`              | Open a project's Show All page.                                                      |
+| `-openMachine m_…`                   | The machine of `-openAgent` and `-openProject` (default: the local one).             |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -209,6 +221,18 @@ makes the model ask a question first (add "multi", "confirm", "text", or
 models, Claude Opus 5.5 and Claude Sonnet 5 (shown as Opus 5.5 and Sonnet 5). "code samples" answers with a code block in
 each language. It is adapted from `apps/ios/scripts/fake-smith.mjs`
 on the `ios-app` branch, without its fake GitHub.
+
+To try machines, start two fake Smiths and the fake hub in front of them:
+
+```sh
+node apps/ios-swift/scripts/fake-smith.mjs --port 3270
+node apps/ios-swift/scripts/fake-smith.mjs --port 3271
+node apps/ios-swift/scripts/fake-hub.mjs --port 3269 --local 3270 --remote 3271
+```
+
+The hub on 3269 lists `local`, `m_fake01` "asahi" (the Smith on 3271,
+online, through `/m/m_fake01/`) and `m_fake02` "server" (offline).
+`POST /fake/machine?id=m_fake01&state=offline` changes a state live.
 
 ### Run it on an iPhone or iPad
 
@@ -301,10 +325,40 @@ scripts/                 fake Smith, simulator run, screenshots
   `/api/agent/answer`, `/api/agent/rename`, `/api/agents/delete` (archive),
   `/api/agents/archived`, `/api/agent/restore`, `/api/agent/read-state`, and
   `/api/agent/new` with `/api/prompt?agentKey=` for a new agent.
-- Both streams connect again with a back-off, and at once when the app
+- **Machines.** `GET /api/machines` and `/api/machines/events` on the hub
+  list the machines. A client names its machine (`SmithClient.machine`):
+  a remote machine's requests and streams go to `/m/<id>/...`, except the
+  hub's own data (`/api/machines`, `/api/push/`, `/api/highlight`,
+  `/api/preview/`), as `machineApiUrl` on the web.
+- All streams connect again with a back-off, and at once when the app
   comes back to the foreground.
 
 ## Decisions
+
+- **Machines: one live list per machine, not hub summaries.** The web
+  draws the machines it does not show from the hub's summaries
+  (`/api/machines/events`), because it shows one machine at a time. This
+  app shows all machines at once, so `MachinesStore` keeps an
+  `AgentsStore` for each enabled machine, with its own list stream
+  (`/m/<id>/events`) and its own sidebar state
+  (`/m/<id>/api/sidebar-state`). Each machine then has the same rows,
+  pins, favicons, Show All, and synced Remove from List as the local one.
+  For 2 to 5 machines this is one more stream each. The stream of a
+  machine that is not online is closed until the hub says it is back.
+  - **The selection is an `AgentRef` (machine and path),** because the
+    same path (`smith:s2`) exists on each machine. The conversation and
+    its sheets get the list of the agent's machine from the environment,
+    and its client from that list. A remote agent that opens before the
+    machines load (a notification) waits for its machine; it does not open
+    the local agent with the same path.
+  - **Per-device state per machine:** the folds, the expanded subagents,
+    and the old local removed-projects list have a key for each machine.
+    The local machine keeps its keys from before machines. Machine folds
+    are on this device too.
+  - **Local notifications for every machine,** with the machine in the
+    subtitle; a tap opens the agent on its machine.
+  - **An older hub** (no `/api/machines`, 404) has only the local machine,
+    without a heading, as before. One machine shows no heading either.
 
 - **An agent opens at the end of its rows, not at the end of the content
   size.** The bug: sometimes the view opened in empty room below the
@@ -896,8 +950,10 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Not done
 
-- Terminals, files, git review, pull requests, multiple machines, and
-  settings beyond the server address (by design for this version).
+- Terminals, files, git review, pull requests, and settings beyond the
+  server address (by design for this version).
+- Adding, repairing, updating, or turning off machines (on the web).
+  Moving an agent between machines.
 - Project collapse and project reorder.
 - Model and thinking choice for a new agent (it uses the server default;
   change them in the conversation after the first message).

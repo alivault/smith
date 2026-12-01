@@ -50,15 +50,15 @@ final class AgentsStore {
 
   /// Parents that you opened or closed (agent ID → open); the rest follow
   /// the default (open when a subagent works or waits). Kept on the device.
-  private(set) var expandedOverrides: [String: Bool] =
-    (UserDefaults.standard.dictionary(forKey: "agentTreeExpanded") as? [String: Bool]) ?? [:]
+  private(set) var expandedOverrides: [String: Bool]
+  @ObservationIgnored private let expandedKey: String
 
   func setExpanded(_ row: AgentTreeRow, _ expanded: Bool) {
     expandedOverrides[row.agent.id] = expanded
     // Keep the list short: only agents that the server still has.
     let ids = Set(allAgents.map(\.id))
     expandedOverrides = expandedOverrides.filter { ids.contains($0.key) }
-    UserDefaults.standard.set(expandedOverrides, forKey: "agentTreeExpanded")
+    UserDefaults.standard.set(expandedOverrides, forKey: expandedKey)
   }
 
   /// The direct subagents of an agent.
@@ -81,7 +81,9 @@ final class AgentsStore {
   /// Called when an agent finishes a turn or starts to wait for an answer.
   @ObservationIgnored var onChange: ((AgentSummary, AgentStatus) -> Void)?
 
-  @ObservationIgnored private let client: SmithClient
+  @ObservationIgnored let client: SmithClient
+  /// The machine of this list (`local`, or a remote machine's ID).
+  var machine: String { client.machine }
   @ObservationIgnored private let context: String
   @ObservationIgnored private let clientId = "iosn-\(UUID().uuidString.prefix(8).lowercased())"
   @ObservationIgnored private var streamTask: Task<Void, Never>?
@@ -206,9 +208,13 @@ final class AgentsStore {
   init(client: SmithClient, context: String) {
     self.client = client
     self.context = context
-    collapsedKey = "smith.collapsedSections." + client.base.absoluteString
+    // The keys of the local machine are the ones from before machines.
+    let server = client.base.absoluteString + (client.isRemote ? "#" + client.machine : "")
+    collapsedKey = "smith.collapsedSections." + server
     collapsed = Set(UserDefaults.standard.stringArray(forKey: collapsedKey) ?? [])
-    hiddenKey = "smith.hiddenProjects." + client.base.absoluteString
+    hiddenKey = "smith.hiddenProjects." + server
+    expandedKey = client.isRemote ? "agentTreeExpanded." + client.machine : "agentTreeExpanded"
+    expandedOverrides = (UserDefaults.standard.dictionary(forKey: expandedKey) as? [String: Bool]) ?? [:]
     hiddenProjects = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
     // The counts of the old "Show N more" are not used any more.
     UserDefaults.standard.removeObject(forKey: "projectRenderCounts")

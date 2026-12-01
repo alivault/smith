@@ -1,72 +1,108 @@
 import SwiftUI
 
+/// The agent list: a heading for each machine of the hub (when there is
+/// more than one), and under it the machine's projects with their agents.
+/// With `project`, the "Show All" page of one project.
 struct AgentListView: View {
-  @Environment(AgentsStore.self) private var agents
+  @Environment(MachinesStore.self) private var machines
   /// The "Show All" page of one project: all its agents, without the
   /// Pinned section or the More menu.
-  var project: String? = nil
-  @Binding var selection: String?
+  var project: ProjectRef? = nil
+  @Binding var selection: AgentRef?
   @Binding var showNewAgent: Bool
-  @Binding var newAgentProject: String?
+  @Binding var newAgentProject: ProjectRef?
   @Binding var showSettings: Bool
   @Binding var showArchived: Bool
   @State private var search = ""
-  @State private var renaming: AgentSummary?
+  @State private var renaming: AgentRefSummary?
   @State private var newName = ""
   @State private var actionError: String?
   @State private var feedback = 0
-  @AppStorage("showMessagePreviews") private var showPreviews = false
   /// The project whose "Show All" page is open.
-  @State private var projectPage: String?
+  @State private var projectPage: ProjectRef?
   /// The project to remove from the list, while the confirmation shows.
-  @State private var removing: String?
-  /// The header's plus and chevron, and the gap between them: they grow
-  /// with the text (measured at the default size: 17 and 12 pt wide).
-  @ScaledMetric(relativeTo: .title3) private var plusWidth: CGFloat = 17
-  @ScaledMetric(relativeTo: .footnote) private var chevronWidth: CGFloat = 12
-  @ScaledMetric(relativeTo: .title3) private var plusGap: CGFloat = 16
+  @State private var removing: ProjectRef?
+
+  /// An agent of a machine, for the rename alert.
+  struct AgentRefSummary {
+    var machine: String
+    var agent: AgentSummary
+  }
+
+  private struct Group: Identifiable {
+    var machine: MachineInfo
+    var store: AgentsStore
+    var sections: [AgentsStore.Section]
+    var id: String { machine.id }
+  }
+
+  private var groups: [Group] {
+    let shown = project.map { page in machines.machines.filter { $0.id == page.machine } } ?? machines.machines
+    return shown.map { machine in
+      let store = machines.store(machine.id)
+      // A machine that is not online shows no rows (its stream is closed).
+      let sections =
+        machine.reachable || !machines.multiple ? store.sections(search: search, project: project?.project) : []
+      return Group(machine: machine, store: store, sections: sections)
+    }
+  }
 
   var body: some View {
-    let sections = agents.sections(search: search, project: project)
+    let groups = groups
+    let headings = machines.multiple && project == nil
     List(selection: $selection) {
-      if let error = agents.error {
-        Label(error, systemImage: "exclamationmark.triangle.fill")
-          .foregroundStyle(.orange)
-          .font(.footnote)
-      }
-      ForEach(sections) { section in
-        if project == nil {
-          // A tap on the header folds the section (the chevron turns). Our
-          // own header, not `Section(isExpanded:)`: the system header took
-          // a long press as a tap, so it had no context menu.
-          let folded = search.isEmpty && agents.collapsed.contains(section.id)
+      ForEach(groups) { group in
+        let machine = group.machine
+        let folded = headings && search.isEmpty && machines.collapsed.contains(machine.id)
+        if headings && (search.isEmpty || !group.sections.isEmpty) {
           Section {
-            if !folded { sectionRows(section) }
+            if !folded && !machine.reachable {
+              Text(machine.problem?.message ?? "\(machine.name) is \(machine.stateText.lowercased()).")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
           } header: {
-            header(section, folded: folded)
-          }
-        } else {
-          Section {
-            sectionRows(section)
-          } header: {
-            header(section, folded: false)
+            MachineHeader(machine: machine, store: group.store, folded: folded) {
+              withAnimation(.snappy(duration: 0.25)) { machines.setCollapsed(machine.id, !folded) }
+            }
           }
         }
+        if !folded && (machine.reachable || !headings) {
+          if let error = group.store.error {
+            Label(error, systemImage: "exclamationmark.triangle.fill")
+              .foregroundStyle(.orange)
+              .font(.footnote)
+          }
+          MachineSections(
+            sections: group.sections, search: search, projectPage: project?.project, selection: $selection,
+            feedback: $feedback,
+            actions: .init(
+              newAgent: { newAgent(machine.id, $0) },
+              showAll: { projectPage = ProjectRef(machine.id, $0) },
+              remove: { removing = ProjectRef(machine.id, $0) },
+              rename: { agent in
+                newName = agent.displayTitle
+                renaming = AgentRefSummary(machine: machine.id, agent: agent)
+              },
+              failed: { actionError = $0 })
+          )
+          .environment(group.store)
+        }
       }
-      if !search.isEmpty && sections.allSatisfy(\.rows.isEmpty) {
+      if !search.isEmpty && groups.allSatisfy({ $0.sections.allSatisfy(\.rows.isEmpty) }) {
         ContentUnavailableView.search(text: search)
       }
     }
     .listStyle(.sidebar)
     .scrollEdgeEffectStyle(.soft, for: .all)
-    .navigationTitle(project.map(Format.projectName) ?? "Agents")
+    .navigationTitle(project?.project.map(Format.projectName) ?? "Agents")
     .toolbar {
       // The project's page: its icon before the large title.
-      if let project {
+      if let folder = project?.project {
         ToolbarItem(placement: .largeTitle) {
           HStack(spacing: 10) {
-            ProjectIcon(project: project, size: 28)
-            Text(Format.projectName(project))
+            ProjectIcon(project: folder, size: 28)
+            Text(Format.projectName(folder))
               .font(.largeTitle.bold())
               .lineLimit(1)
           }
@@ -77,30 +113,34 @@ struct AgentListView: View {
       }
     }
     #if DEBUG
-      // Checks: `-openProject <folder>` opens the project's page.
+      // Checks: `-openProject <folder>` opens the project's page (of
+      // `-openMachine`, else the local machine).
       .task {
-        guard project == nil, let folder = UserDefaults.standard.string(forKey: "openProject") else { return }
+        let defaults = UserDefaults.standard
+        guard project == nil, let folder = defaults.string(forKey: "openProject") else { return }
         try? await Task.sleep(for: .seconds(1.5))
-        projectPage = folder
+        projectPage = ProjectRef(defaults.string(forKey: "openMachine") ?? SmithClient.localMachine, folder)
       }
     #endif
-    .navigationDestination(item: $projectPage) { project in
+    .navigationDestination(item: $projectPage) { page in
       AgentListView(
-        project: project, selection: $selection, showNewAgent: $showNewAgent,
-        newAgentProject: $newAgentProject, showSettings: $showSettings, showArchived: $showArchived)
+        project: page, selection: $selection, showNewAgent: $showNewAgent,
+        newAgentProject: $newAgentProject, showSettings: $showSettings, showArchived: $showArchived
+      )
+      .environment(machines.store(page.machine))
     }
     .searchable(text: $search, prompt: "Search Agents")
-    .refreshable { await agents.refresh() }
+    .refreshable { await machines.refresh() }
     .overlay {
-      if !agents.loaded {
+      if !machines.local.loaded {
         ProgressView("Loading agents…")
-      } else if sections.isEmpty && search.isEmpty && project == nil {
+      } else if !machines.multiple && groups.allSatisfy(\.sections.isEmpty) && search.isEmpty && project == nil {
         ContentUnavailableView {
           Label("No Agents", systemImage: "person.crop.circle.badge.questionmark")
         } description: {
           Text("Start an agent in a project folder on your Mac.")
         } actions: {
-          Button("New Agent") { newAgent(in: nil) }
+          Button("New Agent") { newAgent(SmithClient.localMachine, nil) }
             .buttonStyle(.borderedProminent)
         }
       }
@@ -118,8 +158,10 @@ struct AgentListView: View {
       }
       ToolbarItem(placement: .primaryAction) {
         // On a project's page, in that project.
-        Button("New Agent", systemImage: "square.and.pencil") { newAgent(in: project) }
-          .accessibilityLabel(project.map { "New agent in \(Format.projectName($0))" } ?? "New Agent")
+        Button("New Agent", systemImage: "square.and.pencil") {
+          newAgent(project?.machine ?? SmithClient.localMachine, project?.project)
+        }
+        .accessibilityLabel(project?.project.map { "New agent in \(Format.projectName($0))" } ?? "New Agent")
       }
     }
     .alert("Rename Agent", isPresented: renamingBinding) {
@@ -133,8 +175,163 @@ struct AgentListView: View {
       Text(actionError ?? "")
     }
     .sensoryFeedback(.impact(weight: .light), trigger: feedback)
-    .modifier(RemoveProjectDialog(removing: $removing) { project in agents.removeFromList(project) })
+    .modifier(
+      RemoveProjectDialog(removing: $removing) { ref in
+        if let folder = ref.project { machines.store(ref.machine).removeFromList(folder) }
+      })
   }
+
+  private func newAgent(_ machine: String, _ project: String?) {
+    newAgentProject = ProjectRef(machine, project)
+    showNewAgent = true
+  }
+
+  private func rename() {
+    guard let target = renaming else { return }
+    let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+    renaming = nil
+    guard !name.isEmpty else { return }
+    let store = machines.store(target.machine)
+    Task {
+      do { try await store.rename(target.agent, to: name) } catch { actionError = error.localizedDescription }
+    }
+  }
+
+  private var renamingBinding: Binding<Bool> {
+    Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+  }
+
+  private var errorBinding: Binding<Bool> {
+    Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })
+  }
+}
+
+/// A machine's heading: its icon, name, and state dot; folded, what works
+/// or waits on it. A tap folds the machine.
+private struct MachineHeader: View {
+  let machine: MachineInfo
+  let store: AgentsStore
+  let folded: Bool
+  let toggle: () -> Void
+
+  var body: some View {
+    let statuses = machine.reachable ? store.allAgents.map(AgentStatus.init) : []
+    let working = statuses.filter { $0 == .working }.count
+    let waiting = statuses.filter { $0 == .waiting }.count
+    HStack(spacing: 8) {
+      Image(systemName: machine.isLocal ? "laptopcomputer" : "server.rack")
+        .font(.headline)
+        .foregroundStyle(.secondary)
+      Text(machine.name)
+        .font(.title3.bold())
+        .foregroundStyle(Color(.label))
+        .lineLimit(1)
+      MachineStateDot(machine: machine)
+      if folded && (working > 0 || waiting > 0) {
+        FoldedActivity(working: working, waiting: waiting)
+      }
+      Spacer(minLength: 8)
+      Image(systemName: "chevron.down")
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(Color(.label))
+        .rotationEffect(.degrees(folded ? -90 : 0))
+        .frame(minWidth: 28)
+        .accessibilityHidden(true)
+    }
+    .padding(.top, 8)
+    .textCase(nil)
+    .contentShape(.rect)
+    .onTapGesture(perform: toggle)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(machine.name)
+    .accessibilityValue(
+      [
+        machine.stateText,
+        folded ? "collapsed" : "expanded",
+        working > 0 ? "\(working) working" : nil,
+        waiting > 0 ? "\(waiting) waiting for you" : nil,
+      ].compactMap { $0 }.joined(separator: ", "))
+    .accessibilityAddTraits([.isHeader, .isButton])
+    .accessibilityAction { toggle() }
+    .accessibilityIdentifier("machine-header")
+  }
+}
+
+/// A machine's state as a dot: green online, orange needs attention, gray
+/// offline or turned off.
+struct MachineStateDot: View {
+  let machine: MachineInfo
+
+  var body: some View {
+    Circle()
+      .fill(color)
+      .frame(width: 8, height: 8)
+      .accessibilityHidden(true)
+  }
+
+  private var color: Color {
+    if !machine.enabled { return Color(.tertiaryLabel) }
+    switch machine.state {
+    case .online: return .green
+    case .attention: return .orange
+    case .connecting: return .yellow
+    case .offline, .disabled: return Color(.tertiaryLabel)
+    }
+  }
+}
+
+/// The project sections of one machine (its `AgentsStore` comes from the
+/// environment): Pinned, then each project with its first agents.
+private struct MachineSections: View {
+  @Environment(AgentsStore.self) private var agents
+  let sections: [AgentsStore.Section]
+  let search: String
+  /// The project of a "Show All" page, else nil.
+  let projectPage: String?
+  @Binding var selection: AgentRef?
+  @Binding var feedback: Int
+  let actions: Actions
+  @AppStorage("showMessagePreviews") private var showPreviews = false
+  /// The header's plus and chevron, and the gap between them: they grow
+  /// with the text (measured at the default size: 17 and 12 pt wide).
+  @ScaledMetric(relativeTo: .title3) private var plusWidth: CGFloat = 17
+  @ScaledMetric(relativeTo: .footnote) private var chevronWidth: CGFloat = 12
+  @ScaledMetric(relativeTo: .title3) private var plusGap: CGFloat = 16
+
+  /// What the list does for a row or a header (the alerts are the list's).
+  struct Actions {
+    var newAgent: (String?) -> Void
+    var showAll: (String) -> Void
+    var remove: (String) -> Void
+    var rename: (AgentSummary) -> Void
+    var failed: (String) -> Void
+  }
+
+  private var project: String? { projectPage }
+
+  var body: some View {
+    ForEach(sections) { section in
+      if project == nil {
+        // A tap on the header folds the section (the chevron turns). Our
+        // own header, not `Section(isExpanded:)`: the system header took
+        // a long press as a tap, so it had no context menu.
+        let folded = search.isEmpty && agents.collapsed.contains(section.id)
+        Section {
+          if !folded { sectionRows(section) }
+        } header: {
+          header(section, folded: folded)
+        }
+      } else {
+        Section {
+          sectionRows(section)
+        } header: {
+          header(section, folded: false)
+        }
+      }
+    }
+  }
+
+  private func ref(_ agent: AgentSummary) -> AgentRef { AgentRef(agents.machine, agent.path) }
 
   @ViewBuilder
   private func sectionRows(_ section: AgentsStore.Section) -> some View {
@@ -148,12 +345,12 @@ struct AgentListView: View {
       AgentRow(row: row, showProject: section.id == "pinned", showPreview: showPreviews) { expanded in
         withAnimation(.snappy(duration: 0.25)) { agents.setExpanded(row, expanded) }
       }
-        .tag(agent.path)
+        .tag(ref(agent))
         // On a project page (pushed in the sidebar's stack), a tap
         // opens the agent also where the list's selection takes no
         // tap (iPhone).
         .simultaneousGesture(
-          TapGesture().onEnded { if project != nil { selection = agent.path } }, isEnabled: project != nil)
+          TapGesture().onEnded { if project != nil { selection = ref(agent) } }, isEnabled: project != nil)
         .swipeActions(edge: .trailing) {
           Button(role: .destructive) {
             archive(agent)
@@ -170,7 +367,7 @@ struct AgentListView: View {
     if project == nil && section.hiddenCount > 0 {
       // A navigation row to the project's page with all its agents.
       Button {
-        projectPage = section.id
+        actions.showAll(section.id)
       } label: {
         HStack {
           Text("Show All")
@@ -241,11 +438,11 @@ struct AgentListView: View {
     .modifier(
       HeaderActions(
         mode: project != nil ? .none : section.id == "pinned" ? .fold : .foldAndMenu,
-        toggle: { toggle(section.id) }, newAgent: { newAgent(in: section.id) }, remove: { removing = section.id }))
+        toggle: { toggle(section.id) }, newAgent: { newAgent(in: section.id) }, remove: { actions.remove(section.id) }))
     .accessibilityActions {
       if project == nil && section.id != "pinned" {
         Button("New Agent") { newAgent(in: section.id) }
-        Button("Remove from List") { removing = section.id }
+        Button("Remove from List") { actions.remove(section.id) }
       }
     }
     .overlay(alignment: .trailing) {
@@ -287,17 +484,11 @@ struct AgentListView: View {
     }
   }
 
-  private func newAgent(in project: String?) {
-    newAgentProject = project
-    showNewAgent = true
-  }
+  private func newAgent(in project: String?) { actions.newAgent(project) }
 
   @ViewBuilder
   private func menu(_ agent: AgentSummary) -> some View {
-    Button("Rename", systemImage: "pencil") {
-      newName = agent.displayTitle
-      renaming = agent
-    }
+    Button("Rename", systemImage: "pencil") { actions.rename(agent) }
     pinButton(agent)
     readButton(agent)
     Divider()
@@ -325,30 +516,14 @@ struct AgentListView: View {
 
   private func archive(_ agent: AgentSummary) {
     feedback += 1
-    if selection == agent.path { selection = nil }
+    if selection == ref(agent) { selection = nil }
     Task {
-      do { try await agents.archive(agent) } catch { actionError = error.localizedDescription }
+      do { try await agents.archive(agent) } catch { actions.failed(error.localizedDescription) }
     }
   }
 
-  private func rename() {
-    guard let agent = renaming else { return }
-    let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-    renaming = nil
-    guard !name.isEmpty else { return }
-    Task {
-      do { try await agents.rename(agent, to: name) } catch { actionError = error.localizedDescription }
-    }
-  }
-
-  private var renamingBinding: Binding<Bool> {
-    Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
-  }
-
-  private var errorBinding: Binding<Bool> {
-    Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })
-  }
 }
+
 
 struct AgentRow: View {
   let row: AgentTreeRow
@@ -575,12 +750,12 @@ private struct FoldedActivity: View {
 
 /// The confirmation of Remove from List on a project header.
 private struct RemoveProjectDialog: ViewModifier {
-  @Binding var removing: String?
-  let remove: (String) -> Void
+  @Binding var removing: ProjectRef?
+  let remove: (ProjectRef) -> Void
 
   func body(content: Content) -> some View {
     content.confirmationDialog(
-      removing.map { "Remove \(Format.projectName($0)) from the list?" } ?? "",
+      removing.map { "Remove \(Format.projectName($0.project ?? "")) from the list?" } ?? "",
       isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
       titleVisibility: .visible, presenting: removing
     ) { project in

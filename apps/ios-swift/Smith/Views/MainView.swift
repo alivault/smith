@@ -1,29 +1,33 @@
 import SwiftUI
 
 /// The agent list and the open conversation: a sidebar on iPad, a stack on
-/// iPhone.
+/// iPhone. The list shows every machine of the hub; the open agent's views
+/// get the list of its machine (`AgentsStore`, with that machine's client).
 struct MainView: View {
   @Environment(AppModel.self) private var app
   @Environment(\.scenePhase) private var scenePhase
-  @State private var agents: AgentsStore
-  @State private var selection: String?
+  @State private var machines: MachinesStore
+  @State private var selection: AgentRef?
   @State private var columns = NavigationSplitViewVisibility.all
   @State private var showNewAgent = false
-  /// The project that New Agent starts in (a project header's button).
-  @State private var newAgentProject: String?
+  /// The machine and project that New Agent starts in (a project
+  /// header's button).
+  @State private var newAgentProject: ProjectRef?
   /// The open New Agent sheet, with its project.
   @State private var newAgentRequest: NewAgentRequest?
 
   struct NewAgentRequest: Identifiable {
     let id = UUID()
-    var project: String?
+    var project: ProjectRef?
   }
   @State private var showSettings = false
   @State private var showArchived = false
 
   init(client: SmithClient, listContext: String) {
-    _agents = State(initialValue: AgentsStore(client: client, context: listContext))
+    _machines = State(initialValue: MachinesStore(client: client, listContext: listContext))
   }
+
+  private var agents: AgentsStore { machines.local }
 
   var body: some View {
     NavigationSplitView(columnVisibility: $columns) {
@@ -31,12 +35,18 @@ struct MainView: View {
         selection: $selection, showNewAgent: $showNewAgent, newAgentProject: $newAgentProject,
         showSettings: $showSettings, showArchived: $showArchived)
     } detail: {
-      if let selection {
+      if let selection, !machines.hasStore(selection.machine) {
+        // A remote agent (a notification, a launch argument) before the
+        // machines load: not the local agent with the same path.
+        ProgressView()
+      } else if let selection {
         // A stack, so that the conversation can push (a job's output).
         NavigationStack {
           ConversationView(
-            agentPath: selection, onArchived: { self.selection = nil }, onOpen: { self.selection = $0 })
+            agentPath: selection.path, onArchived: { self.selection = nil },
+            onOpen: { self.selection = AgentRef(selection.machine, $0) })
         }
+        .environment(machines.store(selection.machine))
         .id(selection)
       } else {
         ContentUnavailableView(
@@ -45,6 +55,7 @@ struct MainView: View {
       }
     }
     .environment(agents)
+    .environment(machines)
     // An item, so that the sheet gets the project of this tap.
     .onChange(of: showNewAgent) { _, show in
       guard show else { return }
@@ -52,32 +63,36 @@ struct MainView: View {
       showNewAgent = false
     }
     .sheet(item: $newAgentRequest) { request in
-      NewAgentView(initialProject: request.project) { path in selection = path }
-        .environment(agents)
+      NewAgentView(initial: request.project) { ref in selection = ref }
+        .environment(machines)
     }
     .sheet(isPresented: $showSettings) {
       SettingsView()
         .environment(agents)
+        .environment(machines)
     }
     .sheet(isPresented: $showArchived) {
-      ArchivedView { path in selection = path }
-        .environment(agents)
+      ArchivedView { ref in selection = ref }
+        .environment(machines)
     }
     .task {
       Notifier.shared.setUp()
-      agents.onChange = { agent, status in Notifier.shared.notify(agent, status: status) }
-      Notifier.shared.onOpen = { path in selection = path }
-      agents.start()
+      machines.onChange = { [machines] ref, agent, status in
+        let name = machines.multiple ? machines.machine(ref.machine)?.name : nil
+        Notifier.shared.notify(ref, agent, status: status, machineName: name)
+      }
+      Notifier.shared.onOpen = { ref in selection = ref }
+      machines.start()
       await app.refreshHealth()
       applyLaunchArguments()
     }
-    .onChange(of: selection) { _, path in
-      Notifier.shared.visibleAgentPath = path
+    .onChange(of: selection) { _, ref in
+      Notifier.shared.visibleAgent = ref
       // An agent you open brings its removed project back, as on the web.
-      if let path { agents.showProject(ofAgent: path) }
+      if let ref { machines.store(ref.machine).showProject(ofAgent: ref.path) }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active { agents.restart() }
+      if phase == .active { machines.restart() }
     }
   }
 
@@ -97,7 +112,7 @@ struct MainView: View {
           var step = 0
           for _ in 0..<(defaults.object(forKey: "openRounds") == nil ? 4 : rounds) {
             for path in paths {
-              selection = path
+              selection = AgentRef(SmithClient.localMachine, path)
               try? await Task.sleep(for: .seconds(3))
               let action = ["", "agentTab", "keyboard", "send", "scrollUp"][step % 5]
               if !action.isEmpty { NotificationCenter.default.post(name: .debugCycleStep, object: action) }
@@ -111,7 +126,10 @@ struct MainView: View {
         return
       }
     #endif
-    if let path = defaults.string(forKey: "openAgent") { selection = path }
+    // `-openMachine m_…` for an agent of a remote machine.
+    if let path = defaults.string(forKey: "openAgent") {
+      selection = AgentRef(defaults.string(forKey: "openMachine") ?? SmithClient.localMachine, path)
+    }
     switch defaults.string(forKey: "openSheet") {
     case "new": showNewAgent = true
     case "settings": showSettings = true

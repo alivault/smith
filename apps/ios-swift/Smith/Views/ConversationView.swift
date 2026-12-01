@@ -93,7 +93,7 @@ struct ConversationView: View {
     }
     .task(id: agentPath) {
       let store = ConversationStore(
-        client: app.client!, context: app.context(for: agentPath), agentPath: agentPath)
+        client: agents.client, context: app.context(for: agentPath), agentPath: agentPath)
       self.store = store
       store.start()
       tracker.anchorID = nil

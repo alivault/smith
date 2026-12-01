@@ -483,6 +483,8 @@ nonisolated enum ServerEvent: Sendable {
   case sidebarState(clientId: String?)
   /// The Agent panel state of an agent changed.
   case agentExtensions(agentId: String?)
+  /// The hub's machines (`/api/machines/events`).
+  case machines(MachinesSnapshot)
   case other(String)
 
   private struct Head: Decodable {
@@ -504,6 +506,7 @@ nonisolated enum ServerEvent: Sendable {
       case "agents": return .agents(try decoder.decode(AgentsEvent.self, from: data))
       case "sidebar_state": return .sidebarState(clientId: head.clientId)
       case "agent_extensions": return .agentExtensions(agentId: head.agentId)
+      case "machines": return .machines(try decoder.decode(MachinesSnapshot.self, from: data))
       default: return .other(type)
       }
     } catch {

@@ -11,10 +11,36 @@ nonisolated struct APIError: LocalizedError, Sendable, Equatable {
 /// the network controls who can reach it (`apps/smith/server/src/security.ts`).
 /// A native client sends no `Origin` header, so the cross-origin check does
 /// not apply.
+///
+/// A client names its machine (the web's rule: every request names its
+/// machine). The hub's own runtime is `local`; a remote machine's requests
+/// go through the hub's proxy at `/m/<id>/...`, except global hub data
+/// (`hubPaths`), as `machineApiUrl` in `apps/smith/src/lib/smith/machine.ts`.
 nonisolated struct SmithClient: Sendable, Hashable {
-  let base: URL
+  static let localMachine = "local"
+  /// Paths that always go to the hub, whatever the machine.
+  static let hubPaths = ["/api/highlight", "/api/push/", "/api/machines", "/api/preview/"]
 
-  init(base: URL) { self.base = base }
+  let base: URL
+  let machine: String
+
+  init(base: URL, machine: String = SmithClient.localMachine) {
+    self.base = base
+    self.machine = machine
+  }
+
+  var isRemote: Bool { machine != Self.localMachine }
+
+  /// The same hub, for another machine.
+  func on(_ machine: String) -> SmithClient { SmithClient(base: base, machine: machine) }
+
+  /// A server path routed to this client's machine.
+  func routed(_ path: String) -> String {
+    let isServerPath = path.hasPrefix("/api/") || path == "/events" || path.hasPrefix("/events?")
+    guard isRemote, isServerPath, !Self.hubPaths.contains(where: { path.hasPrefix($0) }) else { return path }
+    let id = machine.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? machine
+    return "/m/\(id)" + path
+  }
 
   /// A server URL from what the user typed: adds http(s) when it is missing
   /// and drops a trailing slash.
@@ -35,7 +61,8 @@ nonisolated struct SmithClient: Sendable, Hashable {
 
   func url(_ path: String, _ query: [(String, String)] = []) -> URL {
     var components = URLComponents(url: base, resolvingAgainstBaseURL: false)!
-    components.path = (components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path) + path
+    components.path =
+      (components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path) + routed(path)
     if !query.isEmpty {
       components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
       // `+` means a space to many servers; encode it.
@@ -189,7 +216,9 @@ nonisolated struct SmithClient: Sendable, Hashable {
     if path.hasPrefix("http://") || path.hasPrefix("https://") || path.hasPrefix("data:") {
       return URL(string: path)
     }
-    return URL(string: base.absoluteString + path)
+    var root = base.absoluteString
+    while root.hasSuffix("/") { root.removeLast() }
+    return URL(string: root + routed(path))
   }
 }
 
