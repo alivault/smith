@@ -84,6 +84,8 @@ nonisolated struct SidebarState: Codable, Sendable, Equatable {
   var projects: [String] = []
   var pinnedAgentKeys: [String] = []
   var initialized: Bool = false
+  /// Each change on the server increases it; -1 when unknown.
+  var revision: Int = -1
 
   init() {}
 
@@ -92,6 +94,7 @@ nonisolated struct SidebarState: Codable, Sendable, Equatable {
     projects = try container.decodeIfPresent([String].self, forKey: .projects) ?? []
     pinnedAgentKeys = try container.decodeIfPresent([String].self, forKey: .pinnedAgentKeys) ?? []
     initialized = try container.decodeIfPresent(Bool.self, forKey: .initialized) ?? false
+    revision = (try? container.decodeIfPresent(Int.self, forKey: .revision)) ?? -1
   }
 }
 

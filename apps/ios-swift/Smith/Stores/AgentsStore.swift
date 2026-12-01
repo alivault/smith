@@ -102,31 +102,74 @@ final class AgentsStore {
 
   // MARK: - Removed projects
 
-  /// The projects removed from this list (the web's "Remove from
-  /// sidebar"), per server, kept in UserDefaults. Nothing changes on the
-  /// server: the agents still show in search, Pinned, and Archived. A
-  /// project comes back, as on the web, when you open one of its agents,
-  /// start an agent in it, or restore one of its agents.
+  /// Remove from List, as the web's "Remove from sidebar": the project
+  /// leaves the shared project list (`POST /api/sidebar-state`), so the
+  /// web and other devices drop it too, live (`sidebar_state`). Nothing is
+  /// deleted. Its agents still show in search, Pinned, and Archived. As on
+  /// the web, a project comes back when you open one of its agents, start
+  /// an agent in it, or restore one of its agents (`ensureProject`).
+  ///
+  /// A server without the shared list (no `/api/sidebar-state`) keeps a
+  /// list of removed projects on this device instead.
   private(set) var hiddenProjects: Set<String>
   @ObservationIgnored private let hiddenKey: String
+  /// The server keeps the shared sidebar state (its GET answered).
+  @ObservationIgnored private var sidebarShared = false
+  /// Sends of the shared state in flight: a read meanwhile must not put
+  /// back the old list (as the web's `#sending`).
+  @ObservationIgnored private var sidebarSends = 0
 
   func removeFromList(_ project: String) {
-    hiddenProjects.insert(project)
-    UserDefaults.standard.set(hiddenProjects.sorted(), forKey: hiddenKey)
     // As on the web, its fold state goes too.
     setCollapsed(project, false)
+    guard sidebarShared else {
+      hiddenProjects.insert(project)
+      UserDefaults.standard.set(hiddenProjects.sorted(), forKey: hiddenKey)
+      return
+    }
+    // The list the list shows now (the agents' projects too while the
+    // server has no list yet), without this one.
+    let next = projects.filter { $0 != project }
+    Task { await saveProjects(next) }
   }
 
-  func showInList(_ project: String) {
-    guard hiddenProjects.remove(project) != nil else { return }
-    UserDefaults.standard.set(hiddenProjects.sorted(), forKey: hiddenKey)
+  /// Send the project list to the server (the web's update: the whole
+  /// list, with this client's ID, so its own event is skipped).
+  private func saveProjects(_ next: [String]) async {
+    let previous = sidebar
+    sidebar.projects = next
+    sidebar.initialized = true
+    sidebarSends += 1
+    defer { sidebarSends -= 1 }
+    do {
+      let state: SidebarState = try await client.post(
+        "/api/sidebar-state",
+        ["projects": .array(next.map { .string($0) }), "clientId": .string(clientId)],
+        as: SidebarState.self)
+      if state.revision >= sidebar.revision || state.revision < 0 { sidebar = state }
+    } catch {
+      sidebar = previous
+      self.error = "Could not update the project list: \(error.localizedDescription)"
+    }
   }
 
-  /// Show the project of an agent that you open.
+  /// Show the project of an agent that you open (the web adds the shown
+  /// agent's project to its list).
   func showProject(ofAgent path: String) {
     for (project, index) in indexes where index.agents.contains(where: { $0.path == path }) {
-      showInList(project)
+      Task { await ensureProject(project) }
     }
+  }
+
+  /// The removed projects of an older build (kept on this device): send
+  /// them once to the shared list, then forget them.
+  private func migrateHiddenProjects() async {
+    guard sidebarShared, !hiddenProjects.isEmpty else { return }
+    let hidden = hiddenProjects
+    hiddenProjects = []
+    UserDefaults.standard.removeObject(forKey: hiddenKey)
+    let next = projects.filter { !hidden.contains($0) }
+    if next != sidebar.projects || !sidebar.initialized { await saveProjects(next) }
   }
 
   // MARK: - Project icons
@@ -232,7 +275,9 @@ final class AgentsStore {
       if only == nil && !pinned.isEmpty {
         result.append(Section(id: "pinned", title: "Pinned", rows: pinned.map(row)))
       }
-      for project in projects where only == nil || project == only {
+      // Also the agents of projects that are not in the list (removed).
+      let searched = projects + indexes.keys.sorted().filter { !projects.contains($0) }
+      for project in searched where only == nil || project == only {
         let agents = AgentOrder.sorted(
           (indexes[project]?.agents ?? []).filter { (only != nil || !pinnedKeys.contains($0.pinKey)) && matches($0) })
         if agents.isEmpty { continue }
@@ -332,7 +377,20 @@ final class AgentsStore {
   }
 
   private func loadSidebar() async {
-    if let state = try? await client.sidebarState() { sidebar = state }
+    do {
+      let state = try await client.sidebarState()
+      sidebarShared = true
+      // Not while a send of ours is in flight, and not an older state.
+      if sidebarSends == 0 && (state.revision >= sidebar.revision || state.revision < 0 || !state.initialized) {
+        sidebar = state
+      }
+      await migrateHiddenProjects()
+    } catch let error as APIError where error.status == 404 {
+      // An older server: no shared list.
+      sidebarShared = false
+    } catch {
+      // Offline: keep what is known.
+    }
   }
 
   private func fetch(_ projects: [String]) async {
@@ -401,15 +459,14 @@ final class AgentsStore {
   }
 
   /// Show the project of an agent that this device made.
+  /// Put a project back in the list (first, as the web does for a new
+  /// or opened agent's project).
   func ensureProject(_ project: String) async {
-    showInList(project)
-    guard sidebar.initialized, !sidebar.projects.contains(project) else { return }
-    let projects = [project] + sidebar.projects
-    sidebar.projects = projects
-    _ = try? await client.post(
-      "/api/sidebar-state",
-      ["projects": .array(projects.map { .string($0) }), "clientId": .string(clientId)],
-      as: SidebarState.self)
+    if hiddenProjects.remove(project) != nil {
+      UserDefaults.standard.set(hiddenProjects.sorted(), forKey: hiddenKey)
+    }
+    guard sidebarShared, sidebar.initialized, !sidebar.projects.contains(project) else { return }
+    await saveProjects([project] + sidebar.projects)
   }
 
   func rename(_ agent: AgentSummary, to name: String) async throws {

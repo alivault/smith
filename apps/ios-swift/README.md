@@ -349,17 +349,33 @@ scripts/                 fake Smith, simulator run, screenshots
     a `Menu` with a primary action. In a List header that primary action
     did not run on a tap, so a tap gesture folds; when both run, the
     second within 0.4 s is dropped.
-  - **Remove from List** asks first, then hides the project on this
-    device: a per-server list in UserDefaults
-    (`smith.hiddenProjects.<server>`). It also clears the project's fold.
-    Nothing changes on the server. The agents still show in search,
-    Pinned, and Archived.
+  - **Remove from List** asks first, then takes the project out of the
+    shared project list. That is the server's sidebar state
+    (`~/.smith/sidebar.json`), the same list the web sidebar uses.
+    - **Sync:** it uses the web's call. `POST /api/sidebar-state` sends
+      the whole `projects` list with this client's ID, last writer wins,
+      as in the web's `sidebar-sync.ts`.
+    - **Live updates:** the web and other devices drop the project live
+      (`sidebar_state`), and a removal there reaches the iPhone the same
+      way. An older answer (a lower `revision`, or a read while our send
+      is in flight) does not put back the old list.
+    - **The list shows what the web shows:** only listed projects, once
+      the server has a list. It also clears the project's fold (folds stay
+      local). Nothing is deleted. The agents still show in search (the
+      app's choice), Pinned, and Archived.
   - **As on the web** (`removeProject`, and where it adds projects back),
-    the project comes back when you open one of its agents, start a new
-    agent in it, or restore one of its agents (`ensureProject`). It does
-    not come back when an agent there only starts to work.
-  - **The web's removal** changes its stored project list, which it syncs
-    to the server. Here it is local only, as asked.
+    the project comes back to the shared list when you open one of its
+    agents, start a new agent in it, or restore one of its agents
+    (`ensureProject`). It does not come back when an agent there only
+    starts to work.
+  - **An older build's local list** (`smith.hiddenProjects.<server>`) goes
+    to the server one time, then is deleted. A server without
+    `/api/sidebar-state` (404) still gets the local list.
+  - **Checked the sync** with a temporary XCUITest that talks to the fake
+    Smith as the web: a removal in the app reaches the server; an add and
+    a removal "on the web" show on the iPhone live; search finds the
+    removed project's agent, and opening it puts the project back; and
+    the local list migrates once.
   - **Checked** with a temporary XCUITest: tap to fold and unfold, the
     pen, the long press menu (it does not fold), the confirmation, the
     removal and a relaunch, search, and the return after opening its
