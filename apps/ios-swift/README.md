@@ -41,7 +41,7 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   header to fold the project (or Pinned); a folded one shows a spinner
   and an orange dot with counts when its agents work or wait for you.
 - **Subagents** show under their parent, one step in for each level, with a
-  turn arrow, the same state dot, and a smaller title. A parent has a count
+  turn arrow, the same state dot, and the same text as a top-level row. A parent has a count
   and a chevron to open or close its subagents; a closed parent shows a
   spinner when a hidden subagent works and an orange dot when one waits for
   you. A subagent whose parent is archived shows at the top level with

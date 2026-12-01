@@ -297,7 +297,9 @@ struct AgentRow: View {
 
   var body: some View {
     let status = AgentStatus(agent)
-    let titleFont = (nested ? Font.subheadline : .body).weight(status == .done ? .semibold : .regular)
+    // A subagent's row has the same text as a top-level row: only the
+    // indent and the nesting arrow differ.
+    let titleFont = Font.body.weight(status == .done ? .semibold : .regular)
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       // The nesting arrow and the status, each in a fixed column, centered
       // on the title's first line (see `TitleLineIcon`).
@@ -340,9 +342,9 @@ struct AgentRow: View {
             }
             Text(subtitle)
           }
-          .font(nested ? .footnote : .subheadline)
+          .font(.subheadline)
           .foregroundStyle(status == .waiting ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-          .lineLimit(nested ? 1 : 2)
+          .lineLimit(2)
         }
       }
       .accessibilityElement(children: .combine)
@@ -350,7 +352,7 @@ struct AgentRow: View {
       .accessibilityValue(accessibilityValue(status))
       .accessibilityIdentifier(nested ? "subagent-row" : "agent-row")
     }
-    .padding(.vertical, nested ? 0 : 2)
+    .padding(.vertical, 2)
     .padding(.leading, CGFloat(max(row.depth - 1, 0)) * 16)
   }
 
@@ -408,10 +410,11 @@ private struct Disclosure: View {
         Text("\(row.descendantCount)")
           .monospacedDigit()
         Image(systemName: "chevron.right")
-          .font(.caption2.weight(.bold))
+          .font(.caption.weight(.bold))
           .rotationEffect(.degrees(row.expanded ? 90 : 0))
       }
-      .font(.caption.weight(.semibold))
+      // The size of the time beside it.
+      .font(.footnote.weight(.semibold))
       // Full contrast: the primary text color, not the accent tint of a
       // borderless button (which looked faded), on a slightly stronger fill.
       .foregroundStyle(Color.primary)
