@@ -19,8 +19,12 @@
  * (services/browser-cookie-import.ts) go to every context first, under the
  * conversation's own cookies. A conversation saves only the cookies that
  * are not the same as an imported cookie.
+ *
+ * Pages follow the color scheme of the user's Smith theme
+ * (`prefers-color-scheme`). The web client reports it; the scheme goes to
+ * `<data>/browser/color-scheme.json`, so a restart keeps it.
  */
-import { existsSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { delimiter, join } from "node:path"
 
@@ -93,6 +97,33 @@ const IDLE_MS = 10 * 60 * 1000
 const HEADED_IDLE_MS = 60 * 60 * 1000
 
 export type BrowserTab = { id: string; url: string; title: string }
+
+/** The `prefers-color-scheme` that the pages get. */
+export type BrowserColorScheme = "light" | "dark"
+
+export function isBrowserColorScheme(
+  value: unknown
+): value is BrowserColorScheme {
+  return value === "light" || value === "dark"
+}
+
+function colorSchemePath(dataDir: string) {
+  return join(dataDir, "browser", "color-scheme.json")
+}
+
+/** The saved color scheme; light when there is none. */
+function readColorScheme(dataDir: string): BrowserColorScheme {
+  try {
+    const stored = JSON.parse(
+      readFileSync(colorSchemePath(dataDir), "utf8")
+    ) as { colorScheme?: unknown }
+    return isBrowserColorScheme(stored.colorScheme)
+      ? stored.colorScheme
+      : "light"
+  } catch {
+    return "light"
+  }
+}
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>
 
@@ -196,15 +227,23 @@ export class BrowserManager {
   readonly #handoffs = new Map<number, BrowserHandoff>()
   /** The imported cookies, read from their file on first use. */
   #imported: Promise<ImportedCookieStore | undefined> | undefined
+  /** The color scheme of the pages: the last one that a client reported. */
+  #colorScheme: BrowserColorScheme
+  /** Writes of the color scheme, one after the other. */
+  #colorSchemeSave: Promise<void> = Promise.resolve()
+  /** Starts Chrome; tests give a fake. */
+  readonly #launchBrowser: (() => Promise<Browser>) | undefined
 
   constructor(
     dataDir: string,
     headless: () => boolean,
-    options: { idleMs?: number } = {}
+    options: { idleMs?: number; launch?: () => Promise<Browser> } = {}
   ) {
     this.#dataDir = dataDir
     this.#headless = headless
     this.#idleMs = options.idleMs
+    this.#launchBrowser = options.launch
+    this.#colorScheme = readColorScheme(dataDir)
     this.#reaper = setInterval(
       () => void this.closeIdle(),
       Math.min(60_000, this.#idleMs ?? IDLE_MS)
@@ -408,19 +447,63 @@ export class BrowserManager {
     return join(this.#dataDir, "browser", `${conversationId}.json`)
   }
 
-  async #launch() {
+  /** The color scheme that pages get. */
+  get colorScheme() {
+    return this.#colorScheme
+  }
+
+  /**
+   * Set the color scheme of the pages: open pages change now, and new pages
+   * and contexts get it. The scheme is one for the machine, not one for each
+   * viewer: when viewers use different themes, the last one to report wins.
+   * Returns false when the scheme did not change.
+   */
+  async setColorScheme(scheme: BrowserColorScheme) {
+    if (scheme === this.#colorScheme) return false
+    this.#colorScheme = scheme
+    // A failed save loses the scheme only at a restart: the pages have it.
+    const save = this.#colorSchemeSave.then(async () => {
+      await mkdir(join(this.#dataDir, "browser"), { recursive: true })
+      await writeFile(
+        colorSchemePath(this.#dataDir),
+        JSON.stringify({ colorScheme: this.#colorScheme })
+      )
+    })
+    this.#colorSchemeSave = save.catch((error: unknown) => {
+      console.error("[smith] could not save the browser color scheme:", error)
+    })
+    for (const session of await this.#openSessions())
+      for (const page of session.context.pages())
+        await this.#applyColorScheme(page)
+    await this.#colorSchemeSave
+    return true
+  }
+
+  async #applyColorScheme(page: Page) {
+    if (page.isClosed()) return
+    await page
+      .emulateMedia({ colorScheme: this.#colorScheme })
+      .catch(() => undefined)
+  }
+
+  async #launchChrome(headless: boolean) {
+    if (this.#launchBrowser) return this.#launchBrowser()
     const executablePath = findChrome()
     if (!executablePath)
       throw new Error(
         "No Chrome, Chromium, Brave, or Edge found. Install Chrome, or set SMITH_BROWSER_PATH."
       )
     const { chromium } = await import("playwright-core")
-    const headless = this.#headless()
-    const browser = await chromium.launch({
+    return chromium.launch({
       executablePath,
       headless,
       args: ["--no-first-run", "--no-default-browser-check"],
     })
+  }
+
+  async #launch() {
+    const headless = this.#headless()
+    const browser = await this.#launchChrome(headless)
     this.#current = browser
     this.#headed = !headless
     browser.on("disconnected", () => {
@@ -456,11 +539,19 @@ export class BrowserManager {
           ? (JSON.parse(await readFile(statePath, "utf8")) as StorageState)
           : undefined
         const imported = (await this.#importedStore())?.cookies ?? []
+        const colorScheme = this.#colorScheme
         const context = await browser.newContext({
           viewport: { width: 1280, height: 800 },
+          colorScheme,
           ...(storageState
             ? { storageState: { ...storageState, cookies: [] } }
             : {}),
+        })
+        // A page that opens after the scheme changed gets the new scheme:
+        // the context keeps the scheme that it was made with.
+        context.on("page", (page) => {
+          if (this.#colorScheme !== colorScheme)
+            void this.#applyColorScheme(page)
         })
         // The imported cookies first; the conversation's own cookies win.
         await addCookiesSafely(
