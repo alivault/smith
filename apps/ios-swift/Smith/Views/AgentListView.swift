@@ -412,13 +412,16 @@ private struct Disclosure: View {
           .rotationEffect(.degrees(row.expanded ? 90 : 0))
       }
       .font(.caption.weight(.semibold))
-      .foregroundStyle(.secondary)
+      // Full contrast: the primary text color, not the accent tint of a
+      // borderless button (which looked faded), on a slightly stronger fill.
+      .foregroundStyle(Color.primary)
       .padding(.horizontal, 8)
       .padding(.vertical, 3)
-      .background(Color(.tertiarySystemFill), in: .capsule)
+      .background(Color(.secondarySystemFill), in: .capsule)
       .contentShape(.capsule)
     }
     .buttonStyle(.borderless)
+    .tint(.primary)
     .accessibilityLabel(
       "\(row.expanded ? "Hide" : "Show") \(row.descendantCount) \(row.descendantCount == 1 ? "subagent" : "subagents") of \(row.agent.displayTitle)"
     )
