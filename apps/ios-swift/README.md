@@ -365,10 +365,13 @@ scripts/                 fake Smith, simulator run, screenshots
     removal and a relaunch, search, and the return after opening its
     agent.
 
-- **New Agent per project.** Each project header has a gray
-  `square.and.pencil` button (the web's heading button), before the
-  folding chevron. It has a 44 pt target with negative padding, so the
-  header does not grow, and VoiceOver reads "New agent in <project>". The
+- **New Agent per project.** Each project header has a gray circled plus
+  (`plus.circle`, regular weight, in the header's font, so it grows with
+  the text), about 16 pt before the folding chevron (the gap scales too;
+  `@ScaledMetric`), as in other apps' section headers. It has a 44 pt
+  target with negative padding, so the header does not grow, and
+  VoiceOver reads "New agent in <project>". The title leaves room for
+  both, so a long name ends before them. The
   project page's toolbar button uses its project. Both open the New Agent
   sheet with that project chosen and the prompt focused; Start opens the
   conversation. The web opens an empty draft conversation instead, but a

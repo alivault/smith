@@ -20,6 +20,11 @@ struct AgentListView: View {
   @State private var projectPage: String?
   /// The project to remove from the list, while the confirmation shows.
   @State private var removing: String?
+  /// The header's plus and chevron, and the gap between them: they grow
+  /// with the text (measured at the default size: 17 and 12 pt wide).
+  @ScaledMetric(relativeTo: .title3) private var plusWidth: CGFloat = 17
+  @ScaledMetric(relativeTo: .footnote) private var chevronWidth: CGFloat = 12
+  @ScaledMetric(relativeTo: .title3) private var plusGap: CGFloat = 16
 
   var body: some View {
     let sections = agents.sections(search: search, project: project)
@@ -217,6 +222,11 @@ struct AgentListView: View {
         FoldedActivity(working: working, waiting: waiting)
       }
     }
+    // Room for the plus and the chevron on the right (an overlay), so a
+    // long name ends before them.
+    .padding(
+      .trailing,
+      project != nil ? 0 : max(28, chevronWidth) + (section.id == "pinned" ? 0 : plusWidth + plusGap + 8))
     .frame(maxWidth: .infinity, alignment: .leading)
     .contentShape(.rect)
     .accessibilityElement(children: .combine)
@@ -240,18 +250,23 @@ struct AgentListView: View {
     }
     .overlay(alignment: .trailing) {
       if project == nil {
-        HStack(spacing: 0) {
+        // About 16 pt (at the default size) between the plus and the
+        // chevron: their frames are wider than they are, so the spacing
+        // takes off the empty sides (the hit areas overlap a little).
+        HStack(spacing: plusGap - max(0, (44 - plusWidth) / 2) - max(0, (28 - chevronWidth) / 2)) {
           // New Agent in this project, as the web's heading button: a 44 pt
           // target that does not make the header taller.
           if section.id != "pinned" {
             Button {
               newAgent(in: section.id)
             } label: {
-              Image(systemName: "square.and.pencil")
-                .font(.subheadline.weight(.medium))
+              // A circled plus in the header's font (it scales with the
+              // text), as in other apps' section headers.
+              Image(systemName: "plus.circle")
+                .fontWeight(.regular)
                 // Not the accent tint of a borderless button.
                 .foregroundStyle(Color(.secondaryLabel))
-                .frame(width: 44, height: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(.borderless)
@@ -263,7 +278,7 @@ struct AgentListView: View {
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Color(.label))
             .rotationEffect(.degrees(folded ? -90 : 0))
-            .frame(width: 28, height: 44)
+            .frame(minWidth: 28, minHeight: 44)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
