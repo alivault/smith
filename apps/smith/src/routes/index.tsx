@@ -7,6 +7,7 @@ import { z } from "zod"
 import { PortalContainerProvider } from "@/components/ui/portal-container"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { SmithAppShell } from "@/features/smith/app-shell"
+import { BrowserColorSchemeSync } from "@/features/smith/browser-color-scheme-sync"
 import { MachinesDialogController } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
 import { WindowSidebar } from "@/features/smith/window-sidebar"
@@ -158,6 +159,7 @@ function App() {
         </div>
       </div>
       <MachinesDialogController />
+      <BrowserColorSchemeSync />
       <ServerConnectionPill />
     </SidebarProvider>
   )

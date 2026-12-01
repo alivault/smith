@@ -26,7 +26,7 @@ import { PartTimesStore } from "./core/part-times.ts"
 import { Viewers } from "./core/viewers.ts"
 import { EventHub, SERVER_RESTARTING_EVENT } from "./events.ts"
 import { HostBridge } from "./extensions/host.ts"
-import { BrowserManager } from "./services/browser.ts"
+import { BrowserManager, isBrowserColorScheme } from "./services/browser.ts"
 import {
   CookieImporter,
   publicProfile,
@@ -476,6 +476,20 @@ export async function startServer(options: {
   router.delete("/api/browser/cookies", async () => {
     await browser.removeImportedCookies()
     return { ok: true, ...(await browser.importStatus()) }
+  })
+  // The color scheme of the agent's browser follows the Smith theme of the
+  // web client. Each machine has its own browser, so the client sends it to
+  // each machine (through the hub's proxy). The last viewer wins.
+  router.get("/api/browser/color-scheme", () => ({
+    ok: true,
+    scheme: browser.colorScheme,
+  }))
+  router.post("/api/browser/color-scheme", async (request) => {
+    const body = await request.body<{ scheme?: unknown }>()
+    if (!isBrowserColorScheme(body.scheme))
+      throw new ApiError(400, 'scheme must be "light" or "dark"')
+    const changed = await browser.setColorScheme(body.scheme)
+    return { ok: true, scheme: browser.colorScheme, changed }
   })
   router.post("/api/system/shutdown", (request) => {
     const remote = request.raw.socket.remoteAddress ?? ""

@@ -66,6 +66,7 @@ export {
   normalizeThemeColorMode,
   normalizeThemeFamily,
   themeColorModeLabel,
+  themeColorScheme,
   themeFamilyDescription,
   themeFamilyFixedMode,
   themeFamilyKeywords,

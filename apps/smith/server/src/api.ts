@@ -282,6 +282,7 @@ export function createApi(api: ApiContext) {
         "push-notifications",
         "browser",
         "browser-cookie-import",
+        "browser-color-scheme",
         "tool-profiles",
         "machine-hub",
         "github-issues",
