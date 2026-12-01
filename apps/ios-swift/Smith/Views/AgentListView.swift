@@ -28,66 +28,18 @@ struct AgentListView: View {
           .font(.footnote)
       }
       ForEach(sections) { section in
-        Section {
-          if section.rows.isEmpty {
-            Text("No agents")
-              .foregroundStyle(.secondary)
-              .font(.subheadline)
+        if project == nil {
+          // A tap on the header folds the section (the chevron turns).
+          Section(isExpanded: expanded(section.id)) {
+            sectionRows(section)
+          } header: {
+            header(section, folded: search.isEmpty && agents.collapsed.contains(section.id))
           }
-          ForEach(section.rows) { row in
-            let agent = row.agent
-            AgentRow(row: row, showProject: section.id == "pinned", showPreview: showPreviews) { expanded in
-              withAnimation(.snappy(duration: 0.25)) { agents.setExpanded(row, expanded) }
-            }
-              .tag(agent.path)
-              // On a project page (pushed in the sidebar's stack), a tap
-              // opens the agent also where the list's selection takes no
-              // tap (iPhone).
-              .simultaneousGesture(
-                TapGesture().onEnded { if project != nil { selection = agent.path } }, isEnabled: project != nil)
-              .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                  archive(agent)
-                } label: {
-                  Label("Archive", systemImage: "archivebox")
-                }
-                pinButton(agent).tint(.orange)
-              }
-              .swipeActions(edge: .leading) {
-                readButton(agent).tint(.blue)
-              }
-              .contextMenu { menu(agent) }
-          }
-          if project == nil && section.hiddenCount > 0 {
-            // A navigation row to the project's page with all its agents.
-            Button {
-              projectPage = section.id
-            } label: {
-              HStack {
-                Text("Show All")
-                  .foregroundStyle(.tint)
-                Spacer()
-                Text("\(section.total)")
-                  .foregroundStyle(.secondary)
-                  .monospacedDigit()
-                Image(systemName: "chevron.right")
-                  .font(.footnote.weight(.semibold))
-                  .foregroundStyle(.tertiary)
-              }
-              .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Show All, \(section.total) agents in \(section.title)")
-            .accessibilityIdentifier("show-all-agents")
-          }
-        } header: {
-          if section.id == "pinned" {
-            Label("Pinned", systemImage: "pin.fill")
-          } else if project != nil {
-            // The title names the project; the header tells its folder.
-            Text(section.subtitle ?? section.title)
-          } else {
-            Text(section.title)
+        } else {
+          Section {
+            sectionRows(section)
+          } header: {
+            header(section, folded: false)
           }
         }
       }
@@ -104,6 +56,22 @@ struct AgentListView: View {
     .listStyle(.sidebar)
     .scrollEdgeEffectStyle(.soft, for: .all)
     .navigationTitle(project.map(Format.projectName) ?? "Agents")
+    .toolbar {
+      // The project's page: its icon before the large title.
+      if let project {
+        ToolbarItem(placement: .largeTitle) {
+          HStack(spacing: 10) {
+            ProjectIcon(project: project, size: 28)
+            Text(Format.projectName(project))
+              .font(.largeTitle.bold())
+              .lineLimit(1)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityElement(children: .combine)
+          .accessibilityAddTraits(.isHeader)
+        }
+      }
+    }
     #if DEBUG
       // Checks: `-openProject <folder>` opens the project's page.
       .task {
@@ -159,6 +127,108 @@ struct AgentListView: View {
       Text(actionError ?? "")
     }
     .sensoryFeedback(.impact(weight: .light), trigger: feedback)
+  }
+
+  @ViewBuilder
+  private func sectionRows(_ section: AgentsStore.Section) -> some View {
+    if section.rows.isEmpty {
+      Text("No agents")
+        .foregroundStyle(.secondary)
+        .font(.subheadline)
+    }
+    ForEach(section.rows) { row in
+      let agent = row.agent
+      AgentRow(row: row, showProject: section.id == "pinned", showPreview: showPreviews) { expanded in
+        withAnimation(.snappy(duration: 0.25)) { agents.setExpanded(row, expanded) }
+      }
+        .tag(agent.path)
+        // On a project page (pushed in the sidebar's stack), a tap
+        // opens the agent also where the list's selection takes no
+        // tap (iPhone).
+        .simultaneousGesture(
+          TapGesture().onEnded { if project != nil { selection = agent.path } }, isEnabled: project != nil)
+        .swipeActions(edge: .trailing) {
+          Button(role: .destructive) {
+            archive(agent)
+          } label: {
+            Label("Archive", systemImage: "archivebox")
+          }
+          pinButton(agent).tint(.orange)
+        }
+        .swipeActions(edge: .leading) {
+          readButton(agent).tint(.blue)
+        }
+        .contextMenu { menu(agent) }
+    }
+    if project == nil && section.hiddenCount > 0 {
+      // A navigation row to the project's page with all its agents.
+      Button {
+        projectPage = section.id
+      } label: {
+        HStack {
+          Text("Show All")
+            .foregroundStyle(.tint)
+          Spacer()
+          Text("\(section.total)")
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+          Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
+        }
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Show All, \(section.total) agents in \(section.title)")
+      .accessibilityIdentifier("show-all-agents")
+    }
+  }
+
+  /// Folded or not, per section. A search shows its matches unfolded.
+  private func expanded(_ id: String) -> Binding<Bool> {
+    Binding(
+      get: { !search.isEmpty || !agents.collapsed.contains(id) },
+      set: { value in
+        guard search.isEmpty else { return }
+        withAnimation(.snappy(duration: 0.25)) { agents.setCollapsed(id, !value) }
+      })
+  }
+
+  /// A section's header: the project's icon and name (or Pinned). Folded,
+  /// it shows what works or waits, so that it is not missed.
+  private func header(_ section: AgentsStore.Section, folded: Bool) -> some View {
+    let statuses = section.rows.map { AgentStatus($0.agent) }
+    let working = statuses.filter { $0 == .working }.count
+    let waiting = statuses.filter { $0 == .waiting }.count
+    let count = section.id == "pinned" ? section.rows.count : max(section.total, section.rows.count)
+    let title = section.id == "pinned" ? "Pinned" : section.title
+    return HStack(spacing: 6) {
+      if section.id == "pinned" {
+        Image(systemName: "pin.fill")
+          .foregroundStyle(.secondary)
+        Text("Pinned")
+      } else {
+        // On the project page the title names it, with the icon; the
+        // header tells its folder.
+        if project == nil {
+          ProjectIcon(project: section.id, size: 15)
+        }
+        Text(project != nil ? (section.subtitle ?? section.title) : section.title)
+          .lineLimit(1)
+      }
+      if folded && (working > 0 || waiting > 0) {
+        FoldedActivity(working: working, waiting: waiting)
+      }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(title)
+    .accessibilityValue(
+      [
+        project == nil ? (folded ? "collapsed" : "expanded") : nil,
+        count == 1 ? "1 agent" : "\(count) agents",
+        working > 0 ? "\(working) working" : nil,
+        waiting > 0 ? "\(waiting) waiting for you" : nil,
+      ].compactMap { $0 }.joined(separator: ", "))
   }
 
   private var footer: some View {
@@ -288,10 +358,17 @@ struct AgentRow: View {
           }
         }
         if let subtitle {
-          Text(subtitle)
-            .font(nested ? .footnote : .subheadline)
-            .foregroundStyle(status == .waiting ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            .lineLimit(nested ? 1 : 2)
+          HStack(alignment: .firstTextBaseline, spacing: 4) {
+            // The project's icon before its name, as on the web.
+            if showProject, let cwd = agent.cwd, !nested {
+              ProjectIcon(project: cwd, size: 12)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+            }
+            Text(subtitle)
+          }
+          .font(nested ? .footnote : .subheadline)
+          .foregroundStyle(status == .waiting ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+          .lineLimit(nested ? 1 : 2)
         }
       }
       .accessibilityElement(children: .combine)
@@ -305,9 +382,10 @@ struct AgentRow: View {
 
   private var subtitle: String? {
     var parts: [String] = []
+    // The project first: its icon goes before the line.
+    if showProject, let cwd = agent.cwd, !nested { parts.append(Format.projectName(cwd)) }
     if row.orphan { parts.append("Subagent") }
     if let parent = row.parentTitle { parts.append("in \(parent)") }
-    if showProject, let cwd = agent.cwd, !nested { parts.append(Format.projectName(cwd)) }
     switch AgentStatus(agent) {
     case .waiting: parts.append("Waits for your answer")
     case .pending: parts.append(agent.waiting ?? "Waiting")
@@ -414,5 +492,35 @@ struct StatusIndicator: View {
     case .idle:
       Color.clear.frame(width: 9, height: 9)
     }
+  }
+}
+
+/// What works or waits in a folded section: a spinner and a count, an
+/// orange dot and a count.
+private struct FoldedActivity: View {
+  let working: Int
+  let waiting: Int
+
+  var body: some View {
+    HStack(spacing: 6) {
+      if working > 0 {
+        HStack(spacing: 3) {
+          ProgressView()
+            .controlSize(.mini)
+          Text("\(working)")
+        }
+      }
+      if waiting > 0 {
+        HStack(spacing: 3) {
+          Circle()
+            .fill(.orange)
+            .frame(width: 7, height: 7)
+          Text("\(waiting)")
+            .foregroundStyle(.orange)
+        }
+      }
+    }
+    .font(.caption.weight(.semibold))
+    .monospacedDigit()
   }
 }

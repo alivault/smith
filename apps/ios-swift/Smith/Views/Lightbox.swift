@@ -169,7 +169,12 @@ enum ImageCache {
     if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
       throw URLError(.badServerResponse)
     }
-    guard let image = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+    var image = UIImage(data: data)
+    // A project's favicon is often an SVG, which UIImage cannot draw.
+    if image == nil, SVGSnapshot.isSVG(data, response: response) {
+      image = await SVGSnapshot.render(data)
+    }
+    guard let image else { throw URLError(.cannotDecodeContentData) }
     cache.setObject(image, forKey: url as NSURL, cost: data.count)
     return image
   }

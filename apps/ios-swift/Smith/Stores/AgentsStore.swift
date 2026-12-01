@@ -88,9 +88,54 @@ final class AgentsStore {
   @ObservationIgnored private var revisions: [String: String] = [:]
   @ObservationIgnored private var lastStatus: [String: AgentStatus] = [:]
 
+  // MARK: - Folded sections
+
+  /// The folded sections of the list ("pinned", or a project folder), per
+  /// server, kept in UserDefaults.
+  private(set) var collapsed: Set<String>
+  @ObservationIgnored private let collapsedKey: String
+
+  func setCollapsed(_ id: String, _ value: Bool) {
+    if value { collapsed.insert(id) } else { collapsed.remove(id) }
+    UserDefaults.standard.set(collapsed.sorted(), forKey: collapsedKey)
+  }
+
+  // MARK: - Project icons
+
+  /// A project's favicon (`/api/files/favicon`): the URL of its bytes, or
+  /// nil for none. The answer is kept for 5 minutes, as on the web.
+  struct Favicon: Equatable {
+    var url: URL?
+    var fetched: Date
+  }
+
+  private(set) var favicons: [String: Favicon] = [:]
+  @ObservationIgnored private var faviconLoads: Set<String> = []
+
+  func loadFavicon(_ project: String) async {
+    if let known = favicons[project], Date.now.timeIntervalSince(known.fetched) < 300 { return }
+    guard faviconLoads.insert(project).inserted else { return }
+    defer { faviconLoads.remove(project) }
+    guard let answer: FaviconAnswer = try? await client.get("/api/files/favicon", [("cwd", project), ("context", context)])
+    else {
+      // No answer (an older server, or offline): the folder, until later.
+      favicons[project] = Favicon(url: favicons[project]?.url, fetched: .now)
+      return
+    }
+    let url = answer.favicon?.value.map { icon in
+      var query = [("cwd", project), ("path", icon.path)]
+      if let version = icon.version { query.append(("v", version)) }
+      query.append(("context", context))
+      return client.url("/api/files/raw", query)
+    }
+    favicons[project] = Favicon(url: url, fetched: .now)
+  }
+
   init(client: SmithClient, context: String) {
     self.client = client
     self.context = context
+    collapsedKey = "smith.collapsedSections." + client.base.absoluteString
+    collapsed = Set(UserDefaults.standard.stringArray(forKey: collapsedKey) ?? [])
     // The counts of the old "Show N more" are not used any more.
     UserDefaults.standard.removeObject(forKey: "projectRenderCounts")
   }
@@ -366,4 +411,13 @@ final class AgentsStore {
     try? await client.post("/api/agent/read-state", ["path": .string(agent.path), "unread": .bool(unread)])
     await refresh()
   }
+}
+
+/// The answer of `/api/files/favicon`: `{ ok, cwd, favicon: { path, version } | null }`.
+nonisolated struct FaviconAnswer: Decodable, Sendable {
+  nonisolated struct Icon: Decodable, Sendable {
+    var path: String
+    var version: String?
+  }
+  var favicon: Lenient<Icon>?
 }

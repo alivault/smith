@@ -35,7 +35,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   with their parents. When it has more, its last row is "Show All" with
   the count; it opens a page with all the agents of the project (in the
   sidebar's column on iPad), with the same rows, actions, and search. The last message under
-  each row is off by default (Settings, Show Message Previews).
+  each row is off by default (Settings, Show Message Previews). Each
+  project header has the project's favicon (else a folder), as do pinned
+  rows next to the project name and the project page's large title. Tap a
+  header to fold the project (or Pinned); a folded one shows a spinner
+  and an orange dot with counts when its agents work or wait for you.
 - **Subagents** show under their parent, one step in for each level, with a
   turn arrow, the same state dot, and a smaller title. A parent has a count
   and a chevron to open or close its subagents; a closed parent shows a
@@ -298,6 +302,29 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Project icons and folding.**
+  - **Icons:** as the web's `ProjectIcon`, `GET /api/files/favicon`
+    (with the list's viewer context, kept 5 minutes), then the bytes from
+    `/api/files/raw` (`cwd`, `path`, `v`) through `ImageCache`.
+  - **SVG:** the server looks for `favicon.svg` first, and `UIImage`
+    cannot draw SVG. So an SVG is drawn one time in an offscreen
+    `WKWebView` (in the window, nearly transparent, with no inset
+    adjustment), and the snapshot is cached.
+  - **Fallback:** on any error the icon is the `folder` symbol.
+  - **Folding:** `Section(isExpanded:)` gives the native header chevron.
+    The folded sections are kept per server in UserDefaults
+    (`smith.collapsedSections.<server>`), not in the server's
+    `collapsedProjects` that the web syncs.
+  - **Search** shows all matches unfolded and does not change what is
+    folded.
+  - **VoiceOver:** the header reads the name, "collapsed" or "expanded",
+    the count of agents, and what works or waits.
+  - **Project page:** the icon goes in the large title
+    (`ToolbarItem(placement: .largeTitle)`), not in its folder header.
+  - **Checked** with a temporary XCUITest: fold, a relaunch, search,
+    unfold, and the header's accessibility value. Screenshots in light and
+    dark mode with a PNG and an SVG favicon.
 
 - **Conversation and Agent are tabs, in our own pager.** The two pages
   sit side by side and move with an offset (`Pager`, with its own drag
