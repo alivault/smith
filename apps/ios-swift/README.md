@@ -303,6 +303,30 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Project header menu.** A long press on a project header shows New
+  Agent and Remove from List. VoiceOver gets the same two as actions.
+  - **Why our own header:** `Section(isExpanded:)`'s system header took
+    a long press as a tap, and a `.contextMenu` on a List section header
+    did not open. So the header is our own, with the system's chevron, in
+    a `Menu` with a primary action. In a List header that primary action
+    did not run on a tap, so a tap gesture folds; when both run, the
+    second within 0.4 s is dropped.
+  - **Remove from List** asks first, then hides the project on this
+    device: a per-server list in UserDefaults
+    (`smith.hiddenProjects.<server>`). It also clears the project's fold.
+    Nothing changes on the server. The agents still show in search,
+    Pinned, and Archived.
+  - **As on the web** (`removeProject`, and where it adds projects back),
+    the project comes back when you open one of its agents, start a new
+    agent in it, or restore one of its agents (`ensureProject`). It does
+    not come back when an agent there only starts to work.
+  - **The web's removal** changes its stored project list, which it syncs
+    to the server. Here it is local only, as asked.
+  - **Checked** with a temporary XCUITest: tap to fold and unfold, the
+    pen, the long press menu (it does not fold), the confirmation, the
+    removal and a relaunch, search, and the return after opening its
+    agent.
+
 - **New Agent per project.** Each project header has a gray
   `square.and.pencil` button (the web's heading button), before the
   folding chevron. It has a 44 pt target with negative padding, so the
@@ -328,8 +352,8 @@ scripts/                 fake Smith, simulator run, screenshots
     `WKWebView` (in the window, nearly transparent, with no inset
     adjustment), and the snapshot is cached.
   - **Fallback:** on any error the icon is the `folder` symbol.
-  - **Folding:** `Section(isExpanded:)` gives the native header chevron.
-    The folded sections are kept per server in UserDefaults
+  - **Folding:** a header of our own with the system's chevron (first
+    `Section(isExpanded:)`, see "Project header menu"). The folded sections are kept per server in UserDefaults
     (`smith.collapsedSections.<server>`), not in the server's
     `collapsedProjects` that the web syncs.
   - **Search** shows all matches unfolded and does not change what is

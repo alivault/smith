@@ -18,6 +18,8 @@ struct AgentListView: View {
   @AppStorage("showMessagePreviews") private var showPreviews = false
   /// The project whose "Show All" page is open.
   @State private var projectPage: String?
+  /// The project to remove from the list, while the confirmation shows.
+  @State private var removing: String?
 
   var body: some View {
     let sections = agents.sections(search: search, project: project)
@@ -29,11 +31,14 @@ struct AgentListView: View {
       }
       ForEach(sections) { section in
         if project == nil {
-          // A tap on the header folds the section (the chevron turns).
-          Section(isExpanded: expanded(section.id)) {
-            sectionRows(section)
+          // A tap on the header folds the section (the chevron turns). Our
+          // own header, not `Section(isExpanded:)`: the system header took
+          // a long press as a tap, so it had no context menu.
+          let folded = search.isEmpty && agents.collapsed.contains(section.id)
+          Section {
+            if !folded { sectionRows(section) }
           } header: {
-            header(section, folded: search.isEmpty && agents.collapsed.contains(section.id))
+            header(section, folded: folded)
           }
         } else {
           Section {
@@ -123,6 +128,7 @@ struct AgentListView: View {
       Text(actionError ?? "")
     }
     .sensoryFeedback(.impact(weight: .light), trigger: feedback)
+    .modifier(RemoveProjectDialog(removing: $removing) { project in agents.removeFromList(project) })
   }
 
   @ViewBuilder
@@ -180,14 +186,9 @@ struct AgentListView: View {
     }
   }
 
-  /// Folded or not, per section. A search shows its matches unfolded.
-  private func expanded(_ id: String) -> Binding<Bool> {
-    Binding(
-      get: { !search.isEmpty || !agents.collapsed.contains(id) },
-      set: { value in
-        guard search.isEmpty else { return }
-        withAnimation(.snappy(duration: 0.25)) { agents.setCollapsed(id, !value) }
-      })
+  private func toggle(_ id: String) {
+    guard search.isEmpty else { return }
+    withAnimation(.snappy(duration: 0.25)) { agents.setCollapsed(id, !agents.collapsed.contains(id)) }
   }
 
   /// A section's header: the project's icon and name (or Pinned). Folded,
@@ -216,6 +217,8 @@ struct AgentListView: View {
         FoldedActivity(working: working, waiting: waiting)
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(.rect)
     .accessibilityElement(children: .combine)
     .accessibilityLabel(title)
     .accessibilityValue(
@@ -225,25 +228,46 @@ struct AgentListView: View {
         working > 0 ? "\(working) working" : nil,
         waiting > 0 ? "\(waiting) waiting for you" : nil,
       ].compactMap { $0 }.joined(separator: ", "))
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .overlay(alignment: .trailing) {
-      // New Agent in this project, as the web's heading button. Before the
-      // folding chevron; a 44 pt target that does not make the header taller.
+    .modifier(
+      HeaderActions(
+        mode: project != nil ? .none : section.id == "pinned" ? .fold : .foldAndMenu,
+        toggle: { toggle(section.id) }, newAgent: { newAgent(in: section.id) }, remove: { removing = section.id }))
+    .accessibilityActions {
       if project == nil && section.id != "pinned" {
-        Button {
-          newAgent(in: section.id)
-        } label: {
-          Image(systemName: "square.and.pencil")
-            .font(.subheadline.weight(.medium))
-            // Not the accent tint of a borderless button.
-            .foregroundStyle(Color(.secondaryLabel))
-            .frame(width: 44, height: 44)
-            .contentShape(.rect)
+        Button("New Agent") { newAgent(in: section.id) }
+        Button("Remove from List") { removing = section.id }
+      }
+    }
+    .overlay(alignment: .trailing) {
+      if project == nil {
+        HStack(spacing: 0) {
+          // New Agent in this project, as the web's heading button: a 44 pt
+          // target that does not make the header taller.
+          if section.id != "pinned" {
+            Button {
+              newAgent(in: section.id)
+            } label: {
+              Image(systemName: "square.and.pencil")
+                .font(.subheadline.weight(.medium))
+                // Not the accent tint of a borderless button.
+                .foregroundStyle(Color(.secondaryLabel))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("New agent in \(section.title)")
+            .accessibilityIdentifier("project-new-agent")
+          }
+          // The folding chevron, as the system's.
+          Image(systemName: "chevron.down")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color(.label))
+            .rotationEffect(.degrees(folded ? -90 : 0))
+            .frame(width: 28, height: 44)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
-        .buttonStyle(.borderless)
         .padding(.vertical, -12)
-        .accessibilityLabel("New agent in \(section.title)")
-        .accessibilityIdentifier("project-new-agent")
       }
     }
   }
@@ -531,5 +555,73 @@ private struct FoldedActivity: View {
     }
     .font(.caption.weight(.semibold))
     .monospacedDigit()
+  }
+}
+
+/// The confirmation of Remove from List on a project header.
+private struct RemoveProjectDialog: ViewModifier {
+  @Binding var removing: String?
+  let remove: (String) -> Void
+
+  func body(content: Content) -> some View {
+    content.confirmationDialog(
+      removing.map { "Remove \(Format.projectName($0)) from the list?" } ?? "",
+      isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+      titleVisibility: .visible, presenting: removing
+    ) { project in
+      Button("Remove from List", role: .destructive) {
+        withAnimation { remove(project) }
+      }
+    } message: { _ in
+      Text(
+        "The project and its agents leave this list on this device. Nothing is deleted: the agents stay on your Mac and show in search, Pinned, and Archived. The project comes back when you open one of its agents or start a new agent in it."
+      )
+    }
+  }
+}
+
+/// A section header that folds on a tap. A project header also has a
+/// menu on a long press (New Agent, Remove from List): a `Menu` with a
+/// primary action, because a `.contextMenu` on a List section header did
+/// not open.
+private struct HeaderActions: ViewModifier {
+  enum Mode { case none, fold, foldAndMenu }
+  let mode: Mode
+  let toggle: () -> Void
+  let newAgent: () -> Void
+  let remove: () -> Void
+  @State private var lastToggle = Date.distantPast
+
+  private func toggleOnce() {
+    guard Date.now.timeIntervalSince(lastToggle) > 0.4 else { return }
+    lastToggle = .now
+    toggle()
+  }
+
+  func body(content: Content) -> some View {
+    switch mode {
+    case .none:
+      content
+    case .fold:
+      content
+        .onTapGesture(perform: toggle)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { toggle() }
+    case .foldAndMenu:
+      Menu {
+        Button("New Agent", systemImage: "square.and.pencil", action: newAgent)
+        Button("Remove from List", systemImage: "minus.circle", role: .destructive, action: remove)
+      } label: {
+        content
+      } primaryAction: {
+        toggleOnce()
+      }
+      .buttonStyle(.plain)
+      // In a List header, a tap did not run the primary action: the tap
+      // gesture folds. When both run, the second is dropped.
+      .simultaneousGesture(TapGesture().onEnded { toggleOnce() })
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction { toggle() }
+    }
   }
 }

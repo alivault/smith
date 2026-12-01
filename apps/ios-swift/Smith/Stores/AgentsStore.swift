@@ -100,6 +100,35 @@ final class AgentsStore {
     UserDefaults.standard.set(collapsed.sorted(), forKey: collapsedKey)
   }
 
+  // MARK: - Removed projects
+
+  /// The projects removed from this list (the web's "Remove from
+  /// sidebar"), per server, kept in UserDefaults. Nothing changes on the
+  /// server: the agents still show in search, Pinned, and Archived. A
+  /// project comes back, as on the web, when you open one of its agents,
+  /// start an agent in it, or restore one of its agents.
+  private(set) var hiddenProjects: Set<String>
+  @ObservationIgnored private let hiddenKey: String
+
+  func removeFromList(_ project: String) {
+    hiddenProjects.insert(project)
+    UserDefaults.standard.set(hiddenProjects.sorted(), forKey: hiddenKey)
+    // As on the web, its fold state goes too.
+    setCollapsed(project, false)
+  }
+
+  func showInList(_ project: String) {
+    guard hiddenProjects.remove(project) != nil else { return }
+    UserDefaults.standard.set(hiddenProjects.sorted(), forKey: hiddenKey)
+  }
+
+  /// Show the project of an agent that you open.
+  func showProject(ofAgent path: String) {
+    for (project, index) in indexes where index.agents.contains(where: { $0.path == path }) {
+      showInList(project)
+    }
+  }
+
   // MARK: - Project icons
 
   /// A project's favicon (`/api/files/favicon`): the URL of its bytes, or
@@ -136,6 +165,8 @@ final class AgentsStore {
     self.context = context
     collapsedKey = "smith.collapsedSections." + client.base.absoluteString
     collapsed = Set(UserDefaults.standard.stringArray(forKey: collapsedKey) ?? [])
+    hiddenKey = "smith.hiddenProjects." + client.base.absoluteString
+    hiddenProjects = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
     // The counts of the old "Show N more" are not used any more.
     UserDefaults.standard.removeObject(forKey: "projectRenderCounts")
   }
@@ -238,7 +269,7 @@ final class AgentsStore {
         roots: pinnedRoots, members: all, all: all, drawUnreached: false, isExpanded: isExpanded)
       result.append(Section(id: "pinned", title: "Pinned", rows: rows))
     }
-    for project in projects where only == nil || project == only {
+    for project in projects where (only == nil && !hiddenProjects.contains(project)) || project == only {
       // The project page lists all its agents, the pinned ones too.
       let members = (indexes[project]?.agents ?? []).filter { only != nil || !pinnedTree.contains($0.id) }
       let rows = AgentTree.rows(
@@ -371,6 +402,7 @@ final class AgentsStore {
 
   /// Show the project of an agent that this device made.
   func ensureProject(_ project: String) async {
+    showInList(project)
     guard sidebar.initialized, !sidebar.projects.contains(project) else { return }
     let projects = [project] + sidebar.projects
     sidebar.projects = projects

@@ -71,7 +71,11 @@ struct MainView: View {
       await app.refreshHealth()
       applyLaunchArguments()
     }
-    .onChange(of: selection) { _, path in Notifier.shared.visibleAgentPath = path }
+    .onChange(of: selection) { _, path in
+      Notifier.shared.visibleAgentPath = path
+      // An agent you open brings its removed project back, as on the web.
+      if let path { agents.showProject(ofAgent: path) }
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { agents.restart() }
     }
