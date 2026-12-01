@@ -176,6 +176,17 @@ struct ComposerView: View {
         if UserDefaults.standard.bool(forKey: "openUsage") { showUsage = true }
         if UserDefaults.standard.bool(forKey: "openModels") { showModels = true }
       }
+      // The steps of `-openCycle` (see `MainView`).
+      .onReceive(NotificationCenter.default.publisher(for: .debugCycleStep)) { note in
+        switch note.object as? String {
+        case "keyboard": focused = true
+        case "send":
+          focused = true
+          text = "Short reply, no tools"
+          send(nil)
+        default: break
+        }
+      }
       // Checks of the place of a sent message: `-autoSend <text>` focuses
       // the composer, then sends the text, 3 s apart.
       .task {
@@ -628,3 +639,10 @@ private struct CameraPicker: UIViewControllerRepresentable {
   }
 }
 
+
+#if DEBUG
+  extension Notification.Name {
+    /// A step of `-openCycle`: "agentTab", "keyboard", "send", "scrollUp".
+    static let debugCycleStep = Notification.Name("debugCycleStep")
+  }
+#endif

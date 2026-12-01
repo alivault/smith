@@ -254,22 +254,62 @@ struct ConversationView: View {
       // lazy stack measures rows: a scroll can land in space past the real
       // end, with no rows (the content size is wrong too). Scroll again
       // until the last row shows.
-      for attempt in 0..<15 {
+      for attempt in 0..<30 {
         try? await Task.sleep(for: .milliseconds(50))
-        if attempt >= 1 && lastRowInView() { break }
-        scrollToBottom()
+        if attempt >= 1 && settleAtEnd() { break }
       }
+      logPlacement("placed")
       positioned = true
       tracker.positioned = true
       tracker.stickToEnd = true
       // A late change of the estimate does it too: watch for a short time.
       for _ in 0..<20 {
         try? await Task.sleep(for: .milliseconds(100))
-        if atBottom && tracker.anchorID == nil && tracker.lock == nil && !tracker.holding && !lastRowInView() {
-          scrollToBottom()
+        // Until you scroll, the view keeps to the end.
+        if tracker.stickToEnd && tracker.anchorID == nil && tracker.lock == nil && !tracker.holding
+          && !tracker.userScrolling
+        {
+          _ = settleAtEnd()
         }
       }
+      // The last resort, not the fix: the view must not stay below the
+      // end of the rows.
+      if tracker.endShows && tracker.overshoot > 1 && !tracker.userScrolling && tracker.anchorID == nil
+        && tracker.lock == nil && !tracker.holding
+      {
+        logPlacement("safety-net")
+        jumpToRealEnd()
+      }
+      logPlacement("settled")
     }
+  }
+
+  /// Checks of the place at open: `-logPlacement YES` writes the geometry
+  /// to `Documents/placement.log` in the app's container.
+  private func logPlacement(_ tag: String) {
+    #if DEBUG
+      guard UserDefaults.standard.bool(forKey: "logPlacement") else { return }
+      let last = tracker.lastRowID.flatMap { tracker.rows[$0] }
+      let state = store?.state
+      let line = String(
+        format:
+          "%@ %@ %@ offset=%.0f content=%.0f topInset=%.0f bottomInset=%.0f visible=%.0f reserve=%.0f endTop=%.0f lastRow=%@ inStack=%@ gap=%@ head=%d items=%d streaming=%@ overshoot=%.0f atBottom=%@ endShows=%@\n",
+        ISO8601DateFormatter().string(from: .now), agentPath, tag, tracker.offset, tracker.height, tracker.topInset,
+        tracker.bottomInset, tracker.visible, tracker.reserve, tracker.endTop,
+        last.map { String(format: "%.0f-%.0f", $0.minY, $0.maxY) } ?? "nil",
+        tracker.lastRowID.map { tracker.inStack.contains($0) ? "yes" : "no" } ?? "-",
+        state?.hasGap == true ? "yes" : "no", state?.head.count ?? 0, state?.items.count ?? 0,
+        state?.streaming == true ? "yes" : "no", tracker.overshoot, atBottom ? "yes" : "no",
+        tracker.endShows ? "yes" : "no")
+      let url = URL.documentsDirectory.appending(path: "placement.log")
+      if let handle = try? FileHandle(forWritingTo: url) {
+        handle.seekToEndOfFile()
+        handle.write(Data(line.utf8))
+        try? handle.close()
+      } else {
+        try? Data(line.utf8).write(to: url)
+      }
+    #endif
   }
 
   /// The last row is in the lazy stack and in the visible area.
@@ -417,6 +457,15 @@ struct ConversationView: View {
       }
     } else {
       withAnimation(.smooth(duration: 0.35)) { scrollToBottom() }
+      // The content size can be too tall (see `placeAtEnd`): then the
+      // scroll ends below the rows. Go to the end marker.
+      Task { @MainActor in
+        try? await Task.sleep(for: .milliseconds(450))
+        for _ in 0..<10 {
+          if tracker.userScrolling || settleAtEnd() { break }
+          try? await Task.sleep(for: .milliseconds(50))
+        }
+      }
     }
   }
 
@@ -433,6 +482,40 @@ struct ConversationView: View {
   }
 
   static let endID = "conversation-end"
+
+  /// One step toward the end; true when the view is there.
+  ///
+  /// `scrollTo(endID)` goes to the end of UIKit's content size. A lazy
+  /// stack placed at once at its end can report a content size far taller
+  /// than its rows (900 pt in a 320-item history of short turns, 5000 pt
+  /// with code blocks): the view sat in empty room below the end, with no
+  /// rows, until you scrolled up. So only the end marker's frame, while the
+  /// marker is in the lazy stack, says where the end is: then a UIKit jump
+  /// puts its bottom at the bottom of the view (after that, the content
+  /// size is right again). Without it, the rows on screen decide: none
+  /// (empty room past the rows) goes up a screen; rows but no marker go
+  /// down half a screen, until the marker comes in.
+  private func settleAtEnd() -> Bool {
+    if tracker.endShows {
+      // At the end; or the rows are shorter than the view, and it is at
+      // the bottom of the content.
+      let atContentEnd = tracker.overshoot < -2 && tracker.offset + tracker.visible >= tracker.height - 1
+      if (abs(tracker.overshoot) <= 2 || atContentEnd) && lastRowInView() { return true }
+      jumpToRealEnd()
+    } else {
+      let step = tracker.anyRowInView() ? tracker.visible / 2 : -tracker.visible
+      scrollHandle.jump(to: tracker.offset - tracker.topInset + step, animated: false)
+    }
+    return false
+  }
+
+  /// To the end of the rows, from the end marker's frame (not UIKit's
+  /// content size, which a lazy stack can estimate too tall).
+  private func jumpToRealEnd() {
+    let target = tracker.offset - tracker.overshoot
+    guard abs(target - tracker.offset) > 1 else { return }
+    scrollHandle.jump(to: max(0, target) - tracker.topInset, animated: false)
+  }
 
   private func setUpLightbox(_ store: ConversationStore) {
     lightbox.namespace = imageSpace
@@ -685,6 +768,10 @@ struct ConversationView: View {
               updateReserve()
             }
           Color.clear.frame(height: 1).id(Self.endID)
+            // Its frame (and `endTop`) is current only while it is in the
+            // lazy stack.
+            .onAppear { tracker.endShows = true }
+            .onDisappear { tracker.endShows = false }
           if state.items.isEmpty && !state.streaming && state.older.isEmpty && state.head.isEmpty {
             ContentUnavailableView(
               "No Messages", systemImage: "bubble.left",
@@ -766,6 +853,7 @@ struct ConversationView: View {
       } action: { old, geometry in
         tracker.offset = geometry.offset
         tracker.topInset = geometry.topInset
+        tracker.bottomInset = geometry.bottomInset
         tracker.height = geometry.height
         // The container is the room between the bars (and above the keyboard).
         tracker.visible = geometry.container
@@ -779,9 +867,15 @@ struct ConversationView: View {
         if atBottom && positioned && geometry.height < old.height - 1 && tracker.anchorID == nil
           && tracker.lock == nil && !tracker.holding && !lastRowInView()
         {
-          scrollToBottom()
+          _ = settleAtEnd()
         }
         if bottom != atBottom { atBottom = bottom }
+        #if DEBUG
+          if positioned && !tracker.userScrolling && tracker.overshoot > 60 && !tracker.loggedOvershoot {
+            tracker.loggedOvershoot = true
+            logPlacement("OVERSHOOT")
+          }
+        #endif
         // Only a scroll of yours decides whether the view keeps to the end
         // (not a change of the room by the keyboard).
         if tracker.userScrolling { tracker.stickToEnd = bottom }
@@ -798,6 +892,20 @@ struct ConversationView: View {
         anchor(id)
       }
       #if DEBUG
+        // The steps of `-openCycle` (see `MainView`).
+        .onReceive(NotificationCenter.default.publisher(for: .debugCycleStep)) { note in
+          switch note.object as? String {
+          case "agentTab":
+            tab = .agent
+            Task {
+              try? await Task.sleep(for: .seconds(0.8))
+              tab = .conversation
+            }
+          case "scrollUp":
+            scrollHandle.jump(to: tracker.offset - tracker.topInset - tracker.visible * 2, animated: true)
+          default: break
+          }
+        }
         // Checks of the jump buttons: `-autoJump first,next,latest` taps
         // them in turn, 2.5 s apart, once the view is placed.
         .task(id: positioned) {
@@ -1028,6 +1136,21 @@ private final class ScrollTracker {
   var offset: CGFloat = 0
   /// The top bar's height (the top safe area of the scroll view).
   var topInset: CGFloat = 0
+  var bottomInset: CGFloat = 0
+  var loggedOvershoot = false
+  /// The end marker is in the lazy stack: `endTop` is current.
+  var endShows = false
+
+  /// How far the bottom of the visible area is below the real end of the
+  /// content (the end marker), from the rows' frames, not UIKit's content
+  /// size. About 0 at the end; large when the view sits in empty room
+  /// below the end.
+  var overshoot: CGFloat {
+    // The end marker's bottom, in the offset's space: the room, the stack
+    // spacing, the 1 pt marker, and the stack's bottom padding.
+    let end = endTop + reserve + 18 + 1 + Self.padding
+    return offset + visible - end
+  }
   var height: CGFloat = 0
   /// The height of the visible area (between the bars).
   var visible: CGFloat = 0
@@ -1042,6 +1165,15 @@ private final class ScrollTracker {
   /// top in the content.
   var gapShows = false
   var gapTop: CGFloat = 0
+
+  /// A row of the lazy stack is in the visible area.
+  func anyRowInView() -> Bool {
+    let top = offset - Self.padding
+    return inStack.contains { id in
+      guard let frame = rows[id] else { return false }
+      return frame.maxY > top && frame.minY < top + visible
+    }
+  }
 
   /// The frame of a row in the stack.
   func frame(_ id: String) -> CGRect? {

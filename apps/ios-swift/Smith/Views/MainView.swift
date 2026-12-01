@@ -84,6 +84,33 @@ struct MainView: View {
   /// For screenshots and checks: `-openAgent smith:s2`, `-openSheet new|settings|archived`.
   private func applyLaunchArguments() {
     let defaults = UserDefaults.standard
+    #if DEBUG
+      // Checks of the place at open: `-openCycle smith:s2,smith:s50,…`
+      // opens the agents in turn (rounds of `-openRounds`, default 4), with
+      // a step in each before Back: none, the Agent tab, the keyboard, a
+      // send, a scroll up.
+      if let cycle = defaults.string(forKey: "openCycle") {
+        let paths = cycle.split(separator: ",").map(String.init)
+        let rounds = max(1, defaults.integer(forKey: "openRounds"))
+        Task {
+          try? await Task.sleep(for: .seconds(2))
+          var step = 0
+          for _ in 0..<(defaults.object(forKey: "openRounds") == nil ? 4 : rounds) {
+            for path in paths {
+              selection = path
+              try? await Task.sleep(for: .seconds(3))
+              let action = ["", "agentTab", "keyboard", "send", "scrollUp"][step % 5]
+              if !action.isEmpty { NotificationCenter.default.post(name: .debugCycleStep, object: action) }
+              try? await Task.sleep(for: .seconds(action == "send" ? 0.6 : 1.5))
+              selection = nil
+              try? await Task.sleep(for: .seconds(1))
+              step += 1
+            }
+          }
+        }
+        return
+      }
+    #endif
     if let path = defaults.string(forKey: "openAgent") { selection = path }
     switch defaults.string(forKey: "openSheet") {
     case "new": showNewAgent = true

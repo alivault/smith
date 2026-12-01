@@ -160,30 +160,33 @@ scripts/run-sim.sh "iPhone 17 Pro" -server http://127.0.0.1:3263
 The script builds, installs, and starts the app. Launch arguments for
 checks and screenshots (they are not saved):
 
-| Argument                             | Effect                                                    |
-| ------------------------------------ | --------------------------------------------------------- |
-| `-server <url>`                      | Use this server (skips Connect).                          |
-| `-openAgent smith:s18`               | Open this agent.                                          |
-| `-openSheet new\|archived\|settings` | Open a sheet.                                             |
-| `-noNotificationPrompt YES`          | Do not ask for notifications.                             |
-| `-openPanel YES`                     | Open the Agent tab.                                       |
-| `-historyDelay <seconds>`            | Hold back each earlier page.                              |
-| `-openRows all\|work`                | Open all rows, or "Worked for".                           |
-| `-keyboardCycle YES\|fast`           | Show and hide the keyboard.                               |
-| `-editLast YES`                      | Edit your last message.                                   |
-| `-openQueue YES`                     | Open the queue drawer.                                    |
-| `-autoJump first,next,latest`        | Tap the jump buttons in turn.                             |
-| `-fakeUsage YES`                     | Show 5h and weekly usage.                                 |
-| `-prefill <text>`                    | Put this text in the composer.                            |
-| `-openImage <n>`                     | Open the n-th image full screen.                          |
-| `-seedRecents <url,url>`             | Remember these servers.                                   |
-| `-fakeDevices YES`                   | Sample tailnet devices (`empty`: only the hub has Smith). |
-| `-openChangeServer YES`              | With `-openSheet settings`: open Change Server.           |
-| `-autoSend <text>`                   | Send this text after 6 s.                                 |
-| `-noTopEdge YES`                     | No soft edge under the top bar.                           |
-| `-openUsage YES`                     | Open the usage sheet.                                     |
-| `-openModels YES`                    | Open the model sheet.                                     |
-| `-openProject <folder>`              | Open a project's Show All page.                           |
+| Argument                             | Effect                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| `-server <url>`                      | Use this server (skips Connect).                                                     |
+| `-openAgent smith:s18`               | Open this agent.                                                                     |
+| `-openSheet new\|archived\|settings` | Open a sheet.                                                                        |
+| `-noNotificationPrompt YES`          | Do not ask for notifications.                                                        |
+| `-openPanel YES`                     | Open the Agent tab.                                                                  |
+| `-historyDelay <seconds>`            | Hold back each earlier page.                                                         |
+| `-openRows all\|work`                | Open all rows, or "Worked for".                                                      |
+| `-keyboardCycle YES\|fast`           | Show and hide the keyboard.                                                          |
+| `-editLast YES`                      | Edit your last message.                                                              |
+| `-openQueue YES`                     | Open the queue drawer.                                                               |
+| `-autoJump first,next,latest`        | Tap the jump buttons in turn.                                                        |
+| `-fakeUsage YES`                     | Show 5h and weekly usage.                                                            |
+| `-prefill <text>`                    | Put this text in the composer.                                                       |
+| `-openImage <n>`                     | Open the n-th image full screen.                                                     |
+| `-seedRecents <url,url>`             | Remember these servers.                                                              |
+| `-fakeDevices YES`                   | Sample tailnet devices (`empty`: only the hub has Smith).                            |
+| `-openChangeServer YES`              | With `-openSheet settings`: open Change Server.                                      |
+| `-logPlacement YES`                  | Write the scroll geometry at each open to `Documents/placement.log`.                 |
+| `-openCycle <path,path>`             | Open the agents in turn, with a step in each (Agent tab, keyboard, send, scroll up). |
+| `-openRounds <n>`                    | The rounds of `-openCycle` (default 4).                                              |
+| `-autoSend <text>`                   | Send this text after 6 s.                                                            |
+| `-noTopEdge YES`                     | No soft edge under the top bar.                                                      |
+| `-openUsage YES`                     | Open the usage sheet.                                                                |
+| `-openModels YES`                    | Open the model sheet.                                                                |
+| `-openProject <folder>`              | Open a project's Show All page.                                                      |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -302,6 +305,41 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **An agent opens at the end of its rows, not at the end of the content
+  size.** The bug: sometimes the view opened in empty room below the
+  rows.
+  - **Reproduced** with `-openCycle` and `-logPlacement`, on every open
+    of a 320-item history of short turns. Evidence line:
+    `placed offset=5507 content=6046 endTop=5097 lastRow inStack=no
+    overshoot=905`.
+  - **Cause:** placed at once at its end, the lazy stack reported a
+    content size about 900 pt taller than its rows (about 5000 pt with
+    code blocks). `scrollTo(endID)` goes to the end of the content size,
+    so all 15 retries landed in the same empty room. Then the view showed
+    anyway.
+  - **Not the cause:** the pager, because a build before the tabs
+    (418b9db) shows the same; `reserve` (0 at each open); and the history
+    gap (none).
+  - **Fix:** `settleAtEnd` decides from the end marker's frame, and only
+    while the marker is in the lazy stack (its `endTop` is current).
+    - A UIKit jump puts the marker's bottom at the bottom of the view;
+      after it, the content size is right again.
+    - Without the marker, the rows on screen decide: with none (empty
+      room) it goes up a screen; with rows it goes down half a screen.
+    - A stale or unknown `endTop` sent the view to the top in one test,
+      so it is not used.
+    - The same step runs at open, in the watch after open (while the view
+      keeps to the end), after Jump to Latest, and when the content gets
+      shorter.
+  - **Safety net:** after the watch, if the marker shows and the view
+    is more than 1 pt below it, it jumps to the end. It never fired in the
+    checks.
+  - **Checked:** 35 opens of 7 agents (long, short, thinking, the
+    history, code samples, the panel agent, a parent), with the Agent
+    tab, the keyboard, a send, and a scroll up between them. All ended
+    within 2 pt of the end (before: the history every time, and code
+    samples now and then).
 
 - **Project header menu.** A long press on a project header shows New
   Agent and Remove from List. VoiceOver gets the same two as actions.
