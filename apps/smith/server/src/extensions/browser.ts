@@ -168,9 +168,9 @@ export function createBrowserExtension(host: HostBridge) {
         ? services.agents.meta(agentId).cwd
         : undefined
       if (cwd)
-        void announcePreview(services, api.conversationId, cwd, local).catch(
-          () => undefined
-        )
+        void announcePreview(services, api.conversationId, cwd, local, {
+          kind: "browser",
+        }).catch(() => undefined)
     }
     return textResult(`Tab ${id}: ${clip(formatSnapshot(snapshot), 30_000)}`)
   }

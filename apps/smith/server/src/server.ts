@@ -55,6 +55,7 @@ import {
   type TransportFactory,
 } from "./machines/manager.ts"
 import { MachineProxy } from "./machines/proxy.ts"
+import { listeningPorts } from "./services/dev-server-url.ts"
 import {
   handlePreviewProxy,
   PreviewProxy,
@@ -408,6 +409,15 @@ export async function startServer(options: {
       )
     }
   })
+  // Which dev server ports of this machine listen now, for the list of dev
+  // servers in the Preview: `?ports=5173,3000`. A machine route, not a hub
+  // route: the hub sends it on to a remote machine.
+  router.get("/api/listening-ports", async (request) => ({
+    ok: true,
+    listening: await listeningPorts(
+      (request.query.get("ports") ?? "").split(",").filter(Boolean)
+    ),
+  }))
   // Cookies from the user's own browsers for the agent's browser
   // (services/browser-cookie-import.ts). Cookie values never leave the server.
   const cookieImporter = new CookieImporter()

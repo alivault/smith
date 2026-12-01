@@ -515,7 +515,10 @@ class JobRunner {
       episode: 0,
       outputListeners: new Set(),
       devServer: new DevServerScanner((url) => {
-        void announcePreview(services, conversationId, job.cwd, url)
+        void announcePreview(services, conversationId, job.cwd, url, {
+          kind: "job",
+          name: job.name,
+        })
           .then(async (listening) => {
             if (!listening || job.devServer) return
             job.devServer = url

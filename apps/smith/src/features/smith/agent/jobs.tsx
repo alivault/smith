@@ -177,6 +177,7 @@ function JobsSection({
         cwd: cwd || normalizeCwd(job.cwd ?? ""),
         port: address.port,
         path: address.path,
+        label: job.name,
         open: true,
       })
     }

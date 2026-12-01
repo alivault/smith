@@ -1,6 +1,7 @@
 import * as React from "react"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import { showPreview } from "@/features/smith/agent/browser-preview"
+import { AGENT_BROWSER_LABEL } from "@/features/smith/agent/preview-servers"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import {
   handleSidebarStateEvent,
@@ -1131,6 +1132,11 @@ export function useAppShellAgentSync({
         cwd: normalizeCwd(payload.cwd),
         port: payload.port,
         path: payload.path || "/",
+        ...(payload.source?.kind === "job" && payload.source.name
+          ? { label: payload.source.name }
+          : payload.source?.kind === "browser"
+            ? { label: AGENT_BROWSER_LABEL }
+            : {}),
       })
       return
     }

@@ -64,6 +64,12 @@ void test("server needs no token, refuses a second owner, and stops cleanly", as
       await fetch(`${url}/api/client/manifest`)
     ).json()) as { authentication: { type: string } }
     assert.equal(manifest.authentication.type, "none")
+    // Which ports listen, for the Preview's list of dev servers: this
+    // server's port listens; bad and repeated ports are left out.
+    const ports = (await (
+      await fetch(`${url}/api/listening-ports?ports=${port},abc,0,${port}`)
+    ).json()) as { ok: boolean; listening: number[] }
+    assert.deepEqual(ports, { ok: true, listening: [port] })
     const sidebar = async (path: string, body?: unknown) =>
       (await (
         await fetch(`${url}${path}`, {

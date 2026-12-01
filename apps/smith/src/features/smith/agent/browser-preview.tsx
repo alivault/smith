@@ -8,6 +8,7 @@ import * as React from "react"
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  ChevronDownIcon,
   ExternalLinkIcon,
   MonitorIcon,
   RotateCwIcon,
@@ -30,14 +31,23 @@ import {
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
-import { fetchJson } from "@/features/smith/app-shell-utils"
+import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
   emitSmithEvent,
   type SmithEventMap,
 } from "@/features/smith/agent/events"
+import {
+  addPreviewServer,
+  parsePreviewServers,
+  shouldSwitchPreview,
+  updatePreviewServers,
+  type PreviewAddress,
+  type PreviewServer,
+} from "@/features/smith/agent/preview-servers"
 import { useMachineReadOnly } from "@/features/smith/machine-store"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { hubUrl, isRemoteMachine } from "@/lib/smith/machine"
+import { cn } from "@/lib/utils"
 import {
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
@@ -110,6 +120,16 @@ function previewAddressKey(machineId: string, cwd: string) {
   return `smith-preview-address:${machineId}:${cwd}`
 }
 
+/** Set when the user typed or picked the address: it stays then. */
+function previewAddressByUserKey(machineId: string, cwd: string) {
+  return `smith-preview-address-by-user:${machineId}:${cwd}`
+}
+
+/** The project's known dev servers (`preview-servers.ts`). */
+function previewServersKey(machineId: string, cwd: string) {
+  return `smith-preview-servers:${machineId}:${cwd}`
+}
+
 function previewViewportKey(machineId: string, cwd: string) {
   return `smith-preview-viewport:${machineId}:${cwd}`
 }
@@ -118,23 +138,117 @@ function browserModeKey(machineId: string) {
   return `smith-browser-mode:${machineId}`
 }
 
-/** Save the preview address of a project, as an agent's dev server. */
-export function setPreviewAddress(
+/**
+ * Save the preview address of a project. `byUser`: the user typed or picked
+ * it, so a new dev server does not replace it.
+ */
+function setPreviewAddress(
   machineId: string,
   cwd: string,
-  address: { port: number; path: string }
+  address: PreviewAddress,
+  byUser: boolean
 ) {
   storeValue(previewAddressKey(machineId, cwd), formatAddress(address))
+  storeValue(previewAddressByUserKey(machineId, cwd), byUser ? "1" : "")
 }
 
+/** Add a dev server to the project's list of known dev servers. */
+function rememberPreviewServer(
+  machineId: string,
+  cwd: string,
+  server: PreviewAddress & { label?: string }
+) {
+  const key = previewServersKey(machineId, cwd)
+  const list = parsePreviewServers(safeLocalStorageGetItem(key) ?? "")
+  storeValue(key, JSON.stringify(addPreviewServer(list, server, Date.now())))
+}
+
+/** The ports of a machine that listen now, of the given ones. */
+export async function fetchListeningPorts(
+  machineId: string,
+  ports: readonly number[]
+) {
+  if (ports.length === 0) return []
+  const response = await fetchJson<{ ok: boolean; listening?: number[] }>(
+    buildRequestUrl("/api/listening-ports", {
+      machineId,
+      contextId: "default",
+      searchParams: { ports: ports.join(",") },
+    })
+  )
+  return Array.isArray(response.listening) ? response.listening : []
+}
+
+// One decision at a time for each project, so that two dev servers that
+// come together do not both take the address.
+const previewDecisions = new Map<string, Promise<void>>()
+
 /**
- * Save a dev server as the project's preview address and tell the shell of
- * its machine. With `open`, the user asked for it: the shell shows the
- * Preview always.
+ * A dev server came: add it to the project's list, make it the preview
+ * address when `shouldSwitchPreview` says so, and tell the shell of its
+ * machine. With `open`, the user asked for it: it becomes the address, and
+ * the shell shows the Preview always.
  */
 export function showPreview(detail: SmithEventMap["smith:preview-available"]) {
-  setPreviewAddress(detail.machineId, detail.cwd, detail)
-  emitSmithEvent("smith:preview-available", detail)
+  const { machineId, cwd } = detail
+  rememberPreviewServer(machineId, cwd, detail)
+  const project = previewAddressKey(machineId, cwd)
+  const decide = async () => {
+    const stored = parsePreviewAddress(safeLocalStorageGetItem(project) ?? "")
+    const switches = await shouldSwitchPreview({
+      stored,
+      incoming: detail,
+      open: detail.open,
+      storedByUser:
+        safeLocalStorageGetItem(previewAddressByUserKey(machineId, cwd)) ===
+        "1",
+      isListening: async (port) =>
+        (await fetchListeningPorts(machineId, [port])).includes(port),
+    })
+    if (switches)
+      setPreviewAddress(machineId, cwd, detail, Boolean(detail.open))
+    emitSmithEvent("smith:preview-available", detail)
+  }
+  const next = (previewDecisions.get(project) ?? Promise.resolve())
+    .then(decide)
+    .catch(() => undefined)
+  previewDecisions.set(project, next)
+  void next.finally(() => {
+    if (previewDecisions.get(project) === next) previewDecisions.delete(project)
+  })
+}
+
+/** The project's known dev servers, newest data from storage. */
+function usePreviewServers(machineId: string, cwd: string) {
+  const stored = useStoredValue(previewServersKey(machineId, cwd))
+  return React.useMemo(() => parsePreviewServers(stored), [stored])
+}
+
+/** How often the Preview checks which of its dev servers listen. */
+const PREVIEW_SERVER_CHECK_MS = 15_000
+
+/**
+ * Check which of the project's dev servers listen, and save the result:
+ * a server that stopped shows dimmed, and drops off later.
+ */
+async function refreshPreviewServers(machineId: string, cwd: string) {
+  const key = previewServersKey(machineId, cwd)
+  const before = parsePreviewServers(safeLocalStorageGetItem(key) ?? "")
+  if (before.length === 0) return
+  const listening = await fetchListeningPorts(
+    machineId,
+    before.map((server) => server.port)
+  )
+  // The list can change during the check: update the newest one.
+  const current = parsePreviewServers(safeLocalStorageGetItem(key) ?? "")
+  const next = updatePreviewServers(current, listening, Date.now())
+  if (JSON.stringify(next) !== JSON.stringify(current))
+    storeValue(key, JSON.stringify(next))
+}
+
+/** The label of a dev server in the list: its job, the agent's browser, or the port. */
+function previewServerLabel(server: PreviewServer) {
+  return server.label || `Port ${server.port}`
 }
 
 /**
@@ -518,6 +632,19 @@ export function PreviewPanel({
   const machineId = useMachineId()
   const readOnly = useMachineReadOnly()
   const savedAddress = usePreviewAddress(machineId, cwd)
+  const servers = usePreviewServers(machineId, cwd)
+  const serverPorts = servers.map((server) => server.port).join(",")
+  // Check which dev servers listen when the list changes, and from time to
+  // time while it has more than one.
+  React.useEffect(() => {
+    if (!serverPorts) return
+    const refresh = () =>
+      void refreshPreviewServers(machineId, cwd).catch(() => undefined)
+    refresh()
+    if (!serverPorts.includes(",")) return
+    const timer = window.setInterval(refresh, PREVIEW_SERVER_CHECK_MS)
+    return () => window.clearInterval(timer)
+  }, [cwd, machineId, serverPorts])
   const [address, setAddress] = React.useState(savedAddress)
   const [editingAddress, setEditingAddress] = React.useState(false)
   const [opened, setOpened] = React.useState<OpenedPreview | null>(null)
@@ -632,8 +759,9 @@ export function PreviewPanel({
   // The address that the iframe shows or loads.
   const loadedAddressRef = React.useRef("")
 
+  /** Load an address. `byUser`: the user typed or picked it; it stays then. */
   const open = React.useCallback(
-    async (text: string) => {
+    async (text: string, byUser = false) => {
       const parsed = parsePreviewAddress(text)
       if (!parsed) {
         setError(
@@ -648,7 +776,10 @@ export function PreviewPanel({
       try {
         const src = await previewUrl(machineId, parsed)
         setAddress(formatted)
-        storeValue(previewAddressKey(machineId, cwd), formatted)
+        if (byUser) {
+          setPreviewAddress(machineId, cwd, parsed, true)
+          rememberPreviewServer(machineId, cwd, parsed)
+        } else storeValue(previewAddressKey(machineId, cwd), formatted)
         setOpened({ src, address: formatted, port: parsed.port })
         setReloads((count) => count + 1)
       } catch (caught) {
@@ -737,7 +868,7 @@ export function PreviewPanel({
           className={BROWSER_ADDRESS_CLASS}
           onSubmit={(event) => {
             event.preventDefault()
-            void open(address)
+            void open(address, true)
             const field = event.currentTarget.elements.namedItem("address")
             if (field instanceof HTMLInputElement) field.blur()
           }}
@@ -761,6 +892,72 @@ export function PreviewPanel({
             }}
           />
         </form>
+        {servers.length > 1 ? (
+          <DropdownMenu
+            onOpenChange={(menuOpen) => {
+              if (menuOpen)
+                void refreshPreviewServers(machineId, cwd).catch(
+                  () => undefined
+                )
+            }}
+          >
+            <TitleTooltip title="Dev servers">
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="ml-auto"
+                    aria-label="Dev servers"
+                    disabled={readOnly}
+                  />
+                }
+              >
+                <ChevronDownIcon />
+              </DropdownMenuTrigger>
+            </TitleTooltip>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuRadioGroup
+                value={opened ? String(opened.port) : ""}
+                onValueChange={(value) => {
+                  const server = servers.find(
+                    (item) => String(item.port) === value
+                  )
+                  if (server) void open(formatAddress(server), true)
+                }}
+              >
+                {servers.map((server) => (
+                  <DropdownMenuRadioItem
+                    key={server.port}
+                    value={String(server.port)}
+                    closeOnClick
+                    className={cn(server.downSince && "opacity-50")}
+                  >
+                    <span
+                      aria-label={
+                        server.downSince ? "Not listening" : "Listening"
+                      }
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full",
+                        server.downSince
+                          ? "bg-muted-foreground/60"
+                          : "bg-emerald-500"
+                      )}
+                    />
+                    <span className="truncate">
+                      {previewServerLabel(server)}
+                    </span>
+                    <span className="ml-auto truncate text-xs text-muted-foreground tabular-nums">
+                      {server.label ? `:${server.port}` : ""}
+                      {server.path === "/" ? "" : server.path}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
         <DropdownMenu>
           <TitleTooltip title={`Viewport: ${viewportChoice.label}`}>
             <DropdownMenuTrigger
@@ -769,7 +966,7 @@ export function PreviewPanel({
                   type="button"
                   size="icon-sm"
                   variant="ghost"
-                  className="ml-auto"
+                  className={servers.length > 1 ? undefined : "ml-auto"}
                   aria-label={`Viewport: ${viewportChoice.label}`}
                 />
               }
