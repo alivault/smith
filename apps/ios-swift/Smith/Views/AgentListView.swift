@@ -7,6 +7,7 @@ struct AgentListView: View {
   var project: String? = nil
   @Binding var selection: String?
   @Binding var showNewAgent: Bool
+  @Binding var newAgentProject: String?
   @Binding var showSettings: Bool
   @Binding var showArchived: Bool
   @State private var search = ""
@@ -75,8 +76,8 @@ struct AgentListView: View {
     #endif
     .navigationDestination(item: $projectPage) { project in
       AgentListView(
-        project: project, selection: $selection, showNewAgent: $showNewAgent, showSettings: $showSettings,
-        showArchived: $showArchived)
+        project: project, selection: $selection, showNewAgent: $showNewAgent,
+        newAgentProject: $newAgentProject, showSettings: $showSettings, showArchived: $showArchived)
     }
     .searchable(text: $search, prompt: "Search Agents")
     .refreshable { await agents.refresh() }
@@ -89,7 +90,7 @@ struct AgentListView: View {
         } description: {
           Text("Start an agent in a project folder on your Mac.")
         } actions: {
-          Button("New Agent") { showNewAgent = true }
+          Button("New Agent") { newAgent(in: nil) }
             .buttonStyle(.borderedProminent)
         }
       }
@@ -106,7 +107,9 @@ struct AgentListView: View {
         }
       }
       ToolbarItem(placement: .primaryAction) {
-        Button("New Agent", systemImage: "square.and.pencil") { showNewAgent = true }
+        // On a project's page, in that project.
+        Button("New Agent", systemImage: "square.and.pencil") { newAgent(in: project) }
+          .accessibilityLabel(project.map { "New agent in \(Format.projectName($0))" } ?? "New Agent")
       }
     }
     .alert("Rename Agent", isPresented: renamingBinding) {
@@ -222,6 +225,32 @@ struct AgentListView: View {
         working > 0 ? "\(working) working" : nil,
         waiting > 0 ? "\(waiting) waiting for you" : nil,
       ].compactMap { $0 }.joined(separator: ", "))
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .overlay(alignment: .trailing) {
+      // New Agent in this project, as the web's heading button. Before the
+      // folding chevron; a 44 pt target that does not make the header taller.
+      if project == nil && section.id != "pinned" {
+        Button {
+          newAgent(in: section.id)
+        } label: {
+          Image(systemName: "square.and.pencil")
+            .font(.subheadline.weight(.medium))
+            // Not the accent tint of a borderless button.
+            .foregroundStyle(Color(.secondaryLabel))
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .padding(.vertical, -12)
+        .accessibilityLabel("New agent in \(section.title)")
+        .accessibilityIdentifier("project-new-agent")
+      }
+    }
+  }
+
+  private func newAgent(in project: String?) {
+    newAgentProject = project
+    showNewAgent = true
   }
 
   @ViewBuilder

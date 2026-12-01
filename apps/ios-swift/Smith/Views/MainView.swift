@@ -9,6 +9,15 @@ struct MainView: View {
   @State private var selection: String?
   @State private var columns = NavigationSplitViewVisibility.all
   @State private var showNewAgent = false
+  /// The project that New Agent starts in (a project header's button).
+  @State private var newAgentProject: String?
+  /// The open New Agent sheet, with its project.
+  @State private var newAgentRequest: NewAgentRequest?
+
+  struct NewAgentRequest: Identifiable {
+    let id = UUID()
+    var project: String?
+  }
   @State private var showSettings = false
   @State private var showArchived = false
 
@@ -19,8 +28,8 @@ struct MainView: View {
   var body: some View {
     NavigationSplitView(columnVisibility: $columns) {
       AgentListView(
-        selection: $selection, showNewAgent: $showNewAgent, showSettings: $showSettings,
-        showArchived: $showArchived)
+        selection: $selection, showNewAgent: $showNewAgent, newAgentProject: $newAgentProject,
+        showSettings: $showSettings, showArchived: $showArchived)
     } detail: {
       if let selection {
         // A stack, so that the conversation can push (a job's output).
@@ -36,8 +45,14 @@ struct MainView: View {
       }
     }
     .environment(agents)
-    .sheet(isPresented: $showNewAgent) {
-      NewAgentView { path in selection = path }
+    // An item, so that the sheet gets the project of this tap.
+    .onChange(of: showNewAgent) { _, show in
+      guard show else { return }
+      newAgentRequest = NewAgentRequest(project: newAgentProject)
+      showNewAgent = false
+    }
+    .sheet(item: $newAgentRequest) { request in
+      NewAgentView(initialProject: request.project) { path in selection = path }
         .environment(agents)
     }
     .sheet(isPresented: $showSettings) {

@@ -7,6 +7,9 @@ struct NewAgentView: View {
   @Environment(AppModel.self) private var app
   @Environment(AgentsStore.self) private var agents
   @Environment(\.dismiss) private var dismiss
+  /// The project chosen when the sheet opens (a project's New Agent
+  /// button); nil for the first project.
+  var initialProject: String? = nil
   var onStarted: (String) -> Void
 
   @State private var project: String?
@@ -78,7 +81,7 @@ struct NewAgentView: View {
       }
       .sensoryFeedback(.success, trigger: started)
       .onAppear {
-        if project == nil { project = agents.projects.first ?? Self.other }
+        if project == nil { project = initialProject ?? agents.projects.first ?? Self.other }
         promptFocused = true
       }
       .onChange(of: agents.projects) { _, projects in

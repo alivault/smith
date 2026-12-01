@@ -303,6 +303,18 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **New Agent per project.** Each project header has a gray
+  `square.and.pencil` button (the web's heading button), before the
+  folding chevron. It has a 44 pt target with negative padding, so the
+  header does not grow, and VoiceOver reads "New agent in <project>". The
+  project page's toolbar button uses its project. Both open the New Agent
+  sheet with that project chosen and the prompt focused; Start opens the
+  conversation. The web opens an empty draft conversation instead, but a
+  conversation here needs an agent path, which the server gives only
+  after the first prompt. The sheet is a `.sheet(item:)` that carries the
+  project: with `isPresented`, it opened with the first project.
+  Not on Pinned.
+
 - **No status line under the agents list.** The server address, version,
   and connection state are in Settings (Server: Address, Version,
   Status); the list ends with its last project.
