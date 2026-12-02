@@ -18,6 +18,8 @@ struct AgentPanelView: View {
   /// The job that a tap on its name in a terminal call showed: marked for
   /// two seconds.
   @State private var revealed: String?
+  /// Which sections are open: one choice for each section, for all agents.
+  private var sections = AgentSections.shared
   struct JobRef: Identifiable, Hashable {
     var id: String
   }
@@ -77,6 +79,8 @@ struct AgentPanelView: View {
     guard let id = store.revealJob else { return }
     store.revealJob = nil
     guard let job = panel.jobs.first(where: { $0.id == id }) else { return }
+    // Unfold the section (and the finished group) before the scroll.
+    sections.setOpen(AgentSections.jobs, true)
     if !job.isRunning { showFinishedJobs = true }
     revealed = id
     Task {
@@ -90,26 +94,32 @@ struct AgentPanelView: View {
   private func listContent(_ panel: AgentPanelState) -> some View {
     List {
       if !panel.subagents.isEmpty {
+        let open = sections.isOpen(AgentSections.subagents)
         Section {
-          ForEach(panel.subagents) { subagent in
-            Button {
-              onOpen(subagent.path)
-            } label: {
-              SubagentRow(subagent: subagent, live: agents.agent(path: subagent.path))
+          if open {
+            ForEach(panel.subagents) { subagent in
+              Button {
+                onOpen(subagent.path)
+              } label: {
+                SubagentRow(subagent: subagent, live: agents.agent(path: subagent.path))
+              }
+              .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
           }
         } header: {
-          header("Subagents", panel.workingSubagents.isEmpty ? nil : "\(panel.workingSubagents.count) working")
+          header(
+            AgentSections.subagents, "Subagents",
+            panel.workingSubagents.isEmpty ? nil : "\(panel.workingSubagents.count) working")
         }
       }
       if !panel.todo.isEmpty {
         Section {
-          ForEach(panel.todo) { item in TodoRow(item: item) }
+          if sections.isOpen(AgentSections.plan) {
+            ForEach(panel.todo) { item in TodoRow(item: item) }
+          }
         } header: {
-          header("Plan", "\(panel.todo.filter { $0.status == .done }.count) of \(panel.todo.count) done")
+          header(AgentSections.plan, "Plan", "\(panel.todo.filter { $0.status == .done }.count) of \(panel.todo.count) done")
         }
-        .accessibilityIdentifier("panel-plan")
       }
       let waits = store.waits
       // Waits on the jobs of other agents: they have no row of their own.
@@ -117,45 +127,56 @@ struct AgentPanelView: View {
       if !panel.jobs.isEmpty || !otherWaits.isEmpty {
         let running = panel.jobs.filter(\.isRunning)
         let finished = panel.jobs.filter { !$0.isRunning }
+        let open = sections.isOpen(AgentSections.jobs)
+        let inputs = running.filter { $0.waiting != nil }.count
         Section {
-          ForEach(otherWaits) { wait in
-            OtherJobWaitRow(wait: wait)
-              .listRowBackground(Color.accentColor.opacity(0.12))
-          }
-          ForEach(running) { job in jobRow(job, wait: waits.first { $0.jobId == job.id }) }
-          if !finished.isEmpty {
-            DisclosureGroup(isExpanded: $showFinishedJobs) {
-              ForEach(finished) { job in jobRow(job) }
-            } label: {
-              Text("Finished (\(finished.count))")
-                .foregroundStyle(.secondary)
+          if open {
+            ForEach(otherWaits) { wait in
+              OtherJobWaitRow(wait: wait)
+                .listRowBackground(Color.accentColor.opacity(0.12))
+            }
+            ForEach(running) { job in jobRow(job, wait: waits.first { $0.jobId == job.id }) }
+            if !finished.isEmpty {
+              DisclosureGroup(isExpanded: $showFinishedJobs) {
+                ForEach(finished) { job in jobRow(job) }
+              } label: {
+                Text("Finished (\(finished.count))")
+                  .foregroundStyle(.secondary)
+              }
             }
           }
         } header: {
-          header("Jobs", running.isEmpty ? "None running" : "\(running.count) running")
+          header(
+            AgentSections.jobs, "Background Jobs",
+            inputs > 0 ? "\(inputs) waiting for input" : running.isEmpty ? "None running" : "\(running.count) running",
+            agentWaiting: !open && !waits.isEmpty)
         }
       }
       if !panel.timers.isEmpty {
         Section {
-          ForEach(panel.timers) { timer in
-            TimerRow(timer: timer)
-              .swipeActions(edge: .trailing) {
-                if timer.status == .pending {
-                  Button(timer.kind == .watch ? "Stop Watching" : "Cancel Timer", systemImage: "xmark", role: .destructive) {
-                    cancelling = timer
+          if sections.isOpen(AgentSections.timers) {
+            ForEach(panel.timers) { timer in
+              TimerRow(timer: timer)
+                .swipeActions(edge: .trailing) {
+                  if timer.status == .pending {
+                    Button(timer.kind == .watch ? "Stop Watching" : "Cancel Timer", systemImage: "xmark", role: .destructive) {
+                      cancelling = timer
+                    }
                   }
                 }
-              }
-              .contextMenu {
-                if timer.status == .pending {
-                  Button(
-                    timer.kind == .watch ? "Stop Watching" : "Cancel Timer", systemImage: "xmark", role: .destructive
-                  ) { cancelling = timer }
+                .contextMenu {
+                  if timer.status == .pending {
+                    Button(
+                      timer.kind == .watch ? "Stop Watching" : "Cancel Timer", systemImage: "xmark", role: .destructive
+                    ) { cancelling = timer }
+                  }
                 }
-              }
+            }
           }
         } header: {
-          header("Timers and Watches", panel.pendingTimers.isEmpty ? nil : "\(panel.pendingTimers.count) waiting")
+          header(
+            AgentSections.timers, "Timers and Watches",
+            panel.pendingTimers.isEmpty ? nil : "\(panel.pendingTimers.count) waiting")
         }
       }
     }
@@ -165,15 +186,63 @@ struct AgentPanelView: View {
     .refreshable { store.refreshPanel() }
   }
 
-  private func header(_ title: String, _ summary: String?) -> some View {
-    HStack {
-      Text(title)
-      Spacer()
-      if let summary {
-        Text(summary)
-          .textCase(nil)
-          .monospacedDigit()
+  /// A section header that folds the section (a tap anywhere on it), as
+  /// the web's: the title, its summary (kept while folded), and the
+  /// system's chevron. A folded Background Jobs shows a spinner and "Agent
+  /// waiting" while the agent waits on a job.
+  private func header(_ key: String, _ title: String, _ summary: String?, agentWaiting: Bool = false) -> some View {
+    let open = sections.isOpen(key)
+    return Button {
+      withAnimation(.snappy(duration: 0.25)) { sections.setOpen(key, !open) }
+    } label: {
+      HStack(spacing: 6) {
+        // One line when it fits, else the status under the title (a long
+        // title, a large text size, or "Agent waiting").
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 6) {
+            Text(title).lineLimit(1)
+            Spacer(minLength: 8)
+            headerStatus(summary, agentWaiting: agentWaiting)
+          }
+          VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            HStack(spacing: 6) { headerStatus(summary, agentWaiting: agentWaiting) }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        Image(systemName: "chevron.down")
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(Color(.label))
+          .rotationEffect(.degrees(open ? 0 : -90))
+          .frame(minWidth: 20)
       }
+      .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title)
+    .accessibilityValue(
+      ([open ? "expanded" : "collapsed", summary] + [agentWaiting ? "agent waiting" : nil]).compactMap { $0 }
+        .joined(separator: ", "))
+    .accessibilityAddTraits(.isHeader)
+    .accessibilityHint(open ? "Collapses the section" : "Expands the section")
+    .accessibilityAction(named: open ? "Collapse" : "Expand") {
+      withAnimation(.snappy(duration: 0.25)) { sections.setOpen(key, !open) }
+    }
+    .accessibilityIdentifier("panel-section-\(key)")
+  }
+
+  @ViewBuilder private func headerStatus(_ summary: String?, agentWaiting: Bool) -> some View {
+    if agentWaiting {
+      ProgressView().controlSize(.mini).tint(.accentColor)
+      AgentWaitingBadge()
+    }
+    if let summary {
+      Text(summary)
+        .textCase(nil)
+        .monospacedDigit()
+        .lineLimit(1)
     }
   }
 
@@ -263,6 +332,8 @@ private struct AgentWaitingBadge: View {
   var body: some View {
     Text("Agent waiting")
       .font(.caption2.weight(.semibold))
+      .lineLimit(1)
+      .fixedSize()
       .foregroundStyle(.tint)
       .padding(.horizontal, 6)
       .padding(.vertical, 1)
@@ -522,5 +593,33 @@ struct JobOutputView: View {
         try? await Task.sleep(for: .seconds(1))
       }
     }
+  }
+}
+
+/// Which sections of the Agent tab are open, kept across launches (the
+/// web's `smith-agent-sections-open`): one choice for each section, for all
+/// agents. A section without a choice is open, as the web's defaults for
+/// these sections.
+@MainActor @Observable final class AgentSections {
+  static let shared = AgentSections()
+  /// The web's section keys.
+  static let subagents = "children"
+  static let plan = "todo"
+  static let jobs = "jobs"
+  static let timers = "timers"
+
+  private static let storageKey = "smith.agentSectionsOpen"
+  private var stored: [String: Bool]
+
+  private init() {
+    stored = (UserDefaults.standard.dictionary(forKey: Self.storageKey) as? [String: Bool]) ?? [:]
+  }
+
+  func isOpen(_ key: String) -> Bool { stored[key] ?? true }
+
+  func setOpen(_ key: String, _ open: Bool) {
+    guard stored[key] != open else { return }
+    stored[key] = open
+    UserDefaults.standard.set(stored, forKey: Self.storageKey)
   }
 }

@@ -140,6 +140,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   subagents first (tap to open), then the plan (todo), jobs (tap for the
   live output, which follows the end; swipe or Stop), and timers and
   watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
+  A tap on a section's header folds it (the chevron turns); a folded
+  header keeps its summary ("1 running", "0 of 2 done"), and a folded
+  Background Jobs shows a spinner and "Agent waiting" while the agent
+  waits on a job. The choice is kept for each section, for all agents.
 - **Terminal tool lines** show the job's name, not its ID: "terminal
   read · engine builder (:7481)", and for a wait "Waiting for engine
   builder (:7481) until ready · 4m 52s left" (counted down each second),
@@ -389,6 +393,16 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Agent tab sections fold as on the web** (`agent-panel.tsx`,
+  `useOpenSections`): one open state for each section key (`children`,
+  `todo`, `jobs`, `timers`), for all agents, kept in UserDefaults
+  (`smith.agentSectionsOpen`, as the web's `smith-agent-sections-open`).
+  These sections start open, as on the web; the web's Scratchpad and
+  Instructions (closed at first) are not on iOS. Our own header button,
+  not `Section(isExpanded:)`, whose chevron shows only in a sidebar list.
+  A tap on a job's name in a terminal line opens Background Jobs (and
+  Finished) before it scrolls, as the web's `smith:reveal-job`.
 
 - **Terminal calls as on the web** (`terminal-call.ts`, in
   `TerminalCall`). The job's name comes from the call's details, then the
