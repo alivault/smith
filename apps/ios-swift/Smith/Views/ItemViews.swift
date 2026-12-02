@@ -59,6 +59,7 @@ struct UserMessageView: View {
 
   private var bubble: some View {
     Text(item.text)
+      .textSelection(.enabled)
       .padding(.horizontal, 14)
       .padding(.vertical, 9)
       .foregroundStyle(.white)

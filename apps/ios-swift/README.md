@@ -335,6 +335,19 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Text selection with the iOS 27 SDK.** `.textSelection(.enabled)` on
+  `Text` now gives real selection on iOS 27: handles, a part of the text,
+  and the edit menu (Copy, Look Up, Translate). Before, it only offered
+  Copy for the whole text. The assistant's text had it already; the user
+  bubble gets it too.
+  - **Assistant text:** a long press selects a word, with handles.
+  - **User bubble:** a long press still opens its menu (Copy, Edit); a
+    double tap selects a word, with handles. Both work, as checked on the
+    iOS 27.2 simulator.
+  - **Scrolling** that starts on the text still scrolls and selects
+    nothing. Tap-to-expand rows (the work summary, tools) are their own
+    buttons, outside the selectable text.
+
 - **Machines: one live list per machine, not hub summaries.** The web
   draws the machines it does not show from the hub's summaries
   (`/api/machines/events`), because it shows one machine at a time. This
