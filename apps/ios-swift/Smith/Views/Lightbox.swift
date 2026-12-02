@@ -161,21 +161,40 @@ enum ImageCache {
     return cache
   }()
 
-  static func cached(_ url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
+  /// The SVG files, so that the other appearance draws without a fetch.
+  private static var svgs: [URL: Data] = [:]
 
-  static func load(_ url: URL) async throws -> UIImage {
-    if let image = cached(url) { return image }
+  /// An SVG has one image for each appearance (its own style can follow
+  /// `prefers-color-scheme`); other images have one.
+  private static func svgKey(_ url: URL, dark: Bool) -> NSURL {
+    URL(string: url.absoluteString + (dark ? "#smith-svg-dark" : "#smith-svg-light"))! as NSURL
+  }
+
+  static func cached(_ url: URL, dark: Bool = false) -> UIImage? {
+    cache.object(forKey: url as NSURL) ?? cache.object(forKey: svgKey(url, dark: dark))
+  }
+
+  static func load(_ url: URL, dark: Bool = false) async throws -> UIImage {
+    if let image = cached(url, dark: dark) { return image }
+    if let svg = svgs[url] { return try await renderSVG(svg, url: url, dark: dark) }
     let (data, response) = try await URLSession.shared.data(from: url)
     if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
       throw URLError(.badServerResponse)
     }
-    var image = UIImage(data: data)
-    // A project's favicon is often an SVG, which UIImage cannot draw.
-    if image == nil, SVGSnapshot.isSVG(data, response: response) {
-      image = await SVGSnapshot.render(data)
+    if let image = UIImage(data: data) {
+      cache.setObject(image, forKey: url as NSURL, cost: data.count)
+      return image
     }
-    guard let image else { throw URLError(.cannotDecodeContentData) }
-    cache.setObject(image, forKey: url as NSURL, cost: data.count)
+    // A project's favicon is often an SVG, which UIImage cannot draw.
+    guard SVGSnapshot.isSVG(data, response: response) else { throw URLError(.cannotDecodeContentData) }
+    svgs[url] = data
+    return try await renderSVG(data, url: url, dark: dark)
+  }
+
+  private static func renderSVG(_ data: Data, url: URL, dark: Bool) async throws -> UIImage {
+    guard let image = await SVGSnapshot.render(data, dark: dark) else { throw URLError(.cannotDecodeContentData) }
+    let pixels = Int(image.size.width * image.scale * image.size.height * image.scale) * 4
+    cache.setObject(image, forKey: svgKey(url, dark: dark), cost: pixels)
     return image
   }
 }
@@ -186,12 +205,21 @@ struct RemoteImage<Placeholder: View>: View {
   let url: URL?
   var fill = true
   @ViewBuilder var placeholder: (_ failed: Bool) -> Placeholder
+  @Environment(\.colorScheme) private var colorScheme
   @State private var image: UIImage?
+  /// The appearance that `image` was drawn for (an SVG differs).
+  @State private var imageDark = false
   @State private var failed = false
 
+  private struct Load: Equatable {
+    var url: URL?
+    var dark: Bool
+  }
+
   var body: some View {
+    let dark = colorScheme == .dark
     Group {
-      if let image = image ?? url.flatMap(ImageCache.cached) {
+      if let image = (imageDark == dark ? image : nil) ?? url.flatMap({ ImageCache.cached($0, dark: dark) }) {
         if fill {
           Image(uiImage: image).resizable().scaledToFill()
         } else {
@@ -201,10 +229,11 @@ struct RemoteImage<Placeholder: View>: View {
         placeholder(failed)
       }
     }
-    .task(id: url) {
-      guard let url, image == nil else { return }
+    .task(id: Load(url: url, dark: dark)) {
+      guard let url, image == nil || imageDark != dark else { return }
       do {
-        image = try await ImageCache.load(url)
+        image = try await ImageCache.load(url, dark: dark)
+        imageDark = dark
       } catch {
         if !Task.isCancelled { failed = true }
       }
@@ -234,7 +263,8 @@ private struct LightboxPage: View {
     .task(id: url) {
       guard image == nil else { return }
       do {
-        let picture = try await ImageCache.load(url)
+        // On the viewer's black background.
+        let picture = try await ImageCache.load(url, dark: true)
         image = picture
         onLoad(picture)
       } catch {

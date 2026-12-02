@@ -38,8 +38,17 @@ struct ProjectIcon: View {
   }
 }
 
-/// Draws an SVG to a bitmap with an offscreen web view, one time (the
-/// result goes to `ImageCache`).
+/// Draws an SVG to a bitmap with an offscreen web view, one time for each
+/// appearance (the result goes to `ImageCache`).
+///
+/// The page draws the SVG into a `<canvas>` at the pixel size and returns
+/// it as a PNG (`toDataURL`), with its transparency. A snapshot of the web
+/// view (`takeSnapshot`) came back opaque black with the iOS 27 SDK, even
+/// for a plain circle: a black square in light mode, a white blob on black
+/// in dark mode. A favicon's own `prefers-color-scheme` style follows the
+/// app's appearance, so the caller asks for light or dark. The image in the
+/// canvas did not follow the web view's appearance, so `forAppearance`
+/// decides the SVG's `prefers-color-scheme` queries before it draws.
 @MainActor
 enum SVGSnapshot {
   static func isSVG(_ data: Data, response: URLResponse) -> Bool {
@@ -47,40 +56,71 @@ enum SVGSnapshot {
     return String(decoding: data.prefix(1024), as: UTF8.self).contains("<svg")
   }
 
-  static func render(_ data: Data, side: CGFloat = 64) async -> UIImage? {
+  /// The SVG's text with its `prefers-color-scheme` queries decided: the
+  /// one that matches `dark` becomes always true, the other never.
+  nonisolated static func forAppearance(_ data: Data, dark: Bool) -> String {
+    let text = String(decoding: data, as: UTF8.self)
+    guard
+      let query = try? NSRegularExpression(
+        pattern: #"\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)"#, options: .caseInsensitive)
+    else { return text }
+    var result = text
+    for match in query.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+      guard let whole = Range(match.range, in: text), let scheme = Range(match.range(at: 1), in: text) else { continue }
+      let matches = (text[scheme].lowercased() == "dark") == dark
+      // A condition in parentheses, so that `screen and (…)` stays valid.
+      result.replaceSubrange(whole, with: matches ? "(min-width: 0px)" : "(max-width: 0px)")
+    }
+    return result
+  }
+
+  /// The SVG as an image of `side` points (square, the SVG centered and
+  /// fitted), at the screen's scale.
+  static func render(_ data: Data, side: CGFloat = 64, dark: Bool) async -> UIImage? {
+    let window = UIApplication.shared.connectedScenes
+      .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    let scale = window?.traitCollection.displayScale ?? 3
+    let pixels = Int((side * scale).rounded())
     let view = WKWebView(frame: CGRect(x: 0, y: 0, width: side, height: side))
     view.isOpaque = false
     view.backgroundColor = .clear
-    view.scrollView.backgroundColor = .clear
-    // In the window, it would get the window's safe area as an inset (the
-    // image moved down, out of the snapshot).
-    view.scrollView.contentInsetAdjustmentBehavior = .never
+    view.overrideUserInterfaceStyle = dark ? .dark : .light
     view.isUserInteractionEnabled = false
-    // A web view out of a window does not draw: put it, nearly
-    // transparent, behind the app's views while it draws.
+    // A web view out of a window may not run its page; this one is in the
+    // window, transparent, behind the app's views.
     view.alpha = 0.01
-    let window = UIApplication.shared.connectedScenes
-      .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     window?.insertSubview(view, at: 0)
     defer { view.removeFromSuperview() }
     let html = """
       <html><head><meta name="viewport" content="width=\(Int(side)),initial-scale=1">
-      <style>html,body{margin:0;background:transparent}img{position:fixed;left:0;top:0;width:\(Int(side))px;height:\(Int(side))px;object-fit:contain}</style>
-      </head><body><img src="data:image/svg+xml;base64,\(data.base64EncodedString())"></body></html>
+      <meta name="color-scheme" content="light dark">
+      <style>html,body{margin:0;background:transparent}</style></head><body></body></html>
       """
     let waiter = LoadWaiter()
     view.navigationDelegate = waiter
     view.loadHTMLString(html, baseURL: nil)
     guard await waiter.finished() else { return nil }
-    // The image decodes after the page loads.
-    let decoded = try? await view.evaluateJavaScript(
-      "new Promise(r => { const i = document.images[0]; if (i.complete) r(i.naturalWidth > 0); else { i.onload = () => r(true); i.onerror = () => r(false) } })"
-    )
-    guard (decoded as? Bool) != false else { return nil }
-    let configuration = WKSnapshotConfiguration()
-    configuration.afterScreenUpdates = true
-    view.alpha = 1
-    return try? await view.takeSnapshot(configuration: configuration)
+    let script = """
+      const image = new Image();
+      await new Promise((done, fail) => { image.onload = done; image.onerror = fail; image.src = source; });
+      const canvas = document.createElement("canvas");
+      canvas.width = pixels;
+      canvas.height = pixels;
+      const width = image.naturalWidth || pixels, height = image.naturalHeight || pixels;
+      const fit = Math.min(pixels / width, pixels / height);
+      const w = width * fit, h = height * fit;
+      canvas.getContext("2d").drawImage(image, (pixels - w) / 2, (pixels - h) / 2, w, h);
+      return canvas.toDataURL("image/png");
+      """
+    let source = "data:image/svg+xml;base64," + Data(forAppearance(data, dark: dark).utf8).base64EncodedString()
+    guard
+      let result = try? await view.callAsyncJavaScript(
+        script, arguments: ["source": source, "pixels": pixels], contentWorld: .page),
+      let url = result as? String,
+      let comma = url.firstIndex(of: ","),
+      let png = Data(base64Encoded: String(url[url.index(after: comma)...]))
+    else { return nil }
+    return UIImage(data: png, scale: scale)
   }
 
   private final class LoadWaiter: NSObject, WKNavigationDelegate {

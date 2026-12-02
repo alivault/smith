@@ -335,6 +335,25 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **SVG favicons: a canvas, not a web view snapshot.** With the iOS 27
+  SDK, `WKWebView.takeSnapshot` gave an opaque black picture for any
+  SVG (even a plain circle: 97% opaque). The Smith logo
+  (`apps/smith/public/favicon.svg`) showed as a black square in light
+  mode and a white blob in dark mode.
+  - **The fix:** the page draws the SVG into a `<canvas>` and returns
+    `toDataURL("image/png")`, which keeps the transparency. The result is
+    192 px for 64 pt at 3x, crisp at the 17 pt header size and the 28 pt
+    project title.
+  - **Dark mode:** a favicon's own `@media (prefers-color-scheme: dark)`
+    style (the Smith logo turns white) did not follow the web view's
+    appearance in the canvas. So the app decides each such query itself
+    before it draws: the matching one becomes `(min-width: 0px)`, the
+    other `(max-width: 0px)`. Images are cached per appearance and draw
+    again when it changes.
+  - **Checked** on the iOS 27.2 simulator at 3x with the real
+    `favicon.svg` of Smith and its website, in light mode, dark mode, and
+    a change from light to dark while the app runs.
+
 - **Text selection with the iOS 27 SDK.** `.textSelection(.enabled)` on
   `Text` now gives real selection on iOS 27: handles, a part of the text,
   and the edit menu (Copy, Look Up, Translate). Before, it only offered
@@ -472,9 +491,12 @@ scripts/                 fake Smith, simulator run, screenshots
     (with the list's viewer context, kept 5 minutes), then the bytes from
     `/api/files/raw` (`cwd`, `path`, `v`) through `ImageCache`.
   - **SVG:** the server looks for `favicon.svg` first, and `UIImage`
-    cannot draw SVG. So an SVG is drawn one time in an offscreen
-    `WKWebView` (in the window, nearly transparent, with no inset
-    adjustment), and the snapshot is cached.
+    cannot draw SVG. So an offscreen `WKWebView` draws the SVG into a
+    `<canvas>` at the pixel size (64 pt at the screen's scale, fitted and
+    centered), and `toDataURL` gives a PNG with its transparency. It is
+    drawn one time for each appearance and cached; the other appearance
+    draws from the kept SVG without a new fetch, at once when the
+    appearance changes.
   - **Fallback:** on any error the icon is the `folder` symbol.
   - **Folding:** a header of our own with the system's chevron (first
     `Section(isExpanded:)`, see "Project header menu"). The folded sections are kept per server in UserDefaults
