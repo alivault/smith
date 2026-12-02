@@ -179,6 +179,7 @@ const MACHINE_SCOPED_KEYS = new Set([
   "smith-jobs-seen",
   "smith-prompt-drafts",
   "smith-sidebar-state-merged",
+  "smith-preview-load-from",
 ])
 
 export function isMachineScopedStorageKey(key: string) {

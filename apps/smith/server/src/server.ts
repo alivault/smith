@@ -63,6 +63,7 @@ import {
   upgradePreviewProxy,
   validPort,
 } from "./services/preview-proxy.ts"
+import { SameDevice } from "./services/same-device.ts"
 import {
   TailscaleServe,
   tailscaleHttpsHost,
@@ -383,22 +384,37 @@ export async function startServer(options: {
       join(options.paths.dataDir, "preview-tailscale-serve.json")
     )
   )
+  // Whether the browser runs on this machine (services/same-device.ts). Then
+  // it can load the previews of this machine from http://localhost.
+  const sameDevice = new SameDevice()
+  router.get("/api/preview/client", async (request) => ({
+    ok: true,
+    sameDevice: await sameDevice.check(request.raw),
+  }))
   router.post("/api/preview/open", async (request) => {
-    const body = await request.body<{ machineId?: unknown; port?: unknown }>()
+    const body = await request.body<{
+      machineId?: unknown
+      port?: unknown
+      loadFrom?: unknown
+    }>()
     if (!validPort(body.port)) throw new ApiError(400, "port must be a port")
     const machineId =
       typeof body.machineId === "string" && body.machineId
         ? body.machineId
         : "local"
+    const local = machineId === "local"
+    // The browser loads the preview from localhost: no Tailscale Serve entry.
+    const fromLocalhost = local && body.loadFrom === "localhost"
     try {
-      return {
-        ok: true,
-        ...(await previews.open(
+      const [opened, same] = await Promise.all([
+        previews.open(
           machineId,
           body.port,
-          tailscaleHttpsHost(request.raw.headers)
-        )),
-      }
+          fromLocalhost ? undefined : tailscaleHttpsHost(request.raw.headers)
+        ),
+        local ? sameDevice.check(request.raw) : false,
+      ])
+      return { ok: true, ...opened, sameDevice: same }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       throw new ApiError(
