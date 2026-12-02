@@ -249,6 +249,8 @@ export function seatbeltPolicy(options: {
       '  (global-name "com.apple.networkd")',
       '  (global-name "com.apple.trustd")',
       '  (global-name "com.apple.trustd.agent")',
+      // macOS 27 checks TLS certificates through this agent.
+      '  (global-name "com.apple.TrustEvaluationAgent")',
       '  (global-name "com.apple.ocspd")',
       '  (global-name "com.apple.SecurityServer"))',
       // Smith's API listens on localhost and has no login.
