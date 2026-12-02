@@ -62,6 +62,10 @@ struct AgentListView: View {
               Text(machine.problemText ?? "\(machine.name) is \(machine.stateText.lowercased()).")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+              // A Tailscale SSH check: approve it here.
+              if machine.approval?.url != nil {
+                MachineApprovalButtons(machine: machine, hub: machines.hubVersion)
+              }
             }
           } header: {
             MachineHeader(

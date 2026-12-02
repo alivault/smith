@@ -67,6 +67,9 @@ final class MachinesStore {
     let id = UUID()
     var title: String
     var message: String
+    /// A link to open from the alert (Approve in Tailscale), with its title.
+    var url: URL?
+    var urlTitle = "Open"
   }
 
   var notice: Notice?
@@ -132,7 +135,9 @@ final class MachinesStore {
         notice = Notice(title: "Updated", message: "\(machine.name) runs Smith \(version)".trimmingCharacters(in: .whitespaces))
       } else {
         notice = Notice(
-          title: "Update Failed", message: "Could not update \(machine.name): \(update.message ?? "unknown error")")
+          title: "Update Failed", message: "Could not update \(machine.name): \(update.message ?? "unknown error")",
+          url: update.url.flatMap(URL.init(string:)),
+          urlTitle: update.reason == TailscaleCheck.reason ? "Approve in Tailscale" : "Open")
       }
     }
   }

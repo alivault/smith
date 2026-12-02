@@ -6,7 +6,7 @@ import SwiftUI
 /// web's (`machines.tsx`: the machine context menu and `MachineRow`;
 /// `machine-update.ts`; `machine-setup.ts`).
 enum MachineCommand: String, Hashable, CaseIterable {
-  case newAgent, update, retry, repair, copyTarget, manage, addMachine, rename, enable, disable, remove
+  case approve, newAgent, update, retry, repair, copyTarget, manage, addMachine, rename, enable, disable, remove
 }
 
 struct MachineActions {
@@ -27,6 +27,7 @@ struct MachineActions {
       switch command {
       case .remove: "Remove"
       case .update: "Update"
+      case .approve: "Approve"
       case .enable: "Enable"
       case .disable: "Disable"
       default: title
@@ -44,6 +45,9 @@ struct MachineActions {
   func item(_ command: MachineCommand) -> Item? {
     let name = machine.name
     switch command {
+    case .approve:
+      guard machine.approval?.url != nil else { return nil }
+      return Item(command: command, title: "Approve in Tailscale", systemImage: "checkmark.shield")
     case .newAgent:
       return Item(
         command: command, title: "New Agent on \(name)", systemImage: "square.and.pencil",
@@ -56,8 +60,9 @@ struct MachineActions {
       return Item(command: command, title: "Update to \(hub)", systemImage: "arrow.down.circle")
     case .retry:
       guard remote else { return nil }
+      // Try Again while a Tailscale approval waits: a new attempt at once.
       return Item(
-        command: command, title: "Reconnect", systemImage: "arrow.clockwise",
+        command: command, title: machine.approval != nil ? "Try Again" : "Reconnect", systemImage: "arrow.clockwise",
         enabled: machine.enabled && machine.state != .connecting)
     case .repair:
       guard remote else { return nil }
@@ -90,9 +95,10 @@ struct MachineActions {
   /// web repairs (`canRepairMachine`). The Connection menu always has it.
   var repairShown: Bool { machine.canRepair }
 
-  /// Leading swipe actions: Disable or Enable, and Update when available.
+  /// Leading swipe actions: Approve in Tailscale (first, when it waits),
+  /// Disable or Enable, and Update when available.
   var leadingSwipe: [Item] {
-    [item(.disable) ?? item(.enable), machine.updating ? nil : item(.update)].compactMap { $0 }
+    [item(.approve), item(.disable) ?? item(.enable), machine.updating ? nil : item(.update)].compactMap { $0 }
   }
 
   /// Trailing swipe actions: Remove.
@@ -101,7 +107,7 @@ struct MachineActions {
   /// VoiceOver's custom actions: the enabled items, in the menu's order.
   func accessibilityItems(manage: Bool) -> [Item] {
     let order: [MachineCommand] =
-      [.newAgent, .update, .retry, .repair, .copyTarget] + (manage ? [.manage] : [])
+      [.approve, .newAgent, .update, .retry, .repair, .copyTarget] + (manage ? [.manage] : [])
       + [.addMachine, .rename, .enable, .disable, .remove]
     return order.compactMap { item($0) }.filter(\.enabled)
   }
@@ -122,13 +128,18 @@ struct MachineMenuContent: View {
       Text(machine.statusText())
       if let problem = machine.problemText, !problem.isEmpty { Text(problem) }
     }
+    if let approve = actions.item(.approve) {
+      button(approve)
+      if let retry = actions.item(.retry) { button(retry) }
+    }
     if actions.repairShown, let repair = actions.item(.repair) { button(repair) }
     Section {
       items([.newAgent, .update])
     }
     if !machine.isLocal {
       Menu("Connection", systemImage: "network") {
-        items([.retry, .repair, .copyTarget])
+        // No Repair while a Tailscale approval waits (as the web).
+        items(machine.approval?.url != nil ? [.retry, .copyTarget] : [.retry, .repair, .copyTarget])
       }
     }
     Section {
@@ -155,6 +166,7 @@ struct MachineMenuContent: View {
 /// environment.
 struct MachineActionHost: ViewModifier {
   @Environment(MachinesStore.self) private var machines
+  @Environment(\.openURL) private var openURL
   /// New Agent on a machine.
   var newAgent: (String) -> Void
   /// Manage Machines: the machine's page.
@@ -187,6 +199,10 @@ struct MachineActionHost: ViewModifier {
 
   private func perform(_ command: MachineCommand, _ machine: MachineInfo) {
     switch command {
+    case .approve:
+      // The machine goes online by itself after the approval (machine
+      // events); nothing to do when the app comes back.
+      if let url = machine.approval?.url { openURL(url) }
     case .newAgent: newAgent(machine.id)
     case .manage: manage(machine.id)
     case .addMachine: setupMode = .add
@@ -250,6 +266,35 @@ struct RemoveMachineDialog: ViewModifier {
       Text(
         "This hub stops showing \(machine.name). Smith and its agents keep running on \(machine.name). To add it again, use Add Machine with the SSH target \(machine.target ?? "")."
       )
+    }
+  }
+}
+
+/// Approve in Tailscale and Try Again, side by side (a row under a machine
+/// heading that waits for a Tailscale SSH check).
+struct MachineApprovalButtons: View {
+  let machine: MachineInfo
+  let hub: String?
+  @Environment(\.machineCommand) private var command
+
+  var body: some View {
+    let actions = MachineActions(machine: machine, hub: hub)
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) { buttons(actions) }
+      VStack(alignment: .leading, spacing: 8) { buttons(actions) }
+    }
+  }
+
+  @ViewBuilder
+  private func buttons(_ actions: MachineActions) -> some View {
+    if let approve = actions.item(.approve) {
+      Button(approve.title, systemImage: approve.systemImage) { command(.approve, machine) }
+        .buttonStyle(.borderedProminent)
+    }
+    if let retry = actions.item(.retry) {
+      Button(retry.title) { command(.retry, machine) }
+        .buttonStyle(.bordered)
+        .disabled(!retry.enabled)
     }
   }
 }

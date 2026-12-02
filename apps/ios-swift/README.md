@@ -51,6 +51,16 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Actions (New Agent on it, Reconnect, Repair Connection); Settings (Name,
   Enabled); and Remove on its own. The local machine (this hub) only
   shows information and New Agent, as on the web.
+- **Tailscale SSH approval**: when Tailscale SSH in check mode waits for
+  an approval, the machine shows "Needs approval" (heading, rows, page,
+  Settings) with a plain message, and Approve in Tailscale (opens the
+  login page in Safari) with Try Again next to it: under the heading,
+  first in its menu, in the row's swipe and menu, and in the page's
+  header. The raw SSH lines are under Show Details. The machine goes
+  online by itself after the approval. Add Machine and Repair show a
+  Needs Approval card while SSH waits, and Approve with Try Again when
+  nobody approved in time. A failed update with this reason has Approve
+  in its alert.
 - **Add Machine and Repair Connection**: Settings, Machines, Add Machine
   (also in a heading's menu) asks for the SSH target, with the online
   tailnet computers that are not machines yet, a name, and a data folder
@@ -365,6 +375,22 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Tailscale SSH checks as on the web** (`tailscaleApproval`,
+  `machineNeedsApproval`, and `problemText` of `machine-setup.ts`, in
+  `TailscaleCheck`). A problem, a setup failure, or a failed update with
+  `reason: "tailscale-check"` (other reasons are ignored), or with the raw
+  `# To authenticate, visit: https://login.tailscale.com/…` lines of an
+  older hub, needs approval. The URL comes from `url`, else from those
+  lines.
+  - **Approve in Tailscale is a `MachineCommand`,** so the heading menu,
+    the rows, and the page get it from `MachineActions`; Reconnect is
+    called Try Again then (`POST …/retry` starts a new attempt at once).
+  - **No Repair while an approval URL is open,** as the web: a repair
+    starts another SSH connection that needs another approval.
+  - **Nothing special when the app comes back from Safari:** the hub keeps
+    the SSH connection waiting up to 10 minutes, and the machine events
+    bring the machine online.
 
 - **One source for machine actions (`MachineActions`).** The heading's
   menu, the rows of Settings, Machines (context menu, swipe actions,

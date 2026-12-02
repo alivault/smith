@@ -25,9 +25,17 @@ nonisolated struct SetupJob: Decodable, Sendable, Equatable, Identifiable {
     var installed: String?
   }
 
+  nonisolated struct Approval: Decodable, Sendable, Equatable {
+    var reason: String?
+    var message: String
+    var url: String?
+  }
+
   nonisolated struct Failure: Decodable, Sendable, Equatable {
     var message: String
     var detail: String?
+    /// `tailscale-check`: nobody approved the Tailscale SSH check in time.
+    var reason: String?
     var needsTerminal: Bool?
     var url: String?
     var canceled: Bool?
@@ -44,6 +52,9 @@ nonisolated struct SetupJob: Decodable, Sendable, Equatable, Identifiable {
   var state: String
   var steps: [Step]
   var prompt: Prompt?
+  /// While the job runs: SSH waits for a Tailscale SSH check. The job
+  /// continues by itself after the approval at `url`.
+  var approval: Approval?
   var error: Failure?
   var added: Bool?
   var startedAt: Double?

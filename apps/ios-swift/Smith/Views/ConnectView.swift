@@ -296,6 +296,7 @@ struct SettingsView: View {
   @Environment(AppModel.self) private var app
   @Environment(AgentsStore.self) private var agents
   @Environment(MachinesStore.self) private var machines
+  @Environment(\.openURL) private var openURL
   @Environment(\.dismiss) private var dismiss
   @State private var confirmDisconnect = false
   @State private var path: [String] = []
@@ -316,6 +317,7 @@ struct SettingsView: View {
   /// "2 of 3 Online", or what needs you.
   private var machinesSummary: String {
     let all = machines.machines
+    if all.contains(where: { $0.approval != nil }) { return "Needs Approval" }
     if all.contains(where: { $0.state == .attention }) { return "Needs Attention" }
     if !machines.behind.isEmpty { return "Update Available" }
     let online = all.filter { $0.state == .online }.count
@@ -405,6 +407,9 @@ struct SettingsView: View {
       machines.notice?.title ?? "",
       isPresented: Binding(get: { machines.notice != nil }, set: { if !$0 { machines.notice = nil } })
     ) {
+      if let notice = machines.notice, let url = notice.url {
+        Button(notice.urlTitle) { openURL(url) }
+      }
       Button("OK", role: .cancel) {}
     } message: {
       Text(machines.notice?.message ?? "")

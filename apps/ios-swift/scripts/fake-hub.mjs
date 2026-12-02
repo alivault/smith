@@ -26,6 +26,13 @@
  *   /api/machines/setup/:job` and `/events`, `POST …/answer` and
  *   `…/cancel` work as on the hub. `GET /api/tailscale/devices` answers
  *   three sample devices.
+ * - Tailscale SSH checks: `m_fake03` "mini" waits for an approval (state
+ *   attention, reason `tailscale-check`, a login URL); its update fails
+ *   with that reason. `m_fake04` "old-box" shows the raw `#` lines of an
+ *   older hub (no reason). A setup target with "tailscale" waits for an
+ *   approval in the SSH step; "tailscale-timeout" fails without one.
+ *   `POST /fake/approve?id=m_fake03` (or `?job=j1`) approves, as the
+ *   browser would.
  */
 import { createServer, request as httpRequest } from "node:http"
 
@@ -82,6 +89,41 @@ const machines = [
     },
   },
 ]
+const checkDetail = (url) =>
+  `# Tailscale SSH requires an additional check.\n# To authenticate, visit: ${url}`
+machines.push(
+  {
+    id: "m_fake03",
+    label: "mini",
+    target: "ali@mini",
+    dataDir: null,
+    enabled: true,
+    state: "attention",
+    since: Date.now(),
+    version: "3.2.3",
+    problem: {
+      kind: "auth",
+      reason: "tailscale-check",
+      message: "Tailscale SSH needs approval to reach mini.",
+      url: "https://login.tailscale.com/a/fake-mini",
+      detail: checkDetail("https://login.tailscale.com/a/fake-mini"),
+    },
+  },
+  {
+    id: "m_fake04",
+    label: "old-box",
+    target: "ali@old-box",
+    dataDir: null,
+    enabled: true,
+    state: "offline",
+    since: Date.now(),
+    version: "3.2.4",
+    problem: {
+      kind: "error",
+      message: checkDetail("https://login.tailscale.com/a/fake-old-box."),
+    },
+  }
+)
 const remotes = { m_fake01: remotePort }
 const streams = new Set()
 
@@ -124,7 +166,16 @@ function startUpdate(machine) {
   later(3000, step("reconnecting"))
   later(4500, () => {
     if (machine.update?.startedAt !== startedAt) return
-    if (machine.label === "fail-update") {
+    if (machine.problem?.reason === "tailscale-check") {
+      machine.update = {
+        state: "failed",
+        startedAt,
+        endedAt: Date.now(),
+        reason: "tailscale-check",
+        url: machine.problem.url,
+        message: `Tailscale SSH needs approval to reach ${machine.label}.`,
+      }
+    } else if (machine.label === "fail-update") {
       machine.update = {
         state: "failed",
         startedAt,
@@ -183,6 +234,50 @@ function run(job) {
   })
   later(800, () => {
     if (job.endedAt) return
+    if (target.includes("tailscale")) {
+      const link = `https://login.tailscale.com/a/fake-${job.id}`
+      setJob(job, {
+        approval: {
+          reason: "tailscale-check",
+          message: `Tailscale SSH needs approval to reach ${job.label}.`,
+          url: link,
+        },
+      })
+      if (target.includes("timeout")) {
+        later(3000, () => {
+          if (job.endedAt) return
+          setJob(job, { approval: undefined })
+          fail(
+            job,
+            "ssh",
+            `Tailscale SSH needs approval to reach ${job.label}.`,
+            {
+              reason: "tailscale-check",
+              url: link,
+              detail: checkDetail(link),
+            }
+          )
+        })
+        return
+      }
+      job.next = (job) => {
+        job.next = undefined
+        setJob(job, {
+          state: "waiting",
+          prompt: {
+            id: `p${job.id}-key`,
+            kind: "host-key",
+            text: "Trust the host key?",
+            host: target.replace(/^.*@/, ""),
+            port: 22,
+            keyType: "ssh-ed25519",
+            fingerprint: "SHA256:3f9Kx0yqP4m2s8VhQ1fLr7Tn5wZc6uJb0eAdGiHkXo",
+          },
+        })
+        job.next = afterHostKey
+      }
+      return
+    }
     if (target.includes("password")) {
       fail(job, "ssh", "SSH asks for a password.", {
         needsTerminal: true,
@@ -581,6 +676,26 @@ createServer((request, response) => {
       clearInterval(keepalive)
       streams.delete(response)
     })
+    return
+  }
+  if (url.pathname === "/fake/approve") {
+    const machine = machines.find(
+      (entry) => entry.id === url.searchParams.get("id")
+    )
+    if (machine) {
+      machine.state = "online"
+      machine.since = Date.now()
+      delete machine.problem
+      remotes[machine.id] = remotePort
+      broadcast()
+    }
+    const job = jobs.get(url.searchParams.get("job") ?? "")
+    if (job?.approval) {
+      setJob(job, { approval: undefined })
+      job.next?.(job)
+    }
+    response.writeHead(200, { "content-type": "application/json" })
+    response.end(JSON.stringify({ ok: Boolean(machine || job) }))
     return
   }
   if (url.pathname === "/fake/machine") {

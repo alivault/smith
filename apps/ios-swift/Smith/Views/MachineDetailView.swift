@@ -43,7 +43,7 @@ struct MachineDetailView: View {
   private func page(_ machine: MachineInfo) -> some View {
     let actions = MachineActions(machine: machine, hub: machines.hubVersion)
     return List {
-      MachineHeaderSection(machine: machine)
+      MachineHeaderSection(machine: machine, actions: actions)
       statusSection(machine, actions: actions)
       actionsSection(machine, actions: actions)
       if !machine.isLocal {
@@ -204,11 +204,59 @@ struct MachineDetailView: View {
 /// The page's header: a large status symbol, the state, and the problem.
 private struct MachineHeaderSection: View {
   let machine: MachineInfo
+  let actions: MachineActions
+  @Environment(\.machineCommand) private var command
   @ScaledMetric(relativeTo: .largeTitle) private var symbolSize: CGFloat = 48
+  @State private var showDetail = false
 
   var body: some View {
     Section {
-      VStack(spacing: 8) {
+      VStack(spacing: 14) {
+        info
+        // Approve in Tailscale, with Try Again next to it.
+        if let approve = actions.item(.approve) {
+          VStack(spacing: 8) {
+            Button {
+              command(.approve, machine)
+            } label: {
+              Label(approve.title, systemImage: approve.systemImage)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            if let retry = actions.item(.retry) {
+              Button(retry.title) { command(.retry, machine) }
+                .buttonStyle(.bordered)
+                .disabled(!retry.enabled)
+            }
+          }
+          .frame(maxWidth: 360)
+        }
+        if let detail = machine.problem?.detail, !detail.isEmpty {
+          // The raw SSH lines only on request.
+          Button(showDetail ? "Hide Details" : "Show Details") {
+            withAnimation(.snappy) { showDetail.toggle() }
+          }
+          .font(.footnote)
+          .buttonStyle(.borderless)
+          if showDetail {
+            Text(detail)
+              .font(.footnote.monospaced())
+              .foregroundStyle(.secondary)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .textSelection(.enabled)
+          }
+        }
+      }
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, 8)
+      .listRowBackground(Color.clear)
+    }
+  }
+
+  /// The symbol, the state, and the problem: one element for VoiceOver.
+  private var info: some View {
+    VStack(spacing: 8) {
         // It grows with the text.
         Image(systemName: symbol)
           .font(.system(size: symbolSize))
@@ -225,12 +273,11 @@ private struct MachineHeaderSection: View {
             .multilineTextAlignment(.center)
             .textSelection(.enabled)
         }
-        if let detail = machine.problem?.detail, !detail.isEmpty {
-          Text(detail)
-            .font(.footnote.monospaced())
+        if machine.approval != nil {
+          Text("Tailscale SSH on \(machine.name) asks for a check. Approve it in Tailscale; Smith connects after that.")
+            .font(.footnote)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
-            .textSelection(.enabled)
         }
         if machine.problem?.kind == "update" {
           Text("Tap Update, or run in a terminal on the hub: smith machine update \(machine.label)")
@@ -238,17 +285,14 @@ private struct MachineHeaderSection: View {
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
         }
-      }
-      .frame(maxWidth: .infinity)
-      .padding(.vertical, 8)
-      .listRowBackground(Color.clear)
-      .accessibilityElement(children: .combine)
-      .accessibilityAddTraits(.isHeader)
     }
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
   }
 
   private var symbol: String {
     if !machine.enabled { return "pause.circle.fill" }
+    if machine.approval != nil { return "checkmark.shield.fill" }
     switch machine.state {
     case .online: return "checkmark.circle.fill"
     case .connecting: return "arrow.triangle.2.circlepath.circle.fill"

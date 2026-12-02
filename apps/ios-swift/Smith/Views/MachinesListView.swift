@@ -119,6 +119,7 @@ struct MachineListRow: View {
   private var secondary: String {
     if machine.updating { return machine.updateStepText }
     if !machine.enabled { return "Disabled" }
+    if machine.approval != nil { return machine.stateText }
     if let problem = machine.problemText, !problem.isEmpty, machine.state != .online { return problem }
     if let hub, machine.canUpdate(hub: hub) { return "Update available" }
     return machine.isLocal ? "\(machine.stateText) · This hub" : machine.stateText

@@ -225,6 +225,9 @@ struct MachineSetupView: View {
         Text("The hub connects to \(job.label) again and starts Smith there if it does not run.")
       }
     }
+    if let approval = job.approval, !job.ended {
+      approvalSection(message: approval.message, url: approval.url.flatMap(URL.init(string:)), after: "The setup continues after that.")
+    }
     if let prompt = job.prompt {
       promptSection(prompt, job: job)
     }
@@ -281,9 +284,44 @@ struct MachineSetupView: View {
     }
   }
 
+  /// SSH waits for a Tailscale SSH check (the web's `SetupApprovalCard`),
+  /// or failed because nobody approved it in time.
+  private func approvalSection(message: String, url: URL?, after: String, detail: String? = nil) -> some View {
+    Section {
+      Text("\(message) Approve the connection in Tailscale. \(after)")
+        .font(.subheadline)
+      if let url {
+        Button {
+          openURL(url)
+        } label: {
+          Label("Approve in Tailscale", systemImage: "checkmark.shield")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+      }
+      if let detail, !detail.isEmpty {
+        DisclosureGroup("Details", isExpanded: $showDetail) {
+          Text(detail)
+            .font(.footnote.monospaced())
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+        }
+      }
+    } header: {
+      Text("Needs Approval")
+    }
+  }
+
   @ViewBuilder
   private func failure(_ error: SetupJob.Failure, job: SetupJob) -> some View {
-    if error.canceled == true {
+    let approval = TailscaleCheck.approval(
+      reason: error.reason, message: error.message, detail: error.detail, url: error.url)
+    if let approval {
+      approvalSection(
+        message: error.reason == TailscaleCheck.reason ? error.message : "Tailscale SSH needs approval.",
+        url: approval.url, after: "Then tap Try Again.", detail: error.detail)
+    } else if error.canceled == true {
       Section { Text(error.message).foregroundStyle(.secondary) }
     } else {
       Section {
@@ -307,7 +345,9 @@ struct MachineSetupView: View {
       }
     }
     Section {
-      Button("Retry", systemImage: "arrow.clockwise") { Task { await retry(job) } }
+      let approval = TailscaleCheck.approval(
+        reason: job.error?.reason, message: job.error?.message, detail: job.error?.detail, url: job.error?.url)
+      Button(approval != nil ? "Try Again" : "Retry", systemImage: "arrow.clockwise") { Task { await retry(job) } }
         .disabled(starting)
       if case .add = mode, job.added != true {
         Button("Back", systemImage: "chevron.backward") {

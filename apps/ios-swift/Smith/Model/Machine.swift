@@ -10,7 +10,11 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
 
   nonisolated struct Problem: Decodable, Sendable, Equatable {
     var kind: String?
+    /// A more exact cause: `tailscale-check` (Tailscale SSH waits for an
+    /// approval at `url`). Other values are ignored.
+    var reason: String?
     var message: String
+    /// The raw SSH lines.
     var detail: String?
     var url: String?
   }
@@ -23,6 +27,10 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
     var step: String?
     var version: String?
     var message: String?
+    /// A failed update: `tailscale-check` when SSH waited for an approval.
+    var reason: String?
+    /// A URL to open, for example the approval of a Tailscale SSH check.
+    var url: String?
     var startedAt: Double
     var endedAt: Double?
   }
@@ -59,6 +67,7 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
 
   /// The state in words, as the web's `machineStateLabel`.
   var stateText: String {
+    if approval != nil { return "Needs approval" }
     if state == .attention {
       switch problem?.kind {
       case "update": return "Update needed"
@@ -95,17 +104,26 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   /// `problemText`): the app shows a Repair button in its place.
   var problemText: String? {
     guard let message = problem?.message else { return nil }
-    return message.replacingOccurrences(
-      of: #"\s*Run: smith machine \S+ \S+\.?$"#, with: "", options: .regularExpression
-    ).trimmingCharacters(in: .whitespaces)
+    return TailscaleCheck.problemText(message)
+  }
+
+  /// The machine waits for the approval of a Tailscale SSH check (the
+  /// web's `machineNeedsApproval`).
+  var approval: TailscaleCheck.Approval? {
+    guard state != .online, state != .disabled, let problem else { return nil }
+    return TailscaleCheck.approval(
+      reason: problem.reason, message: problem.message, detail: problem.detail, url: problem.url)
   }
 
   /// The web's `canRepairMachine`: the problems that `smith machine
-  /// reconnect` fixes (sign-in, a stopped Smith, a missing Smith).
+  /// reconnect` fixes (sign-in, a stopped Smith, a missing Smith). Not
+  /// while a Tailscale approval is open: a repair starts another SSH
+  /// connection that needs another approval.
   var canRepair: Bool {
-    guard !isLocal, enabled, state == .attention else { return false }
+    guard !isLocal, enabled, state == .attention, approval?.url == nil else { return false }
     return ["auth", "stopped", "setup"].contains(problem?.kind ?? "")
   }
+
 
   var updating: Bool { update?.state == "updating" }
 
@@ -237,5 +255,46 @@ nonisolated struct ProjectRef: Hashable, Sendable, Identifiable {
   init(_ machine: String, _ project: String?) {
     self.machine = machine
     self.project = project
+  }
+}
+
+/// Tailscale SSH in check mode waits until someone approves the connection
+/// in a browser. The web's `tailscaleApproval` and `problemText`
+/// (`machine-setup.ts`): also the raw lines of an older hub, which did not
+/// set `reason`, so `#` lines never show as the message.
+nonisolated enum TailscaleCheck {
+  static let reason = "tailscale-check"
+
+  struct Approval: Equatable, Sendable {
+    /// The page that approves the connection.
+    var url: URL?
+  }
+
+  static func isCheckText(_ text: String) -> Bool {
+    text.range(of: "tailscale ssh requires an additional check", options: .caseInsensitive) != nil
+      || text.range(
+        of: #"to authenticate, visit:\s*https://login\.tailscale\.com/"#,
+        options: [.regularExpression, .caseInsensitive]) != nil
+  }
+
+  /// A problem's message without the terminal command at its end; the
+  /// raw lines of a check become one plain sentence.
+  static func problemText(_ message: String) -> String {
+    if isCheckText(message) { return "Tailscale SSH needs approval." }
+    return message.replacingOccurrences(
+      of: #"\s*Run: smith machine \S+ \S+\.?$"#, with: "", options: .regularExpression
+    ).trimmingCharacters(in: .whitespaces)
+  }
+
+  /// The approval that a problem waits for, or nil for other problems.
+  static func approval(reason: String?, message: String?, detail: String?, url: String?) -> Approval? {
+    let text = (message ?? "") + "\n" + (detail ?? "")
+    guard reason == Self.reason || isCheckText(text) else { return nil }
+    if let url, let link = URL(string: url) { return Approval(url: link) }
+    guard let range = text.range(of: #"https://login\.tailscale\.com/\S+"#, options: [.regularExpression, .caseInsensitive])
+    else { return Approval(url: nil) }
+    var found = String(text[range])
+    while let last = found.last, ").,".contains(last) { found.removeLast() }
+    return Approval(url: URL(string: found))
   }
 }

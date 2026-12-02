@@ -6,6 +6,7 @@ import SwiftUI
 struct MainView: View {
   @Environment(AppModel.self) private var app
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.openURL) private var openURL
   @State private var machines: MachinesStore
   @State private var selection: AgentRef?
   @State private var columns = NavigationSplitViewVisibility.all
@@ -111,6 +112,9 @@ struct MainView: View {
       isPresented: Binding(
         get: { machines.notice != nil && settingsRequest == nil }, set: { if !$0 { machines.notice = nil } })
     ) {
+      if let notice = machines.notice, let url = notice.url {
+        Button(notice.urlTitle) { openURL(url) }
+      }
       Button("OK", role: .cancel) {}
     } message: {
       Text(machines.notice?.message ?? "")
