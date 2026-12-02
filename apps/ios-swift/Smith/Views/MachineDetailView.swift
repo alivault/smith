@@ -13,6 +13,7 @@ struct MachineDetailView: View {
   @State private var removing: MachineInfo?
   @State private var actionError: String?
   @State private var busy = false
+  @State private var repairing: MachineSetupMode?
   @State private var feedback = 0
   @FocusState private var nameFocused: Bool
 
@@ -36,6 +37,7 @@ struct MachineDetailView: View {
       Text(actionError ?? "")
     }
     .modifier(RemoveMachineDialog(removing: $removing) { machine in run(.remove, machine) })
+    .sheet(item: $repairing) { mode in MachineSetupView(mode: mode) }
     .sensoryFeedback(.impact(weight: .light), trigger: feedback)
   }
 
@@ -144,8 +146,11 @@ struct MachineDetailView: View {
   private func actions(_ machine: MachineInfo, hub: String?) -> some View {
     let canUpdate = hub.map { machine.canUpdate(hub: $0) } ?? false
     let canRetry = machine.state != .online && machine.enabled
-    if machine.updating || canUpdate || canRetry {
+    if machine.updating || canUpdate || canRetry || machine.canRepair {
       Section {
+        if machine.canRepair {
+          Button("Repair Connection…", systemImage: "wrench.and.screwdriver") { repairing = .repair(machine.id) }
+        }
         if machine.updating {
           HStack(spacing: 8) {
             ProgressView()

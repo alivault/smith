@@ -485,6 +485,8 @@ nonisolated enum ServerEvent: Sendable {
   case agentExtensions(agentId: String?)
   /// The hub's machines (`/api/machines/events`).
   case machines(MachinesSnapshot)
+  /// A setup job after a change (`/api/machines/setup/<job>/events`).
+  case machineSetup(SetupJob)
   case other(String)
 
   private struct Head: Decodable {
@@ -507,6 +509,9 @@ nonisolated enum ServerEvent: Sendable {
       case "sidebar_state": return .sidebarState(clientId: head.clientId)
       case "agent_extensions": return .agentExtensions(agentId: head.agentId)
       case "machines": return .machines(try decoder.decode(MachinesSnapshot.self, from: data))
+      case "machine_setup":
+        struct Wrapper: Decodable { var job: SetupJob }
+        return .machineSetup(try decoder.decode(Wrapper.self, from: data).job)
       default: return .other(type)
       }
     } catch {

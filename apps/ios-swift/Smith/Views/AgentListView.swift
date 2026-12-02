@@ -27,6 +27,8 @@ struct AgentListView: View {
   @State private var machineName = ""
   /// The machine to remove from the hub, while the confirmation shows.
   @State private var removingMachine: MachineInfo?
+  /// Add Machine or Repair Connection, while its sheet shows.
+  @State private var setupMode: MachineSetupMode?
   /// Opens Settings at a machine's page.
   var openMachine: (String) -> Void = { _ in }
 
@@ -82,6 +84,8 @@ struct AgentListView: View {
                   renamingMachine = machine
                 },
                 remove: { removingMachine = machine },
+                repair: { setupMode = .repair(machine.id) },
+                addMachine: { setupMode = .add },
                 run: { action in runMachineAction(machine, action) }))
           }
         }
@@ -194,6 +198,7 @@ struct AgentListView: View {
       Button("Rename") { renameMachine() }
     }
     .modifier(RemoveMachineDialog(removing: $removingMachine) { machine in runMachineAction(machine, .remove) })
+    .sheet(item: $setupMode) { mode in MachineSetupView(mode: mode) }
     .alert("Something went wrong", isPresented: errorBinding) {
       Button("OK", role: .cancel) {}
     } message: {
@@ -288,6 +293,8 @@ private struct MachineHeader: View {
     var details: () -> Void
     var rename: () -> Void
     var remove: () -> Void
+    var repair: () -> Void
+    var addMachine: () -> Void
     var run: (MachineAction) -> Void
   }
 
@@ -356,6 +363,8 @@ private struct MachineHeader: View {
     .accessibilityActions {
       if machine.reachable { Button("New Agent on \(machine.name)", action: actions.newAgent) }
       Button("Manage Machines", action: actions.details)
+      Button("Add Machine", action: actions.addMachine)
+      if machine.canRepair { Button("Repair Connection", action: actions.repair) }
       if !machine.isLocal {
         Button("Rename", action: actions.rename)
         Button(machine.enabled ? "Disable" : "Enable") { actions.run(machine.enabled ? .disable : .enable) }
@@ -378,6 +387,9 @@ private struct MachineMenu: View {
       Text(machine.statusText())
       if let problem = machine.problemText, !problem.isEmpty { Text(problem) }
     }
+    if machine.canRepair {
+      Button("Repair Connection…", systemImage: "wrench.and.screwdriver", action: actions.repair)
+    }
     Section {
       Button("New Agent on \(machine.name)", systemImage: "square.and.pencil", action: actions.newAgent)
         .disabled(machine.state != .online)
@@ -392,11 +404,14 @@ private struct MachineMenu: View {
       Menu("Connection", systemImage: "network") {
         Button("Reconnect", systemImage: "arrow.clockwise") { actions.run(.retry) }
           .disabled(!machine.enabled || machine.state == .connecting)
+        Button("Repair Connection…", systemImage: "wrench.and.screwdriver", action: actions.repair)
+          .disabled(!machine.enabled)
         Button("Copy SSH Target", systemImage: "doc.on.doc") { actions.run(.copyTarget) }
       }
     }
     Section {
       Button("Manage Machines…", systemImage: "gearshape", action: actions.details)
+      Button("Add Machine…", systemImage: "plus", action: actions.addMachine)
       if !machine.isLocal {
         Button("Rename…", systemImage: "pencil", action: actions.rename)
         Button(

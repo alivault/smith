@@ -357,6 +357,13 @@ struct SettingsView: View {
               "Agents of other computers, over SSH. Each machine runs its own Smith; its agents continue when this hub is offline."
             )
           }
+          Section {
+            Button("Add Machine…", systemImage: "plus") { setupMode = .add }
+          } footer: {
+            Text(
+              "Connect another computer over SSH. A Tailscale MagicDNS name works as the host. Anyone who can open this hub can run commands on all its machines."
+            )
+          }
         }
         Section {
           Toggle("Show Message Previews", isOn: $showPreviews)
@@ -395,6 +402,7 @@ struct SettingsView: View {
       } message: {
         Text(actionError ?? "")
       }
+      .sheet(item: $setupMode) { mode in MachineSetupView(mode: mode) }
       .task { await app.refreshHealth() }
       #if DEBUG
         // Checks of the page: `-openSheet settings -openChangeServer YES`.
@@ -404,6 +412,7 @@ struct SettingsView: View {
   }
 
   @State private var actionError: String?
+  @State private var setupMode: MachineSetupMode?
 
   private func updateAll(_ behind: [MachineInfo]) {
     Task {

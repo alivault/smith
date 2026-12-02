@@ -42,8 +42,20 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   with its state; Update All shows when machines are behind the hub. A
   machine's page shows its state, version ("Update available"),
   connection time, SSH target, data folder, agents, and problem, with
-  Update (and its progress), Try Now, the name, Enabled, and Remove. The
-  local machine (this hub) has no actions, as on the web.
+  Update (and its progress), Try Now, Repair Connection, the name,
+  Enabled, and Remove. The local machine (this hub) has no actions, as on
+  the web.
+- **Add Machine and Repair Connection**: Settings, Machines, Add Machine
+  (also in a heading's menu) asks for the SSH target, with the online
+  tailnet computers that are not machines yet, a name, and a data folder
+  (Advanced). Then the hub's setup shows as a list of steps, live. Its
+  questions (trust the host key, with its fingerprint; install or update
+  Smith) show in the sheet. Repair Connection (a heading's menu or the
+  machine's page, for sign-in, a stopped Smith, or a missing Smith)
+  starts the same flow for that machine. A failed step shows the error,
+  Details, Retry, and Back. A step that needs a terminal (SSH asks for a
+  password) shows "Open Smith on the Web" to finish it there. The new
+  machine shows in the list live.
 - **Agents**: grouped by project in the order of the web sidebar, with a
   Pinned section, the time of the last activity, and the state (working,
   waiting for you, pending, unread). Search, pull to refresh, and live
@@ -346,6 +358,27 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Add Machine and Repair as a native sheet, with the web's calls.**
+  `POST /api/machines/setup {target, label?, dataDir?}` or `POST
+  /api/machines/<id>/repair` start a job; `/api/machines/setup/<job>/events`
+  sends the whole job at each change (and first after a reconnect).
+  - **Steps and wording are the web's** (`machine-setup.ts`: the step
+    labels, the install step only when it runs, `promptTitle`, the host
+    key text, `targetProblem`, `labelFromTarget`, `tailnetTarget`, and
+    `tailnetCandidates` for the tailnet list).
+  - **Questions are a section of the sheet,** not an alert, so the host
+    key's fingerprint is readable and selectable. The hub asks only yes or
+    no questions (`host-key`, `install`, `update`), so there is no text or
+    secret field: SSH passwords are not typed in Smith.
+  - **Cancel asks first** while a step runs or a question waits, then
+    `POST …/cancel`. The sheet cannot be swiped away then.
+  - **A step that needs a terminal is not done here.** The web opens a
+    terminal on the hub (`…/terminal`); the app shows "This step needs a
+    terminal. Finish it in Smith on the web." with a button that opens
+    the hub's address in Safari, and keeps the job.
+  - **Success** shows "Added workbox" (or "server is connected") and
+    closes after 1.5 seconds, as the web's toast and close.
 
 - **Machine actions as on the web, on the hub.** The calls are the web's
   (`POST /api/machines/<id>/retry|rename|enable|disable|remove`, `POST
@@ -1019,8 +1052,8 @@ scripts/                 fake Smith, simulator run, screenshots
 
 - Terminals, files, git review, pull requests, and settings beyond the
   server address (by design for this version).
-- Adding and repairing machines (on the web). Moving an agent between
-  machines. Hiding machines in the list and their order (the web's
+- The terminal of a machine setup (SSH asks for a password): finish it in
+  Smith on the web. Moving an agent between machines. Hiding machines in the list and their order (the web's
   sidebar preferences).
 - Project collapse and project reorder.
 - Model and thinking choice for a new agent (it uses the server default;

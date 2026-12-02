@@ -18,13 +18,15 @@ nonisolated struct TailnetDevices: Decodable, Sendable, Equatable {
     var os: String?
     var online: Bool?
     var smith: Smith?
+    /// Its Tailscale addresses (Add Machine skips machines added by IP).
+    var ips: [String]?
 
     nonisolated struct Smith: Decodable, Sendable, Equatable {
       var url: String?
       var version: String?
     }
 
-    private enum Keys: String, CodingKey { case id, name, dnsName, os, online, smith }
+    private enum Keys: String, CodingKey { case id, name, dnsName, os, online, smith, ips }
 
     init(from decoder: Decoder) throws {
       let container = try decoder.container(keyedBy: Keys.self)
@@ -35,6 +37,7 @@ nonisolated struct TailnetDevices: Decodable, Sendable, Equatable {
       os = try? container.decodeIfPresent(String.self, forKey: .os)
       online = try? container.decodeIfPresent(Bool.self, forKey: .online)
       smith = try? container.decodeIfPresent(Smith.self, forKey: .smith)
+      ips = try? container.decodeIfPresent([String].self, forKey: .ips)
     }
 
     init(id: String, name: String, dnsName: String?, online: Bool?, smith: Smith?) {
