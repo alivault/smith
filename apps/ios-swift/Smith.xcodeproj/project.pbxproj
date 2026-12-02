@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		09CAC0A28D11CE991E13EED3 /* MachineDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14B6E8D27EFDE859B6DE8E69 /* MachineDetailView.swift */; };
 		09FADFF7631F70BCA384AA7A /* Machine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 037D85CB34D464BBCE934DA9 /* Machine.swift */; };
 		16403AD54228FC01768B6AE9 /* AgentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 179750D319A7B15AA5D12D31 /* AgentPanel.swift */; };
 		1BAA881226B529A01ABA9C89 /* AgentsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B18FD0E3EACBE1B1C06F973 /* AgentsStore.swift */; };
@@ -60,6 +61,7 @@
 		10215EC2B92081944350A3B0 /* NewAgentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewAgentView.swift; sourceTree = "<group>"; };
 		10B3603973A6F754A37620F7 /* Queue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Queue.swift; sourceTree = "<group>"; };
 		11FEAD30713C936B731C14CD /* UsageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageViews.swift; sourceTree = "<group>"; };
+		14B6E8D27EFDE859B6DE8E69 /* MachineDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineDetailView.swift; sourceTree = "<group>"; };
 		15BDD66F14F6706C777AE331 /* Question.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Question.swift; sourceTree = "<group>"; };
 		179750D319A7B15AA5D12D31 /* AgentPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentPanel.swift; sourceTree = "<group>"; };
 		2BB4965801FCE282D59C402F /* SmithClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmithClient.swift; sourceTree = "<group>"; };
@@ -171,6 +173,7 @@
 				48F682AB9564B8D6289BE27A /* ConversationView.swift */,
 				2EB3ABA5A062A35DBD7D3F91 /* ItemViews.swift */,
 				8ED1594FB41AD086C0E0AB2E /* Lightbox.swift */,
+				14B6E8D27EFDE859B6DE8E69 /* MachineDetailView.swift */,
 				3671D57080AB38390C41EB5C /* MainView.swift */,
 				901AEDA0E3802A4581BA6FDB /* MarkdownView.swift */,
 				54F9C11F3DC1D3F373EEBABE /* ModelSheet.swift */,
@@ -303,6 +306,7 @@
 				8C8B57B98E84F6096849FD16 /* JSONValue.swift in Sources */,
 				1BD232C31A944C4C2EF79AD2 /* Lightbox.swift in Sources */,
 				09FADFF7631F70BCA384AA7A /* Machine.swift in Sources */,
+				09CAC0A28D11CE991E13EED3 /* MachineDetailView.swift in Sources */,
 				CEDEE3DF36854FEC703A4F82 /* MachinesStore.swift in Sources */,
 				8A3368E738F9BE353778DAA4 /* MainView.swift in Sources */,
 				BF3F72AE4A8AFDE40C1F00F7 /* Markdown.swift in Sources */,

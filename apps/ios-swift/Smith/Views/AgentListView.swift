@@ -22,6 +22,13 @@ struct AgentListView: View {
   @State private var projectPage: ProjectRef?
   /// The project to remove from the list, while the confirmation shows.
   @State private var removing: ProjectRef?
+  /// The machine to rename, and the new name.
+  @State private var renamingMachine: MachineInfo?
+  @State private var machineName = ""
+  /// The machine to remove from the hub, while the confirmation shows.
+  @State private var removingMachine: MachineInfo?
+  /// Opens Settings at a machine's page.
+  var openMachine: (String) -> Void = { _ in }
 
   /// An agent of a machine, for the rename alert.
   struct AgentRefSummary {
@@ -57,14 +64,25 @@ struct AgentListView: View {
         if headings && (search.isEmpty || !group.sections.isEmpty) {
           Section {
             if !folded && !machine.reachable {
-              Text(machine.problem?.message ?? "\(machine.name) is \(machine.stateText.lowercased()).")
+              Text(machine.problemText ?? "\(machine.name) is \(machine.stateText.lowercased()).")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             }
           } header: {
-            MachineHeader(machine: machine, store: group.store, folded: folded) {
-              withAnimation(.snappy(duration: 0.25)) { machines.setCollapsed(machine.id, !folded) }
-            }
+            MachineHeader(
+              machine: machine, store: group.store, folded: folded, hub: machines.hubVersion,
+              actions: .init(
+                toggle: {
+                  withAnimation(.snappy(duration: 0.25)) { machines.setCollapsed(machine.id, !folded) }
+                },
+                newAgent: { newAgent(machine.id, nil) },
+                details: { openMachine(machine.id) },
+                rename: {
+                  machineName = machine.label
+                  renamingMachine = machine
+                },
+                remove: { removingMachine = machine },
+                run: { action in runMachineAction(machine, action) }))
           }
         }
         if !folded && (machine.reachable || !headings) {
@@ -125,7 +143,8 @@ struct AgentListView: View {
     .navigationDestination(item: $projectPage) { page in
       AgentListView(
         project: page, selection: $selection, showNewAgent: $showNewAgent,
-        newAgentProject: $newAgentProject, showSettings: $showSettings, showArchived: $showArchived
+        newAgentProject: $newAgentProject, showSettings: $showSettings, showArchived: $showArchived,
+        openMachine: openMachine
       )
       .environment(machines.store(page.machine))
     }
@@ -169,6 +188,12 @@ struct AgentListView: View {
       Button("Cancel", role: .cancel) {}
       Button("Rename") { rename() }
     }
+    .alert("Rename Machine", isPresented: renamingMachineBinding) {
+      TextField("Name", text: $machineName)
+      Button("Cancel", role: .cancel) {}
+      Button("Rename") { renameMachine() }
+    }
+    .modifier(RemoveMachineDialog(removing: $removingMachine) { machine in runMachineAction(machine, .remove) })
     .alert("Something went wrong", isPresented: errorBinding) {
       Button("OK", role: .cancel) {}
     } message: {
@@ -179,6 +204,40 @@ struct AgentListView: View {
       RemoveProjectDialog(removing: $removing) { ref in
         if let folder = ref.project { machines.store(ref.machine).removeFromList(folder) }
       })
+  }
+
+  private func runMachineAction(_ machine: MachineInfo, _ action: MachineAction) {
+    feedback += 1
+    Task {
+      do {
+        switch action {
+        case .update: try await machines.update([machine.id])
+        case .retry: try await machines.act(machine.id, "retry")
+        case .enable: try await machines.act(machine.id, "enable")
+        case .disable: try await machines.act(machine.id, "disable")
+        case .remove: try await machines.act(machine.id, "remove")
+        case .copyTarget: UIPasteboard.general.string = machine.target
+        }
+      } catch {
+        actionError = error.localizedDescription
+      }
+    }
+  }
+
+  private func renameMachine() {
+    guard let machine = renamingMachine else { return }
+    let name = machineName.trimmingCharacters(in: .whitespacesAndNewlines)
+    renamingMachine = nil
+    guard !name.isEmpty, name != machine.label else { return }
+    Task {
+      do { try await machines.act(machine.id, "rename", ["label": .string(name)]) } catch {
+        actionError = error.localizedDescription
+      }
+    }
+  }
+
+  private var renamingMachineBinding: Binding<Bool> {
+    Binding(get: { renamingMachine != nil }, set: { if !$0 { renamingMachine = nil } })
   }
 
   private func newAgent(_ machine: String, _ project: String?) {
@@ -206,42 +265,83 @@ struct AgentListView: View {
   }
 }
 
+/// A machine action of the heading menu and the machine page.
+enum MachineAction {
+  case update, retry, enable, disable, remove, copyTarget
+}
+
 /// A machine's heading: its icon, name, and state dot; folded, what works
-/// or waits on it. A tap folds the machine.
+/// or waits on it. A tap folds the machine; a long press opens its menu
+/// (the web's machine context menu).
 private struct MachineHeader: View {
   let machine: MachineInfo
   let store: AgentsStore
   let folded: Bool
-  let toggle: () -> Void
+  /// The hub's version, for Update.
+  let hub: String?
+  let actions: Actions
+  @State private var lastToggle = Date.distantPast
+
+  struct Actions {
+    var toggle: () -> Void
+    var newAgent: () -> Void
+    var details: () -> Void
+    var rename: () -> Void
+    var remove: () -> Void
+    var run: (MachineAction) -> Void
+  }
+
+  /// A tap runs both the menu's primary action and the tap gesture: the
+  /// second is dropped.
+  private func toggleOnce() {
+    guard Date.now.timeIntervalSince(lastToggle) > 0.4 else { return }
+    lastToggle = .now
+    actions.toggle()
+  }
 
   var body: some View {
     let statuses = machine.reachable ? store.allAgents.map(AgentStatus.init) : []
     let working = statuses.filter { $0 == .working }.count
     let waiting = statuses.filter { $0 == .waiting }.count
-    HStack(spacing: 8) {
-      Image(systemName: machine.isLocal ? "laptopcomputer" : "server.rack")
-        .font(.headline)
-        .foregroundStyle(.secondary)
-      Text(machine.name)
-        .font(.title3.bold())
-        .foregroundStyle(Color(.label))
-        .lineLimit(1)
-      MachineStateDot(machine: machine)
-      if folded && (working > 0 || waiting > 0) {
-        FoldedActivity(working: working, waiting: waiting)
+    Menu {
+      MachineMenu(machine: machine, hub: hub, actions: actions)
+    } label: {
+      HStack(spacing: 8) {
+        Image(systemName: machine.isLocal ? "laptopcomputer" : "server.rack")
+          .font(.headline)
+          .foregroundStyle(.secondary)
+        Text(machine.name)
+          .font(.title3.bold())
+          .foregroundStyle(Color(.label))
+          .lineLimit(1)
+        MachineStateDot(machine: machine)
+        if machine.updating {
+          HStack(spacing: 4) {
+            ProgressView().controlSize(.mini)
+            Text(machine.updateStepText)
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        }
+        if folded && (working > 0 || waiting > 0) {
+          FoldedActivity(working: working, waiting: waiting)
+        }
+        Spacer(minLength: 8)
+        Image(systemName: "chevron.down")
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(Color(.label))
+          .rotationEffect(.degrees(folded ? -90 : 0))
+          .frame(minWidth: 28)
+          .accessibilityHidden(true)
       }
-      Spacer(minLength: 8)
-      Image(systemName: "chevron.down")
-        .font(.footnote.weight(.semibold))
-        .foregroundStyle(Color(.label))
-        .rotationEffect(.degrees(folded ? -90 : 0))
-        .frame(minWidth: 28)
-        .accessibilityHidden(true)
+      .padding(.top, 8)
+      .textCase(nil)
+      .contentShape(.rect)
+    } primaryAction: {
+      toggleOnce()
     }
-    .padding(.top, 8)
-    .textCase(nil)
-    .contentShape(.rect)
-    .onTapGesture(perform: toggle)
+    .buttonStyle(.plain)
+    .simultaneousGesture(TapGesture().onEnded { toggleOnce() })
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(machine.name)
     .accessibilityValue(
@@ -252,8 +352,81 @@ private struct MachineHeader: View {
         waiting > 0 ? "\(waiting) waiting for you" : nil,
       ].compactMap { $0 }.joined(separator: ", "))
     .accessibilityAddTraits([.isHeader, .isButton])
-    .accessibilityAction { toggle() }
+    .accessibilityAction { actions.toggle() }
+    .accessibilityActions {
+      if machine.reachable { Button("New Agent on \(machine.name)", action: actions.newAgent) }
+      Button("Manage Machines", action: actions.details)
+      if !machine.isLocal {
+        Button("Rename", action: actions.rename)
+        Button(machine.enabled ? "Disable" : "Enable") { actions.run(machine.enabled ? .disable : .enable) }
+        Button("Remove \(machine.name)", action: actions.remove)
+      }
+    }
     .accessibilityIdentifier("machine-header")
+  }
+}
+
+/// The menu of a machine heading, in the web's order: the status, new
+/// agents, the update, the connection, and the machine's settings.
+private struct MachineMenu: View {
+  let machine: MachineInfo
+  let hub: String?
+  let actions: MachineHeader.Actions
+
+  var body: some View {
+    Section(machine.name) {
+      Text(machine.statusText())
+      if let problem = machine.problemText, !problem.isEmpty { Text(problem) }
+    }
+    Section {
+      Button("New Agent on \(machine.name)", systemImage: "square.and.pencil", action: actions.newAgent)
+        .disabled(machine.state != .online)
+      if machine.updating {
+        Button(machine.updateStepText, systemImage: "arrow.down.circle") {}
+          .disabled(true)
+      } else if let hub, machine.canUpdate(hub: hub) {
+        Button("Update to \(hub)", systemImage: "arrow.down.circle") { actions.run(.update) }
+      }
+    }
+    if !machine.isLocal {
+      Menu("Connection", systemImage: "network") {
+        Button("Reconnect", systemImage: "arrow.clockwise") { actions.run(.retry) }
+          .disabled(!machine.enabled || machine.state == .connecting)
+        Button("Copy SSH Target", systemImage: "doc.on.doc") { actions.run(.copyTarget) }
+      }
+    }
+    Section {
+      Button("Manage Machines…", systemImage: "gearshape", action: actions.details)
+      if !machine.isLocal {
+        Button("Rename…", systemImage: "pencil", action: actions.rename)
+        Button(
+          machine.enabled ? "Disable" : "Enable", systemImage: machine.enabled ? "pause.circle" : "play.circle"
+        ) { actions.run(machine.enabled ? .disable : .enable) }
+      }
+    }
+    if !machine.isLocal {
+      Button("Remove \(machine.name)…", systemImage: "trash", role: .destructive, action: actions.remove)
+    }
+  }
+}
+
+/// The confirmation of Remove for a machine, with the web's text.
+struct RemoveMachineDialog: ViewModifier {
+  @Binding var removing: MachineInfo?
+  let remove: (MachineInfo) -> Void
+
+  func body(content: Content) -> some View {
+    content.confirmationDialog(
+      removing.map { "Remove \($0.name)?" } ?? "",
+      isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+      titleVisibility: .visible, presenting: removing
+    ) { machine in
+      Button("Remove", role: .destructive) { remove(machine) }
+    } message: { machine in
+      Text(
+        "This hub stops showing \(machine.name). Smith and its agents keep running on \(machine.name). To add it again, use Add Machine with the SSH target \(machine.target ?? "")."
+      )
+    }
   }
 }
 

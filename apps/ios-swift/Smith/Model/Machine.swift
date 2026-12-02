@@ -11,6 +11,20 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   nonisolated struct Problem: Decodable, Sendable, Equatable {
     var kind: String?
     var message: String
+    var detail: String?
+    var url: String?
+  }
+
+  /// The last update from the hub (`POST /api/machines/update`).
+  nonisolated struct Update: Decodable, Sendable, Equatable {
+    /// updating, done, or failed.
+    var state: String
+    /// publishing, installing, restarting, or reconnecting.
+    var step: String?
+    var version: String?
+    var message: String?
+    var startedAt: Double
+    var endedAt: Double?
   }
 
   nonisolated struct Summary: Decodable, Sendable, Equatable {
@@ -26,6 +40,10 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   var version: String?
   var problem: Problem?
   var summary: Summary?
+  var dataDir: String?
+  /// When the state began (ms).
+  var since: Double?
+  var update: Update?
 
   var state: State { State(rawValue: stateName) ?? .offline }
   var isLocal: Bool { id == SmithClient.localMachine }
@@ -39,22 +57,82 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
     return summary?.hostname ?? (isLocal ? "This Mac" : id)
   }
 
-  /// The state in words, for the heading and VoiceOver.
+  /// The state in words, as the web's `machineStateLabel`.
   var stateText: String {
-    if !enabled { return "Turned off" }
+    if state == .attention {
+      switch problem?.kind {
+      case "update": return "Update needed"
+      case "auth": return "Sign-in needed"
+      case "stopped": return "Smith stopped"
+      default: return "Needs attention"
+      }
+    }
+    if !enabled { return "Disabled" }
     switch state {
     case .online: return "Online"
     case .connecting: return "Connecting"
     case .offline: return "Offline"
     case .attention: return "Needs attention"
-    case .disabled: return "Turned off"
+    case .disabled: return "Disabled"
     }
+  }
+
+  /// The state, version, and connection time in one line (the web's
+  /// `machineStatusText`).
+  func statusText(now: Date = .now) -> String {
+    var parts = [stateText]
+    if let version = shownVersion { parts.append("Smith \(version)") }
+    if isLocal {
+      parts.append("this hub")
+    } else if state == .online, let since {
+      let time = Format.relative(Date(timeIntervalSince1970: since / 1000), now: now)
+      parts.append(time == "now" ? "connected just now" : "connected \(time) ago")
+    }
+    return parts.joined(separator: " · ")
+  }
+
+  /// The problem without the terminal command at its end (the web's
+  /// `problemText`): the app shows a Repair button in its place.
+  var problemText: String? {
+    guard let message = problem?.message else { return nil }
+    return message.replacingOccurrences(
+      of: #"\s*Run: smith machine \S+ \S+\.?$"#, with: "", options: .regularExpression
+    ).trimmingCharacters(in: .whitespaces)
+  }
+
+  /// The web's `canRepairMachine`: the problems that `smith machine
+  /// reconnect` fixes (sign-in, a stopped Smith, a missing Smith).
+  var canRepair: Bool {
+    guard !isLocal, enabled, state == .attention else { return false }
+    return ["auth", "stopped", "setup"].contains(problem?.kind ?? "")
+  }
+
+  var updating: Bool { update?.state == "updating" }
+
+  /// What an update does now (the web's `UPDATE_STEPS`).
+  var updateStepText: String {
+    switch update?.step {
+    case "publishing": return "Waiting for npm…"
+    case "installing": return "Installing…"
+    case "restarting": return "Restarting…"
+    case "reconnecting": return "Reconnecting…"
+    default: return "Updating…"
+    }
+  }
+
+  /// The web's `canUpdateMachine`: a remote, enabled machine older than
+  /// the hub, or too old to connect.
+  func canUpdate(hub: String?) -> Bool {
+    guard !isLocal, enabled, let hub else { return false }
+    if problem?.kind == "update" { return true }
+    guard let version = shownVersion else { return false }
+    return SemVer.compare(version, hub) < 0
   }
 
   var shownVersion: String? { version ?? summary?.version }
 
   enum CodingKeys: String, CodingKey {
-    case id, label, target, enabled, state, version, problem, summary
+    case id, label, target, enabled, state, version, problem, summary, dataDir, since, update
   }
 
   init(
@@ -81,6 +159,9 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
     version = try? container.decodeIfPresent(String.self, forKey: .version)
     problem = try? container.decodeIfPresent(Problem.self, forKey: .problem)
     summary = try? container.decodeIfPresent(Summary.self, forKey: .summary)
+    dataDir = try? container.decodeIfPresent(String.self, forKey: .dataDir)
+    since = try? container.decodeIfPresent(Double.self, forKey: .since)
+    update = try? container.decodeIfPresent(Update.self, forKey: .update)
   }
 }
 
@@ -88,6 +169,50 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
 nonisolated struct MachinesSnapshot: Decodable, Sendable {
   var type: String?
   var machines: [MachineInfo]
+  var fileError: String?
+}
+
+/// Semver order, as the web's `compareVersions` (`machine-update.ts`):
+/// negative when `left` is older; a prerelease is older than its release;
+/// versions that do not parse sort first.
+nonisolated enum SemVer {
+  private static func parse(_ value: String) -> (numbers: [Int], pre: [String])? {
+    let pattern = #"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$"#
+    let text = value.trimmingCharacters(in: .whitespaces)
+    guard let regex = try? NSRegularExpression(pattern: pattern),
+      let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+    else { return nil }
+    func group(_ index: Int) -> String? {
+      Range(match.range(at: index), in: text).map { String(text[$0]) }
+    }
+    let numbers = (1...3).compactMap { group($0).flatMap { Int($0) } }
+    guard numbers.count == 3 else { return nil }
+    return (numbers, group(4).map { $0.split(separator: ".").map(String.init) } ?? [])
+  }
+
+  static func compare(_ left: String, _ right: String) -> Int {
+    let a = parse(left)
+    let b = parse(right)
+    guard let a, let b else { return a != nil ? 1 : b != nil ? -1 : 0 }
+    for index in 0..<3 where a.numbers[index] != b.numbers[index] {
+      return a.numbers[index] < b.numbers[index] ? -1 : 1
+    }
+    if a.pre.isEmpty || b.pre.isEmpty { return b.pre.count.signum() - a.pre.count.signum() }
+    for index in 0..<max(a.pre.count, b.pre.count) {
+      guard index < a.pre.count else { return -1 }
+      guard index < b.pre.count else { return 1 }
+      let x = a.pre[index]
+      let y = b.pre[index]
+      if x == y { continue }
+      switch (Int(x), Int(y)) {
+      case let (left?, right?): return left < right ? -1 : 1
+      case (.some, nil): return -1
+      case (nil, .some): return 1
+      default: return x < y ? -1 : 1
+      }
+    }
+    return 0
+  }
 }
 
 /// An agent on a machine: the selection, unique across machines (agent

@@ -298,8 +298,13 @@ struct SettingsView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
   @State private var confirmDisconnect = false
-  @State private var path: [String] = []
+  @State private var path: [String]
   @AppStorage("showMessagePreviews") private var showPreviews = false
+
+  /// `initialPath`: a page to open at once (`machine:<id>`).
+  init(initialPath: [String] = []) {
+    _path = State(initialValue: initialPath)
+  }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -326,13 +331,31 @@ struct SettingsView: View {
         }
         if machines.supported {
           Section {
+            if let error = machines.fileError {
+              Label(error, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .font(.footnote)
+            }
             ForEach(machines.machines) { machine in
-              MachineSettingsRow(machine: machine)
+              NavigationLink(value: "machine:" + machine.id) {
+                MachineSettingsRow(machine: machine)
+              }
             }
           } header: {
-            Text("Machines")
+            HStack {
+              Text("Machines")
+              Spacer()
+              let behind = machines.behind
+              if !behind.isEmpty {
+                Button("Update All (\(behind.count))") { updateAll(behind) }
+                  .font(.footnote.weight(.semibold))
+                  .textCase(nil)
+              }
+            }
           } footer: {
-            Text("Add, repair, or update machines in Smith on the web.")
+            Text(
+              "Agents of other computers, over SSH. Each machine runs its own Smith; its agents continue when this hub is offline."
+            )
           }
         }
         Section {
@@ -358,18 +381,19 @@ struct SettingsView: View {
           Button("Done") { dismiss() }
         }
       }
-      .navigationDestination(for: String.self) { _ in
-        ServerForm(tailnet: true, onDisconnect: { confirmDisconnect = true })
-          .navigationTitle("Change Server")
-          .navigationBarTitleDisplayMode(.inline)
-          .confirmationDialog(
-            "Disconnect from this server?", isPresented: $confirmDisconnect, titleVisibility: .visible
-          ) {
-            Button("Disconnect", role: .destructive) {
-              dismiss()
-              app.disconnect()
-            }
-          }
+      .navigationDestination(for: String.self) { page in
+        if page.hasPrefix("machine:") {
+          MachineDetailView(id: String(page.dropFirst("machine:".count)))
+        } else {
+          changeServer
+        }
+      }
+      .alert(
+        "Something went wrong", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })
+      ) {
+        Button("OK", role: .cancel) {}
+      } message: {
+        Text(actionError ?? "")
       }
       .task { await app.refreshHealth() }
       #if DEBUG
@@ -377,6 +401,28 @@ struct SettingsView: View {
         .onAppear { if UserDefaults.standard.bool(forKey: "openChangeServer") { path = ["changeServer"] } }
       #endif
     }
+  }
+
+  @State private var actionError: String?
+
+  private func updateAll(_ behind: [MachineInfo]) {
+    Task {
+      do { try await machines.update(behind.map(\.id)) } catch { actionError = error.localizedDescription }
+    }
+  }
+
+  private var changeServer: some View {
+    ServerForm(tailnet: true, onDisconnect: { confirmDisconnect = true })
+      .navigationTitle("Change Server")
+      .navigationBarTitleDisplayMode(.inline)
+      .confirmationDialog(
+        "Disconnect from this server?", isPresented: $confirmDisconnect, titleVisibility: .visible
+      ) {
+        Button("Disconnect", role: .destructive) {
+          dismiss()
+          app.disconnect()
+        }
+      }
   }
 }
 
@@ -485,7 +531,7 @@ private struct MachineSettingsRow: View {
       parts.append(target)
     }
     if let version = machine.shownVersion { parts.append("Smith \(version)") }
-    if !machine.reachable, let problem = machine.problem?.message { parts.append(problem) }
+    if !machine.reachable, let problem = machine.problemText { parts.append(problem) }
     return parts.joined(separator: " · ")
   }
 }

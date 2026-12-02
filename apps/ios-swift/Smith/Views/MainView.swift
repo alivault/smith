@@ -21,6 +21,8 @@ struct MainView: View {
     var project: ProjectRef?
   }
   @State private var showSettings = false
+  /// The page Settings opens at (a machine's page from its heading menu).
+  @State private var settingsPath: [String] = []
   @State private var showArchived = false
 
   init(client: SmithClient, listContext: String) {
@@ -33,7 +35,11 @@ struct MainView: View {
     NavigationSplitView(columnVisibility: $columns) {
       AgentListView(
         selection: $selection, showNewAgent: $showNewAgent, newAgentProject: $newAgentProject,
-        showSettings: $showSettings, showArchived: $showArchived)
+        showSettings: $showSettings, showArchived: $showArchived,
+        openMachine: { id in
+          settingsPath = ["machine:" + id]
+          showSettings = true
+        })
     } detail: {
       if let selection, !machines.hasStore(selection.machine) {
         // A remote agent (a notification, a launch argument) before the
@@ -66,10 +72,17 @@ struct MainView: View {
       NewAgentView(initial: request.project) { ref in selection = ref }
         .environment(machines)
     }
-    .sheet(isPresented: $showSettings) {
-      SettingsView()
+    .sheet(isPresented: $showSettings, onDismiss: { settingsPath = [] }) {
+      SettingsView(initialPath: settingsPath)
         .environment(agents)
         .environment(machines)
+    }
+    .alert(
+      machines.notice?.title ?? "", isPresented: Binding(get: { machines.notice != nil }, set: { if !$0 { machines.notice = nil } })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(machines.notice?.message ?? "")
     }
     .sheet(isPresented: $showArchived) {
       ArchivedView { ref in selection = ref }

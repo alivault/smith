@@ -56,6 +56,87 @@ final class MachinesStore {
   /// Machines that take new agents: online and on.
   var reachable: [MachineInfo] { machines.filter(\.reachable) }
 
+  /// The error of the hub's `machines.json`, if it has one.
+  private(set) var fileError: String?
+
+  // MARK: - Actions (on the hub)
+
+  /// A message for the user: the result of an update, or skipped machines
+  /// (the web shows these as toasts).
+  struct Notice: Identifiable {
+    let id = UUID()
+    var title: String
+    var message: String
+  }
+
+  var notice: Notice?
+
+  /// The version of the hub: the version of its own machine.
+  var hubVersion: String? { machine(SmithClient.localMachine)?.shownVersion }
+
+  /// The machines that Update All updates: behind, and not updating now.
+  var behind: [MachineInfo] { machines.filter { $0.canUpdate(hub: hubVersion) && !$0.updating } }
+
+  /// `POST /api/machines/<id>/<action>` (retry, rename, enable, disable,
+  /// remove). The answer has the new list. Throws with the server's text.
+  func act(_ id: String, _ action: String, _ body: [String: JSONValue] = [:]) async throws {
+    let id = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+    let snapshot: MachinesSnapshot = try await hub.post("/api/machines/\(id)/\(action)", body, as: MachinesSnapshot.self)
+    apply(snapshot.machines, fileError: snapshot.fileError)
+  }
+
+  /// Update Smith on machines to the hub's version. The hub answers at
+  /// once; the machine events show the progress, and `notice` the result.
+  func update(_ ids: [String]) async throws {
+    struct Entry: Decodable {
+      var id: String
+      var label: String?
+      var action: String
+      var reason: String?
+    }
+    struct Answer: Decodable {
+      var plan: [Entry]?
+      var machines: [MachineInfo]?
+    }
+    let answer = try await hub.post(
+      "/api/machines/update", ["ids": .array(ids.map { .string($0) })], as: Answer.self)
+    if let list = answer.machines { apply(list) }
+    let plan = answer.plan ?? []
+    for entry in plan where entry.action == "update" {
+      if let started = answer.machines?.first(where: { $0.id == entry.id })?.update?.startedAt {
+        updatesStartedHere[entry.id] = started
+      }
+    }
+    // An update can end before this answer comes.
+    reportEndedUpdates()
+    let skipped = plan.filter { $0.action == "skip" }
+    if !skipped.isEmpty {
+      notice = Notice(
+        title: "Not Updated",
+        message: skipped.map { "\($0.label ?? $0.id): \($0.reason ?? "skipped")" }.joined(separator: "\n"))
+    }
+  }
+
+  /// The updates that this app started: machine ID → the `startedAt` of
+  /// the update.
+  @ObservationIgnored private var updatesStartedHere: [String: Double] = [:]
+
+  private func reportEndedUpdates() {
+    for machine in machines {
+      guard let update = machine.update, update.state != "updating",
+        updatesStartedHere[machine.id] == update.startedAt
+      else { continue }
+      updatesStartedHere[machine.id] = nil
+      if update.state == "done" {
+        let version = update.version ?? machine.shownVersion ?? ""
+        notice = Notice(title: "Updated", message: "\(machine.name) runs Smith \(version)".trimmingCharacters(in: .whitespaces))
+      } else {
+        notice = Notice(
+          title: "Update Failed", message: "Could not update \(machine.name): \(update.message ?? "unknown error")")
+      }
+    }
+  }
+
   // MARK: - Folded machines
 
   /// Folded machine headings, per server, on this device (as the
@@ -78,7 +159,7 @@ final class MachinesStore {
       // An older hub has no machines: only the local list.
       do {
         let snapshot: MachinesSnapshot = try await hub.get("/api/machines")
-        self?.apply(snapshot.machines)
+        self?.apply(snapshot.machines, fileError: snapshot.fileError)
       } catch let error as APIError where error.status == 404 {
         self?.supported = false
         return
@@ -87,7 +168,9 @@ final class MachinesStore {
       }
       for await message in EventStream.open(url: hub.url("/api/machines/events"), resume: false) {
         guard let self else { return }
-        if case .event(.machines(let snapshot)) = message { self.apply(snapshot.machines) }
+        if case .event(.machines(let snapshot)) = message {
+          self.apply(snapshot.machines, fileError: snapshot.fileError)
+        }
       }
     }
   }
@@ -114,8 +197,10 @@ final class MachinesStore {
     }
   }
 
-  private func apply(_ list: [MachineInfo]) {
+  private func apply(_ list: [MachineInfo], fileError: String? = nil) {
     supported = true
+    if self.fileError != fileError { self.fileError = fileError }
+    defer { reportEndedUpdates() }
     var next = list.filter { $0.isLocal } + list.filter { !$0.isLocal }
     if next.first?.isLocal != true { next.insert(MachineInfo(id: SmithClient.localMachine, label: ""), at: 0) }
     if next != machines { machines = next }

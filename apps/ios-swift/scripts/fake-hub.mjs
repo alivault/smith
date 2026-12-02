@@ -8,11 +8,24 @@
  *
  * - `GET /api/machines` and `/api/machines/events` list three machines:
  *   `local` (the Smith on --local), `m_fake01` "asahi" (online: the Smith
- *   on --remote), and `m_fake02` "server" (offline).
+ *   on --remote), and `m_fake02` "server" (Smith stopped, on 3.2.3: it
+ *   can be repaired and updated).
  * - `/m/m_fake01/...` goes to the --remote Smith without the prefix, as the
  *   hub's proxy does. Other paths go to the --local Smith.
  * - `POST /fake/machine?id=m_fake01&state=offline` changes a state (also
  *   `enabled=false`), and the events stream sends the new list.
+ * - The hub's machine actions: `POST /api/machines/:id/retry|rename|enable|
+ *   disable|remove`, and `POST /api/machines/update` (the update walks
+ *   through installing, restarting, and reconnecting in about 4 s; a
+ *   machine labeled "fail-update" fails).
+ * - Machine setup: `POST /api/machines/setup` and `/:id/repair` start a
+ *   job that walks through the steps (ssh, node, smith, install, start,
+ *   connect), asks for the host key and to install Smith, and adds the
+ *   machine. A target with "fail" fails at Node.js; a target with
+ *   "password" fails at SSH and needs a terminal. `GET
+ *   /api/machines/setup/:job` and `/events`, `POST …/answer` and
+ *   `…/cancel` work as on the hub. `GET /api/tailscale/devices` answers
+ *   three sample devices.
  */
 import { createServer, request as httpRequest } from "node:http"
 
@@ -58,12 +71,14 @@ const machines = [
     target: "ali@server",
     dataDir: null,
     enabled: true,
-    state: "offline",
+    state: "attention",
     since: Date.now(),
     version: "3.2.3",
     problem: {
-      kind: "error",
-      message: "ssh: connect to host server port 22: Connection refused",
+      kind: "stopped",
+      message:
+        "Smith does not run on server. Run: smith machine reconnect server.",
+      detail: "ssh ali@server: smith --version: exited with code 1",
     },
   },
 ]
@@ -74,6 +89,452 @@ const snapshot = () => ({ type: "machines", machines })
 const broadcast = () => {
   for (const stream of streams)
     stream.write(`data: ${JSON.stringify(snapshot())}\n\n`)
+}
+
+const send = (response, status, body) => {
+  response.writeHead(status, { "content-type": "application/json" })
+  response.end(JSON.stringify(body))
+}
+const readBody = (request) =>
+  new Promise((done) => {
+    let text = ""
+    request.on("data", (chunk) => (text += chunk))
+    request.on("end", () => {
+      try {
+        done(JSON.parse(text || "{}"))
+      } catch {
+        done({})
+      }
+    })
+  })
+const later = (ms, action) => setTimeout(action, ms)
+
+// The hub's version: the local machine's.
+const hubVersion = () => machines[0].version
+
+function startUpdate(machine) {
+  const startedAt = Date.now()
+  machine.update = { state: "updating", step: "installing", startedAt }
+  const step = (name) => () => {
+    if (machine.update?.startedAt !== startedAt) return
+    machine.update = { ...machine.update, step: name }
+    broadcast()
+  }
+  later(1500, step("restarting"))
+  later(3000, step("reconnecting"))
+  later(4500, () => {
+    if (machine.update?.startedAt !== startedAt) return
+    if (machine.label === "fail-update") {
+      machine.update = {
+        state: "failed",
+        startedAt,
+        endedAt: Date.now(),
+        message: "npm install failed: EACCES",
+      }
+    } else {
+      machine.version = hubVersion()
+      if (machine.problem?.kind === "update") delete machine.problem
+      machine.update = {
+        state: "done",
+        startedAt,
+        endedAt: Date.now(),
+        version: hubVersion(),
+      }
+    }
+    broadcast()
+  })
+}
+
+const STEPS = ["ssh", "node", "smith", "install", "start", "connect"]
+const jobs = new Map()
+let jobCount = 0
+
+function setJob(job, change) {
+  Object.assign(job, change)
+  for (const stream of job.streams)
+    stream.write(
+      `data: ${JSON.stringify({ type: "machine_setup", job: view(job) })}\n\n`
+    )
+}
+const view = (job) => {
+  const { streams, next, ...rest } = job
+  return rest
+}
+const stepState = (job, id, state, detail) => ({
+  steps: job.steps.map((step) =>
+    step.id === id ? { id, state, ...(detail ? { detail } : {}) } : step
+  ),
+})
+function fail(job, step, message, extra = {}) {
+  setJob(job, {
+    ...stepState(job, step, "failed"),
+    state: "failed",
+    error: { message, ...extra },
+    endedAt: Date.now(),
+  })
+}
+
+/** Walk a job through its steps; each step waits a moment. */
+function run(job) {
+  const target = job.target
+  setJob(job, {
+    ...stepState(job, "ssh", "running"),
+    log: [...job.log, `ssh ${target}`],
+  })
+  later(800, () => {
+    if (job.endedAt) return
+    if (target.includes("password")) {
+      fail(job, "ssh", "SSH asks for a password.", {
+        needsTerminal: true,
+        detail: `${target}: Permission denied (publickey,password).`,
+      })
+      return
+    }
+    if (job.kind === "add") {
+      setJob(job, {
+        state: "waiting",
+        prompt: {
+          id: `p${job.id}-key`,
+          kind: "host-key",
+          text: "Trust the host key?",
+          host: target.replace(/^.*@/, ""),
+          port: 22,
+          keyType: "ssh-ed25519",
+          fingerprint: "SHA256:3f9Kx0yqP4m2s8VhQ1fLr7Tn5wZc6uJb0eAdGiHkXo",
+        },
+      })
+      job.next = afterHostKey
+    } else afterHostKey(job)
+  })
+}
+function afterHostKey(job) {
+  setJob(job, {
+    state: "running",
+    prompt: undefined,
+    ...stepState(job, "ssh", "done"),
+  })
+  setJob(job, stepState(job, "node", "running"))
+  later(800, () => {
+    if (job.endedAt) return
+    if (job.target.includes("fail")) {
+      fail(
+        job,
+        "node",
+        "Node.js 22 or newer is not installed on the machine.",
+        {
+          detail: "node: command not found",
+        }
+      )
+      return
+    }
+    setJob(job, { ...stepState(job, "node", "done", "v22.12.0"), ...{} })
+    setJob(job, stepState(job, "smith", "running"))
+    later(700, () => {
+      if (job.endedAt) return
+      if (job.kind === "repair") return startAndConnect(job)
+      setJob(job, {
+        ...stepState(job, "smith", "skipped"),
+        state: "waiting",
+        prompt: {
+          id: `p${job.id}-install`,
+          kind: "install",
+          text: "Install Smith?",
+          version: hubVersion(),
+        },
+      })
+      job.next = (job) => {
+        setJob(job, {
+          state: "running",
+          prompt: undefined,
+          ...stepState(job, "install", "running"),
+        })
+        later(1200, () => {
+          if (job.endedAt) return
+          setJob(
+            job,
+            stepState(job, "install", "done", `Smith ${hubVersion()}`)
+          )
+          startAndConnect(job)
+        })
+      }
+    })
+  })
+}
+function startAndConnect(job) {
+  if (job.kind === "repair") setJob(job, stepState(job, "smith", "done"))
+  setJob(job, stepState(job, "start", "running"))
+  later(700, () => {
+    if (job.endedAt) return
+    setJob(job, stepState(job, "start", "done"))
+    setJob(job, stepState(job, "connect", "running"))
+    later(700, () => {
+      if (job.endedAt) return
+      let machine = machines.find((entry) => entry.id === job.machineId)
+      if (!machine) {
+        machine = {
+          id: job.machineId,
+          label: job.label,
+          target: job.target,
+          dataDir: job.dataDir,
+          enabled: true,
+          state: "online",
+          since: Date.now(),
+          version: hubVersion(),
+        }
+        machines.push(machine)
+        remotes[machine.id] = remotePort
+      } else {
+        machine.state = "online"
+        machine.since = Date.now()
+        delete machine.problem
+        remotes[machine.id] = remotePort
+      }
+      broadcast()
+      setJob(job, {
+        ...stepState(job, "connect", "done"),
+        state: "done",
+        added: job.kind === "add",
+        endedAt: Date.now(),
+      })
+    })
+  })
+}
+
+function startJob({ kind, target, label, dataDir, machineId }) {
+  jobCount += 1
+  const id = `j${jobCount}`
+  const job = {
+    id,
+    kind,
+    machineId: machineId ?? `m_new${String(jobCount).padStart(2, "0")}`,
+    label: label || target.replace(/^.*@/, "").split(".")[0],
+    target,
+    dataDir: dataDir ?? null,
+    state: "running",
+    steps: STEPS.map((step) => ({ id: step, state: "pending" })),
+    log: [],
+    startedAt: Date.now(),
+    streams: new Set(),
+  }
+  jobs.set(id, job)
+  later(300, () => run(job))
+  return job
+}
+
+async function admin(request, response, url) {
+  const path = url.pathname
+  if (path === "/api/tailscale/devices") {
+    send(response, 200, {
+      ok: true,
+      available: true,
+      self: { dnsName: "studio-mac.tail9da215.ts.net" },
+      devices: [
+        {
+          id: "d1",
+          name: "workbox",
+          dnsName: "workbox.tail9da215.ts.net",
+          os: "linux",
+          online: true,
+          ips: ["100.64.0.5"],
+        },
+        {
+          id: "d2",
+          name: "asahi",
+          dnsName: "asahi.tail9da215.ts.net",
+          os: "linux",
+          online: true,
+          ips: ["100.64.0.6"],
+          smith: { url: "https://asahi.tail9da215.ts.net", version: "3.2.4" },
+        },
+        {
+          id: "d3",
+          name: "old-mini",
+          dnsName: "old-mini.tail9da215.ts.net",
+          os: "macOS",
+          online: false,
+          ips: ["100.64.0.7"],
+        },
+        {
+          id: "d4",
+          name: "iphone",
+          dnsName: "iphone.tail9da215.ts.net",
+          os: "iOS",
+          online: true,
+          ips: ["100.64.0.8"],
+        },
+      ],
+    })
+    return true
+  }
+  if (request.method === "POST" && path === "/api/machines/update") {
+    const body = await readBody(request)
+    const plan = []
+    for (const id of body.ids ?? []) {
+      const machine = machines.find((entry) => entry.id === id)
+      if (!machine) continue
+      if (!machine.enabled) {
+        plan.push({
+          id,
+          label: machine.label,
+          action: "skip",
+          reason: "disabled",
+        })
+        continue
+      }
+      plan.push({ id, label: machine.label, action: "update" })
+      startUpdate(machine)
+    }
+    broadcast()
+    send(response, 200, {
+      ok: true,
+      hubVersion: hubVersion(),
+      plan,
+      ...snapshot(),
+    })
+    return true
+  }
+  if (request.method === "POST" && path === "/api/machines/setup") {
+    const body = await readBody(request)
+    const target = String(body.target ?? "").trim()
+    if (!target || target.startsWith("-") || /\s/.test(target)) {
+      send(response, 400, { ok: false, error: `Invalid SSH target: ${target}` })
+      return true
+    }
+    const job = startJob({
+      kind: "add",
+      target,
+      label: body.label,
+      dataDir: body.dataDir,
+    })
+    send(response, 200, { ok: true, job: view(job) })
+    return true
+  }
+  let match = /^\/api\/machines\/setup\/([^/]+)(\/[a-z]+)?$/.exec(path)
+  if (match) {
+    const job = jobs.get(match[1])
+    if (!job) {
+      send(response, 404, { ok: false, error: "This setup is not known" })
+      return true
+    }
+    const action = match[2] ?? ""
+    if (action === "" && request.method === "GET")
+      send(response, 200, { ok: true, job: view(job) })
+    else if (action === "/events") {
+      response.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+      })
+      response.write(
+        `data: ${JSON.stringify({ type: "machine_setup", job: view(job) })}\n\n`
+      )
+      job.streams.add(response)
+      response.on("close", () => job.streams.delete(response))
+    } else if (action === "/answer") {
+      const body = await readBody(request)
+      if (!job.prompt || job.prompt.id !== body.prompt) {
+        send(response, 409, {
+          ok: false,
+          error: "This question is not open any more",
+        })
+        return true
+      }
+      const next = job.next
+      job.next = undefined
+      if (body.yes === true) later(200, () => next(job))
+      else {
+        const step = job.prompt.kind === "host-key" ? "ssh" : "smith"
+        fail(job, step, "The setup was canceled.", { canceled: true })
+        setJob(job, { prompt: undefined })
+      }
+      send(response, 200, { ok: true, job: view(job) })
+    } else if (action === "/cancel") {
+      if (!job.endedAt) {
+        const running = job.steps.find((step) => step.state === "running")
+        fail(job, running?.id ?? "ssh", "The setup was canceled.", {
+          canceled: true,
+        })
+        setJob(job, { prompt: undefined })
+      }
+      send(response, 200, { ok: true, job: view(job) })
+    } else if (action === "/terminal") {
+      send(response, 501, {
+        ok: false,
+        error: "This hub has no terminals for this",
+      })
+    } else send(response, 404, { ok: false, error: "Unknown route" })
+    return true
+  }
+  match =
+    /^\/api\/machines\/([^/]+)\/(retry|rename|enable|disable|remove|repair)$/.exec(
+      path
+    )
+  if (match && request.method === "POST") {
+    const [, id, action] = match
+    const machine = machines.find((entry) => entry.id === id)
+    if (id === "local") {
+      send(response, 400, {
+        ok: false,
+        error:
+          action === "repair"
+            ? "The local machine needs no repair"
+            : "The local machine cannot change",
+      })
+      return true
+    }
+    if (!machine) {
+      send(response, 404, { ok: false, error: `Unknown machine: ${id}` })
+      return true
+    }
+    const body = await readBody(request)
+    if (action === "repair") {
+      const job = startJob({
+        kind: "repair",
+        target: machine.target,
+        label: machine.label,
+        machineId: id,
+      })
+      send(response, 200, { ok: true, job: view(job) })
+      return true
+    }
+    if (action === "rename") {
+      const label = String(body.label ?? "").trim()
+      if (!label) {
+        send(response, 400, { ok: false, error: "A machine needs a name" })
+        return true
+      }
+      if (machines.some((entry) => entry.id !== id && entry.label === label)) {
+        send(response, 409, {
+          ok: false,
+          error: `A machine is already named ${label}`,
+        })
+        return true
+      }
+      machine.label = label
+    } else if (action === "enable") {
+      machine.enabled = true
+      machine.state = "connecting"
+      later(1000, () => {
+        machine.state = remotes[id] ? "online" : "attention"
+        broadcast()
+      })
+    } else if (action === "disable") {
+      machine.enabled = false
+      machine.state = "disabled"
+    } else if (action === "retry") {
+      machine.state = "connecting"
+      later(1200, () => {
+        machine.state = remotes[id] ? "online" : "attention"
+        broadcast()
+      })
+    } else if (action === "remove") {
+      machines.splice(machines.indexOf(machine), 1)
+    }
+    machine.since = Date.now()
+    broadcast()
+    send(response, 200, { ok: true, ...snapshot() })
+    return true
+  }
+  return false
 }
 
 function proxy(request, response, target, path) {
@@ -138,6 +599,15 @@ createServer((request, response) => {
       "content-type": "application/json",
     })
     response.end(JSON.stringify({ ok: Boolean(machine) }))
+    return
+  }
+  if (
+    url.pathname.startsWith("/api/machines/") ||
+    url.pathname === "/api/tailscale/devices"
+  ) {
+    void admin(request, response, url).then((handled) => {
+      if (!handled) proxy(request, response, localPort, request.url ?? "/")
+    })
     return
   }
   const match = /^\/m\/([^/]+)(\/.*)$/.exec(url.pathname)

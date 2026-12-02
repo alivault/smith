@@ -33,9 +33,17 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   there. Under it are the machine's projects and agents, as for the local
   machine. A machine that is not online shows its state or problem and no
   rows. Conversations, New Agent (with a machine picker), Archived (with a
-  machine picker), and all actions go to the agent's machine. Settings
-  lists the machines with their state, SSH target, and version; add or
-  repair machines in Smith on the web.
+  machine picker), and all actions go to the agent's machine.
+- **Machine actions**: touch and hold a machine heading for its menu (as
+  the web's machine context menu): the status, New Agent on it, Update to
+  the hub's version, Connection (Reconnect, Copy SSH Target), Manage
+  Machines (its page in Settings), Rename, Disable or Enable, and Remove
+  (with the web's confirmation). Settings, Machines lists each machine
+  with its state; Update All shows when machines are behind the hub. A
+  machine's page shows its state, version ("Update available"),
+  connection time, SSH target, data folder, agents, and problem, with
+  Update (and its progress), Try Now, the name, Enabled, and Remove. The
+  local machine (this hub) has no actions, as on the web.
 - **Agents**: grouped by project in the order of the web sidebar, with a
   Pinned section, the time of the last activity, and the state (working,
   waiting for you, pending, unread). Search, pull to refresh, and live
@@ -231,8 +239,12 @@ node apps/ios-swift/scripts/fake-hub.mjs --port 3269 --local 3270 --remote 3271
 ```
 
 The hub on 3269 lists `local`, `m_fake01` "asahi" (the Smith on 3271,
-online, through `/m/m_fake01/`) and `m_fake02` "server" (offline).
-`POST /fake/machine?id=m_fake01&state=offline` changes a state live.
+online, through `/m/m_fake01/`) and `m_fake02` "server" (Smith stopped,
+on 3.2.3).
+`POST /fake/machine?id=m_fake01&state=offline` changes a state live. It
+also answers the machine actions, updates (about 4 s, with steps), the
+setup jobs of Add Machine and Repair, and `/api/tailscale/devices`; its
+header lists the cases.
 
 ### Run it on an iPhone or iPad
 
@@ -334,6 +346,26 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Machine actions as on the web, on the hub.** The calls are the web's
+  (`POST /api/machines/<id>/retry|rename|enable|disable|remove`, `POST
+  /api/machines/update {ids}`); each answer has the new list, so the app
+  shows it at once, and the machine events bring the rest.
+  - **The rules are the web's:** `canUpdateMachine` (remote, enabled,
+    older than the hub, or a problem of kind `update`), Update All for the
+    machines behind and not updating, Reconnect off while disabled or
+    connecting, Try Now only when not online and enabled, the state names
+    of `machineStateLabel`, the update steps of `UPDATE_STEPS`, and the
+    problem text without its "Run: smith machine …" command.
+  - **The web's toasts are alerts here:** an update that this app started
+    ends with "server runs Smith 3.2.4", or "Could not update …"; skipped
+    machines are listed. A failed action shows the hub's error text.
+  - **The heading's menu is a `Menu` with a primary action** (the fold),
+    as the project headers, because a context menu did not open on a
+    List header.
+  - **Rename** is an alert with a text field from the menu, and the Name
+    field on the machine's page (it saves when you leave the field, as
+    the web's field on blur).
 
 - **SVG favicons: a canvas, not a web view snapshot.** With the iOS 27
   SDK, `WKWebView.takeSnapshot` gave an opaque black picture for any
@@ -987,8 +1019,9 @@ scripts/                 fake Smith, simulator run, screenshots
 
 - Terminals, files, git review, pull requests, and settings beyond the
   server address (by design for this version).
-- Adding, repairing, updating, or turning off machines (on the web).
-  Moving an agent between machines.
+- Adding and repairing machines (on the web). Moving an agent between
+  machines. Hiding machines in the list and their order (the web's
+  sidebar preferences).
 - Project collapse and project reorder.
 - Model and thinking choice for a new agent (it uses the server default;
   change them in the conversation after the first message).
