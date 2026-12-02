@@ -21,7 +21,8 @@ if [ -z "$device" ]; then
   xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1
   device=$(node -e '
     const all = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).result.devices
-      .filter((d) => d.hardwareProperties.deviceType === "iPhone" && d.connectionProperties.pairingState === "paired")
+      // Xcode 27 lists the simulators too ("simulated"): only real iPhones.
+      .filter((d) => d.hardwareProperties.deviceType === "iPhone" && d.hardwareProperties.reality !== "simulated" && d.connectionProperties.pairingState === "paired")
     const order = (d) => ({ connected: 0, disconnected: 1 })[d.connectionProperties.tunnelState] ?? 2
     const best = all.sort((a, b) => order(a) - order(b))[0]
     if (best) console.log(best.hardwareProperties.udid)
