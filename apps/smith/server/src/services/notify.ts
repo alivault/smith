@@ -175,7 +175,9 @@ export class Notifier {
         try {
           await this.#sendPush(subscription, payload, {
             vapidDetails: {
-              subject: "mailto:smith@localhost",
+              // Apple's push service refuses a subject with localhost
+              // (403 BadJwtToken), so use the project's public site.
+              subject: "https://smith.aliabbas.net",
               publicKey: this.#data.vapid.publicKey,
               privateKey: this.#data.vapid.privateKey,
             },
@@ -188,7 +190,12 @@ export class Notifier {
         } catch (error) {
           const status = (error as { statusCode?: number }).statusCode
           if (status === 404 || status === 410) gone.push(subscription.endpoint)
-          else console.warn("[smith] push failed:", (error as Error).message)
+          else {
+            const body = String((error as { body?: unknown }).body ?? "")
+            console.warn(
+              `[smith] push failed: ${status ?? "no status"} from ${pushHost(subscription.endpoint)}${body ? `: ${body.trim().slice(0, 200)}` : ""}`
+            )
+          }
         }
       })
     )
@@ -212,5 +219,14 @@ export class Notifier {
       }
     }
     return delivered
+  }
+}
+
+/** The host of a push endpoint, for logs: the endpoint itself is a secret. */
+function pushHost(endpoint: string) {
+  try {
+    return new URL(endpoint).host
+  } catch {
+    return "an unknown push service"
   }
 }
