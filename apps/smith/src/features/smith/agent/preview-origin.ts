@@ -92,3 +92,21 @@ export async function canReach(
     return false
   }
 }
+
+/**
+ * The dev server's own URL for a frame URL on a loopback host (the hub's
+ * preview listener): the same path on the dev server's port. Other URLs,
+ * such as a Tailscale Serve port, stay as they are.
+ */
+export function devServerUrl(src: string, port: number) {
+  try {
+    const url = new URL(src)
+    if (!isLoopbackHost(url.hostname)) return src
+    return localhostUrl({
+      port,
+      path: `${url.pathname}${url.search}${url.hash}`,
+    })
+  } catch {
+    return src
+  }
+}

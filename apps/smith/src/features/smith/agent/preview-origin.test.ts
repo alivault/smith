@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test"
 import {
   canChooseLoadFrom,
   canReach,
+  devServerUrl,
   localhostUrl,
   parseLoadFrom,
   remoteLoadLabel,
@@ -123,5 +124,22 @@ describe("canReach", () => {
       throw new TypeError("Failed to fetch")
     }) as typeof fetch
     expect(await canReach("http://localhost:1", 100, fetcher)).toBe(false)
+  })
+})
+
+describe("devServerUrl", () => {
+  it("opens the dev server, not the hub's preview listener", () => {
+    expect(devServerUrl("http://localhost:63183/app?a=1#top", 3000)).toBe(
+      "http://localhost:3000/app?a=1#top"
+    )
+    expect(devServerUrl("http://127.0.0.1:63183/", 5173)).toBe(
+      "http://localhost:5173/"
+    )
+  })
+
+  it("keeps a URL that is not on this device", () => {
+    const tailnet = `https://${TAILNET}:63183/app`
+    expect(devServerUrl(tailnet, 3000)).toBe(tailnet)
+    expect(devServerUrl("not a url", 3000)).toBe("not a url")
   })
 })

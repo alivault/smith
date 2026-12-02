@@ -49,6 +49,7 @@ import {
 import {
   canChooseLoadFrom,
   canReach,
+  devServerUrl,
   isLoopbackHost,
   localhostUrl,
   parseLoadFrom,
@@ -1030,6 +1031,10 @@ export function PreviewPanel({
   const shownAddress = editingAddress ? address : (pageAddress ?? address)
   // The page that the iframe shows now, for Reload and a new tab.
   const shownSrc = currentHref ?? opened?.src
+  // A new tab on this device opens the dev server itself, not the hub's
+  // preview listener that the frame uses.
+  const newTabSrc =
+    opened && shownSrc ? devServerUrl(shownSrc, opened.port) : shownSrc
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1305,7 +1310,7 @@ export function PreviewPanel({
             // A button, not a link: the tooltip does not open on a link that
             // the Button renders.
             onClick={() => {
-              if (shownSrc) window.open(shownSrc, "_blank", "noopener")
+              if (newTabSrc) window.open(newTabSrc, "_blank", "noopener")
             }}
           >
             <ExternalLinkIcon />
