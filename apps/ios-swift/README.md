@@ -140,6 +140,16 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   subagents first (tap to open), then the plan (todo), jobs (tap for the
   live output, which follows the end; swipe or Stop), and timers and
   watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
+- **Terminal tool lines** show the job's name, not its ID: "terminal
+  read · engine builder (:7481)", and for a wait "Waiting for engine
+  builder (:7481) until ready · 4m 52s left" (counted down each second),
+  then "Waited for … · matched" (or input wanted, exited, timed out,
+  stopped). Open, the call keeps the raw ID. A tap on the name opens the
+  Agent tab and marks the job's row for two seconds (another agent's job
+  opens that agent). On the Agent tab, the job that the agent waits on
+  has a tinted row, a spinner, and an "Agent waiting" badge (VoiceOver
+  hint: what ends the wait) until the wait ends; a wait on another
+  agent's job gets its own row ("A job of agent s298").
 - **Composer**, like the Claude app: one Liquid Glass container, always
   in full, with the attached images, the multiline text ("Reply to
   Smith…"), and a toolbar row with only "+" (Photo Library, Camera,
@@ -256,7 +266,11 @@ streams a thinking block, "no tools" skips the `ls` tool call, and "ask"
 makes the model ask a question first (add "multi", "confirm", "text", or
 "form" for the other kinds; it asks again in a later turn). It has two
 models, Claude Opus 5.5 and Claude Sonnet 5 (shown as Opus 5.5 and Sonnet 5). "code samples" answers with a code block in
-each language. It is adapted from `apps/ios/scripts/fake-smith.mjs`
+each language. "call <tool> {json}" (several with ";;") calls those tools;
+`$JOB` in the JSON is the job that the turn's `job_start` started, so
+`call job_start {"command":"…","name":"builder"};; call terminal
+{"action":"wait","id":"$JOB","pattern":"ready","timeout_ms":120000}`
+makes a running wait. It is adapted from `apps/ios/scripts/fake-smith.mjs`
 on the `ios-app` branch, without its fake GitHub.
 
 To try machines, start two fake Smiths and the fake hub in front of them:
@@ -375,6 +389,21 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Terminal calls as on the web** (`terminal-call.ts`, in
+  `TerminalCall`). The job's name comes from the call's details, then the
+  agent's jobs (`/api/agent/extensions`), then the machine's running jobs
+  (`/api/resources`, loaded at most once a minute and only for a call
+  without a name), then the ID. The running waits are the running
+  `terminal` wait calls of the newest turn, read from the conversation,
+  so the Agent tab marks the job without a request.
+  - **The name is a link in the text** (`smith-job:<id>`, caught by
+    `openURL`), not a button: the line is already a button that opens it.
+    VoiceOver gets a "Show … in the Agent Tab" action.
+  - **The time left and the outcome do not truncate;** the name and the
+    pattern do. A running wait shows the time left in place of the
+    elapsed time. VoiceOver reads the end as a clock time ("at most until
+    11:18 AM"), because a label does not count down.
 
 - **Tailscale SSH checks as on the web** (`tailscaleApproval`,
   `machineNeedsApproval`, and `problemText` of `machine-setup.ts`, in

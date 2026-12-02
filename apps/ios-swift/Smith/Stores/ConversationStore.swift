@@ -191,6 +191,55 @@ final class ConversationStore {
     }
   }
 
+  // MARK: - Terminal jobs
+
+  /// A job to show in the Agent tab: a tap on its name in a terminal call.
+  /// The Agent tab scrolls to it, marks it, and clears this.
+  var revealJob: String?
+
+  /// A job of another agent to reveal when that agent's conversation
+  /// opens (`agentPath`, `jobId`).
+  static var pendingReveal: (agentPath: String, jobId: String)?
+
+  /// The machine's running jobs (`/api/resources`), for the names of older
+  /// terminal calls that have none in their details.
+  private(set) var resourceJobs: [String: ResourceJob] = [:]
+  @ObservationIgnored private var resourcesLoadedAt: Date?
+
+  nonisolated struct ResourceJob: Decodable, Sendable, Equatable {
+    var id: String
+    var name: String?
+    var agentId: String?
+  }
+
+  /// The running waits of the terminal tool in the newest turn.
+  var waits: [RunningTerminalWait] { RunningTerminalWait.find(in: state.shown) }
+
+  /// A job's name and, for another agent's job, its agent: the agent's own
+  /// jobs first, then the machine's running jobs.
+  func job(_ id: String) -> (name: String, agentId: String?)? {
+    if let job = panel?.jobs.first(where: { $0.id == id }) { return (job.name, nil) }
+    guard let job = resourceJobs[id], let name = job.name else { return nil }
+    let own = job.agentId.map { $0 == state.agentId || "smith:\($0)" == api.agentPath } ?? true
+    return (name, own ? nil : job.agentId)
+  }
+
+  /// Load what `job(_:)` reads, when a call has no name: the Agent panel
+  /// state, and the machine's running jobs (at most once a minute).
+  func loadJobNames() {
+    if panel == nil { refreshPanel() }
+    if let loaded = resourcesLoadedAt, Date.now.timeIntervalSince(loaded) < 60 { return }
+    resourcesLoadedAt = .now
+    Task { [api] in
+      struct Resources: Decodable { var jobs: [ResourceJob]? }
+      guard let resources: Resources = try? await api.client.get("/api/resources", [("context", api.context)])
+      else { return }
+      var jobs: [String: ResourceJob] = [:]
+      for job in resources.jobs ?? [] { jobs[job.id] = job }
+      if jobs != self.resourceJobs { self.resourceJobs = jobs }
+    }
+  }
+
   func stopJob(_ id: String) async {
     do {
       try await api.stopJob(id)

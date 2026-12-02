@@ -47,7 +47,12 @@ struct ConversationView: View {
         pages(store)
           .environment(store)
           .environment(lightbox)
+          .environment(\.openAgentPath, OpenAgentPathAction(run: onOpen))
           .onAppear { setUpLightbox(store) }
+          // A tap on a job's name in a terminal call: the Agent tab shows it.
+          .onChange(of: store.revealJob) { _, job in
+            if job != nil { withAnimation { tab = .agent } }
+          }
           .fullScreenCover(item: $lightbox.request) { request in
             LightboxView(images: request.images, namespace: imageSpace, current: request.start)
           }
@@ -96,6 +101,12 @@ struct ConversationView: View {
         client: agents.client, context: app.context(for: agentPath), agentPath: agentPath)
       self.store = store
       store.start()
+      // A job of this agent that a terminal call of another agent showed.
+      if let pending = ConversationStore.pendingReveal, pending.agentPath == agentPath {
+        ConversationStore.pendingReveal = nil
+        store.revealJob = pending.jobId
+        tab = .agent
+      }
       tracker.anchorID = nil
       tracker.reserve = 0
       reserve = 0

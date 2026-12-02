@@ -17,8 +17,11 @@
  *   steps first (to try steer and the queue; "slow" makes them longer, "5
  *   steps" sets the number), and "short" answers "Done.". "code samples"
  *   answers with a code block in each language that the app colors.
- *   "call <tool> {json}" (several with ";;") calls those tools. No real
- *   model is used.
+ *   "call <tool> {json}" (several with ";;") calls those tools; `$JOB` in
+ *   the JSON is the ID of the last job that `job_start` started in the
+ *   turn (`call job_start {"command":"…","name":"builder"};; call terminal
+ *   {"action":"wait","id":"$JOB","pattern":"ready"}`). No real model is
+ *   used.
  * - Smith runs from this checkout (`apps/smith/bin/smith.mjs`; build the
  *   server first with `pnpm --filter @smith/server build`), with its own
  *   temporary data folder and Pi agent folder. It does not touch ~/.smith
@@ -175,7 +178,19 @@ async function answer(request, response) {
     .slice(lastUser + 1)
     .filter((message) => message.role === "tool").length
   if (directives.length > 0 && done < directives.length) {
-    const [, name, json] = directives[done]
+    const [, name, template] = directives[done]
+    // `$JOB`: the job that the turn's last job_start started.
+    const started = messages
+      .slice(lastUser + 1)
+      .filter((message) => message.role === "tool")
+      .map((message) =>
+        typeof message.content === "string"
+          ? message.content
+          : JSON.stringify(message.content ?? "")
+      )
+      .flatMap((text) => [...text.matchAll(/\b(j[a-z0-9]{8,})\b/g)])
+      .map((match) => match[1])
+    const json = template.replaceAll("$JOB", started.at(-1) ?? "")
     await sleep(200)
     write(
       chunk(id, {

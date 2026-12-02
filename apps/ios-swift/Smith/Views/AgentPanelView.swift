@@ -15,6 +15,9 @@ struct AgentPanelView: View {
   @State private var stopping: AgentJob?
   @State private var cancelling: AgentTimer?
   @State private var showFinishedJobs = false
+  /// The job that a tap on its name in a terminal call showed: marked for
+  /// two seconds.
+  @State private var revealed: String?
   struct JobRef: Identifiable, Hashable {
     var id: String
   }
@@ -22,7 +25,7 @@ struct AgentPanelView: View {
   private var content: some View {
     Group {
       if let panel = store.panel {
-        if panel.isEmpty {
+        if panel.isEmpty && store.waits.isEmpty {
           ContentUnavailableView(
             "Nothing Here Yet", systemImage: "sidebar.right",
             description: Text("The agent's plan, jobs, timers, watches, and subagents show here when it uses them."))
@@ -62,6 +65,29 @@ struct AgentPanelView: View {
   }
 
   private func list(_ panel: AgentPanelState) -> some View {
+    ScrollViewReader { proxy in
+      listContent(panel)
+        .onChange(of: store.revealJob, initial: true) { reveal(panel, proxy) }
+        .onChange(of: panel.jobs.map(\.id)) { reveal(panel, proxy) }
+    }
+  }
+
+  /// Scroll to the job that a terminal call showed, and mark it.
+  private func reveal(_ panel: AgentPanelState, _ proxy: ScrollViewProxy) {
+    guard let id = store.revealJob else { return }
+    store.revealJob = nil
+    guard let job = panel.jobs.first(where: { $0.id == id }) else { return }
+    if !job.isRunning { showFinishedJobs = true }
+    revealed = id
+    Task {
+      try? await Task.sleep(for: .milliseconds(350))
+      withAnimation { proxy.scrollTo(id, anchor: .center) }
+      try? await Task.sleep(for: .seconds(2))
+      if revealed == id { withAnimation { revealed = nil } }
+    }
+  }
+
+  private func listContent(_ panel: AgentPanelState) -> some View {
     List {
       if !panel.subagents.isEmpty {
         Section {
@@ -85,11 +111,18 @@ struct AgentPanelView: View {
         }
         .accessibilityIdentifier("panel-plan")
       }
-      if !panel.jobs.isEmpty {
+      let waits = store.waits
+      // Waits on the jobs of other agents: they have no row of their own.
+      let otherWaits = waits.filter { wait in !panel.jobs.contains { $0.id == wait.jobId && $0.isRunning } }
+      if !panel.jobs.isEmpty || !otherWaits.isEmpty {
         let running = panel.jobs.filter(\.isRunning)
         let finished = panel.jobs.filter { !$0.isRunning }
         Section {
-          ForEach(running) { job in jobRow(job) }
+          ForEach(otherWaits) { wait in
+            OtherJobWaitRow(wait: wait)
+              .listRowBackground(Color.accentColor.opacity(0.12))
+          }
+          ForEach(running) { job in jobRow(job, wait: waits.first { $0.jobId == job.id }) }
           if !finished.isEmpty {
             DisclosureGroup(isExpanded: $showFinishedJobs) {
               ForEach(finished) { job in jobRow(job) }
@@ -145,12 +178,12 @@ struct AgentPanelView: View {
   }
 
   /// A job row that pushes its output.
-  private func jobLink(_ job: AgentJob) -> some View {
+  private func jobLink(_ job: AgentJob, wait: RunningTerminalWait?) -> some View {
     Button {
       onOpenJob(job.id)
     } label: {
       HStack {
-        JobRow(job: job)
+        JobRow(job: job, wait: wait)
         Image(systemName: "chevron.forward")
           .font(.footnote.weight(.semibold))
           .foregroundStyle(.tertiary)
@@ -160,8 +193,13 @@ struct AgentPanelView: View {
     .buttonStyle(.plain)
   }
 
-  private func jobRow(_ job: AgentJob) -> some View {
-    jobLink(job)
+  private func jobRow(_ job: AgentJob, wait: RunningTerminalWait? = nil) -> some View {
+    jobLink(job, wait: wait)
+    .id(job.id)
+    .listRowBackground(
+      revealed == job.id
+        ? Color(.systemFill) : wait != nil ? Color.accentColor.opacity(0.12) : nil
+    )
     .swipeActions(edge: .trailing) {
       if job.isRunning {
         Button("Stop", systemImage: "stop.fill", role: .destructive) { stopping = job }
@@ -220,13 +258,59 @@ private struct TodoRow: View {
   }
 }
 
+/// The mark of a job that the agent's running terminal wait waits on.
+private struct AgentWaitingBadge: View {
+  var body: some View {
+    Text("Agent waiting")
+      .font(.caption2.weight(.semibold))
+      .foregroundStyle(.tint)
+      .padding(.horizontal, 6)
+      .padding(.vertical, 1)
+      .background(.tint.opacity(0.15), in: .capsule)
+  }
+
+  /// What ends the wait, for VoiceOver.
+  static func hint(_ wait: RunningTerminalWait) -> String {
+    wait.pattern.map { "The agent waits until \($0)." } ?? "The agent waits until the job exits or waits for input."
+  }
+}
+
+/// A wait on the job of another agent, which has no row in this list.
+private struct OtherJobWaitRow: View {
+  let wait: RunningTerminalWait
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      ProgressView().controlSize(.small).tint(.accentColor).frame(width: 20)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(wait.name ?? wait.jobId)
+          .fontWeight(.medium)
+          .lineLimit(1)
+        HStack(spacing: 6) {
+          AgentWaitingBadge()
+          Text(wait.agentId.map { "A job of agent \($0)" } ?? "Another job")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+      }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityHint(AgentWaitingBadge.hint(wait))
+    .accessibilityIdentifier("panel-other-wait")
+  }
+}
+
 private struct JobRow: View {
   let job: AgentJob
+  var wait: RunningTerminalWait?
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
       icon.frame(width: 20)
       VStack(alignment: .leading, spacing: 3) {
+        if wait != nil {
+          AgentWaitingBadge()
+        }
         Text(job.name)
           .fontWeight(.medium)
         Text(job.command)
@@ -242,11 +326,14 @@ private struct JobRow: View {
       }
     }
     .accessibilityElement(children: .combine)
+    .accessibilityHint(wait.map(AgentWaitingBadge.hint) ?? "")
     .accessibilityIdentifier("panel-job")
   }
 
   @ViewBuilder private var icon: some View {
-    if job.isRunning {
+    if wait != nil {
+      ProgressView().controlSize(.small).tint(.accentColor)
+    } else if job.isRunning {
       ProgressView().controlSize(.small)
     } else if job.succeeded {
       Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)

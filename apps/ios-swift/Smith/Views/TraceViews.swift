@@ -323,6 +323,11 @@ nonisolated enum ToolText {
 struct ToolRow: View {
   let block: ToolBlock
   var key: String
+  @Environment(ConversationStore.self) private var store: ConversationStore?
+  @Environment(\.openAgentPath) private var openAgentPath
+
+  /// The call of a `terminal` tool, else nil.
+  private var terminal: TerminalCall? { block.name == "terminal" ? TerminalCall(block) : nil }
 
   var body: some View {
     let status: TraceStatus = block.running ? .running : block.isError ? .error : .normal
@@ -337,25 +342,91 @@ struct ToolRow: View {
       }
     }
     .accessibilityElement(children: .combine)
-    .accessibilityLabel(
-      "\(ToolText.displayName(block.name)): \(ToolText.summary(block))\(ToolDuration.spokenSuffix(block))")
+    .accessibilityLabel("\(title): \(spokenSummary)\(ToolDuration.spokenSuffix(block))")
     .accessibilityValue(block.running ? "Running" : block.isError ? "Failed" : "Done")
+    .modifier(TerminalJobLink(call: terminal, job: terminalJob, reveal: reveal))
+    .task(id: terminal?.id) {
+      // An older call without the job's name: look it up.
+      if let terminal, terminal.id != nil, terminal.name == nil { store?.loadJobNames() }
+    }
+  }
+
+  private var title: String { TerminalCall.label(block) ?? ToolText.displayName(block.name) }
+
+  private var summary: String {
+    guard terminal != nil else { return ToolText.summary(block) }
+    return TerminalCall.summary(block) { store?.job($0)?.name }
+  }
+
+  private var spokenSummary: String {
+    guard let terminal, let deadline = waitDeadline(terminal) else { return summary }
+    let end = Date(timeIntervalSince1970: deadline / 1000).formatted(date: .omitted, time: .shortened)
+    return "\(summary), at most until \(end)"
+  }
+
+  /// The job of a terminal call, as the app knows it: its name, its agent
+  /// (another agent's job), and whether a tap can show it.
+  private var terminalJob: (label: String, agentId: String?, known: Bool)? {
+    guard let terminal, let id = terminal.id else { return nil }
+    let found = terminal.name == nil ? store?.job(id) : nil
+    let label = terminal.jobLabel { _ in found?.name } ?? id
+    let known = (terminal.name != nil || found != nil) && !id.hasPrefix("u-")
+    return (label, terminal.agentId ?? found?.agentId, known)
+  }
+
+  /// When a running wait ends at the latest.
+  private func waitDeadline(_ call: TerminalCall) -> Double? {
+    guard call.isWait, block.running else { return nil }
+    return call.deadline(startedAt: block.startedAt ?? block.callStartedAt)
+  }
+
+  /// Show the job in the Agent tab: of this agent, or of the agent that
+  /// started it.
+  private func reveal() {
+    guard let id = terminal?.id, let job = terminalJob, job.known else { return }
+    if let agentId = job.agentId {
+      let path = agentId.contains(":") ? agentId : "smith:\(agentId)"
+      ConversationStore.pendingReveal = (path, id)
+      openAgentPath(path)
+    } else {
+      store?.revealJob = id
+    }
   }
 
   private var header: some View {
-    let summary = ToolText.summary(block)
+    let summary = summary
     let file = ToolText.filePath(block)
     let stats = block.name == "edit" && !block.running ? ToolText.diffStats(ToolText.patch(block)) : nil
     return HStack(spacing: 8) {
-      Text(ToolText.displayName(block.name))
+      Text(title)
         .fontWeight(.medium)
         .lineLimit(1)
         .fixedSize()
         .modifier(Shimmer(active: block.running))
-      summaryText(summary, file: file)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .monospacedDigit()
+      Group {
+        if let terminal, let job = terminalJob {
+          terminalText(terminal, job: job)
+        } else {
+          summaryText(summary, file: file)
+        }
+      }
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .monospacedDigit()
+      // A wait's time left or outcome: never cut off, as the time.
+      if let terminal, terminal.isWait, terminalJob != nil {
+        if let deadline = waitDeadline(terminal) {
+          TimelineView(.periodic(from: .now, by: 1)) { context in
+            Text("· " + TerminalCall.timeLeft(deadline - context.date.timeIntervalSince1970 * 1000))
+          }
+          .monospacedDigit()
+          .fixedSize()
+          .layoutPriority(1)
+          .accessibilityHidden(true)
+        } else if !block.running, let outcome = TerminalCall.outcome(terminal.result, output: block.output) {
+          Text("· " + outcome).fixedSize().layoutPriority(1)
+        }
+      }
       if let stats, stats.added + stats.removed > 0 {
         HStack(spacing: 8) {
           Text("+\(stats.added)").foregroundStyle(.green)
@@ -365,11 +436,27 @@ struct ToolRow: View {
         .fixedSize()
         .accessibilityLabel("\(stats.added) lines added, \(stats.removed) lines removed")
       }
-      // Never compressed: the summary truncates first.
-      if let span = ToolDuration.span(block) {
+      // Never compressed: the summary truncates first. A running wait
+      // shows its time left instead.
+      if let span = ToolDuration.span(block), terminal.flatMap(waitDeadline) == nil {
         Elapsed(start: span.start, end: span.end, title: ToolDuration.title(block))
       }
     }
+  }
+
+  /// A terminal call on a job: "read · engine builder", or for a wait
+  /// "engine builder until ready" (the time left or the outcome follow).
+  /// The name is a link that shows the job in the Agent tab.
+  private func terminalText(_ call: TerminalCall, job: (label: String, agentId: String?, known: Bool)) -> Text {
+    var name = AttributedString(job.label)
+    if job.known, let id = call.id, let url = URL(string: "smith-job:\(id)") {
+      name.link = url
+      name.underlineStyle = .single
+    }
+    let nameText = Text(name).foregroundStyle(Color.primary.opacity(0.85))
+    guard call.isWait else { return Text("\(call.action) · \(nameText)") }
+    let until = call.pattern.map { " until \($0)" } ?? ""
+    return Text("\(nameText)\(until)")
   }
 
   /// The file part of the summary shows as a link (the web links it to the
@@ -706,4 +793,39 @@ struct ToolImages: View {
       }
     }
   }
+}
+
+/// The job name in a terminal call opens the Agent tab at the job: a tap on
+/// the link (its own URL, caught here), or the VoiceOver action.
+private struct TerminalJobLink: ViewModifier {
+  let call: TerminalCall?
+  let job: (label: String, agentId: String?, known: Bool)?
+  let reveal: () -> Void
+
+  func body(content: Content) -> some View {
+    if let job, job.known {
+      content
+        .environment(
+          \.openURL,
+          OpenURLAction { url in
+            guard url.scheme == "smith-job" else { return .systemAction }
+            reveal()
+            return .handled
+          }
+        )
+        .accessibilityAction(named: "Show \(job.label) in the Agent Tab") { reveal() }
+    } else {
+      content
+    }
+  }
+}
+
+/// Open another agent of this machine by its path.
+struct OpenAgentPathAction {
+  var run: (String) -> Void = { _ in }
+  func callAsFunction(_ path: String) { run(path) }
+}
+
+extension EnvironmentValues {
+  @Entry var openAgentPath = OpenAgentPathAction()
 }
