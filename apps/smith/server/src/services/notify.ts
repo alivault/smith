@@ -191,7 +191,9 @@ export class Notifier {
           const status = (error as { statusCode?: number }).statusCode
           if (status === 404 || status === 410) gone.push(subscription.endpoint)
           else {
-            const body = String((error as { body?: unknown }).body ?? "")
+            const raw = (error as { body?: unknown }).body
+            const body =
+              typeof raw === "string" ? raw : raw ? JSON.stringify(raw) : ""
             console.warn(
               `[smith] push failed: ${status ?? "no status"} from ${pushHost(subscription.endpoint)}${body ? `: ${body.trim().slice(0, 200)}` : ""}`
             )
