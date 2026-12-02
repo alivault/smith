@@ -8,6 +8,9 @@
  *   online     → offline     the probe fails two times, or the stream closes
  *   offline    → connecting  after a backoff (1 s … 2 min)
  *   attention  → connecting  every 30 s, on `reconnect`, or on a file change
+ *   connecting → attention   SSH waits for a Tailscale SSH check; the
+ *                            attempt continues and goes online after the
+ *                            approval
  *
  * Background reconnects never ask for input, install, or start a server.
  * A slow or offline machine has no effect on the other machines: each
@@ -31,17 +34,23 @@ import {
 import {
   cacheFromDiscovery,
   discover,
+  errorTailscaleCheck,
   firstUrl,
   HUB_FEATURE,
   isAuthFailure,
   MIN_API_CONTRACT_VERSION,
   remoteStatus,
+  tailscaleCheckProblem,
   updateOverSsh,
   type ConnectionProblem,
 } from "./remote.ts"
 import { SshTransport } from "./ssh.ts"
 import type { MachineUpdateStatus } from "./update.ts"
-import { TransportError, type MachineTransport } from "./transport.ts"
+import {
+  TransportError,
+  type MachineTransport,
+  type TailscaleCheck,
+} from "./transport.ts"
 
 export type MachineState =
   | "connecting"
@@ -275,6 +284,7 @@ export class MachineConnection {
   #attempt: AbortController | undefined
   #stream: IncomingMessage | undefined
   #closed = false
+  readonly #stopCheckListener: (() => void) | undefined
 
   constructor(options: {
     profile: MachineProfile
@@ -292,6 +302,27 @@ export class MachineConnection {
     this.#remoteEvent = options.remoteEvent
     this.#since = options.timers.now()
     this.#summary = undefined
+    this.#stopCheckListener = options.transport.onTailscaleCheck?.((check) =>
+      this.#tailscaleCheck(check)
+    )
+  }
+
+  /**
+   * SSH waits for a Tailscale SSH check. The SSH command stays alive, so
+   * the attempt continues after the approval. Show the URL now.
+   */
+  #tailscaleCheck(check: TailscaleCheck) {
+    if (this.#closed || this.#state === "online" || this.#state === "disabled")
+      return
+    this.#setState(
+      "attention",
+      tailscaleCheckProblem(this.profile.label, check)
+    )
+  }
+
+  /** The machine waits for the approval of a Tailscale SSH check. */
+  get #waitsForTailscale() {
+    return this.#problem?.reason === "tailscale-check"
   }
 
   get state() {
@@ -341,7 +372,15 @@ export class MachineConnection {
   /** Try now: after `smith machine reconnect`, or from the UI. */
   retryNow() {
     if (this.#closed || !this.profile.enabled) return
-    if (this.#state === "online" || this.#attempt) return
+    if (this.#state === "online") return
+    if (this.#attempt) {
+      // An attempt that waits for a Tailscale SSH check would wait for its
+      // own approval. After an approval, Tailscale lets new connections in
+      // for a while, so a new attempt connects at once.
+      if (!this.#waitsForTailscale) return
+      this.#attempt.abort()
+      this.#attempt = undefined
+    }
     this.#failures = 0
     this.#schedule(0)
   }
@@ -361,7 +400,9 @@ export class MachineConnection {
     if (this.#closed || this.#attempt) return
     const attempt = new AbortController()
     this.#attempt = attempt
-    this.#setState("connecting", this.#problem)
+    // A machine that waits for a Tailscale approval keeps its state while
+    // it tries again, so the approval button does not blink.
+    if (!this.#waitsForTailscale) this.#setState("connecting", this.#problem)
     try {
       await this.#transport.connect(attempt.signal)
       let cache = readCache(this.#dir)
@@ -467,6 +508,12 @@ export class MachineConnection {
 
   #classify(error: unknown): ConnectionProblem {
     if (error instanceof ProblemError) return error.problem
+    // Before the exit code: SSH that waited for the check can end with any
+    // code (124 when the wait timed out), and its last line is a comment.
+    const check = errorTailscaleCheck(error)
+    if (check) {
+      return tailscaleCheckProblem(this.profile.label, check)
+    }
     const reconnect = `smith machine reconnect ${this.profile.label}`
     if (error instanceof TransportError) {
       const text = `${error.message}\n${error.stderr}`
@@ -739,7 +786,8 @@ export class MachineConnection {
       previous.dataDir !== profile.dataDir
     )
       return "replace" as const
-    if (this.#state === "attention") this.retryNow()
+    // Not during an attempt: it can wait for a Tailscale approval.
+    if (this.#state === "attention" && !this.#attempt) this.retryNow()
     if (previous.label !== profile.label) this.#changed()
     return undefined
   }
@@ -756,6 +804,7 @@ export class MachineConnection {
   /** Stop. `exit` also stops the SSH master (remove or disable). */
   async close(options: { exit?: boolean } = {}) {
     this.#closed = true
+    this.#stopCheckListener?.()
     this.#teardown()
     if (this.#timer !== undefined) this.#timers.clearTimeout(this.#timer)
     this.#timer = undefined

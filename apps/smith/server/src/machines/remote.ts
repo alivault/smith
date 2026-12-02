@@ -8,7 +8,9 @@ import type { MachineCache, MachineProfile } from "./profiles.ts"
 import {
   TransportError,
   lastLines,
+  tailscaleCheck,
   type MachineTransport,
+  type TailscaleCheck,
 } from "./transport.ts"
 
 export const MIN_NODE = [22, 19] as const
@@ -378,13 +380,75 @@ export async function updateOverSsh(
   return { cache, ...(upToDate ? { upToDate } : {}) }
 }
 
+/**
+ * Why a machine is not online (`problem` in `GET /api/machines`). Clients
+ * show `message`; `detail` has the raw SSH lines.
+ *
+ * A Tailscale SSH check (Tailscale SSH in check mode waits until the user
+ * approves the connection in a browser) is:
+ *
+ *     { "kind": "auth", "reason": "tailscale-check",
+ *       "message": "Tailscale SSH needs approval to reach asahi.",
+ *       "url": "https://login.tailscale.com/a/…",
+ *       "detail": "# Tailscale SSH requires an additional check.\n…" }
+ *
+ * with machine state `attention`. Open `url`; the waiting connection then
+ * continues, and the machine goes online by itself. A client that does
+ * not know `reason` sees a normal `auth` problem with a `url`.
+ */
 export type ConnectionProblem = {
   kind: "auth" | "stopped" | "update" | "setup" | "error"
+  /**
+   * A more exact cause. Only `tailscale-check` for now (with `kind:
+   * "auth"`). Clients must accept and ignore other values.
+   */
+  reason?: ProblemReason
   message: string
   /** The last lines of SSH or command errors. */
   detail?: string
-  /** A URL to open, for example a Tailscale SSH check. */
+  /** A URL to open, for example the approval of a Tailscale SSH check. */
   url?: string
+}
+
+export type ProblemReason = "tailscale-check"
+
+/** The problem of a connection that waits for a Tailscale SSH check. */
+export function tailscaleCheckProblem(
+  label: string,
+  check: TailscaleCheck
+): ConnectionProblem {
+  return {
+    kind: "auth",
+    reason: "tailscale-check",
+    message: tailscaleCheckMessage(label),
+    ...(check.text ? { detail: check.text } : {}),
+    ...(check.url ? { url: check.url } : {}),
+  }
+}
+
+export function tailscaleCheckMessage(label: string) {
+  return `Tailscale SSH needs approval to reach ${label}.`
+}
+
+/** A step failed because SSH still waits for a Tailscale SSH check. */
+export class TailscaleCheckError extends Error {
+  readonly check: TailscaleCheck
+  constructor(message: string, check: TailscaleCheck) {
+    super(message)
+    this.check = check
+  }
+}
+
+/** The Tailscale SSH check in an error, if any. */
+export function errorTailscaleCheck(
+  error: unknown
+): TailscaleCheck | undefined {
+  if (error instanceof TailscaleCheckError) return error.check
+  // The message of an SSH error is a line of its errors.
+  if (error instanceof TransportError)
+    return tailscaleCheck(error.stderr) ?? tailscaleCheck(error.message)
+  if (error instanceof Error) return tailscaleCheck(error.message)
+  return undefined
 }
 
 const AUTH_PATTERNS = [

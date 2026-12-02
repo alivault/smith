@@ -45,12 +45,14 @@ import {
   promptTitle,
   setupStepRows,
   tailnetCandidates,
+  tailscaleApproval,
   tailnetTarget,
   targetProblem,
   type SetupJob,
   type SetupPrompt,
   type SetupStepRow,
 } from "@/features/smith/machine-setup"
+import { ApproveInTailscaleButton } from "@/features/smith/tailscale-approve-button"
 import type { TailscaleDevicesResponse } from "@/lib/smith/api"
 import {
   hubUrl,
@@ -351,6 +353,9 @@ function MachineSetupDialog({
                 onAnswer={(yes) => void answer(job.prompt!, yes)}
               />
             ) : null}
+            {job.approval && !job.endedAt ? (
+              <SetupApprovalCard approval={job.approval} />
+            ) : null}
             {job.state === "failed" && job.error ? (
               <SetupError job={job} />
             ) : null}
@@ -402,7 +407,7 @@ function MachineSetupDialog({
               ) : null}
               <Button disabled={starting} onClick={retry}>
                 {starting ? <Spinner size="xs" /> : null}
-                Retry
+                {tailscaleApproval(job.error) ? "Try Again" : "Retry"}
               </Button>
             </>
           ) : !job && startError && mode.kind === "repair" ? (
@@ -614,11 +619,72 @@ function SetupPromptCard({
   )
 }
 
+/** SSH waits for a Tailscale SSH check; the setup continues after it. */
+function SetupApprovalCard({
+  approval,
+}: {
+  approval: NonNullable<SetupJob["approval"]>
+}) {
+  return (
+    <div
+      role="status"
+      className="grid gap-3 rounded-lg border bg-muted/40 p-3 text-sm"
+    >
+      <p className="font-medium">Needs approval</p>
+      <p className="text-muted-foreground">
+        {approval.message} Approve the connection in Tailscale. The setup
+        continues after that.
+      </p>
+      {approval.url ? (
+        <div className="flex justify-end">
+          <ApproveInTailscaleButton url={approval.url} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function SetupError({ job }: { job: SetupJob }) {
   const error = job.error!
   const [open, setOpen] = React.useState(false)
   if (error.canceled)
     return <p className="text-sm text-muted-foreground">{error.message}</p>
+  const approval = tailscaleApproval(error)
+  if (approval)
+    return (
+      <div className="grid gap-2 rounded-lg bg-destructive/10 p-3 text-sm">
+        <p className="font-medium">Needs approval</p>
+        <p className="text-muted-foreground">
+          {error.reason === "tailscale-check"
+            ? error.message
+            : "Tailscale SSH needs approval."}{" "}
+          Approve the connection in Tailscale, then click Try Again.
+        </p>
+        {approval.url ? (
+          <div>
+            <ApproveInTailscaleButton url={approval.url} variant="outline" />
+          </div>
+        ) : null}
+        {error.detail ? (
+          <Collapsible open={open} onOpenChange={setOpen}>
+            <CollapsibleTrigger className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+              <ChevronRightIcon
+                className={cn(
+                  "size-3.5 transition-transform",
+                  open && "rotate-90"
+                )}
+              />
+              Details
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre className="mt-2 max-h-40 overflow-auto rounded bg-background/60 p-2 text-xs whitespace-pre-wrap">
+                {error.detail}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        ) : null}
+      </div>
+    )
   return (
     <div className="grid gap-2 rounded-lg bg-destructive/10 p-3 text-sm">
       <p className="text-destructive">{error.message}</p>

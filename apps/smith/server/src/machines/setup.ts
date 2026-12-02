@@ -31,6 +31,7 @@ import {
   remoteVersion,
   restartRemote,
   startRemote,
+  type ProblemReason,
 } from "./remote.ts"
 import type { MachineTransport } from "./transport.ts"
 
@@ -334,7 +335,13 @@ export type SetupFailure = {
    * a keyboard-interactive prompt): run the command in a terminal.
    */
   needsTerminal?: boolean
-  /** A URL to open, for example a Tailscale SSH check. */
+  /**
+   * `tailscale-check`: SSH waited for a Tailscale SSH check that nobody
+   * approved in time. Open `url`, then retry. Clients must accept and
+   * ignore other values.
+   */
+  reason?: ProblemReason
+  /** A URL to open, for example the approval of a Tailscale SSH check. */
   url?: string
   canceled?: boolean
 }

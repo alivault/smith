@@ -26,6 +26,50 @@ export interface MachineTransport {
   agent(): Agent
   /** Close the connection. With `exit`, also stop the shared SSH connection. */
   close(options?: { exit?: boolean }): Promise<void>
+  /**
+   * Call `listener` when SSH waits for a Tailscale SSH check (see
+   * `tailscaleCheck`). The SSH command continues to wait, so an approval in
+   * the browser lets it continue. Returns a function that stops the calls.
+   * Optional: a transport without it reports the check only in its errors.
+   */
+  onTailscaleCheck?(listener: (check: TailscaleCheck) => void): () => void
+}
+
+/** Tailscale SSH in check mode waits until the user approves in a browser. */
+export type TailscaleCheck = {
+  /** The login URL that approves this connection. */
+  url?: string
+  /** The lines that Tailscale printed. */
+  text: string
+}
+
+/** How long an SSH command may wait for a Tailscale SSH check. */
+export const TAILSCALE_CHECK_WAIT_MS = 10 * 60_000
+
+/**
+ * Whether SSH output shows a Tailscale SSH check, for example:
+ *
+ *     # Tailscale SSH requires an additional check.
+ *     # To authenticate, visit: https://login.tailscale.com/a/l50e25742b22e7
+ *
+ * Undefined when it does not.
+ */
+export function tailscaleCheck(output: string): TailscaleCheck | undefined {
+  if (
+    !/tailscale ssh requires an additional check/i.test(output) &&
+    !/to authenticate, visit:\s*https:\/\/login\.tailscale\.com\//i.test(output)
+  )
+    return undefined
+  const url = /https:\/\/login\.tailscale\.com\/\S+/i
+    .exec(output)?.[0]
+    ?.replace(/[).,]+$/, "")
+  const text = lastLines(
+    output
+      .split(/\r?\n/)
+      .filter((line) => /tailscale|authenticate/i.test(line))
+      .join("\n")
+  )
+  return { ...(url ? { url } : {}), text }
 }
 
 /** A failed SSH or remote command, with the last lines of its errors. */

@@ -104,7 +104,12 @@ import {
   openAddMachine,
   openRepairMachine,
 } from "@/features/smith/machine-setup-dialog"
-import { canRepairMachine, problemText } from "@/features/smith/machine-setup"
+import {
+  canRepairMachine,
+  machineNeedsApproval,
+  problemText,
+} from "@/features/smith/machine-setup"
+import { ApproveInTailscaleButton } from "@/features/smith/tailscale-approve-button"
 import { MoveProjectController } from "@/features/smith/move-project-dialog"
 import {
   canUpdateMachine,
@@ -131,7 +136,18 @@ function reportEndedUpdates(machines: ReadonlyArray<MachineInfo>) {
       )
     else
       toast.error(
-        `Could not update ${machine.label}: ${update.message ?? "unknown error"}`
+        `Could not update ${machine.label}: ${update.message ?? "unknown error"}`,
+        update.url
+          ? {
+              action: {
+                label:
+                  update.reason === "tailscale-check"
+                    ? "Approve in Tailscale"
+                    : "Open",
+                onClick: () => window.open(update.url, "_blank", "noreferrer"),
+              },
+            }
+          : undefined
       )
   }
 }
@@ -243,6 +259,7 @@ const STATE_LABELS: Record<MachineState, string> = {
 }
 
 export function machineStateLabel(machine: MachineInfo) {
+  if (machineNeedsApproval(machine)) return "Needs approval"
   if (machine.state === "attention" && machine.problem?.kind === "update")
     return "Update needed"
   if (machine.state === "attention" && machine.problem?.kind === "auth")
@@ -469,6 +486,23 @@ const PROBLEM_BADGES: Record<string, string> = {
  */
 function MachineProblemBadge({ machine }: { machine: MachineInfo }) {
   const { isMobile, setOpenMobile } = useSidebar()
+  const approveUrl = machineNeedsApproval(machine)?.url
+  if (approveUrl)
+    return (
+      <TitleTooltip
+        title={`${problemText(machine.problem?.message ?? "")} Click to approve in Tailscale.`}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 shrink-0 px-1.5 font-mono text-[11px] font-normal text-destructive hover:bg-destructive/10 hover:text-destructive"
+          onClick={() => window.open(approveUrl, "_blank", "noreferrer")}
+          aria-label={`${machine.label}: Needs approval. Approve in Tailscale`}
+        >
+          ! approve
+        </Button>
+      </TitleTooltip>
+    )
   const label = PROBLEM_BADGES[machine.problem?.kind ?? ""] ?? "! error"
   const repair = canRepairMachine(machine)
   return (
@@ -871,6 +905,7 @@ function MachineContextMenu({
   const { isMobile, setOpenMobile } = useSidebar()
   const local = machine.id === LOCAL_MACHINE_ID
   const online = machine.state === "online"
+  const approveUrl = machineNeedsApproval(machine)?.url
   const hidden = orderMachines(machines, prefs.order).filter(
     (entry) => entry.id !== shownMachineId && prefs.hidden.includes(entry.id)
   )
@@ -1004,11 +1039,20 @@ function MachineContextMenu({
                   ) : null}
                 </div>
                 <ContextMenuSeparator />
+                {approveUrl ? (
+                  <ContextMenuItem
+                    onClick={() =>
+                      window.open(approveUrl, "_blank", "noreferrer")
+                    }
+                  >
+                    Approve in Tailscale
+                  </ContextMenuItem>
+                ) : null}
                 <ContextMenuItem
                   disabled={!machine.enabled || machine.state === "connecting"}
                   onClick={() => void machineAction(machine.id, "retry")}
                 >
-                  Reconnect
+                  {approveUrl ? "Try Again" : "Reconnect"}
                 </ContextMenuItem>
                 <ContextMenuItem
                   disabled={!machine.enabled}
@@ -1348,6 +1392,7 @@ export function MachineConnectionBanner() {
   const seconds = machine.retryAt
     ? Math.max(0, Math.ceil((machine.retryAt - now) / 1000))
     : undefined
+  const approval = machineNeedsApproval(machine)
   return (
     <div
       role="status"
@@ -1359,11 +1404,13 @@ export function MachineConnectionBanner() {
           {machine.label}: {machineStateLabel(machine)}.
         </span>{" "}
         <span className="text-muted-foreground">
-          {machine.state === "connecting"
-            ? "Smith connects to it now."
-            : `You see the last state. ${problemText(machine.problem?.message ?? "")}${seconds !== undefined ? ` Next try in ${seconds} s.` : ""}`}
+          {approval
+            ? `You see the last state. ${problemText(machine.problem?.message ?? "")} Smith connects after you approve.`
+            : machine.state === "connecting"
+              ? "Smith connects to it now."
+              : `You see the last state. ${problemText(machine.problem?.message ?? "")}${seconds !== undefined ? ` Next try in ${seconds} s.` : ""}`}
         </span>
-        {machine.problem?.url ? (
+        {!approval && machine.problem?.url ? (
           <>
             {" "}
             <a
@@ -1372,11 +1419,12 @@ export function MachineConnectionBanner() {
               target="_blank"
               rel="noreferrer"
             >
-              Approve the connection
+              Open the link
             </a>
           </>
         ) : null}
       </span>
+      {approval?.url ? <ApproveInTailscaleButton url={approval.url} /> : null}
       {canRepairMachine(machine) ? (
         <Button
           size="sm"
@@ -1386,13 +1434,14 @@ export function MachineConnectionBanner() {
           Repair Connection…
         </Button>
       ) : null}
-      {machine.state !== "connecting" && machine.state !== "disabled" ? (
+      {(machine.state !== "connecting" || approval) &&
+      machine.state !== "disabled" ? (
         <Button
           size="sm"
           variant="outline"
           onClick={() => void machineAction(machine.id, "retry")}
         >
-          <RefreshCwIcon /> Try now
+          <RefreshCwIcon /> {approval ? "Try Again" : "Try now"}
         </Button>
       ) : null}
     </div>
@@ -1415,6 +1464,7 @@ function MachineRow({
   React.useEffect(() => setLabel(machine.label), [machine.label])
   const local = machine.id === LOCAL_MACHINE_ID
   const version = machineVersion(machine)
+  const approval = machineNeedsApproval(machine)
   const saveLabel = () => {
     const next = label.trim()
     if (!next || next === machine.label) {
@@ -1465,7 +1515,22 @@ function MachineRow({
           {machine.problem ? (
             <div className="space-y-1 text-xs">
               <p>{problemText(machine.problem.message)}</p>
-              {machine.problem.detail ? (
+              {approval ? (
+                <p className="text-muted-foreground">
+                  Tailscale SSH on {machine.label} asks for a check. Approve it
+                  in Tailscale; Smith connects after that.
+                </p>
+              ) : null}
+              {machine.problem.detail && approval ? (
+                <details>
+                  <summary className="cursor-default text-muted-foreground">
+                    Details
+                  </summary>
+                  <pre className="mt-1 max-h-32 overflow-auto rounded bg-muted p-2 whitespace-pre-wrap">
+                    {machine.problem.detail}
+                  </pre>
+                </details>
+              ) : machine.problem.detail ? (
                 <pre className="max-h-32 overflow-auto rounded bg-muted p-2 whitespace-pre-wrap">
                   {machine.problem.detail}
                 </pre>
@@ -1481,6 +1546,9 @@ function MachineRow({
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
+            {approval?.url ? (
+              <ApproveInTailscaleButton url={approval.url} />
+            ) : null}
             {canRepairMachine(machine) ? (
               <Button size="sm" onClick={() => openRepairMachine(machine.id)}>
                 Repair Connection…
@@ -1493,7 +1561,7 @@ function MachineRow({
                 variant="outline"
                 onClick={() => void machineAction(machine.id, "retry")}
               >
-                Try now
+                {approval ? "Try Again" : "Try now"}
               </Button>
             ) : null}
             <Button

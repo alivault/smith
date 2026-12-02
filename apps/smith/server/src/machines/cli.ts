@@ -34,7 +34,9 @@ import {
 import {
   cacheFromDiscovery,
   discover,
+  errorTailscaleCheck,
   remoteStatus,
+  tailscaleCheckMessage,
   updateOverSsh,
 } from "./remote.ts"
 import { runSetup } from "./setup.ts"
@@ -205,6 +207,13 @@ async function setup(
           options.assumeYes ? Promise.resolve(true) : ask(question.text),
       },
     })
+  } catch (error) {
+    const check = errorTailscaleCheck(error)
+    if (!check) throw error
+    throw new Error(
+      `${tailscaleCheckMessage(profile.label)}${check.url ? ` Approve it in Tailscale: ${check.url}` : ""} Then run this command again.`,
+      { cause: error }
+    )
   } finally {
     process.off("SIGINT", interrupt)
     // Keep the SSH master: the hub uses it without asking again.
@@ -222,6 +231,10 @@ function printMachines(machines: MachineInfo[]) {
     log(
       `${machine.id}  ${machine.label.padEnd(16)} ${machine.target.padEnd(28)} ${machine.state}${problem}`
     )
+    if (machine.problem?.url)
+      log(
+        `${" ".repeat(machine.id.length + 2)}${machine.problem.reason === "tailscale-check" ? "Approve in Tailscale" : "Open"}: ${machine.problem.url}`
+      )
   }
 }
 
@@ -344,7 +357,7 @@ async function followUpdates(
         item.entry,
         status.state === "done"
           ? (status.message ?? "updated")
-          : `failed: ${status.message ?? "unknown error"}`
+          : `failed: ${status.message ?? "unknown error"}${status.url ? ` Approve: ${status.url}` : ""}`
       )
     }
   }
