@@ -13,7 +13,7 @@
  * - `/m/m_fake01/...` goes to the --remote Smith without the prefix, as the
  *   hub's proxy does. Other paths go to the --local Smith.
  * - `POST /fake/machine?id=m_fake01&state=offline` changes a state (also
- *   `enabled=false`), and the events stream sends the new list.
+ *   `enabled=false` and `version=3.2.3`), and the events stream sends the new list.
  * - The hub's machine actions: `POST /api/machines/:id/retry|rename|enable|
  *   disable|remove`, and `POST /api/machines/update` (the update walks
  *   through installing, restarting, and reconnecting in about 4 s; a
@@ -590,6 +590,8 @@ createServer((request, response) => {
     if (machine) {
       const state = url.searchParams.get("state")
       if (state) machine.state = state
+      const version = url.searchParams.get("version")
+      if (version) machine.version = version
       const enabled = url.searchParams.get("enabled")
       if (enabled) machine.enabled = enabled === "true"
       machine.since = Date.now()

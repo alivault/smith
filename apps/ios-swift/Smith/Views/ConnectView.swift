@@ -298,12 +298,28 @@ struct SettingsView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
   @State private var confirmDisconnect = false
-  @State private var path: [String]
+  @State private var path: [String] = []
   @AppStorage("showMessagePreviews") private var showPreviews = false
 
-  /// `initialPath`: a page to open at once (`machine:<id>`).
-  init(initialPath: [String] = []) {
-    _path = State(initialValue: initialPath)
+  /// New Agent on a machine (Settings closes first).
+  var onNewAgent: (String) -> Void = { _ in }
+
+  /// `initialPath`: pages to open at once (`machines`, `machine:<id>`).
+  init(initialPath: [String] = [], onNewAgent: @escaping (String) -> Void = { _ in }) {
+    self.initialPath = initialPath
+    self.onNewAgent = onNewAgent
+  }
+
+  private let initialPath: [String]
+  @State private var openedInitialPath = false
+
+  /// "2 of 3 Online", or what needs you.
+  private var machinesSummary: String {
+    let all = machines.machines
+    if all.contains(where: { $0.state == .attention }) { return "Needs Attention" }
+    if !machines.behind.isEmpty { return "Update Available" }
+    let online = all.filter { $0.state == .online }.count
+    return online == all.count ? "\(all.count) Online" : "\(online) of \(all.count) Online"
   }
 
   var body: some View {
@@ -331,38 +347,13 @@ struct SettingsView: View {
         }
         if machines.supported {
           Section {
-            if let error = machines.fileError {
-              Label(error, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-                .font(.footnote)
-            }
-            ForEach(machines.machines) { machine in
-              NavigationLink(value: "machine:" + machine.id) {
-                MachineSettingsRow(machine: machine)
+            NavigationLink(value: "machines") {
+              LabeledContent {
+                Text(machinesSummary)
+              } label: {
+                Label("Machines", systemImage: "server.rack")
               }
             }
-          } header: {
-            HStack {
-              Text("Machines")
-              Spacer()
-              let behind = machines.behind
-              if !behind.isEmpty {
-                Button("Update All (\(behind.count))") { updateAll(behind) }
-                  .font(.footnote.weight(.semibold))
-                  .textCase(nil)
-              }
-            }
-          } footer: {
-            Text(
-              "Agents of other computers, over SSH. Each machine runs its own Smith; its agents continue when this hub is offline."
-            )
-          }
-          Section {
-            Button("Add Machine…", systemImage: "plus") { setupMode = .add }
-          } footer: {
-            Text(
-              "Connect another computer over SSH. A Tailscale MagicDNS name works as the host. Anyone who can open this hub can run commands on all its machines."
-            )
           }
         }
         Section {
@@ -389,35 +380,39 @@ struct SettingsView: View {
         }
       }
       .navigationDestination(for: String.self) { page in
-        if page.hasPrefix("machine:") {
+        if page == "machines" {
+          MachinesListView()
+        } else if page.hasPrefix("machine:") {
           MachineDetailView(id: String(page.dropFirst("machine:".count)))
         } else {
           changeServer
         }
       }
-      .alert(
-        "Something went wrong", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })
-      ) {
-        Button("OK", role: .cancel) {}
-      } message: {
-        Text(actionError ?? "")
-      }
-      .sheet(item: $setupMode) { mode in MachineSetupView(mode: mode) }
       .task { await app.refreshHealth() }
+      // The pages to open (a machine's page from its heading's menu); set
+      // once the stack shows, so that each page is pushed.
+      .onAppear {
+        guard !openedInitialPath else { return }
+        openedInitialPath = true
+        if !initialPath.isEmpty { path = initialPath }
+      }
       #if DEBUG
         // Checks of the page: `-openSheet settings -openChangeServer YES`.
         .onAppear { if UserDefaults.standard.bool(forKey: "openChangeServer") { path = ["changeServer"] } }
       #endif
     }
-  }
-
-  @State private var actionError: String?
-  @State private var setupMode: MachineSetupMode?
-
-  private func updateAll(_ behind: [MachineInfo]) {
-    Task {
-      do { try await machines.update(behind.map(\.id)) } catch { actionError = error.localizedDescription }
+    .alert(
+      machines.notice?.title ?? "",
+      isPresented: Binding(get: { machines.notice != nil }, set: { if !$0 { machines.notice = nil } })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(machines.notice?.message ?? "")
     }
+    .modifier(
+      MachineActionHost(
+        newAgent: onNewAgent,
+        manage: { id in path = ["machines", "machine:" + id] }))
   }
 
   private var changeServer: some View {
@@ -502,45 +497,5 @@ private struct CompactAtSection: View {
         message = error.localizedDescription
       }
     }
-  }
-}
-
-/// A machine in Settings: its name and state, its SSH target, and version.
-private struct MachineSettingsRow: View {
-  let machine: MachineInfo
-
-  var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: machine.isLocal ? "laptopcomputer" : "server.rack")
-        .foregroundStyle(.secondary)
-        .frame(width: 28)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(machine.name)
-        Text(detail)
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-          .lineLimit(2)
-      }
-      Spacer(minLength: 8)
-      HStack(spacing: 6) {
-        MachineStateDot(machine: machine)
-        Text(machine.stateText)
-          .foregroundStyle(.secondary)
-      }
-      .font(.subheadline)
-    }
-    .accessibilityElement(children: .combine)
-  }
-
-  private var detail: String {
-    var parts: [String] = []
-    if machine.isLocal {
-      parts.append("This hub")
-    } else if let target = machine.target, !target.isEmpty {
-      parts.append(target)
-    }
-    if let version = machine.shownVersion { parts.append("Smith \(version)") }
-    if !machine.reachable, let problem = machine.problemText { parts.append(problem) }
-    return parts.joined(separator: " · ")
   }
 }

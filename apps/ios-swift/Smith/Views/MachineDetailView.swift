@@ -1,26 +1,25 @@
 import SwiftUI
 
-/// A machine's page (Settings → Machines): its state, problem, version,
-/// SSH target, and agents, and the web's actions for it (the web's
-/// `MachineRow` and machine context menu). The local machine (this hub)
-/// has no actions.
+/// A machine's page (Settings → Machines → a machine), an inset grouped
+/// list in the order of the Settings app: a header with the state, then
+/// Status, Actions, Settings, and Remove on its own. The actions and their
+/// rules come from `MachineActions`, as in the machine heading's menu. The
+/// local machine (this hub) only shows information, as on the web.
 struct MachineDetailView: View {
   @Environment(MachinesStore.self) private var machines
+  @Environment(\.machineCommand) private var command
   @Environment(\.dismiss) private var dismiss
   let id: String
 
   @State private var name = ""
-  @State private var removing: MachineInfo?
-  @State private var actionError: String?
-  @State private var busy = false
-  @State private var repairing: MachineSetupMode?
-  @State private var feedback = 0
+  @State private var nameError: String?
+  @State private var copied = 0
   @FocusState private var nameFocused: Bool
 
   var body: some View {
     Group {
       if let machine = machines.machine(id) {
-        form(machine)
+        page(machine)
       } else {
         ContentUnavailableView(
           "Machine Removed", systemImage: "server.rack",
@@ -30,144 +29,144 @@ struct MachineDetailView: View {
     .navigationTitle(machines.machine(id)?.name ?? "Machine")
     .navigationBarTitleDisplayMode(.inline)
     .alert(
-      "Something went wrong", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })
+      "Something went wrong", isPresented: Binding(get: { nameError != nil }, set: { if !$0 { nameError = nil } })
     ) {
       Button("OK", role: .cancel) {}
     } message: {
-      Text(actionError ?? "")
+      Text(nameError ?? "")
     }
-    .modifier(RemoveMachineDialog(removing: $removing) { machine in run(.remove, machine) })
-    .sheet(item: $repairing) { mode in MachineSetupView(mode: mode) }
-    .sensoryFeedback(.impact(weight: .light), trigger: feedback)
+    .sensoryFeedback(.success, trigger: copied)
+    // Removed (here or elsewhere): back to the list.
+    .onChange(of: machines.machine(id) == nil) { _, gone in if gone { dismiss() } }
   }
 
-  private func form(_ machine: MachineInfo) -> some View {
-    let hub = machines.hubVersion
-    return Form {
-      Section {
-        LabeledContent("State") {
-          HStack(spacing: 6) {
-            MachineStateDot(machine: machine)
-            Text(machine.stateText)
-          }
-        }
-        LabeledContent("Version") {
-          VStack(alignment: .trailing, spacing: 2) {
-            Text(machine.shownVersion.map { "Smith \($0)" } ?? "Unknown")
-            if let hub, machine.canUpdate(hub: hub) {
-              Text("Update available: \(hub)")
-                .font(.footnote)
-                .foregroundStyle(.orange)
-            }
-          }
-        }
-        if machine.isLocal {
-          LabeledContent("Role", value: "This hub")
-        } else if machine.state == .online, let since = machine.since {
-          LabeledContent("Connected") {
-            Text(Date(timeIntervalSince1970: since / 1000), style: .relative)
-          }
-        }
-        if !machine.isLocal, let target = machine.target, !target.isEmpty {
-          LabeledContent("SSH Target") {
-            Text(target)
-              .font(.body.monospaced())
-              .textSelection(.enabled)
-          }
-        }
-        if let dataDir = machine.dataDir, !dataDir.isEmpty {
-          LabeledContent("Data Folder") {
-            Text(dataDir).font(.body.monospaced())
-          }
-        }
-        if machine.reachable {
-          LabeledContent("Agents", value: agentCounts(machine))
-        }
-      }
-
-      if let problem = machine.problemText, !problem.isEmpty {
-        Section("Problem") {
-          Text(problem)
-            .foregroundStyle(.red)
-            .textSelection(.enabled)
-          if let detail = machine.problem?.detail, !detail.isEmpty {
-            Text(detail)
-              .font(.footnote.monospaced())
-              .foregroundStyle(.secondary)
-              .textSelection(.enabled)
-          }
-          if machine.problem?.kind == "update" {
-            Text("Tap Update, or run in a terminal on the hub: smith machine update \(machine.label)")
-              .font(.footnote)
-              .foregroundStyle(.secondary)
-              .textSelection(.enabled)
-          }
-        }
-      }
-
-      if machine.update?.state == "failed", let message = machine.update?.message {
-        Section {
-          Text("The update failed: \(message)")
-            .foregroundStyle(.red)
-        }
-      }
-
+  private func page(_ machine: MachineInfo) -> some View {
+    let actions = MachineActions(machine: machine, hub: machines.hubVersion)
+    return List {
+      MachineHeaderSection(machine: machine)
+      statusSection(machine, actions: actions)
+      actionsSection(machine, actions: actions)
       if !machine.isLocal {
-        actions(machine, hub: hub)
-        Section {
-          TextField("Name", text: $name)
-            .focused($nameFocused)
-            .submitLabel(.done)
-            .onSubmit { rename(machine) }
-            .onChange(of: nameFocused) { _, focused in if !focused { rename(machine) } }
-            .accessibilityLabel("Name of \(machine.name)")
-        } header: {
-          Text("Name")
-        }
-        Section {
-          Toggle(
-            "Enabled",
-            isOn: Binding(get: { machine.enabled }, set: { run($0 ? .enable : .disable, machine) })
-          )
-          .disabled(busy)
-        } footer: {
-          Text("A disabled machine stays in the list. The hub does not connect to it.")
-        }
-        Section {
-          Button("Remove \(machine.name)…", role: .destructive) { removing = machine }
+        settingsSection(machine)
+        if let remove = actions.item(.remove) {
+          Section {
+            Button(remove.title, role: .destructive) { command(.remove, machine) }
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
         }
       }
     }
+    .listStyle(.insetGrouped)
     .onAppear { name = machine.label }
     .onChange(of: machine.label) { _, label in if !nameFocused { name = label } }
   }
 
-  @ViewBuilder
-  private func actions(_ machine: MachineInfo, hub: String?) -> some View {
-    let canUpdate = hub.map { machine.canUpdate(hub: $0) } ?? false
-    let canRetry = machine.state != .online && machine.enabled
-    if machine.updating || canUpdate || canRetry || machine.canRepair {
-      Section {
-        if machine.canRepair {
-          Button("Repair Connection…", systemImage: "wrench.and.screwdriver") { repairing = .repair(machine.id) }
+  // MARK: - Status
+
+  private func statusSection(_ machine: MachineInfo, actions: MachineActions) -> some View {
+    Section("Status") {
+      LabeledContent("Version", value: machine.shownVersion.map { "Smith \($0)" } ?? "Unknown")
+      if machine.updating {
+        HStack(spacing: 10) {
+          ProgressView()
+          Text(machine.updateStepText)
+            .foregroundStyle(.secondary)
         }
-        if machine.updating {
+        .accessibilityElement(children: .combine)
+      } else if let update = actions.item(.update) {
+        Button(update.title, systemImage: update.systemImage) { command(.update, machine) }
+      }
+      if machine.update?.state == "failed", let message = machine.update?.message {
+        Text("The update failed: \(message)")
+          .font(.subheadline)
+          .foregroundStyle(.red)
+      }
+      if machine.isLocal {
+        LabeledContent("Role", value: "This hub")
+      } else if machine.state == .online, let since = machine.since {
+        LabeledContent("Connected Since") {
+          Text(Date(timeIntervalSince1970: since / 1000), format: .dateTime.day().month().hour().minute())
+        }
+      }
+      if machine.reachable {
+        LabeledContent("Agents", value: agentCounts(machine))
+      }
+      if !machine.isLocal, let target = machine.target, !target.isEmpty {
+        LabeledContent {
           HStack(spacing: 8) {
-            ProgressView()
-            Text(machine.updateStepText)
-              .foregroundStyle(.secondary)
+            Text(target)
+              .font(.body.monospaced())
+              .lineLimit(1)
+              .truncationMode(.middle)
+            Button("Copy", systemImage: "doc.on.doc") { copy(target) }
+              .labelStyle(.iconOnly)
+              .buttonStyle(.borderless)
+              .accessibilityLabel("Copy SSH Target")
           }
-        } else if canUpdate, let hub {
-          Button("Update to \(hub)", systemImage: "arrow.down.circle") { run(.update, machine) }
-            .disabled(busy)
+        } label: {
+          Text("SSH Target")
         }
-        if canRetry {
-          Button("Try Now", systemImage: "arrow.clockwise") { run(.retry, machine) }
-            .disabled(busy || machine.state == .connecting)
+        .contextMenu {
+          Button("Copy", systemImage: "doc.on.doc") { copy(target) }
+        }
+        .accessibilityAction(named: "Copy SSH Target") { copy(target) }
+      }
+      if let dataDir = machine.dataDir, !dataDir.isEmpty {
+        LabeledContent("Data Folder") {
+          Text(dataDir)
+            .font(.body.monospaced())
+            .lineLimit(1)
+            .truncationMode(.middle)
         }
       }
     }
   }
+
+  // MARK: - Actions
+
+  @ViewBuilder
+  private func actionsSection(_ machine: MachineInfo, actions: MachineActions) -> some View {
+    let items: [MachineActions.Item] = [
+      actions.item(.newAgent),
+      actions.item(.retry),
+      actions.repairShown ? actions.item(.repair) : nil,
+    ].compactMap { $0 }
+    if !items.isEmpty {
+      Section("Actions") {
+        ForEach(items) { item in
+          Button(item.title, systemImage: item.systemImage) { command(item.command, machine) }
+            .disabled(!item.enabled)
+        }
+      }
+    }
+  }
+
+  // MARK: - Settings
+
+  private func settingsSection(_ machine: MachineInfo) -> some View {
+    Section {
+      LabeledContent("Name") {
+        TextField("Name", text: $name)
+          .multilineTextAlignment(.trailing)
+          .autocorrectionDisabled()
+          .submitLabel(.done)
+          .focused($nameFocused)
+          .onSubmit { rename(machine) }
+          .onChange(of: nameFocused) { _, focused in if !focused { rename(machine) } }
+          .accessibilityLabel("Name")
+      }
+      Toggle(
+        "Enabled",
+        isOn: Binding(get: { machine.enabled }, set: { command($0 ? .enable : .disable, machine) })
+      )
+    } header: {
+      Text("Settings")
+    } footer: {
+      Text("A disabled machine stays in the list. The hub does not connect to it.")
+    }
+  }
+
+  // MARK: - Helpers
 
   /// "12 agents · 2 working · 1 waiting" from the machine's live list.
   private func agentCounts(_ machine: MachineInfo) -> String {
@@ -181,6 +180,12 @@ struct MachineDetailView: View {
     return parts.joined(separator: " · ")
   }
 
+  private func copy(_ text: String) {
+    UIPasteboard.general.string = text
+    copied += 1
+  }
+
+  /// The Name row saves when you leave it, as the web's field on blur.
   private func rename(_ machine: MachineInfo) {
     let next = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !next.isEmpty, next != machine.label else {
@@ -189,31 +194,77 @@ struct MachineDetailView: View {
     }
     Task {
       do { try await machines.act(machine.id, "rename", ["label": .string(next)]) } catch {
-        actionError = error.localizedDescription
+        nameError = error.localizedDescription
         name = machine.label
       }
     }
   }
+}
 
-  private func run(_ action: MachineAction, _ machine: MachineInfo) {
-    feedback += 1
-    busy = true
-    Task {
-      defer { busy = false }
-      do {
-        switch action {
-        case .update: try await machines.update([machine.id])
-        case .retry: try await machines.act(machine.id, "retry")
-        case .enable: try await machines.act(machine.id, "enable")
-        case .disable: try await machines.act(machine.id, "disable")
-        case .remove:
-          try await machines.act(machine.id, "remove")
-          dismiss()
-        case .copyTarget: UIPasteboard.general.string = machine.target
+/// The page's header: a large status symbol, the state, and the problem.
+private struct MachineHeaderSection: View {
+  let machine: MachineInfo
+  @ScaledMetric(relativeTo: .largeTitle) private var symbolSize: CGFloat = 48
+
+  var body: some View {
+    Section {
+      VStack(spacing: 8) {
+        // It grows with the text.
+        Image(systemName: symbol)
+          .font(.system(size: symbolSize))
+          .foregroundStyle(color)
+          .symbolRenderingMode(.hierarchical)
+          .accessibilityHidden(true)
+        Text(machine.stateText)
+          .font(.title2.bold())
+          .multilineTextAlignment(.center)
+        if let problem = machine.problemText, !problem.isEmpty {
+          Text(problem)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .textSelection(.enabled)
         }
-      } catch {
-        actionError = error.localizedDescription
+        if let detail = machine.problem?.detail, !detail.isEmpty {
+          Text(detail)
+            .font(.footnote.monospaced())
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .textSelection(.enabled)
+        }
+        if machine.problem?.kind == "update" {
+          Text("Tap Update, or run in a terminal on the hub: smith machine update \(machine.label)")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        }
       }
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, 8)
+      .listRowBackground(Color.clear)
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isHeader)
+    }
+  }
+
+  private var symbol: String {
+    if !machine.enabled { return "pause.circle.fill" }
+    switch machine.state {
+    case .online: return "checkmark.circle.fill"
+    case .connecting: return "arrow.triangle.2.circlepath.circle.fill"
+    case .attention: return "exclamationmark.triangle.fill"
+    case .offline: return "xmark.circle.fill"
+    case .disabled: return "pause.circle.fill"
+    }
+  }
+
+  private var color: Color {
+    if !machine.enabled { return .secondary }
+    switch machine.state {
+    case .online: return .green
+    case .connecting: return .yellow
+    case .attention: return .orange
+    case .offline, .disabled: return .secondary
     }
   }
 }

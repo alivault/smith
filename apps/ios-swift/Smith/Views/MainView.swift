@@ -23,6 +23,15 @@ struct MainView: View {
   @State private var showSettings = false
   /// The page Settings opens at (a machine's page from its heading menu).
   @State private var settingsPath: [String] = []
+  @State private var settingsRequest: SettingsRequest?
+
+  struct SettingsRequest: Identifiable {
+    let id = UUID()
+    var path: [String]
+  }
+
+  /// New Agent on a machine, from Settings: it opens when Settings closes.
+  @State private var newAgentAfterSettings: String?
   @State private var showArchived = false
 
   init(client: SmithClient, listContext: String) {
@@ -37,7 +46,7 @@ struct MainView: View {
         selection: $selection, showNewAgent: $showNewAgent, newAgentProject: $newAgentProject,
         showSettings: $showSettings, showArchived: $showArchived,
         openMachine: { id in
-          settingsPath = ["machine:" + id]
+          settingsPath = ["machines", "machine:" + id]
           showSettings = true
         })
     } detail: {
@@ -72,13 +81,35 @@ struct MainView: View {
       NewAgentView(initial: request.project) { ref in selection = ref }
         .environment(machines)
     }
-    .sheet(isPresented: $showSettings, onDismiss: { settingsPath = [] }) {
-      SettingsView(initialPath: settingsPath)
-        .environment(agents)
-        .environment(machines)
+    // An item with the pages to open: a value read only in the sheet's
+    // content was stale (Settings opened at its root).
+    .onChange(of: showSettings) { _, show in
+      if show && settingsRequest == nil { settingsRequest = SettingsRequest(path: settingsPath) }
+      if !show { settingsRequest = nil }
+    }
+    .sheet(
+      item: $settingsRequest,
+      onDismiss: {
+        showSettings = false
+        settingsPath = []
+        if let machine = newAgentAfterSettings {
+          newAgentAfterSettings = nil
+          newAgentRequest = NewAgentRequest(project: ProjectRef(machine, nil))
+        }
+      }
+    ) { request in
+      SettingsView(initialPath: request.path) { machine in
+        newAgentAfterSettings = machine
+        settingsRequest = nil
+      }
+      .environment(agents)
+      .environment(machines)
     }
     .alert(
-      machines.notice?.title ?? "", isPresented: Binding(get: { machines.notice != nil }, set: { if !$0 { machines.notice = nil } })
+      machines.notice?.title ?? "",
+      // Settings shows it while it is open.
+      isPresented: Binding(
+        get: { machines.notice != nil && settingsRequest == nil }, set: { if !$0 { machines.notice = nil } })
     ) {
       Button("OK", role: .cancel) {}
     } message: {
@@ -145,7 +176,10 @@ struct MainView: View {
     }
     switch defaults.string(forKey: "openSheet") {
     case "new": showNewAgent = true
-    case "settings": showSettings = true
+    case "settings":
+      // `-settingsPath machines,machine:m_…` opens these pages.
+      settingsPath = defaults.string(forKey: "settingsPath")?.split(separator: ",").map(String.init) ?? []
+      showSettings = true
     case "archived": showArchived = true
     default: break
     }

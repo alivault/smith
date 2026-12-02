@@ -38,13 +38,19 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   the web's machine context menu): the status, New Agent on it, Update to
   the hub's version, Connection (Reconnect, Copy SSH Target), Manage
   Machines (its page in Settings), Rename, Disable or Enable, and Remove
-  (with the web's confirmation). Settings, Machines lists each machine
-  with its state; Update All shows when machines are behind the hub. A
-  machine's page shows its state, version ("Update available"),
-  connection time, SSH target, data folder, agents, and problem, with
-  Update (and its progress), Try Now, Repair Connection, the name,
-  Enabled, and Remove. The local machine (this hub) has no actions, as on
-  the web.
+  (with the web's confirmation).
+- **Settings, Machines** (as the Wi-Fi and Bluetooth lists): a row for
+  each machine with its status dot, name, and one line (an update in
+  progress, Disabled, its problem, "Update available", or its state).
+  Touch and hold a row for the heading's menu (without Manage Machines);
+  swipe left to Remove, right to Disable or Enable and Update. The
+  toolbar has Add Machine (+) and Update All (when machines are behind
+  the hub). A row opens the machine's page: a header with a large status
+  symbol, the state, and the problem; Status (Version with Update and its
+  progress, Connected Since, Agents, SSH Target with Copy, Data Folder);
+  Actions (New Agent on it, Reconnect, Repair Connection); Settings (Name,
+  Enabled); and Remove on its own. The local machine (this hub) only
+  shows information and New Agent, as on the web.
 - **Add Machine and Repair Connection**: Settings, Machines, Add Machine
   (also in a heading's menu) asks for the SSH target, with the online
   tailnet computers that are not machines yet, a name, and a data folder
@@ -219,6 +225,7 @@ checks and screenshots (they are not saved):
 | `-openModels YES`                    | Open the model sheet.                                                                |
 | `-openProject <folder>`              | Open a project's Show All page.                                                      |
 | `-openMachine m_…`                   | The machine of `-openAgent` and `-openProject` (default: the local one).             |
+| `-settingsPath machines,machine:m_…` | With `-openSheet settings`: open these pages of Settings.                            |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -358,6 +365,25 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **One source for machine actions (`MachineActions`).** The heading's
+  menu, the rows of Settings, Machines (context menu, swipe actions,
+  VoiceOver actions), and the machine's page get their items, titles,
+  and enabled rules from one place, and run them through one
+  `MachineActionHost` (the rename alert, the remove confirmation, the
+  setup sheet, and the error alert). So they cannot drift apart.
+  - **Machines is its own page in Settings,** as Wi-Fi is, so it can have
+    a toolbar (Add Machine, Update All) and swipe actions.
+  - **The Remove swipe action is red but not `.destructive`:** that role
+    made the List take a row away at once, and a canceled Remove then lost
+    a row of the list.
+  - **New Agent from Settings** closes Settings, then opens New Agent with
+    that machine.
+  - **Settings opens at a page through a sheet item** that carries the
+    path: with a Boolean sheet, its content read a stale path and opened
+    at the root.
+  - **A machine's notice (an update that ended) shows in Settings** while
+    Settings is open; an alert of the view under the sheet does not show.
 
 - **Add Machine and Repair as a native sheet, with the web's calls.**
   `POST /api/machines/setup {target, label?, dataDir?}` or `POST
