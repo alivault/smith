@@ -16,6 +16,10 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import {
+  hasPendingRevealJob,
+  useSmithEvent,
+} from "@/features/smith/agent/events"
+import {
   useAgentExtensions,
   type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
@@ -138,6 +142,12 @@ export function AgentPanel({
 }) {
   const query = useAgentExtensions(viewerContextId, agentId, active)
   const { isOpen, setOpen } = useOpenSections()
+  // A tap on a job in the conversation shows its row: open its section.
+  useSmithEvent("smith:reveal-job", () => setOpen("jobs", true))
+  const openJobsForReveal = React.useEffectEvent(() => {
+    if (hasPendingRevealJob()) setOpen("jobs", true)
+  })
+  React.useEffect(() => openJobsForReveal(), [agentId])
   const previewAvailable = useMachineFeature("system-prompt-preview")
   const state = query.data
   const visible = state

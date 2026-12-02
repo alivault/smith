@@ -205,10 +205,21 @@ void test("agents of a project see each other's jobs; only the parent stops a su
     assert.match(wait!, /Timed out/)
     assert.match(output!, /dev server/)
     // The viewer's prompt names the job.
-    assert.match(
-      await entriesText(viewer),
-      new RegExp(`project_jobs[\\s\\S]*${jobId}`)
+    const viewerEntries = await entriesText(viewer)
+    assert.match(viewerEntries, new RegExp(`project_jobs[\\s\\S]*${jobId}`))
+    // The wait's details name the job and its agent for the client.
+    assert.ok(
+      viewerEntries.includes(
+        JSON.stringify({
+          id: jobId,
+          name: "dev server",
+          agentId: agentIdOf(child.id),
+          timeoutMs: 50,
+        }).slice(0, -1)
+      ),
+      "the wait details have the job's name and agent"
     )
+    assert.match(viewerEntries, /"result":"timeout"/)
 
     await parent.submit({ type: "input", content: "parent" }, ctx)
     await eventually(async () =>
