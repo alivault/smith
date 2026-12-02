@@ -59,6 +59,8 @@ export type SmithEventMap = {
   "smith:open-github-pr": { machineId: string; number: number }
   /** Show a background job in the terminal panel. */
   "smith:open-job-terminal": { jobId: string }
+  /** Show a job's row in the Background jobs of the Agent panel. */
+  "smith:reveal-job": { jobId: string }
   /** Another device changed the shared sidebar layout in local storage. */
   "smith:sidebar-state": {
     machineId: string
@@ -122,6 +124,38 @@ export function takePendingJobTerminals(agentId: string | undefined) {
     pendingJobTerminals.splice(index, 1)
   }
   return taken
+}
+
+let pendingRevealJob: { jobId: string; at: number } | undefined
+
+/**
+ * Show a job's row in the Agent panel: open the panel, open the Background
+ * jobs, and scroll to the row. The jobs section may mount after this call
+ * (for example after a change of agent), so the request also waits for a
+ * few seconds for the section that has the job.
+ */
+export function revealJob(jobId: string) {
+  pendingRevealJob = { jobId, at: Date.now() }
+  emitSmithEvent("smith:open-sidebar-tab", { tab: "agent" })
+  emitSmithEvent("smith:reveal-job", { jobId })
+}
+
+/** The job to show, when it is one of `jobIds`. It is taken one time. */
+export function takePendingRevealJob(jobIds: ReadonlyArray<string>) {
+  const pending = pendingRevealJob
+  if (!pending) return undefined
+  if (Date.now() - pending.at > 10_000) {
+    pendingRevealJob = undefined
+    return undefined
+  }
+  if (!jobIds.includes(pending.jobId)) return undefined
+  pendingRevealJob = undefined
+  return pending.jobId
+}
+
+/** A job that waits to show, for the Agent panel to open its section. */
+export function hasPendingRevealJob() {
+  return Boolean(pendingRevealJob && Date.now() - pendingRevealJob.at <= 10_000)
 }
 
 export function useSmithEvent<K extends keyof SmithEventMap>(

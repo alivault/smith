@@ -20,7 +20,9 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Input } from "@/components/ui/input"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
@@ -33,7 +35,13 @@ import {
   previewUrl,
   showPreview,
 } from "@/features/smith/agent/browser-preview"
-import { openJobTerminal } from "@/features/smith/agent/events"
+import {
+  openJobTerminal,
+  takePendingRevealJob,
+  useSmithEvent,
+} from "@/features/smith/agent/events"
+import { useRunningTerminalWaits } from "@/features/smith/agent/running-waits"
+import type { RunningTerminalWait } from "@/features/smith/agent/terminal-call"
 import {
   jobPrompt,
   useAgentJobs,
@@ -155,6 +163,36 @@ function JobsSection({
   const memoryOf = (jobId: string) =>
     resources.data?.jobs.find((item) => item.id === jobId)?.memory
   const [logJob, setLogJob] = React.useState<Job | null>(null)
+  // The jobs that the agent's running terminal waits wait on.
+  const waits = useRunningTerminalWaits()
+  const waitOn = (jobId: string) => waits.find((wait) => wait.jobId === jobId)
+  // A tap on a job in the conversation: scroll to its row and mark it.
+  const listRef = React.useRef<HTMLDivElement>(null)
+  const [revealed, setRevealed] = React.useState<string | null>(null)
+  const [finishedOpen, setFinishedOpen] = React.useState(false)
+  const jobIdsKey = jobs.map((job) => job.id).join(" ")
+  const takeReveal = React.useEffectEvent(() => {
+    const jobId = takePendingRevealJob(jobs.map((job) => job.id))
+    if (!jobId) return
+    if (jobs.find((job) => job.id === jobId)?.status !== "running")
+      setFinishedOpen(true)
+    setRevealed(jobId)
+  })
+  useSmithEvent("smith:reveal-job", () => takeReveal())
+  React.useEffect(() => takeReveal(), [jobIdsKey])
+  React.useEffect(() => {
+    if (!revealed) return
+    const frame = requestAnimationFrame(() => {
+      listRef.current
+        ?.querySelector(`[data-job-id="${CSS.escape(revealed)}"]`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    })
+    const timer = window.setTimeout(() => setRevealed(null), 2000)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [revealed])
   const stop = (jobId: string) => {
     void postAgentJson(
       machineId,
@@ -183,13 +221,17 @@ function JobsSection({
     }
     // Each action is 1.75rem wide, with a 0.125rem gap between.
     const actions = (running ? 3 : 1) + (address ? 1 : 0)
+    const wait = running ? waitOn(job.id) : undefined
     return (
       <Item
         key={job.id}
         size="sm"
+        data-job-id={job.id}
         className={cn(
           "group/row relative gap-2 px-1.5 py-1.5 hover:bg-muted/50",
-          address && "cursor-pointer"
+          address && "cursor-pointer",
+          wait && "bg-sky-500/10 ring-1 ring-sky-500/30 ring-inset",
+          revealed === job.id && "bg-muted ring-1 ring-ring/40 ring-inset"
         )}
         {...(address
           ? {
@@ -211,7 +253,13 @@ function JobsSection({
           : {})}
       >
         <ItemMedia>
-          {agentWaitsOn(job) ? (
+          {wait ? (
+            <Spinner
+              size="sm"
+              className="text-sky-600 dark:text-sky-400"
+              aria-label="The agent waits on this job now"
+            />
+          ) : agentWaitsOn(job) ? (
             // The same hourglass as the agent's row in the sidebar.
             <HourglassIcon
               className="size-3.5 text-success"
@@ -238,6 +286,7 @@ function JobsSection({
             </ItemTitle>
           </TitleTooltip>
           <ItemDescription>
+            {wait ? <AgentWaitingBadge wait={wait} /> : null}
             {statusText(job, now)}
             {running && memoryOf(job.id) !== undefined
               ? ` · ${formatBytes(memoryOf(job.id))}`
@@ -283,15 +332,30 @@ function JobsSection({
   }
   const active = jobs.filter((job) => job.status === "running")
   const finished = jobs.filter((job) => job.status !== "running")
+  // Waits on the jobs of other agents: they have no row of their own here.
+  const otherWaits = waits.filter(
+    (wait) => !active.some((job) => job.id === wait.jobId)
+  )
   return (
     <>
-      <div className="space-y-1.5">
+      <div ref={listRef} className="space-y-1.5">
+        {otherWaits.length ? (
+          <ItemGroup className="gap-0.5">
+            {otherWaits.map((wait) => (
+              <OtherJobWaitRow key={wait.callId} wait={wait} />
+            ))}
+          </ItemGroup>
+        ) : null}
         {active.length ? (
           <ItemGroup className="gap-0.5">{active.map(row)}</ItemGroup>
-        ) : (
+        ) : otherWaits.length ? null : (
           <p className="px-1 text-xs text-muted-foreground">No job runs now.</p>
         )}
-        <FinishedGroup count={finished.length}>
+        <FinishedGroup
+          count={finished.length}
+          open={finishedOpen}
+          onOpenChange={setFinishedOpen}
+        >
           <ItemGroup className="gap-0.5">{finished.map(row)}</ItemGroup>
         </FinishedGroup>
       </div>
@@ -310,6 +374,56 @@ function JobsSection({
         />
       ) : null}
     </>
+  )
+}
+
+/** The mark of a job that the agent's running terminal wait waits on. */
+function AgentWaitingBadge({ wait }: { wait: RunningTerminalWait }) {
+  return (
+    <TitleTooltip
+      title={
+        wait.pattern
+          ? `Until ${wait.pattern}`
+          : "Until the job exits or waits for input"
+      }
+    >
+      <Badge
+        variant="secondary"
+        className="mr-1.5 h-4 bg-sky-500/15 px-1.5 align-[1px] text-[10px] text-sky-700 dark:text-sky-300"
+      >
+        Agent waiting
+      </Badge>
+    </TitleTooltip>
+  )
+}
+
+/** A wait on the job of another agent, which has no row in this list. */
+function OtherJobWaitRow({ wait }: { wait: RunningTerminalWait }) {
+  return (
+    <Item
+      size="sm"
+      data-job-id={wait.jobId}
+      className="relative gap-2 bg-sky-500/10 px-1.5 py-1.5 ring-1 ring-sky-500/30 ring-inset"
+    >
+      <ItemMedia>
+        <Spinner
+          size="sm"
+          className="text-sky-600 dark:text-sky-400"
+          aria-label="The agent waits on this job now"
+        />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <TitleTooltip title={wait.jobId}>
+          <ItemTitle className="block max-w-full truncate">
+            {wait.name ?? wait.jobId}
+          </ItemTitle>
+        </TitleTooltip>
+        <ItemDescription>
+          <AgentWaitingBadge wait={wait} />
+          {wait.agentId ? `A job of agent ${wait.agentId}` : "Another job"}
+        </ItemDescription>
+      </ItemContent>
+    </Item>
   )
 }
 
@@ -502,15 +616,6 @@ registerToolRenderer("job_start", {
     const id = toolDetails<{ id: string }>(block).id
     const command = typeof args.command === "string" ? args.command : ""
     return [id, command].filter(Boolean).join(" · ")
-  },
-})
-
-registerToolRenderer("terminal", {
-  summary(block) {
-    const args = toolArgs(block)
-    return [args.action, args.id ?? args.label ?? args.command]
-      .filter((part) => typeof part === "string" && part)
-      .join(" · ")
   },
 })
 

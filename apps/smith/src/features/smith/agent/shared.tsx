@@ -263,13 +263,22 @@ export function TextDialog({
 export function FinishedGroup({
   children,
   count,
+  open,
+  onOpenChange,
 }: {
   children: React.ReactNode
   count: number
+  /** Controls the group, for example to show a row in it. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   if (count === 0) return null
   return (
-    <Collapsible className="group/finished">
+    <Collapsible
+      className="group/finished"
+      {...(open !== undefined ? { open } : {})}
+      {...(onOpenChange ? { onOpenChange } : {})}
+    >
       <CollapsibleTrigger
         render={
           <Button

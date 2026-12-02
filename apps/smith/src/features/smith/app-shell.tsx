@@ -91,6 +91,7 @@ import {
   type FileLineCommentsValue,
 } from "@/features/smith/file-line-comments"
 import { SidebarStoreProvider } from "@/features/smith/sidebar-store-context"
+import { ConversationItemsProvider } from "@/features/smith/agent/running-waits"
 import {
   isHeldPendingId,
   type PendingQueueSaveRow,
@@ -3834,6 +3835,7 @@ function useAppShellAgentWorkspaceView({
 
   return (
     <ShellContextProviders
+      conversationItemsStore={conversationItemsStore}
       fileLineComments={fileLineComments}
       sidebarStore={sidebarStore}
     >
@@ -3987,10 +3989,12 @@ function useAppShellAgentWorkspaceView({
 
 /** The contexts that parts of the shell read. */
 function ShellContextProviders({
+  conversationItemsStore,
   fileLineComments,
   sidebarStore,
   children,
 }: {
+  conversationItemsStore: ConversationItemsStore
   fileLineComments: FileLineCommentsValue
   sidebarStore: AppShellSidebarStore
   children: React.ReactNode
@@ -3998,7 +4002,9 @@ function ShellContextProviders({
   return (
     <FileLineCommentsProvider value={fileLineComments}>
       <SidebarStoreProvider value={sidebarStore}>
-        {children}
+        <ConversationItemsProvider value={conversationItemsStore}>
+          {children}
+        </ConversationItemsProvider>
       </SidebarStoreProvider>
     </FileLineCommentsProvider>
   )

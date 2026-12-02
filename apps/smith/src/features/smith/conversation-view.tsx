@@ -858,6 +858,8 @@ const EMPTY_TOOL_IMAGES: ConversationImage[] = []
 
 type ToolBlockHeaderSnapshot = {
   name: string | undefined
+  /** The title of the header: the tool name, or a renderer's label. */
+  label: string
   running: boolean
   isError: boolean
   summary: string
@@ -921,6 +923,8 @@ function buildToolBlockHeaderSnapshot(
 
   return {
     name: block.name,
+    label:
+      toolRenderer(block.name)?.label?.(block) ?? toolDisplayName(block.name),
     running: block.running,
     isError: block.isError,
     summary: toolRenderer(block.name)?.summary?.(block) ?? toolSummary(block),
@@ -955,6 +959,7 @@ function sameToolBlockHeaderSnapshot(
 
   return (
     left.name === right.name &&
+    left.label === right.label &&
     left.running === right.running &&
     left.isError === right.isError &&
     left.summary === right.summary &&
@@ -1617,6 +1622,7 @@ function ToolBlockCardContent({
   const [isOpen, setIsOpen] = useRememberedToolCollapsibleOpen(
     header.openStateKey
   )
+  const CustomSummary = toolRenderer(header.name)?.Summary
 
   return (
     <Tool open={isOpen} onOpenChange={setIsOpen}>
@@ -1624,11 +1630,19 @@ function ToolBlockCardContent({
         callStartedAt={header.callStartedAt}
         endedAt={header.endedAt}
         isError={header.isError}
-        label={toolDisplayName(header.name)}
+        label={header.label}
         running={header.running}
         startedAt={header.startedAt}
         summary={
-          <ToolSummaryText summary={header.summary} file={header.file} />
+          CustomSummary ? (
+            <ToolBlockStoreSummary
+              blockKey={blockKey}
+              store={store}
+              Summary={CustomSummary}
+            />
+          ) : (
+            <ToolSummaryText summary={header.summary} file={header.file} />
+          )
         }
         summaryClassName={header.name === "write" ? "tabular-nums" : undefined}
       >
@@ -1646,6 +1660,20 @@ function ToolBlockCardContent({
       <ToolResultImages images={header.images} />
     </Tool>
   )
+}
+
+/** A renderer's summary of a tool card header, from the store. */
+function ToolBlockStoreSummary({
+  blockKey,
+  store,
+  Summary,
+}: {
+  blockKey: string
+  store: AssistantBlockStore
+  Summary: NonNullable<NonNullable<ReturnType<typeof toolRenderer>>["Summary"]>
+}) {
+  const block = useAssistantToolBlockBody(store, blockKey, true)
+  return block ? <Summary block={block} /> : null
 }
 
 const CompactionBlockCard = React.memo(function CompactionBlockCard({

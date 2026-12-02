@@ -209,6 +209,22 @@ type FoundJob = {
   access: JobAccess
 }
 
+/**
+ * The details of a terminal call on one job, for the client: the job's ID,
+ * its name (the label that the client shows), and its agent when that is
+ * another agent. The model does not see them.
+ */
+function jobCallDetails(
+  found: Pick<FoundJob, "job" | "owner">,
+  caller: string
+) {
+  return {
+    id: found.job.id,
+    name: found.job.name,
+    ...(found.owner !== caller ? { agentId: found.owner } : {}),
+  }
+}
+
 /** The sidebar project of an agent. */
 function projectOf(services: Pick<HostServices, "agents">, id: string) {
   const meta = services.agents.meta(id)
@@ -1532,7 +1548,10 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
         const owner =
           found.access === "own" ? "" : `\n  ${describeOwner(services, found)}`
         return textResult(
-          `${describe(job)}${owner}${output ? `\nLast output:\n${clip(output, 3000)}` : ""}`
+          `${describe(job)}${owner}${output ? `\nLast output:\n${clip(output, 3000)}` : ""}`,
+          {
+            details: jobCallDetails(found, agentIdOf(api.conversationId)),
+          }
         )
       }
       const jobs = await api.snapshot(JobsDoc, api.conversationId, context)
@@ -1565,8 +1584,9 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
     context: Context
   ) => {
     {
-      const job = (await findJob(api, args.id, context))?.job
-      if (!job) return errorResult(`No job with id ${args.id}`)
+      const found = await findJob(api, args.id, context)
+      if (!found) return errorResult(`No job with id ${args.id}`)
+      const { job } = found
       const parts = jobLogParts(dataDir, job.id)
       let selected: string[]
       let note: string
@@ -1603,14 +1623,16 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
         note = `last ${selected.length} lines`
       }
       return textResult(
-        `${describeJob(job)}\n(${note})\n${clip(selected.join("\n"), 30_000)}`
+        `${describeJob(job)}\n(${note})\n${clip(selected.join("\n"), 30_000)}`,
+        { details: jobCallDetails(found, agentIdOf(api.conversationId)) }
       )
     }
   }
 
   /** Wait for a job: the wait action of the terminal tool. */
   const waitJob = async (
-    job: Job,
+    api: ToolExecutionApi,
+    found: FoundJob,
     args: {
       pattern?: string | undefined
       regex?: boolean | undefined
@@ -1620,6 +1642,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
     context: Context,
     claim: boolean
   ) => {
+    const { job } = found
     let match: ((line: string) => boolean) | undefined
     if (args.pattern) {
       const pattern = args.pattern
@@ -1637,6 +1660,14 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       MAX_WAIT_MS,
       Math.max(0, args.timeout_ms ?? 60_000)
     )
+    // While the wait runs, the client shows the job's name and the time left.
+    const details = {
+      ...jobCallDetails(found, agentIdOf(api.conversationId)),
+      ...(args.pattern ? { pattern: args.pattern } : {}),
+      timeoutMs,
+      waitStartedAt: Date.now(),
+    }
+    await api.details(details, context)
     const result = await runner.waitFor(job.id, {
       ...(match ? { match } : {}),
       timeoutMs,
@@ -1652,7 +1683,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       ]
         .filter(Boolean)
         .join("\n"),
-      { details: { id: job.id, result: result.type } }
+      { details: { ...details, result: result.type } }
     )
   }
 
@@ -1840,7 +1871,9 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
         )
         if (result.ok) await tellOwner(services, found, agentId, "stopped")
         return result.ok
-          ? textResult(`Stopping job ${found.job.id}.`)
+          ? textResult(`Stopping job ${found.job.id}.`, {
+              details: jobCallDetails(found, agentId),
+            })
           : errorResult(result.error)
       }
 
@@ -1854,16 +1887,20 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
             lines
           )
           return textResult(
-            describeScreen(`The user's terminal ${id}, ${source}`, view)
+            describeScreen(`The user's terminal ${id}, ${source}`, view),
+            { details: { id, name: `Your ${shell.shell} terminal` } }
           )
         }
-        const job = (await findJob(api, id, context))?.job
-        if (!job) return errorResult(`No terminal with id ${id}`)
+        const found = await findJob(api, id, context)
+        if (!found) return errorResult(`No terminal with id ${id}`)
+        const { job } = found
+        const details = jobCallDetails(found, agentId)
         const terminalId = services.terminals.jobTerminalId(job.id)
         if (!terminalId) {
           const output = await readJobLog(dataDir, job.id, lines)
           return textResult(
-            `${describeJob(job)}\nThe end of its log:\n${clip(output, 20_000) || "(empty)"}`
+            `${describeJob(job)}\nThe end of its log:\n${clip(output, 20_000) || "(empty)"}`,
+            { details }
           )
         }
         const view = await services.terminals.readText(
@@ -1872,7 +1909,8 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
           lines
         )
         return textResult(
-          describeScreen(`${job.name} (${job.id}), ${source}`, view)
+          describeScreen(`${job.name} (${job.id}), ${source}`, view),
+          { details }
         )
       }
 
@@ -1883,10 +1921,11 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       const found = await findJob(api, id, context)
       if (!found) return errorResult(`No terminal with id ${id}`)
       const { job } = found
+      const details = jobCallDetails(found, agentId)
 
       // The owner's wait and exit messages stay with the owner.
       if (args.action === "wait")
-        return waitJob(job, args, context, found.access === "own")
+        return waitJob(api, found, args, context, found.access === "own")
       if (found.access === "view") return viewOnly(services, found)
       if (args.action === "focus") {
         if (found.access !== "own")
@@ -1901,7 +1940,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
         )
         return "error" in focused
           ? errorResult(focused.error ?? "")
-          : textResult(focused.text)
+          : textResult(focused.text, { details })
       }
       if (args.action === "close") {
         if (job.status === "running")
@@ -1916,7 +1955,10 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
           delete draft.items[job.id]
         }, context)
         deleteJobLog(dataDir, job.id)
-        return textResult(`Closed ${job.name} (${job.id}) and deleted its log.`)
+        return textResult(
+          `Closed ${job.name} (${job.id}) and deleted its log.`,
+          { details }
+        )
       }
 
       // send_text and send_keys
@@ -1946,7 +1988,8 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       await tellOwner(services, found, agentId, "typed into")
       const view = await services.terminals.readText(terminalId, "visible", 0)
       return textResult(
-        describeScreen(`Sent. ${job.name} (${job.id}) now shows`, view)
+        describeScreen(`Sent. ${job.name} (${job.id}) now shows`, view),
+        { details }
       )
     },
   })
