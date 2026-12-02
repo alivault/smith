@@ -27,7 +27,12 @@ import {
   writeProfiles,
   type MachineProfile,
 } from "./profiles.ts"
-import { firstUrl } from "./remote.ts"
+import {
+  errorTailscaleCheck,
+  firstUrl,
+  TailscaleCheckError,
+  tailscaleCheckMessage,
+} from "./remote.ts"
 import {
   needsTerminalInput,
   runSetup,
@@ -40,7 +45,12 @@ import {
   type SetupTransport,
 } from "./setup.ts"
 import { SshTransport } from "./ssh.ts"
-import { shellQuote, TransportError } from "./transport.ts"
+import {
+  shellQuote,
+  TAILSCALE_CHECK_WAIT_MS,
+  TransportError,
+  type TailscaleCheck,
+} from "./transport.ts"
 
 export type SetupJobState = "running" | "waiting" | "done" | "failed"
 
@@ -52,6 +62,18 @@ export type SetupJobStep = {
 
 export type SetupJobPrompt = SetupQuestion & { id: string }
 
+/**
+ * The job waits for an approval in a browser: SSH waits for a Tailscale SSH
+ * check. The job continues by itself after the approval. It goes away when
+ * the step ends.
+ */
+export type SetupJobApproval = {
+  reason: "tailscale-check"
+  message: string
+  /** The page that approves the connection. */
+  url?: string
+}
+
 export type SetupJob = {
   id: string
   kind: "add" | "repair"
@@ -62,6 +84,8 @@ export type SetupJob = {
   state: SetupJobState
   steps: SetupJobStep[]
   prompt?: SetupJobPrompt
+  /** While `state` is `running`: the job waits for this approval. */
+  approval?: SetupJobApproval
   error?: SetupFailure
   /** The profile is in `machines.json` (an add that got that far). */
   added?: boolean
@@ -259,6 +283,8 @@ export class SetupJobs {
   ) {
     const step = entry.job.steps.find((item) => item.id === id)
     if (!step) return
+    // The step that waited for an approval moved on.
+    delete entry.job.approval
     step.state = state
     if (detail !== undefined) step.detail = detail
     else if (state === "running") delete step.detail
@@ -297,9 +323,25 @@ export class SetupJobs {
     })
   }
 
+  /** SSH waits for a Tailscale SSH check: show its URL in the step. */
+  #approval(entry: Running, label: string, check: TailscaleCheck) {
+    if (entry.job.endedAt) return
+    entry.job.approval = {
+      reason: "tailscale-check",
+      message: tailscaleCheckMessage(label),
+      ...(check.url ? { url: check.url } : {}),
+    }
+    const step = entry.job.steps.find((item) => item.state === "running")
+    if (step) step.detail = "Waiting for approval in Tailscale"
+    this.#emit(entry)
+  }
+
   async #run(entry: Running, profile: MachineProfile) {
     const { job } = entry
     const transport = this.#transport(profile)
+    const stopChecks = transport.onTailscaleCheck?.((check) =>
+      this.#approval(entry, profile.label, check)
+    )
     try {
       await runSetup({
         profile,
@@ -340,7 +382,9 @@ export class SetupJobs {
       job.error = this.#failure(error, profile, failed?.id)
       job.state = "failed"
     } finally {
+      stopChecks?.()
       delete job.prompt
+      delete job.approval
       entry.answer = undefined
       job.endedAt = Date.now()
       // Keep the SSH master: the hub uses it without asking again.
@@ -354,17 +398,25 @@ export class SetupJobs {
     const started = Date.now()
     return new Promise<void>((resolve, reject) => {
       let stop = () => {}
-      const timer = setTimeout(() => {
+      const timeout = () => {
         stop()
         const info = this.#options.host.info(profile.id)
+        const problem = info?.problem
         reject(
-          new Error(
-            info?.problem?.message ??
-              `The hub did not connect to ${profile.label} in time.`
-          )
+          problem?.reason === "tailscale-check"
+            ? new TailscaleCheckError(problem.message, {
+                text: problem.detail ?? "",
+                ...(problem.url ? { url: problem.url } : {}),
+              })
+            : new Error(
+                problem?.message ??
+                  `The hub did not connect to ${profile.label} in time.`
+              )
         )
-      }, this.#options.connectTimeoutMs ?? 60_000)
+      }
+      let timer = setTimeout(timeout, this.#options.connectTimeoutMs ?? 60_000)
       timer.unref?.()
+      let waiting = false
       const check = () => {
         if (entry.abort.signal.aborted) {
           finish()
@@ -375,6 +427,25 @@ export class SetupJobs {
         if (info?.state === "online") {
           finish()
           resolve()
+        } else if (
+          info &&
+          info.state === "attention" &&
+          info.problem?.reason === "tailscale-check"
+        ) {
+          // The hub's SSH waits for an approval and continues after it.
+          // Show the approval, and give the user the time of the check.
+          if (!waiting) {
+            waiting = true
+            clearTimeout(timer)
+            timer = setTimeout(timeout, TAILSCALE_CHECK_WAIT_MS)
+            timer.unref?.()
+          }
+          const url = info.problem.url
+          if (!entry.job.approval || entry.job.approval.url !== url)
+            this.#approval(entry, profile.label, {
+              text: info.problem.detail ?? "",
+              ...(url ? { url } : {}),
+            })
         } else if (
           info &&
           info.since >= started &&
@@ -409,6 +480,14 @@ export class SetupJobs {
         canceled: true,
       }
     const message = error instanceof Error ? error.message : String(error)
+    const check = errorTailscaleCheck(error)
+    if (check)
+      return {
+        message: tailscaleCheckMessage(profile.label),
+        reason: "tailscale-check",
+        ...(check.text ? { detail: check.text } : {}),
+        ...(check.url ? { url: check.url } : {}),
+      }
     if (error instanceof TransportError) {
       const text = `${error.message}\n${error.stderr}`
       const url = firstUrl(text)

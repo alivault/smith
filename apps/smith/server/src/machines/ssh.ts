@@ -34,9 +34,12 @@ import { isUnknownHostKey, type HostKey, type SetupTransport } from "./setup.ts"
 import {
   lastLines,
   shellQuote,
+  TAILSCALE_CHECK_WAIT_MS,
+  tailscaleCheck,
   TransportError,
   type Endpoint,
   type ExecResult,
+  type TailscaleCheck,
 } from "./transport.ts"
 
 /** macOS allows 104 bytes; SSH adds a temporary suffix to the control path. */
@@ -154,6 +157,7 @@ export class SshTransport implements SetupTransport {
   readonly #keyscan: string
   readonly #keygen: string
   readonly #agent = new Agent({ keepAlive: true })
+  readonly #checkListeners = new Set<(check: TailscaleCheck) => void>()
   #attachedPort: number | undefined
 
   constructor(options: SshOptions) {
@@ -171,6 +175,41 @@ export class SshTransport implements SetupTransport {
 
   get controlPath() {
     return this.#control
+  }
+
+  onTailscaleCheck(listener: (check: TailscaleCheck) => void) {
+    this.#checkListeners.add(listener)
+    return () => {
+      this.#checkListeners.delete(listener)
+    }
+  }
+
+  #reportCheck(check: TailscaleCheck) {
+    for (const listener of this.#checkListeners) {
+      try {
+        listener(check)
+      } catch (error) {
+        console.error("[smith] Tailscale check listener failed:", error)
+      }
+    }
+  }
+
+  /**
+   * Watch the errors of a running SSH command for a Tailscale SSH check.
+   * When it comes, tell the listeners one time and give the command
+   * `TAILSCALE_CHECK_WAIT_MS` (the caller's `extend`), so that it can wait
+   * for the approval and then continue.
+   */
+  #checkWatcher(extend: () => void) {
+    let seen = false
+    return (stderr: string) => {
+      if (seen) return
+      const check = tailscaleCheck(stderr)
+      if (!check) return
+      seen = true
+      extend()
+      this.#reportCheck(check)
+    }
   }
 
   #base(extra: string[] = []) {
@@ -209,16 +248,26 @@ export class SshTransport implements SetupTransport {
       if (options.input !== undefined) child.stdin?.end(options.input)
       let stdout = ""
       let stderr = ""
+      let timer = options.timeoutMs
+        ? setTimeout(() => child.kill("SIGTERM"), options.timeoutMs)
+        : undefined
+      // A Tailscale SSH check makes the command wait for the approval.
+      const watch = this.#checkWatcher(() => {
+        if (!timer) return
+        clearTimeout(timer)
+        timer = setTimeout(
+          () => child.kill("SIGTERM"),
+          Math.max(options.timeoutMs ?? 0, TAILSCALE_CHECK_WAIT_MS)
+        )
+      })
       child.stdout!.on("data", (chunk: Buffer) => {
         stdout += chunk.toString("utf8")
       })
       child.stderr!.on("data", (chunk: Buffer) => {
         stderr += chunk.toString("utf8")
         if (options.echo) process.stderr.write(chunk)
+        watch(stderr)
       })
-      const timer = options.timeoutMs
-        ? setTimeout(() => child.kill("SIGTERM"), options.timeoutMs)
-        : undefined
       const abort = () => child.kill("SIGTERM")
       options.signal?.addEventListener("abort", abort, { once: true })
       child.once("error", (error) => {
@@ -398,13 +447,38 @@ export class SshTransport implements SetupTransport {
       )
       const abort = () => child.kill("SIGTERM")
       signal.addEventListener("abort", abort, { once: true })
-      const timer = setTimeout(
+      let timer = setTimeout(
         () => child.kill("SIGTERM"),
         this.#interactive ? 10 * 60_000 : 45_000
       )
-      child.once("error", (error) => {
+      // The errors go to a file (see above), so read it while SSH runs: a
+      // Tailscale SSH check waits for an approval in the browser. Keep the
+      // command alive for it, so that the approval lets it continue.
+      const watch = this.#checkWatcher(() => {
         clearTimeout(timer)
+        timer = setTimeout(
+          () => child.kill("SIGTERM"),
+          Math.max(
+            this.#interactive ? 10 * 60_000 : 45_000,
+            TAILSCALE_CHECK_WAIT_MS
+          )
+        )
+      })
+      const readLog = () => {
+        try {
+          watch(readFileSync(this.#log, "utf8"))
+        } catch {
+          // Nothing was written yet.
+        }
+      }
+      const poll = this.#interactive ? undefined : setInterval(readLog, 500)
+      const stop = () => {
+        clearTimeout(timer)
+        if (poll) clearInterval(poll)
         signal.removeEventListener("abort", abort)
+      }
+      child.once("error", (error) => {
+        stop()
         reject(
           (error as NodeJS.ErrnoException).code === "ENOENT"
             ? new TransportError(
@@ -417,8 +491,7 @@ export class SshTransport implements SetupTransport {
       })
       // `exit`, not `close`: the master in the background keeps the file.
       child.once("exit", (exitCode, exitSignal) => {
-        clearTimeout(timer)
-        signal.removeEventListener("abort", abort)
+        stop()
         resolve(exitCode ?? (exitSignal ? 124 : 1))
       })
     }).finally(() => closeSync(log))

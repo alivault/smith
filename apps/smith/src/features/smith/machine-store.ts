@@ -64,6 +64,11 @@ export type MachineInfo = {
   since: number
   problem?: {
     kind: "auth" | "stopped" | "update" | "setup" | "error"
+    /**
+     * A more exact cause: `tailscale-check` (with `kind: "auth"`) when SSH
+     * waits for a Tailscale SSH check. Then `url` approves it.
+     */
+    reason?: "tailscale-check" | (string & {})
     message: string
     detail?: string
     url?: string
@@ -91,6 +96,10 @@ export type MachineUpdateStatus = {
   via?: "route" | "ssh"
   /** What happened, or the error. */
   message?: string
+  /** `tailscale-check`: SSH waited for a Tailscale SSH check. */
+  reason?: "tailscale-check" | (string & {})
+  /** A URL to open, for example the approval of a Tailscale SSH check. */
+  url?: string
   startedAt: number
   endedAt?: number
 }

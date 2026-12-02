@@ -23,6 +23,12 @@ import {
 } from "../services/self-update.ts"
 import { MachineError, type MachineInfo } from "./manager.ts"
 import { LOCAL_MACHINE_ID } from "./profiles.ts"
+import {
+  errorTailscaleCheck,
+  TailscaleCheckError,
+  tailscaleCheckMessage,
+  type ProblemReason,
+} from "./remote.ts"
 
 /** The remote server can update itself (`/api/system/update/*`). */
 export const SELF_UPDATE_FEATURE = "self-update"
@@ -58,6 +64,10 @@ export type MachineUpdateStatus = {
   via?: "route" | "ssh"
   /** What happened, or the error. */
   message?: string
+  /** A failed update: `tailscale-check` when SSH waited for an approval. */
+  reason?: ProblemReason
+  /** A URL to open, for example the approval of a Tailscale SSH check. */
+  url?: string
   startedAt: number
   endedAt?: number
 }
@@ -341,11 +351,21 @@ async function waitUntilBack(
     if (info.state !== "online") restarted = true
     if (info.state === "online" && (target ? version === target : restarted))
       return version
+    if (timing.now() > deadline && info.problem?.reason === "tailscale-check")
+      throw new TailscaleCheckError(info.problem.message, {
+        text: info.problem.detail ?? "",
+        ...(info.problem.url ? { url: info.problem.url } : {}),
+      })
     if (timing.now() > deadline)
       throw new Error(
         `${info.label} is not back${target ? ` with ${target}` : ""} after ${Math.round(timing.reconnectMs / 1000)} s (it is ${info.state}${version ? ` with ${version}` : ""})`
       )
-    if (info.state === "offline" || info.state === "attention")
+    // Not while SSH waits for a Tailscale approval: a new attempt would
+    // need a new approval.
+    if (
+      (info.state === "offline" || info.state === "attention") &&
+      info.problem?.reason !== "tailscale-check"
+    )
       machine.retryNow()
     await timing.sleep(timing.pollMs)
   }
@@ -419,6 +439,14 @@ export async function updateMachine(
       message: version ? `updated to ${version}` : "updated",
     })
   } catch (error) {
+    const check = errorTailscaleCheck(error)
+    if (check)
+      return finish({
+        state: "failed",
+        message: tailscaleCheckMessage(plan.label),
+        reason: "tailscale-check",
+        ...(check.url ? { url: check.url } : {}),
+      })
     return finish({
       state: "failed",
       message: routeError

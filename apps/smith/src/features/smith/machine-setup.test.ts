@@ -4,6 +4,7 @@ import type { MachineInfo } from "@/features/smith/machine-store"
 import {
   canRepairMachine,
   keyTypeLabel,
+  machineNeedsApproval,
   labelFromTarget,
   problemText,
   promptTitle,
@@ -11,6 +12,7 @@ import {
   tailnetCandidates,
   tailnetTarget,
   targetProblem,
+  tailscaleApproval,
   type SetupJob,
 } from "@/features/smith/machine-setup"
 import type { TailscaleDevice } from "@/lib/smith/api"
@@ -135,6 +137,39 @@ describe("machine setup", () => {
     expect(canRepairMachine(machine({ id: "local", problem: auth }))).toBe(
       false
     )
+  })
+
+  test("a Tailscale SSH check needs approval, not a repair", () => {
+    const url = "https://login.tailscale.com/a/l50e25742b22e7"
+    const check = {
+      kind: "auth" as const,
+      reason: "tailscale-check",
+      message: "Tailscale SSH needs approval to reach box.",
+      detail: `# Tailscale SSH requires an additional check.\n# To authenticate, visit: ${url}`,
+      url,
+    }
+    expect(machineNeedsApproval(machine({ problem: check }))).toEqual({ url })
+    expect(canRepairMachine(machine({ problem: check }))).toBe(false)
+    expect(
+      machineNeedsApproval(machine({ problem: check, state: "online" }))
+    ).toBeUndefined()
+    expect(problemText(check.message)).toBe(
+      "Tailscale SSH needs approval to reach box."
+    )
+    // An older hub: raw lines, kind "error", state "connecting".
+    const old = {
+      kind: "error" as const,
+      message: `# To authenticate, visit: ${url}`,
+      detail: check.detail,
+    }
+    expect(problemText(old.message)).toBe("Tailscale SSH needs approval.")
+    expect(
+      machineNeedsApproval(machine({ problem: old, state: "connecting" }))
+    ).toEqual({ url })
+    expect(tailscaleApproval({ message: "Permission denied" })).toBeUndefined()
+    expect(
+      tailscaleApproval({ reason: "tailscale-check", message: "x" })
+    ).toEqual({})
   })
 
   test("a project move gives a short result", () => {
