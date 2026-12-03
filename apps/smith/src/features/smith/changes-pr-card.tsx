@@ -5,6 +5,10 @@
  * Create PR row takes its place. Nothing shows when the folder is not a
  * GitHub repository, `gh` cannot read it, or the server is older.
  *
+ * A merged or closed pull request can be hidden with its X button. The
+ * card stays hidden for that pull request in this browser; a new pull
+ * request of the branch shows again.
+ *
  * The header chip and this card share `useCurrentBranchPr`. The full pull
  * request (failed checks, threads, mergeable) loads with `usePr`, the query
  * of the GitHub tab, so the hand-offs and the merge dialog are the same.
@@ -16,6 +20,7 @@ import {
   ExternalLinkIcon,
   GitMergeIcon,
   MessageSquareIcon,
+  XIcon,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -45,6 +50,10 @@ import { useBranchAgents } from "@/features/smith/sidebar-store-context"
 import { useIsMobile } from "@/hooks/use-mobile"
 import type { GhCheckSummary } from "@/lib/smith/api"
 import { useMachineId } from "@/lib/smith/machine-context"
+import {
+  safeLocalStorageGetItem,
+  safeLocalStorageSetItem,
+} from "@/lib/smith/storage"
 import { cn } from "@/lib/utils"
 
 /** The most failed checks that the card names. */
@@ -72,6 +81,29 @@ function ChecksText({ checks }: { checks: GhCheckSummary }) {
       </span>
     </TitleTooltip>
   )
+}
+
+const DISMISSED_EVENT = "smith:pr-card-dismissed"
+
+/** The number of the pull request whose card the user hid, or "". */
+function useDismissedPr(key: string) {
+  return React.useSyncExternalStore(
+    (listener) => {
+      window.addEventListener(DISMISSED_EVENT, listener)
+      window.addEventListener("storage", listener)
+      return () => {
+        window.removeEventListener(DISMISSED_EVENT, listener)
+        window.removeEventListener("storage", listener)
+      }
+    },
+    () => safeLocalStorageGetItem(key) ?? "",
+    () => ""
+  )
+}
+
+function dismissPr(key: string, number: number) {
+  safeLocalStorageSetItem(key, String(number))
+  window.dispatchEvent(new Event(DISMISSED_EVENT))
 }
 
 export function ChangesPrCard({
@@ -153,9 +185,19 @@ export function ChangesPrCard({
     enabled: active && writesAvailable,
   })
   const [mergeOpen, setMergeOpen] = React.useState(false)
+  const dismissKey = `smith-pr-card-dismissed:${machineId}:${normalizedCwd}`
+  const dismissedNumber = useDismissedPr(dismissKey)
 
   if (!active || !repo || summary === undefined) return null
-  if (summary === null) {
+  const dismissed = Boolean(
+    summary &&
+    summary.state !== "OPEN" &&
+    dismissedNumber === String(summary.number)
+  )
+  // A hidden merged pull request has all commits of the branch, so there is
+  // nothing to create; a hidden closed one gives the Create PR row back.
+  if (dismissed && summary?.state === "MERGED") return null
+  if (summary === null || dismissed) {
     return (
       <CreatePrButton
         viewerContextId={viewerContextId}
@@ -259,6 +301,20 @@ export function ChangesPrCard({
             </Button>
           </TitleTooltip>
         ) : null}
+        {open ? null : (
+          <TitleTooltip title="Hide this pull request">
+            <Button
+              type="button"
+              size={isMobile ? "icon-sm" : "icon-xs"}
+              variant="ghost"
+              aria-label={`Hide pull request #${summary.number}`}
+              className="-my-1 shrink-0 text-muted-foreground"
+              onClick={() => dismissPr(dismissKey, summary.number)}
+            >
+              <XIcon />
+            </Button>
+          </TitleTooltip>
+        )}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
         <StatePill pr={summary} />
