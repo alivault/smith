@@ -71,7 +71,8 @@ import {
 import { addHubRoutes, addMachineServerRoutes } from "./machines/routes.ts"
 import { currentLauncher, SetupJobs } from "./machines/setup-jobs.ts"
 import type { SetupTransport } from "./machines/setup.ts"
-import type { MachineProfile } from "./machines/profiles.ts"
+import { ApnsSender } from "./services/apns.ts"
+import { LOCAL_MACHINE_ID, type MachineProfile } from "./machines/profiles.ts"
 import { LocalAgentOps } from "./control/agent-ops.ts"
 import { AgentSearch } from "./core/agent-search.ts"
 import { SearchIndex } from "./services/search-index.ts"
@@ -154,9 +155,18 @@ export async function startServer(options: {
     })
     if (kept) console.log(`[smith] the pty-host kept ${kept} terminal(s)`)
   }
+  // SMITH_APNS_ORIGIN sends APNs to a local fake server, for tests.
+  const apnsOrigin = process.env.SMITH_APNS_ORIGIN?.trim()
   const notifier = new Notifier(
     options.paths.dataDir,
-    () => runtime.settings.data.ntfyUrl
+    () => runtime.settings.data.ntfyUrl,
+    {
+      apns: new ApnsSender(
+        apnsOrigin
+          ? { origins: { production: apnsOrigin, development: apnsOrigin } }
+          : {}
+      ),
+    }
   )
   const browser = new BrowserManager(
     options.paths.dataDir,
@@ -224,6 +234,8 @@ export async function startServer(options: {
           url: agentLink(id || undefined, machine.id),
           tag: `done-${machine.id}-${id}`,
           level: payload.outcome === "error" ? "error" : "success",
+          machineId: machine.id,
+          ...(id ? { agentId: id } : {}),
         },
         { ntfy: false }
       )
@@ -239,6 +251,8 @@ export async function startServer(options: {
           url: agentLink(id || undefined, machine.id),
           tag: `ask-${machine.id}-${id}`,
           level: "warning",
+          machineId: machine.id,
+          ...(id ? { agentId: id } : {}),
         },
         { ntfy: false }
       )
@@ -262,6 +276,10 @@ export async function startServer(options: {
         url: agentLink(payload.agentId),
         tag: `done-${String(payload.agentId)}`,
         level: payload.outcome === "error" ? "error" : "success",
+        machineId: LOCAL_MACHINE_ID,
+        ...(typeof payload.agentId === "string"
+          ? { agentId: payload.agentId }
+          : {}),
       })
     } else if (payload.type === "agent_status" && payload.needsInput === true) {
       if (!settings.notifyNeedsInput) return
@@ -276,6 +294,8 @@ export async function startServer(options: {
         url: agentLink(payload.agentId),
         tag: `ask-${id}`,
         level: "warning",
+        machineId: LOCAL_MACHINE_ID,
+        ...(id ? { agentId: id } : {}),
       })
     }
   }
@@ -934,6 +954,7 @@ export async function startServer(options: {
         githubWatcher.stop()
         terminals.shutdown()
         setups.close()
+        notifier.close()
         await machines.close()
         await previews.close()
         await browser.shutdown()
