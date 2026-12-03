@@ -26,11 +26,13 @@
  */
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { delimiter, join } from "node:path"
+import { homedir } from "node:os"
+import { basename, delimiter, join } from "node:path"
 
 import type {
   Browser,
   BrowserContext,
+  Download,
   FileChooser,
   Page,
 } from "playwright-core"
@@ -140,7 +142,13 @@ type Session = {
    * the dialog does not show: the live view asks the user for the files.
    */
   fileChooser?: FileChooser
+  /** Files that pages downloaded since the agent last read them. */
+  downloads?: SavedDownload[]
+  /** Downloads that are still being saved. */
+  saving?: Set<Promise<void>>
 }
+
+export type SavedDownload = { path: string } | { error: string; name: string }
 
 /**
  * Add cookies to a context. Chrome refuses some cookies; one bad cookie must
@@ -398,6 +406,17 @@ export class BrowserManager {
         session.fileChooser = chooser
         this.#emit(conversationId)
       })
+    // Playwright keeps a download in a temp folder that goes away with the
+    // context: save it in the Downloads folder, as a browser does.
+    page.on("download", (download) => {
+      const saving = (session.saving ??= new Set())
+      const done = saveDownload(download, downloadsDir()).then((saved) => {
+        ;(session.downloads ??= []).push(saved)
+        saving.delete(done)
+        this.#emit(conversationId)
+      })
+      saving.add(done)
+    })
     page.on("close", () => {
       if (session.fileChooser?.page() === page) delete session.fileChooser
       if (session.pages.get(id) !== page) return
@@ -413,6 +432,22 @@ export class BrowserManager {
     session.pages.set(id, page)
     this.#track(conversationId, session, id, page)
     return id
+  }
+
+  /** The downloads of a conversation since the last call, and forget them. */
+  async takeDownloads(conversationId: number) {
+    const session = await this.#sessions
+      .get(conversationId)
+      ?.catch(() => undefined)
+    // Wait for the downloads that are still being saved, for a while.
+    if (session?.saving?.size)
+      await Promise.race([
+        Promise.allSettled(session.saving),
+        new Promise((done) => setTimeout(done, DOWNLOAD_WAIT_MS)),
+      ])
+    const downloads = session?.downloads ?? []
+    if (session) delete session.downloads
+    return downloads
   }
 
   /** The number of open contexts, and whether Chrome runs. */
@@ -820,4 +855,42 @@ export function formatSnapshot(snapshot: PageSnapshot, maxElements = 150) {
   ]
     .filter(Boolean)
     .join("\n\n")
+}
+
+/** How long a browser action waits for a download to be saved. */
+const DOWNLOAD_WAIT_MS = 30_000
+
+/** Where the agent's browser saves downloads: `SMITH_DOWNLOADS_DIR`, else ~/Downloads. */
+export function downloadsDir() {
+  return process.env.SMITH_DOWNLOADS_DIR || join(homedir(), "Downloads")
+}
+
+/** A file name in `dir` that is free: "name.ext", else "name (2).ext", ... */
+export function freeDownloadPath(dir: string, suggested: string) {
+  const name = basename(suggested).replace(/^\.+/, "") || "download"
+  const dot = name.lastIndexOf(".")
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ""
+  let path = join(dir, name)
+  for (let n = 2; existsSync(path); n += 1)
+    path = join(dir, `${stem} (${n})${ext}`)
+  return path
+}
+
+async function saveDownload(
+  download: Download,
+  dir: string
+): Promise<SavedDownload> {
+  const name = download.suggestedFilename()
+  try {
+    await mkdir(dir, { recursive: true })
+    const path = freeDownloadPath(dir, name)
+    await download.saveAs(path)
+    return { path }
+  } catch (error) {
+    return {
+      name,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
 }

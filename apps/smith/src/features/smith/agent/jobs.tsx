@@ -31,10 +31,12 @@ import {
 } from "@/features/smith/agent/todo"
 import { registerAgentSection } from "@/features/smith/agent/agent-panel"
 import {
+  devServerTabUrl,
   directPreviewUrl,
-  previewUrl,
+  fetchSameDevice,
   showPreview,
 } from "@/features/smith/agent/browser-preview"
+import { canChooseLoadFrom } from "@/features/smith/agent/preview-origin"
 import {
   openJobTerminal,
   takePendingRevealJob,
@@ -115,7 +117,11 @@ function statusText(job: Job, now: number) {
   }
 }
 
-/** Open a dev server in a new browser tab: direct, or through the hub. */
+/**
+ * Open a dev server in a new browser tab: from localhost when this browser
+ * runs on its machine (the Preview's "Load from" choice), else through the
+ * hub.
+ */
 async function openInNewTab(
   machineId: string,
   address: { port: number; path: string }
@@ -128,7 +134,7 @@ async function openInNewTab(
   // Open the tab in the click, so the browser does not block it.
   const tab = window.open("", "_blank")
   try {
-    const url = await previewUrl(machineId, address)
+    const url = await devServerTabUrl(machineId, address)
     if (tab) {
       tab.opener = null
       tab.location.href = url
@@ -153,6 +159,12 @@ function JobsSection({
   const machineId = useMachineId()
   // The Preview is part of the Browser tab.
   const previewAvailable = useMachineFeature("browser")
+  // Ask early whether this browser runs on the machine, so that a job link
+  // opens localhost in the click.
+  React.useEffect(() => {
+    if (canChooseLoadFrom(machineId, window.location.hostname))
+      void fetchSameDevice()
+  }, [machineId])
   const jobs = (state.jobs as Array<Job> | undefined) ?? []
   const now = useNow()
   // The memory of each running job, with every process it started.

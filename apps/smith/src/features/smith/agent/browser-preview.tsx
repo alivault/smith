@@ -10,6 +10,8 @@ import {
   ArrowRightIcon,
   ChevronDownIcon,
   ExternalLinkIcon,
+  GlobeIcon,
+  LaptopIcon,
   MonitorIcon,
   RotateCwIcon,
   RotateCwSquareIcon,
@@ -44,18 +46,30 @@ import {
   type PreviewAddress,
   type PreviewServer,
 } from "@/features/smith/agent/preview-servers"
+import {
+  canChooseLoadFrom,
+  canReach,
+  devServerUrl,
+  isLoopbackHost,
+  localhostUrl,
+  parseLoadFrom,
+  PREVIEW_LOAD_FROM_STORAGE_KEY,
+  remoteLoadLabel,
+  usesLocalhost,
+  type PreviewLoadFrom,
+} from "@/features/smith/agent/preview-origin"
 import { useMachineReadOnly } from "@/features/smith/machine-store"
 import { useMachineId } from "@/lib/smith/machine-context"
-import { hubUrl, isRemoteMachine } from "@/lib/smith/machine"
+import { hubUrl } from "@/lib/smith/machine"
 import { cn } from "@/lib/utils"
 import {
+  machineLocalStorageGetItem,
+  machineLocalStorageSetItem,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
 } from "@/lib/smith/storage"
 
 export type BrowserMode = "preview" | "agent"
-
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"])
 
 /**
  * A dev server address: a port ("5173"), a host and port
@@ -78,7 +92,7 @@ export function parsePreviewAddress(text: string) {
     return undefined
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
-  if (!LOOPBACK_HOSTS.has(url.hostname)) return undefined
+  if (!isLoopbackHost(url.hostname)) return undefined
   const port = Number(url.port || (url.protocol === "https:" ? 443 : 80))
   return { port, path: `${url.pathname}${url.search}${url.hash}` }
 }
@@ -91,24 +105,107 @@ function formatAddress({ port, path }: { port: number; path: string }) {
 // Window events, so that all views of a key update together.
 const STORAGE_EVENT = "smith:preview-storage"
 
-function useStoredValue(key: string) {
-  const subscribe = (listener: () => void) => {
-    const onStorage = (event: Event) => {
-      if (event instanceof StorageEvent && event.key !== key) return
-      listener()
-    }
-    window.addEventListener("storage", onStorage)
-    window.addEventListener(STORAGE_EVENT, onStorage)
-    return () => {
-      window.removeEventListener("storage", onStorage)
-      window.removeEventListener(STORAGE_EVENT, onStorage)
-    }
+function subscribeStorage(
+  storageKey: string | undefined,
+  listener: () => void
+) {
+  const onStorage = (event: Event) => {
+    if (
+      storageKey !== undefined &&
+      event instanceof StorageEvent &&
+      event.key !== storageKey
+    )
+      return
+    listener()
   }
+  window.addEventListener("storage", onStorage)
+  window.addEventListener(STORAGE_EVENT, onStorage)
+  return () => {
+    window.removeEventListener("storage", onStorage)
+    window.removeEventListener(STORAGE_EVENT, onStorage)
+  }
+}
+
+function useStoredValue(key: string) {
   return React.useSyncExternalStore(
-    subscribe,
+    (listener) => subscribeStorage(key, listener),
     () => safeLocalStorageGetItem(key) ?? "",
     () => ""
   )
+}
+
+/** The "Load from" choice of a machine in this browser. */
+function readLoadFrom(machineId: string) {
+  return parseLoadFrom(
+    machineLocalStorageGetItem(machineId, PREVIEW_LOAD_FROM_STORAGE_KEY)
+  )
+}
+
+function useLoadFrom(machineId: string): PreviewLoadFrom {
+  const stored = React.useSyncExternalStore(
+    // Any storage change: the stored name of a machine key is the storage
+    // module's business. The read is cheap.
+    (listener) => subscribeStorage(undefined, listener),
+    () =>
+      machineLocalStorageGetItem(machineId, PREVIEW_LOAD_FROM_STORAGE_KEY) ??
+      "",
+    () => ""
+  )
+  return parseLoadFrom(stored)
+}
+
+function setLoadFrom(machineId: string, value: PreviewLoadFrom) {
+  machineLocalStorageSetItem(machineId, PREVIEW_LOAD_FROM_STORAGE_KEY, value)
+  window.dispatchEvent(new Event(STORAGE_EVENT))
+}
+
+// Whether this browser runs on the hub's machine. It does not change while
+// the page is open, so the page asks one time.
+let sameDeviceRequest: Promise<boolean> | undefined
+let sameDeviceAnswer: boolean | undefined
+// The Preview could not load localhost in this browser (mixed content or
+// local network access): "auto" uses Smith's address then.
+let localhostBlocked = false
+
+/** Ask the hub whether this browser runs on its machine (false on error). */
+export function fetchSameDevice() {
+  sameDeviceRequest ??= fetchJson<{ ok: boolean; sameDevice?: boolean }>(
+    hubUrl("/api/preview/client")
+  )
+    .then((response) => response.sameDevice === true)
+    .catch(() => false)
+    .then((same) => (sameDeviceAnswer = same))
+  return sameDeviceRequest
+}
+
+function useSameDevice(enabled: boolean) {
+  const [same, setSame] = React.useState(sameDeviceAnswer)
+  React.useEffect(() => {
+    if (!enabled) return
+    let current = true
+    void fetchSameDevice().then((value) => {
+      if (current) setSame(value)
+    })
+    return () => {
+      current = false
+    }
+  }, [enabled])
+  return same
+}
+
+/** Whether the dev servers of a machine load from localhost now. */
+async function loadsFromLocalhost(machineId: string) {
+  const pageHostname = window.location.hostname
+  const loadFrom = readLoadFrom(machineId)
+  const needsAnswer =
+    canChooseLoadFrom(machineId, pageHostname) && loadFrom === "auto"
+  return usesLocalhost({
+    machineId,
+    pageHostname,
+    loadFrom,
+    sameDevice: needsAnswer ? await fetchSameDevice() : undefined,
+    localhostBlocked,
+  })
 }
 
 function storeValue(key: string, value: string) {
@@ -254,37 +351,77 @@ function previewServerLabel(server: PreviewServer) {
 /**
  * The URL of a dev server of a machine for this browser. The hub shows it on
  * its own port (`/api/preview/open`). Over Tailscale HTTPS, the hub gives the
- * origin to load (a Tailscale Serve port); else it is the page host.
+ * origin to load (a Tailscale Serve port); else it is the page host. With
+ * `fromLocalhost`, the browser runs on the hub's machine: the origin is
+ * `http://localhost:<port>`, and the hub adds no Tailscale Serve entry.
  */
 export async function previewUrl(
   machineId: string,
-  address: { port: number; path: string }
+  address: { port: number; path: string },
+  fromLocalhost = false
 ) {
   const response = await fetchJson<
-    { ok: true; port: number; url?: string } | { ok: false; error: string }
+    | { ok: true; port: number; url?: string; sameDevice?: boolean }
+    | { ok: false; error: string }
   >(hubUrl("/api/preview/open"), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ machineId, port: address.port }),
+    body: JSON.stringify({
+      machineId,
+      port: address.port,
+      ...(fromLocalhost ? { loadFrom: "localhost" } : {}),
+    }),
   })
   if (!response.ok) throw new Error(response.error)
+  const pageHostname = window.location.hostname
   const origin =
-    response.url ??
-    `${window.location.protocol}//${window.location.hostname}:${response.port}`
+    fromLocalhost && !isLoopbackHost(pageHostname)
+      ? `http://localhost:${response.port}`
+      : (response.url ??
+        `${window.location.protocol}//${pageHostname}:${response.port}`)
   return `${origin}${address.path}`
 }
 
 /**
- * The direct URL of a dev server, when this browser runs on its machine:
- * the local machine, with Smith open on a loopback address.
+ * The direct URL of a dev server when this browser loads it from localhost
+ * (`preview-origin.ts`), else undefined. Undefined also while the hub has
+ * not told yet whether this browser runs on its machine.
  */
 export function directPreviewUrl(
   machineId: string,
   address: { port: number; path: string }
 ) {
-  if (isRemoteMachine(machineId)) return undefined
-  if (!LOOPBACK_HOSTS.has(window.location.hostname)) return undefined
-  return `http://localhost:${address.port}${address.path}`
+  const pageHostname = window.location.hostname
+  const loadFrom = readLoadFrom(machineId)
+  const local = usesLocalhost({
+    machineId,
+    pageHostname,
+    loadFrom,
+    sameDevice: sameDeviceAnswer,
+  })
+  return local ? localhostUrl(address) : undefined
+}
+
+/**
+ * The URL of a dev server for a new tab: direct from localhost when this
+ * browser runs on the machine, else through the hub. A new tab is not mixed
+ * content, so localhost works in every browser.
+ */
+export async function devServerTabUrl(
+  machineId: string,
+  address: { port: number; path: string }
+) {
+  const pageHostname = window.location.hostname
+  const loadFrom = readLoadFrom(machineId)
+  const needsAnswer =
+    canChooseLoadFrom(machineId, pageHostname) && loadFrom === "auto"
+  const local = usesLocalhost({
+    machineId,
+    pageHostname,
+    loadFrom,
+    sameDevice: needsAnswer ? await fetchSameDevice() : undefined,
+  })
+  return local ? localhostUrl(address) : previewUrl(machineId, address)
 }
 
 /** The saved preview address of a project, or "". */
@@ -302,7 +439,26 @@ export function setBrowserMode(machineId: string, mode: BrowserMode) {
   storeValue(browserModeKey(machineId), mode)
 }
 
-type OpenedPreview = { src: string; address: string; port: number }
+type OpenedPreview = {
+  src: string
+  address: string
+  port: number
+  /** Loaded from localhost, with Smith open on another host. */
+  localhost?: boolean
+}
+
+const LOCALHOST_BLOCKED_NOTE =
+  "localhost is blocked in this browser; using Tailscale"
+const LOCALHOST_FAILED_ERROR =
+  "This browser does not load localhost in the Preview. Choose Automatic or Tailscale in Load from."
+/** How long the iframe from localhost can take before Smith checks it. */
+const LOCALHOST_LOAD_CHECK_MS = 8000
+
+const LOAD_FROM_CHOICES: { value: PreviewLoadFrom; label: string }[] = [
+  { value: "auto", label: "Automatic" },
+  { value: "localhost", label: "This Mac (localhost)" },
+  { value: "tailscale", label: "Tailscale" },
+]
 
 /**
  * The toolbar row of a Browser view. It is one row when the panel is wide
@@ -650,6 +806,13 @@ export function PreviewPanel({
   const [opened, setOpened] = React.useState<OpenedPreview | null>(null)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState("")
+  // A short note, as when the Preview went from localhost to Tailscale.
+  const [note, setNote] = React.useState("")
+  const pageHostname = window.location.hostname
+  const choosesLoadFrom = canChooseLoadFrom(machineId, pageHostname)
+  const loadFrom = useLoadFrom(machineId)
+  const sameDevice = useSameDevice(choosesLoadFrom)
+  const remoteLabel = remoteLoadLabel(pageHostname)
   const [viewport, setViewport] = usePreviewViewport(machineId, cwd)
   const fixedSize = viewportSize(viewport)
   const [stageRef, stage] = useElementSize()
@@ -773,14 +936,29 @@ export function PreviewPanel({
       loadedAddressRef.current = formatted
       setLoading(true)
       setError("")
+      setNote("")
       try {
-        const src = await previewUrl(machineId, parsed)
+        // Smith open on loopback loads from the page host, as always.
+        const choosing = canChooseLoadFrom(machineId, window.location.hostname)
+        const fromLocalhost = choosing && (await loadsFromLocalhost(machineId))
+        let src = await previewUrl(machineId, parsed, fromLocalhost)
+        let localhost = fromLocalhost
+        // An https page can block an http://localhost frame (Safari), and
+        // Chrome can ask for local network access. Check it first.
+        if (fromLocalhost && !(await canReach(new URL(src).origin))) {
+          if (readLoadFrom(machineId) !== "auto")
+            throw new Error(LOCALHOST_FAILED_ERROR)
+          localhostBlocked = true
+          src = await previewUrl(machineId, parsed)
+          localhost = false
+          setNote(LOCALHOST_BLOCKED_NOTE)
+        }
         setAddress(formatted)
         if (byUser) {
           setPreviewAddress(machineId, cwd, parsed, true)
           rememberPreviewServer(machineId, cwd, parsed)
         } else storeValue(previewAddressKey(machineId, cwd), formatted)
-        setOpened({ src, address: formatted, port: parsed.port })
+        setOpened({ src, address: formatted, port: parsed.port, localhost })
         setReloads((count) => count + 1)
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : String(caught))
@@ -807,6 +985,38 @@ export function PreviewPanel({
       void open(savedAddress)
   }, [cwd, machineId, open, savedAddress])
 
+  // A new "Load from" choice loads the address again.
+  const loadFromRef = React.useRef(loadFrom)
+  React.useEffect(() => {
+    if (loadFromRef.current === loadFrom) return
+    loadFromRef.current = loadFrom
+    if (loadedAddressRef.current) void open(loadedAddressRef.current)
+  }, [loadFrom, open])
+
+  // A blocked frame does not fire `load`. When the frame from localhost does
+  // not load in time and the browser cannot reach localhost, use Tailscale.
+  const frameLoadedRef = React.useRef("")
+  const frameLocalhost = Boolean(opened?.localhost)
+  React.useEffect(() => {
+    if (!frameKey || !frameLocalhost) return
+    const timer = window.setTimeout(() => {
+      if (frameLoadedRef.current === frameKey) return
+      void canReach(frameOrigin).then((reached) => {
+        if (reached || frameLoadedRef.current === frameKey) return
+        if (readLoadFrom(machineId) !== "auto") {
+          setError(LOCALHOST_FAILED_ERROR)
+          return
+        }
+        localhostBlocked = true
+        if (loadedAddressRef.current)
+          void open(loadedAddressRef.current).then(() =>
+            setNote(LOCALHOST_BLOCKED_NOTE)
+          )
+      })
+    }, LOCALHOST_LOAD_CHECK_MS)
+    return () => window.clearTimeout(timer)
+  }, [frameKey, frameLocalhost, frameOrigin, machineId, open])
+
   // Over Tailscale HTTPS, the hub serves previews over HTTPS too.
   const httpsPage =
     window.location.protocol === "https:" &&
@@ -821,6 +1031,10 @@ export function PreviewPanel({
   const shownAddress = editingAddress ? address : (pageAddress ?? address)
   // The page that the iframe shows now, for Reload and a new tab.
   const shownSrc = currentHref ?? opened?.src
+  // A new tab on this device opens the dev server itself, not the hub's
+  // preview listener that the frame uses.
+  const newTabSrc =
+    opened && shownSrc ? devServerUrl(shownSrc, opened.port) : shownSrc
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -873,25 +1087,95 @@ export function PreviewPanel({
             if (field instanceof HTMLInputElement) field.blur()
           }}
         >
-          <Input
-            aria-label="Dev server address"
-            name="address"
-            placeholder="Port of a dev server, as 5173"
-            className="h-7 text-xs"
-            disabled={readOnly}
-            value={shownAddress}
-            onFocus={(event) => {
-              setAddress(shownAddress)
-              setEditingAddress(true)
-              event.currentTarget.select()
-            }}
-            onBlur={() => setEditingAddress(false)}
-            onChange={(event) => setAddress(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") event.currentTarget.blur()
-            }}
-          />
+          <TitleTooltip
+            title={
+              opened && frameOrigin && !editingAddress
+                ? `Loaded from ${frameOrigin}`
+                : undefined
+            }
+          >
+            <Input
+              aria-label="Dev server address"
+              name="address"
+              placeholder="Port of a dev server, as 5173"
+              className="h-7 text-xs"
+              disabled={readOnly}
+              value={shownAddress}
+              onFocus={(event) => {
+                setAddress(shownAddress)
+                setEditingAddress(true)
+                event.currentTarget.select()
+              }}
+              onBlur={() => setEditingAddress(false)}
+              onChange={(event) => setAddress(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") event.currentTarget.blur()
+              }}
+            />
+          </TitleTooltip>
         </form>
+        {choosesLoadFrom ? (
+          <DropdownMenu>
+            <TitleTooltip
+              title={`Load from: ${
+                loadFrom === "auto"
+                  ? `Automatic (${
+                      opened
+                        ? opened.localhost
+                          ? "localhost"
+                          : remoteLabel
+                        : sameDevice
+                          ? "this Mac"
+                          : remoteLabel
+                    })`
+                  : loadFrom === "localhost"
+                    ? "This Mac (localhost)"
+                    : remoteLabel
+              }`}
+            >
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="ml-auto"
+                    aria-label="Load from"
+                  />
+                }
+              >
+                {(opened ? opened.localhost : sameDevice) ? (
+                  <LaptopIcon />
+                ) : (
+                  <GlobeIcon />
+                )}
+              </DropdownMenuTrigger>
+            </TitleTooltip>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuRadioGroup
+                value={loadFrom}
+                onValueChange={(value) =>
+                  setLoadFrom(machineId, parseLoadFrom(String(value)))
+                }
+              >
+                {LOAD_FROM_CHOICES.map((choice) => (
+                  <DropdownMenuRadioItem
+                    key={choice.value}
+                    value={choice.value}
+                    closeOnClick
+                  >
+                    {choice.value === "tailscale" ? remoteLabel : choice.label}
+                    {choice.value === "auto" ? (
+                      <span className="ml-auto text-xs text-muted-foreground">
+                        {sameDevice ? "This Mac" : remoteLabel}
+                      </span>
+                    ) : null}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
         {servers.length > 1 ? (
           <DropdownMenu
             onOpenChange={(menuOpen) => {
@@ -908,7 +1192,7 @@ export function PreviewPanel({
                     type="button"
                     size="icon-sm"
                     variant="ghost"
-                    className="ml-auto"
+                    className={choosesLoadFrom ? undefined : "ml-auto"}
                     aria-label="Dev servers"
                     disabled={readOnly}
                   />
@@ -966,7 +1250,11 @@ export function PreviewPanel({
                   type="button"
                   size="icon-sm"
                   variant="ghost"
-                  className={servers.length > 1 ? undefined : "ml-auto"}
+                  className={
+                    servers.length > 1 || choosesLoadFrom
+                      ? undefined
+                      : "ml-auto"
+                  }
                   aria-label={`Viewport: ${viewportChoice.label}`}
                 />
               }
@@ -1022,7 +1310,7 @@ export function PreviewPanel({
             // A button, not a link: the tooltip does not open on a link that
             // the Button renders.
             onClick={() => {
-              if (shownSrc) window.open(shownSrc, "_blank", "noopener")
+              if (newTabSrc) window.open(newTabSrc, "_blank", "noopener")
             }}
           >
             <ExternalLinkIcon />
@@ -1125,6 +1413,9 @@ export function PreviewPanel({
                     : { backgroundColor: background }
                 }
                 allow="clipboard-read; clipboard-write; fullscreen"
+                onLoad={() => {
+                  frameLoadedRef.current = frameKey
+                }}
               />
             </div>
           </div>
@@ -1151,6 +1442,15 @@ export function PreviewPanel({
           <div className="absolute inset-x-2 bottom-2 rounded-md bg-destructive/10 px-2 py-1 text-xs text-destructive">
             {error}
           </div>
+        ) : note ? (
+          <button
+            type="button"
+            className="absolute inset-x-2 bottom-2 rounded-md bg-muted px-2 py-1 text-left text-xs text-muted-foreground shadow-sm"
+            title="Hide"
+            onClick={() => setNote("")}
+          >
+            {note}
+          </button>
         ) : null}
       </div>
     </div>

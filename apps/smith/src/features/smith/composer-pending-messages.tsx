@@ -19,8 +19,6 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   ChevronRightIcon,
   GripVerticalIcon,
   ImageIcon,
@@ -137,18 +135,11 @@ const SHORTCUTS = [
 const MAX_PROMPT_IMAGES = 8
 
 /**
- * A mark before a row only for a state that the row does not show
- * otherwise: removed, or the queue paused or held. The lane and the order
- * already tell which row comes next.
+ * A mark before a row only for a removed row. The queue's own header tells
+ * when it is paused or held, so the rows need no mark for that.
  */
-function rowIcon(
-  row: QueueEditRow,
-  options: { paused: boolean; held: boolean }
-) {
-  if (row.removed) return "×"
-  if (options.paused) return "⏸"
-  if (options.held) return "◈"
-  return null
+function rowIcon(row: QueueEditRow) {
+  return row.removed ? "×" : null
 }
 
 /**
@@ -946,10 +937,7 @@ export const ComposerPendingMessages = React.memo(
                           const selected = row.key === agent?.selectedKey
                           // A dragged row stays one line high.
                           const editing = selected && row.key !== dragKey
-                          const icon = rowIcon(row, {
-                            paused,
-                            held: heldForEdit,
-                          })
+                          const icon = rowIcon(row)
                           const changed = agent ? isQueueRowChanged(row) : false
 
                           return (
@@ -1062,24 +1050,6 @@ export const ComposerPendingMessages = React.memo(
 
                               {editing ? (
                                 <span className="flex shrink-0 items-center">
-                                  <Button
-                                    size="icon-xs"
-                                    variant="ghost"
-                                    title="Move up"
-                                    onMouseDown={keepFocus}
-                                    onClick={() => move(row.key, -1)}
-                                  >
-                                    <ArrowUpIcon />
-                                  </Button>
-                                  <Button
-                                    size="icon-xs"
-                                    variant="ghost"
-                                    title="Move down"
-                                    onMouseDown={keepFocus}
-                                    onClick={() => move(row.key, 1)}
-                                  >
-                                    <ArrowDownIcon />
-                                  </Button>
                                   <Button
                                     size="icon-xs"
                                     variant="ghost"
