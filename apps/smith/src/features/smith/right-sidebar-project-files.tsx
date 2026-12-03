@@ -1652,18 +1652,18 @@ export function RightSidebarTabStrip({
             value: "agent",
           })
         : null}
-      {showBrowser
-        ? renderTab({
-            indicator: browserIndicator,
-            label: "Browser",
-            value: "browser",
-          })
-        : null}
       {!hasOpenFiles || showFiles
         ? renderTab({
             active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
             label: "Files",
             value: "files",
+          })
+        : null}
+      {showBrowser
+        ? renderTab({
+            indicator: browserIndicator,
+            label: "Browser",
+            value: "browser",
           })
         : null}
       {hasOpenFiles || hasOpenCommitDiffs ? (

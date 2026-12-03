@@ -62,6 +62,7 @@ import {
 } from "./config.ts"
 import { agentCommand, mcpCommand } from "./control/cli.ts"
 import { machineCommand } from "./machines/cli.ts"
+import { installApnsKey, readApnsConfig } from "./services/apns.ts"
 import { startServer, type SmithServer } from "./server.ts"
 import { stopPtyHost } from "./pty-host/client.ts"
 import {
@@ -796,6 +797,58 @@ async function moveProjectCommand(
   }
 }
 
+/**
+ * `smith-server push apns --key-id X --key AuthKey_X.p8 [--team-id T]
+ * [--bundle-id B]`: store the APNs key on the hub, for the native iOS app.
+ * Without options, it prints the APNs status. A running server reads the
+ * new config at its next notification.
+ */
+function pushCommand(argv: string[], options: Map<string, string | boolean>) {
+  const dataDir = dataDirOption(options)
+  const [what] = positional(argv.slice(1), [
+    "data-dir",
+    "key",
+    "key-id",
+    "team-id",
+    "bundle-id",
+  ])
+  if (what !== "apns") {
+    console.error(
+      "Usage: smith push apns [--key-id <id>] [--key <AuthKey_<id>.p8>] [--team-id <id>] [--bundle-id <id>]"
+    )
+    process.exitCode = 2
+    return
+  }
+  const value = (name: string) => {
+    const option = options.get(name)
+    return typeof option === "string" ? option : undefined
+  }
+  const keyFile = value("key")
+  if (keyFile) {
+    const config = installApnsKey(dataDir, {
+      keyFile,
+      ...(value("key-id") ? { keyId: value("key-id")! } : {}),
+      ...(value("team-id") ? { teamId: value("team-id")! } : {}),
+      ...(value("bundle-id") ? { bundleId: value("bundle-id")! } : {}),
+    })
+    console.log(
+      `APNs key ${config.keyId} (team ${config.teamId}, app ${config.bundleId}) is stored in ${config.keyPath}.`
+    )
+    return
+  }
+  if (value("key-id") || value("team-id") || value("bundle-id")) {
+    console.error("Give the key file with --key <AuthKey_<id>.p8>.")
+    process.exitCode = 2
+    return
+  }
+  const { status } = readApnsConfig(dataDir)
+  console.log(
+    status.configured
+      ? `APNs: key ${status.keyId}, team ${status.teamId}, app ${status.bundleId}.`
+      : `APNs is not set up${status.error ? `: ${status.error}` : ""}. Run smith push apns --key-id <id> --key <AuthKey_<id>.p8>.`
+  )
+}
+
 async function importCommand(options: Map<string, string | boolean>) {
   const paths = serverPaths(dataDirOption(options))
   refuseBeforeLegacyMove(paths.dataDir)
@@ -891,10 +944,14 @@ async function main() {
     case "move-project":
       await moveProjectCommand(argv.slice(1), options)
       break
+    case "push":
+      refuseBeforeLegacyMove(dataDirOption(options))
+      pushCommand(argv, options)
+      break
     default:
       console.error(`Unknown command: ${command}`)
       console.error(
-        "Usage: smith-server serve|status|stop|restart|update|channel|import-pi|move-project|machine|agent|mcp [--port N] [--host H] [--data-dir D] [--web-dir D] [--source-dir D] [--detach] [--json]"
+        "Usage: smith-server serve|status|stop|restart|update|channel|import-pi|move-project|push|machine|agent|mcp [--port N] [--host H] [--data-dir D] [--web-dir D] [--source-dir D] [--detach] [--json]"
       )
       process.exitCode = 2
   }

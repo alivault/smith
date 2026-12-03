@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
 
 import {
+  apnsStatus,
   browserLabel,
   currentPushEndpoint,
   disablePush,
@@ -14,14 +15,13 @@ import {
   listPushDevices,
   pushEnabled,
   pushSupported,
+  removeApnsDevice,
   removePushDevice,
+  sendTestPush,
+  type PushTestResult,
 } from "@/features/smith/agent/push"
 import { errorText } from "@/features/smith/agent/shared"
-import {
-  buildHubRequestUrl,
-  buildRequestUrl,
-  fetchJson,
-} from "@/features/smith/app-shell-utils"
+import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
   registerSettingsPage,
   SettingsEditPage,
@@ -253,20 +253,33 @@ function usePushState(viewerContextId: string) {
   const devices = useQuery({
     queryKey: ["smith", "push-devices", viewerContextId],
     queryFn: async () => ({
-      devices: await listPushDevices(viewerContextId),
+      ...(await listPushDevices(viewerContextId)),
       current: await currentPushEndpoint(),
     }),
   })
+  const apns = useQuery({
+    queryKey: ["smith", "push-apns", viewerContextId],
+    queryFn: () => apnsStatus(viewerContextId),
+  })
   const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: ["smith", "push-enabled", viewerContextId],
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ["smith", "push-devices", viewerContextId],
-      }),
-    ])
-  return { status, devices, refresh }
+    Promise.all(
+      ["push-enabled", "push-devices", "push-apns"].map((key) =>
+        queryClient.invalidateQueries({
+          queryKey: ["smith", key, viewerContextId],
+        })
+      )
+    )
+  return { status, devices, apns, refresh }
+}
+
+/** A toast text for a test notification: how many devices got it. */
+function testResultText(result: PushTestResult) {
+  const parts = [
+    `${result.delivered} ${result.delivered === 1 ? "device" : "devices"} got it`,
+  ]
+  const failed = (result.webPush.failed ?? 0) + (result.apns?.failed ?? 0)
+  if (failed) parts.push(`${failed} failed`)
+  return `Sent a test notification: ${parts.join(", ")}`
 }
 
 /** A short name for a device. Older entries keep the user agent as label. */
@@ -279,22 +292,26 @@ function NotificationsPage({ viewerContextId }: SettingsPageProps) {
   const open = useOpenSettingsPage()
   const { settings, save } = useAgentSettings(viewerContextId)
   const textItem = useTextItem(settings)
-  const { status, devices, refresh } = usePushState(viewerContextId)
+  const { status, devices, apns, refresh } = usePushState(viewerContextId)
   const [busy, setBusy] = React.useState<"push" | "test">()
   const supported = pushSupported()
   const enabled = Boolean(status.data)
   const deviceCount = devices.data?.devices.length ?? 0
+  const apnsCount = devices.data?.apnsDevices.length ?? 0
 
-  const run = (
+  const run = <T,>(
     kind: "push" | "test",
-    work: () => Promise<unknown>,
-    success: string
+    work: () => Promise<T>,
+    success: string | ((result: T) => string)
   ) => {
     if (busy) return
     setBusy(kind)
     void work()
-      .then(() => {
-        toast.success(success)
+      .then((result) => {
+        toast.success(typeof success === "string" ? success : success(result))
+        const errors =
+          (result as Partial<PushTestResult> | undefined)?.apns?.errors ?? []
+        if (errors.length) toast.error(`iOS: ${errors[0]}`)
         return refresh()
       })
       .catch((error: unknown) => toast.error(errorText(error)))
@@ -334,23 +351,18 @@ function NotificationsPage({ viewerContextId }: SettingsPageProps) {
                             "Push notifications are on"
                           ),
                   },
-                  ...(enabled
+                  ...(enabled || apnsCount
                     ? [
                         {
                           id: "test",
                           title: "Send a test notification",
+                          description: "To all browsers and iOS devices.",
                           busy: busy === "test",
                           onSelect: () =>
                             run(
                               "test",
-                              () =>
-                                fetchJson(
-                                  buildHubRequestUrl("/api/push/test", {
-                                    contextId: viewerContextId,
-                                  }),
-                                  { method: "POST" }
-                                ),
-                              "Sent a test notification"
+                              () => sendTestPush(viewerContextId),
+                              testResultText
                             ),
                         },
                       ]
@@ -362,6 +374,31 @@ function NotificationsPage({ viewerContextId }: SettingsPageProps) {
                     value: String(deviceCount),
                     submenu: true,
                     onSelect: () => open({ key: "agent-push-devices" }),
+                  },
+                ],
+              },
+              {
+                heading: "iOS app",
+                items: [
+                  {
+                    id: "apns-key",
+                    title: "APNs key",
+                    description: apns.data?.configured
+                      ? `Team ${apns.data.teamId} · ${apns.data.bundleId}`
+                      : `${apns.data?.error ? `${apns.data.error}. ` : ""}On the hub, run: smith push apns --key-id <id> --key <AuthKey_<id>.p8>`,
+                    value: apns.isPending
+                      ? undefined
+                      : apns.data?.configured
+                        ? `Key ${apns.data.keyId}`
+                        : "Not set",
+                  },
+                  {
+                    id: "apns-devices",
+                    title: "iOS devices",
+                    description: "The iPhones and iPads with the Smith app.",
+                    value: String(apnsCount),
+                    submenu: true,
+                    onSelect: () => open({ key: "agent-apns-devices" }),
                   },
                 ],
               },
@@ -477,6 +514,81 @@ function PushDevicePage({ viewerContextId, params }: SettingsPageProps) {
   )
 }
 
+function ApnsDevicesPage({ viewerContextId }: SettingsPageProps) {
+  const open = useOpenSettingsPage()
+  const { devices } = usePushState(viewerContextId)
+  const list = devices.data?.apnsDevices ?? []
+  return (
+    <SettingsListPage
+      title="iOS devices"
+      subtitle="Select a device to stop its notifications."
+      loading={devices.isPending}
+      emptyText="No iOS devices get push notifications. Turn on notifications in the Smith app."
+      groups={[
+        {
+          items: list.map((device) => ({
+            id: device.id,
+            title: device.label ?? "iOS device",
+            description: [
+              device.environment === "development" ? "Development" : undefined,
+              `Token …${device.tokenSuffix}`,
+              `Added ${new Date(device.addedAt).toLocaleDateString()}`,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            submenu: true,
+            onSelect: () =>
+              open({ key: "agent-apns-device", params: { id: device.id } }),
+          })),
+        },
+      ]}
+    />
+  )
+}
+
+function ApnsDevicePage({ viewerContextId, params }: SettingsPageProps) {
+  const close = useCloseSettingsPage()
+  const { devices, refresh } = usePushState(viewerContextId)
+  const [busy, setBusy] = React.useState(false)
+  const device = devices.data?.apnsDevices.find((item) => item.id === params.id)
+  const label = device?.label ?? "iOS device"
+  return (
+    <SettingsListPage
+      title={label}
+      subtitle={device ? `Token …${device.tokenSuffix}` : undefined}
+      loading={devices.isPending}
+      groups={[
+        {
+          items: [
+            {
+              id: "remove",
+              title: "Remove device",
+              description:
+                "This device gets no more push notifications, until the app registers again.",
+              destructive: true,
+              busy,
+              disabled: !device || busy,
+              onSelect: () => {
+                if (!device) return
+                setBusy(true)
+                void removeApnsDevice(viewerContextId, device.id)
+                  .then(() => refresh())
+                  .then(() => {
+                    toast.success(`Removed ${label}`)
+                    close()
+                  })
+                  .catch((error: unknown) => toast.error(errorText(error)))
+                  .finally(() => setBusy(false))
+              },
+            },
+            { id: "cancel", title: "Cancel", onSelect: close },
+          ],
+        },
+      ]}
+    />
+  )
+}
+
 function ContextPage({ viewerContextId }: SettingsPageProps) {
   const { settings } = useAgentSettings(viewerContextId)
   const textItem = useTextItem(settings)
@@ -567,12 +679,17 @@ registerSettingsPage({
       "question",
       "address",
       "tailscale",
+      "ios",
+      "iphone",
+      "apns",
     ],
     order: 10,
   },
 })
 registerSettingsPage({ key: "agent-push-devices", Component: PushDevicesPage })
 registerSettingsPage({ key: "agent-push-device", Component: PushDevicePage })
+registerSettingsPage({ key: "agent-apns-devices", Component: ApnsDevicesPage })
+registerSettingsPage({ key: "agent-apns-device", Component: ApnsDevicePage })
 registerSettingsPage({
   key: "agent-context",
   Component: ContextPage,

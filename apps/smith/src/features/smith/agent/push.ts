@@ -83,12 +83,69 @@ export type PushDevice = {
   addedAt: number
 }
 
+/** A device of the native iOS app: the hub shows only the token's end. */
+export type ApnsDevice = {
+  id: string
+  label?: string
+  environment: "development" | "production"
+  bundleId?: string
+  addedAt: number
+  tokenSuffix: string
+}
+
 /** The devices that get push notifications from the hub. */
 export async function listPushDevices(viewerContextId: string) {
-  const { devices } = await fetchJson<{ devices: PushDevice[] }>(
-    buildHubRequestUrl("/api/push/devices", { contextId: viewerContextId })
+  const { devices, apnsDevices } = await fetchJson<{
+    devices: PushDevice[]
+    apnsDevices?: ApnsDevice[]
+  }>(buildHubRequestUrl("/api/push/devices", { contextId: viewerContextId }))
+  return { devices, apnsDevices: apnsDevices ?? [] }
+}
+
+export type ApnsStatus = {
+  configured: boolean
+  keyId?: string
+  teamId: string
+  bundleId: string
+  error?: string
+  devices: number
+}
+
+/** Whether the hub has an APNs key for the iOS app. */
+export async function apnsStatus(viewerContextId: string) {
+  return fetchJson<ApnsStatus>(
+    buildHubRequestUrl("/api/push/apns/status", { contextId: viewerContextId })
   )
-  return devices
+}
+
+/** Stop push notifications to an iOS device. */
+export async function removeApnsDevice(viewerContextId: string, id: string) {
+  await fetchJson(
+    buildHubRequestUrl("/api/push/apns/unregister", {
+      contextId: viewerContextId,
+    }),
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id }),
+    }
+  )
+}
+
+/** The answer of `/api/push/test`: the counts of each channel. */
+export type PushTestResult = {
+  delivered: number
+  webPush: { sent: number; failed: number; removed: number }
+  apns?: { sent: number; failed: number; removed: number; errors: string[] }
+  ntfy?: { sent: number; error?: string }
+}
+
+/** Send a test notification to every device. */
+export async function sendTestPush(viewerContextId: string) {
+  return fetchJson<PushTestResult>(
+    buildHubRequestUrl("/api/push/test", { contextId: viewerContextId }),
+    { method: "POST" }
+  )
 }
 
 /** The endpoint of this browser's subscription, if it has one. */

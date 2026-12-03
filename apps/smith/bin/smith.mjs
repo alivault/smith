@@ -24,6 +24,8 @@ Usage: smith [serve|status|stop|restart|import-pi] [--port N] [--host H]
        smith agent list|start|send|show|wait|stop
        smith mcp
        smith move-project <old-path> <new-path>
+       smith push apns [--key-id <id> --key <AuthKey_<id>.p8>]
+             [--team-id <id>] [--bundle-id <id>]
 The default address is 127.0.0.1:3141. Data is stored in ~/.smith.
 Use a separate --data-dir for development. Smith was called Pico: the first
 start moves ~/.pico to ~/.smith.
@@ -47,7 +49,10 @@ smith agent help for details. smith mcp prints the address of Smith's
 MCP server, for Claude Code, Codex, and other MCP clients.
 After you move a project folder, run smith move-project <old-path>
 <new-path>: it rewrites the paths that Smith stored and repairs the
-project's worktrees.`)
+project's worktrees.
+smith push apns --key-id <id> --key <AuthKey_<id>.p8> stores the APNs key
+of the Smith iOS app in <data>/apns/, so the hub sends push notifications
+to the app. Without options, it shows the APNs status.`)
   process.exit(0)
 }
 if (!ownArgs && args.includes("--version")) {

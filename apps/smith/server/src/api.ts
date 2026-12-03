@@ -294,6 +294,7 @@ export function createApi(api: ApiContext) {
         "project-move",
         "machine-setup",
         "tailscale-devices",
+        "apns-push",
       ],
     },
   }))
@@ -2421,6 +2422,7 @@ export function createApi(api: ApiContext) {
   router.get("/api/push/devices", () => ({
     ok: true,
     devices: api.notifier.devices,
+    apnsDevices: api.notifier.apnsDevices,
   }))
 
   router.post("/api/push/subscribe", async (request) => {
@@ -2451,13 +2453,61 @@ export function createApi(api: ApiContext) {
   })
 
   router.post("/api/push/test", async () => {
-    const delivered = await api.notifier.send({
+    const result = await api.notifier.sendDetailed({
       title: "Smith",
       body: "Notifications work on this device.",
       url: "/",
       tag: "test",
     })
-    return { ok: true, delivered }
+    return { ok: true, ...result }
+  })
+
+  // APNs: the native iOS app. The API never shows the key or a full token.
+  router.get("/api/push/apns/status", (request) => {
+    const token = stringField(request.query.get("token"))
+    return {
+      ok: true,
+      ...api.notifier.apnsStatus,
+      ...(token ? { registered: api.notifier.hasApns(token) } : {}),
+    }
+  })
+
+  router.post("/api/push/apns/register", async (request) => {
+    const body = await request.body<{
+      token?: unknown
+      environment?: unknown
+      label?: unknown
+      bundleId?: unknown
+      sound?: unknown
+    }>()
+    try {
+      const device = api.notifier.registerApns({
+        token: stringField(body.token) ?? "",
+        environment: body.environment as never,
+        ...(stringField(body.label)
+          ? { label: stringField(body.label)!.slice(0, 80) }
+          : {}),
+        ...(stringField(body.bundleId)
+          ? { bundleId: stringField(body.bundleId)!.slice(0, 200) }
+          : {}),
+        ...(stringField(body.sound) ? { sound: stringField(body.sound)! } : {}),
+      })
+      return { ok: true, device, status: api.notifier.apnsStatus }
+    } catch (error) {
+      throw badRequest(error instanceof Error ? error.message : String(error))
+    }
+  })
+
+  router.post("/api/push/apns/unregister", async (request) => {
+    const body = await request.body<{ token?: unknown; id?: unknown }>()
+    const token = stringField(body.token)
+    const id = stringField(body.id)
+    if (!token && !id) throw badRequest("token or id is required")
+    const removed = api.notifier.unregisterApns({
+      ...(token ? { token } : {}),
+      ...(id ? { id } : {}),
+    })
+    return { ok: true, removed, devices: api.notifier.apnsDevices.length }
   })
 
   // ---------------------------------------------------------------------------
