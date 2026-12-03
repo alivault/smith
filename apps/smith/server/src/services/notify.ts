@@ -1,8 +1,9 @@
 /**
  * Notifications to the user's devices: Web Push (VAPID) to browsers that
- * subscribed in the settings, and optionally an ntfy topic URL.
+ * subscribed in the settings, APNs to the native iOS app (see apns.ts), and
+ * optionally an ntfy topic URL.
  *
- * Keys and subscriptions live in `<data>/push.json`. Browsers allow Web Push
+ * Keys, subscriptions, and iOS devices live in `<data>/push.json`. Browsers allow Web Push
  * only on HTTPS or localhost; over Tailscale, use Tailscale Serve for HTTPS.
  * On iOS, the web app must be on the home screen.
  */
@@ -13,9 +14,17 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs"
+import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 
 import webpush, { type PushSubscription } from "web-push"
+
+import {
+  ApnsSender,
+  readApnsConfig,
+  type ApnsEnvironment,
+  type ApnsStatus,
+} from "./apns.ts"
 
 type StoredSubscription = PushSubscription & {
   addedAt: number
@@ -27,9 +36,53 @@ type StoredSubscription = PushSubscription & {
   userAgent?: string
 }
 
+type StoredApnsDevice = {
+  /** A random ID, so that the web can remove a device without its token. */
+  id: string
+  token: string
+  environment: ApnsEnvironment
+  addedAt: number
+  /** A short name, for example "Ali's iPhone". */
+  label?: string
+  bundleId?: string
+}
+
 type PushFile = {
   vapid: { publicKey: string; privateKey: string }
   subscriptions: StoredSubscription[]
+  /** The devices of the native iOS app. */
+  apns?: StoredApnsDevice[]
+}
+
+/** An iOS device as the API shows it: never the full token. */
+export type ApnsDevice = {
+  id: string
+  label?: string
+  environment: ApnsEnvironment
+  bundleId?: string
+  addedAt: number
+  /** The last 6 characters of the device token. */
+  tokenSuffix: string
+}
+
+export type ApnsRegistration = {
+  token: string
+  environment: ApnsEnvironment
+  label?: string
+  bundleId?: string
+}
+
+/** The result of one send, for each channel. */
+export type SendResult = {
+  delivered: number
+  webPush: { sent: number; failed: number; removed: number }
+  apns: {
+    sent: number
+    failed: number
+    removed: number
+    errors: string[]
+  }
+  ntfy: { sent: number; error?: string }
 }
 
 export type PushDevice = {
@@ -62,22 +115,45 @@ export type Notification = {
   /** Replaces an earlier notification with the same tag. */
   tag?: string
   level?: "info" | "success" | "warning" | "error"
+  /** The machine of the agent: "local" for the hub's own agents. */
+  machineId?: string
+  /** The agent to open. */
+  agentId?: string
+  /** The app icon badge; only when Smith has a count. */
+  badge?: number
 }
 
 type PushSender = typeof webpush.sendNotification
+
+export type NotifierOptions = {
+  /** Replaces Web Push delivery, for tests. */
+  sendPush?: PushSender
+  /** The APNs sender; tests give one with a local APNs server. */
+  apns?: ApnsSender
+}
 
 export class Notifier {
   readonly #file: string
   readonly #ntfyUrl: () => string
   readonly #sendPush: PushSender
+  readonly #dataDir: string
+  readonly #apns: ApnsSender
   #data: PushFile
 
-  /** `sendPush` replaces Web Push delivery, for tests. */
-  constructor(dataDir: string, ntfyUrl: () => string, sendPush?: PushSender) {
+  /** A function as third argument replaces Web Push delivery, for tests. */
+  constructor(
+    dataDir: string,
+    ntfyUrl: () => string,
+    options: NotifierOptions | PushSender = {}
+  ) {
+    const { sendPush, apns } =
+      typeof options === "function" ? { sendPush: options } : options
+    this.#dataDir = dataDir
     this.#file = join(dataDir, "push.json")
     this.#ntfyUrl = ntfyUrl
     this.#sendPush =
       sendPush ?? ((...args) => webpush.sendNotification(...args))
+    this.#apns = apns ?? new ApnsSender()
     this.#data = this.#load()
   }
 
@@ -86,13 +162,17 @@ export class Notifier {
       if (existsSync(this.#file)) {
         const data = JSON.parse(readFileSync(this.#file, "utf8")) as PushFile
         if (data.vapid?.publicKey && data.vapid.privateKey)
-          return { ...data, subscriptions: data.subscriptions ?? [] }
+          return {
+            ...data,
+            subscriptions: data.subscriptions ?? [],
+            apns: data.apns ?? [],
+          }
       }
     } catch {
       // Make new keys below.
     }
     const keys = webpush.generateVAPIDKeys()
-    const data: PushFile = { vapid: keys, subscriptions: [] }
+    const data: PushFile = { vapid: keys, subscriptions: [], apns: [] }
     this.#save(data)
     return data
   }
@@ -162,13 +242,124 @@ export class Notifier {
     return this.#data.subscriptions.some((item) => item.endpoint === endpoint)
   }
 
+  // -------------------------------------------------------------------------
+  // APNs: the native iOS app
+
+  /** The APNs config as the API may show it (never the key). */
+  get apnsStatus(): ApnsStatus & { devices: number } {
+    return {
+      ...readApnsConfig(this.#dataDir).status,
+      devices: this.#apnsDevices.length,
+    }
+  }
+
+  get #apnsDevices() {
+    return (this.#data.apns ??= [])
+  }
+
+  get apnsDevices(): ApnsDevice[] {
+    return this.#apnsDevices.map((item) => ({
+      id: item.id,
+      environment: item.environment,
+      addedAt: item.addedAt,
+      tokenSuffix: item.token.slice(-6),
+      ...(item.label ? { label: item.label } : {}),
+      ...(item.bundleId ? { bundleId: item.bundleId } : {}),
+    }))
+  }
+
+  /**
+   * Add an iOS device. It replaces the same token, and the device with the
+   * same label and bundle ID: iOS can give the app a new token.
+   */
+  registerApns({ token, environment, label, bundleId }: ApnsRegistration) {
+    const clean = typeof token === "string" ? token.trim().toLowerCase() : ""
+    if (!/^[0-9a-f]{32,200}$/.test(clean))
+      throw new Error("token must be the device token in hex")
+    if (environment !== "development" && environment !== "production")
+      throw new Error('environment must be "development" or "production"')
+    const devices = this.#apnsDevices
+    const previous = devices.find(
+      (item) =>
+        item.token === clean ||
+        (label !== undefined &&
+          item.label === label &&
+          item.bundleId === bundleId)
+    )
+    const device: StoredApnsDevice = {
+      id: previous?.id ?? randomUUID(),
+      token: clean,
+      environment,
+      addedAt: previous?.token === clean ? previous.addedAt : Date.now(),
+      ...(label ? { label } : {}),
+      ...(bundleId ? { bundleId } : {}),
+    }
+    this.#data.apns = [
+      ...devices.filter(
+        (item) =>
+          item.token !== clean &&
+          !(
+            label !== undefined &&
+            item.label === label &&
+            item.bundleId === bundleId
+          )
+      ),
+      device,
+    ]
+    this.#save()
+    return this.apnsDevices.find((item) => item.id === device.id)!
+  }
+
+  /** Remove an iOS device by its token or its ID; true if it was there. */
+  unregisterApns({ token, id }: { token?: string; id?: string }) {
+    const clean = token?.trim().toLowerCase()
+    const before = this.#apnsDevices.length
+    this.#data.apns = this.#apnsDevices.filter(
+      (item) => !(clean && item.token === clean) && !(id && item.id === id)
+    )
+    if (this.#data.apns.length === before) return false
+    this.#save()
+    return true
+  }
+
+  hasApns(token: string) {
+    const clean = token.trim().toLowerCase()
+    return this.#apnsDevices.some((item) => item.token === clean)
+  }
+
   /**
    * Send to every device; returns how many received it. `ntfy: false` sends
-   * Web Push only, for example for a remote machine that has its own ntfy.
+   * Web Push and APNs only, for example for a remote machine that has its
+   * own ntfy.
    */
   async send(notification: Notification, options: { ntfy?: boolean } = {}) {
+    return (await this.sendDetailed(notification, options)).delivered
+  }
+
+  /** Like `send`, with the counts and errors of each channel. */
+  async sendDetailed(
+    notification: Notification,
+    options: { ntfy?: boolean } = {}
+  ): Promise<SendResult> {
+    const [webPush, apns, ntfy] = await Promise.all([
+      this.#sendWebPush(notification),
+      this.#sendApns(notification),
+      options.ntfy === false
+        ? Promise.resolve({ sent: 0 })
+        : this.#sendNtfy(notification),
+    ])
+    return {
+      delivered: webPush.sent + apns.sent + ntfy.sent,
+      webPush,
+      apns,
+      ntfy,
+    }
+  }
+
+  async #sendWebPush(notification: Notification) {
     const payload = JSON.stringify(notification)
-    let delivered = 0
+    let sent = 0
+    let failed = 0
     const gone: string[] = []
     await Promise.all(
       this.#data.subscriptions.map(async (subscription) => {
@@ -186,8 +377,9 @@ export class Notifier {
               ? { topic: notification.tag.replace(/[^\w-]/g, "").slice(0, 32) }
               : {}),
           })
-          delivered += 1
+          sent += 1
         } catch (error) {
+          failed += 1
           const status = (error as { statusCode?: number }).statusCode
           if (status === 404 || status === 410) gone.push(subscription.endpoint)
           else {
@@ -202,25 +394,91 @@ export class Notifier {
       })
     )
     for (const endpoint of gone) this.unsubscribe(endpoint)
-    const ntfy = options.ntfy === false ? "" : this.#ntfyUrl().trim()
-    if (ntfy) {
-      try {
-        const response = await fetch(ntfy, {
-          method: "POST",
-          body: notification.body,
-          headers: {
-            Title: notification.title.replace(/[^\x20-\x7e]/g, "?"),
-            ...(notification.url ? { Click: notification.url } : {}),
-            ...(notification.level === "error" ? { Priority: "high" } : {}),
-          },
-          signal: AbortSignal.timeout(10_000),
-        })
-        if (response.ok) delivered += 1
-      } catch (error) {
-        console.warn("[smith] ntfy failed:", (error as Error).message)
-      }
+    return { sent, failed, removed: gone.length }
+  }
+
+  async #sendApns(notification: Notification) {
+    const result = { sent: 0, failed: 0, removed: 0, errors: [] as string[] }
+    const devices = [...this.#apnsDevices]
+    if (!devices.length) return result
+    const { config, status } = readApnsConfig(this.#dataDir)
+    if (!config) {
+      result.failed = devices.length
+      result.errors.push(
+        status.error
+          ? `The hub cannot use its APNs key: ${status.error}`
+          : "The hub has no APNs key. Run smith push apns --key-id <id> --key <AuthKey.p8>."
+      )
+      return result
     }
-    return delivered
+    const data: Record<string, unknown> = {
+      ...(notification.machineId ? { machineId: notification.machineId } : {}),
+      ...(notification.agentId ? { agentId: notification.agentId } : {}),
+      ...(notification.url ? { url: notification.url } : {}),
+      ...(notification.tag ? { tag: notification.tag } : {}),
+      ...(notification.level ? { level: notification.level } : {}),
+    }
+    const threadId = notification.agentId
+      ? `${notification.machineId ?? "local"}:${notification.agentId}`
+      : undefined
+    const gone: string[] = []
+    await Promise.all(
+      devices.map(async (device) => {
+        const sent = await this.#apns.send(config, device, {
+          title: notification.title,
+          body: notification.body,
+          data,
+          ...(notification.tag ? { collapseId: notification.tag } : {}),
+          ...(threadId ? { threadId } : {}),
+          ...(typeof notification.badge === "number"
+            ? { badge: notification.badge }
+            : {}),
+        })
+        if (sent.ok) {
+          result.sent += 1
+          return
+        }
+        result.failed += 1
+        if (sent.gone) {
+          gone.push(device.token)
+          return
+        }
+        const line = `${sent.status ?? "no status"} from ${sent.host}${sent.reason ? `: ${sent.reason}` : ""}`
+        result.errors.push(line)
+        console.warn(`[smith] APNs push failed: ${line}`)
+      })
+    )
+    for (const token of gone) this.unregisterApns({ token })
+    result.removed = gone.length
+    return result
+  }
+
+  async #sendNtfy(
+    notification: Notification
+  ): Promise<{ sent: number; error?: string }> {
+    const ntfy = this.#ntfyUrl().trim()
+    if (!ntfy) return { sent: 0 }
+    try {
+      const response = await fetch(ntfy, {
+        method: "POST",
+        body: notification.body,
+        headers: {
+          Title: notification.title.replace(/[^\x20-\x7e]/g, "?"),
+          ...(notification.url ? { Click: notification.url } : {}),
+          ...(notification.level === "error" ? { Priority: "high" } : {}),
+        },
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (response.ok) return { sent: 1 }
+      return { sent: 0, error: `ntfy answered ${response.status}` }
+    } catch (error) {
+      console.warn("[smith] ntfy failed:", (error as Error).message)
+      return { sent: 0, error: (error as Error).message }
+    }
+  }
+
+  close() {
+    this.#apns.close()
   }
 }
 
