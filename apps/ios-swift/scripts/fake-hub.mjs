@@ -33,8 +33,19 @@
  *   approval in the SSH step; "tailscale-timeout" fails without one.
  *   `POST /fake/approve?id=m_fake03` (or `?job=j1`) approves, as the
  *   browser would.
+ * - APNs push (the hub's `/api/push/apns/status|register|unregister`,
+ *   `/api/push/devices`, `/api/push/test`), with `apns-push` added to the
+ *   features of `/api/client/manifest`. It never calls APNs: with
+ *   `--simctl <simulator UDID>`, a test (and `POST /fake/push?agent=s2&
+ *   machine=local&tag=done-s2`) sends the payload to that simulator with
+ *   `xcrun simctl push`. `--no-apns-key` (or `POST /fake/apns?key=0`)
+ *   makes the hub have no key; `--no-apns` drops the feature (an older hub).
  */
+import { execFile } from "node:child_process"
+import { writeFileSync } from "node:fs"
 import { createServer, request as httpRequest } from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 const args = process.argv.slice(2)
 const option = (name, fallback) => {
@@ -632,6 +643,190 @@ async function admin(request, response, url) {
   return false
 }
 
+// APNs: the devices of the native app, kept in memory.
+const apnsFeature = !args.includes("--no-apns")
+const simulator = option("simctl", "")
+let apnsKey = !args.includes("--no-apns-key")
+const apnsDevices = []
+const apnsStatus = () => ({
+  configured: apnsKey,
+  ...(apnsKey ? { keyId: "FAKEKEY123" } : {}),
+  teamId: "ZJDZ622NMU",
+  bundleId: "net.aliabbas.smith.native",
+  ...(apnsKey ? {} : { error: "No APNs key" }),
+  devices: apnsDevices.length,
+})
+const publicDevice = ({ token, ...device }) => device
+
+/** Send a payload to the simulator, as APNs would (no real APNs). */
+function simulatorPush(payload) {
+  if (!simulator) return Promise.resolve(false)
+  const file = join(tmpdir(), `fake-hub-push-${Date.now()}.apns`)
+  writeFileSync(
+    file,
+    JSON.stringify({
+      "Simulator Target Bundle": "net.aliabbas.smith.native",
+      ...payload,
+    })
+  )
+  return new Promise((done) =>
+    execFile(
+      "xcrun",
+      ["simctl", "push", simulator, "net.aliabbas.smith.native", file],
+      (error) => {
+        if (error) console.error(`[fake-hub] simctl push: ${error.message}`)
+        done(!error)
+      }
+    )
+  )
+}
+
+function agentPayload(params) {
+  const machine = params.get("machine") ?? "local"
+  const agent = params.get("agent") ?? ""
+  const tag = params.get("tag") ?? `done-${agent}`
+  const ask = tag.startsWith("ask-")
+  const query = new URLSearchParams({
+    ...(machine !== "local" ? { machine } : {}),
+    agent,
+  })
+  return {
+    aps: {
+      alert: {
+        title:
+          params.get("title") ??
+          (ask ? "Smith: the agent asks a question" : "Smith: turn finished"),
+        body: params.get("body") ?? "Agent",
+      },
+      sound: "default",
+      "thread-id": `${machine}:${agent}`,
+    },
+    ...(params.get("noIds") ? {} : { machineId: machine, agentId: agent }),
+    url: `/?${query}`,
+    tag,
+    level: ask ? "warning" : "success",
+  }
+}
+
+async function apns(request, response, url) {
+  const body = async () => {
+    let text = ""
+    for await (const chunk of request) text += chunk
+    try {
+      return JSON.parse(text || "{}")
+    } catch {
+      return {}
+    }
+  }
+  if (url.pathname === "/api/push/apns/status") {
+    const token = url.searchParams.get("token")
+    send(response, 200, {
+      ok: true,
+      ...apnsStatus(),
+      ...(token
+        ? { registered: apnsDevices.some((device) => device.token === token) }
+        : {}),
+    })
+    return true
+  }
+  if (url.pathname === "/api/push/apns/register" && request.method === "POST") {
+    const { token, environment, label, bundleId } = await body()
+    if (typeof token !== "string" || !/^[0-9a-f]{32,200}$/i.test(token)) {
+      send(response, 400, {
+        ok: false,
+        error: "A hex device token is required",
+      })
+      return true
+    }
+    if (environment !== "development" && environment !== "production") {
+      send(response, 400, {
+        ok: false,
+        error: "environment must be development or production",
+      })
+      return true
+    }
+    let device = apnsDevices.find((entry) => entry.token === token)
+    if (!device) {
+      device = {
+        id: `a${apnsDevices.length + 1}`,
+        token,
+        addedAt: Date.now(),
+        tokenSuffix: token.slice(-6),
+      }
+      apnsDevices.push(device)
+    }
+    Object.assign(device, {
+      environment,
+      ...(label ? { label } : {}),
+      ...(bundleId ? { bundleId } : {}),
+    })
+    console.log(
+      `[fake-hub] APNs register ${label} ${environment} …${device.tokenSuffix}`
+    )
+    send(response, 200, {
+      ok: true,
+      device: publicDevice(device),
+      status: apnsStatus(),
+    })
+    return true
+  }
+  if (
+    url.pathname === "/api/push/apns/unregister" &&
+    request.method === "POST"
+  ) {
+    const { token, id } = await body()
+    const index = apnsDevices.findIndex(
+      (entry) => entry.token === token || entry.id === id
+    )
+    if (index >= 0) apnsDevices.splice(index, 1)
+    console.log(
+      `[fake-hub] APNs unregister ${token ? `…${String(token).slice(-6)}` : id}`
+    )
+    send(response, 200, {
+      ok: true,
+      removed: index >= 0,
+      devices: apnsDevices.length,
+    })
+    return true
+  }
+  if (url.pathname === "/api/push/devices") {
+    send(response, 200, {
+      ok: true,
+      devices: [],
+      apnsDevices: apnsDevices.map(publicDevice),
+    })
+    return true
+  }
+  if (url.pathname === "/api/push/test" && request.method === "POST") {
+    const sent =
+      apnsKey &&
+      (await simulatorPush({
+        aps: {
+          alert: { title: "Smith", body: "A test notification" },
+          sound: "default",
+        },
+        url: "/",
+        tag: "test",
+        level: "info",
+      }))
+    const count = apnsKey ? apnsDevices.length : 0
+    send(response, 200, {
+      ok: true,
+      delivered: count,
+      webPush: { sent: 0, failed: 0, removed: 0 },
+      apns: {
+        sent: count,
+        failed: apnsKey ? 0 : apnsDevices.length,
+        removed: 0,
+        errors: apnsKey ? [] : apnsDevices.length ? ["No APNs key"] : [],
+      },
+      simulator: sent,
+    })
+    return true
+  }
+  return false
+}
+
 function proxy(request, response, target, path) {
   const upstream = httpRequest(
     {
@@ -676,6 +871,47 @@ createServer((request, response) => {
       clearInterval(keepalive)
       streams.delete(response)
     })
+    return
+  }
+  if (url.pathname === "/fake/apns") {
+    apnsKey = url.searchParams.get("key") !== "0"
+    send(response, 200, { ok: true, ...apnsStatus() })
+    return
+  }
+  if (url.pathname === "/fake/push") {
+    void simulatorPush(agentPayload(url.searchParams)).then((ok) =>
+      send(response, 200, { ok })
+    )
+    return
+  }
+  if (apnsFeature && url.pathname.startsWith("/api/push/")) {
+    void apns(request, response, url).then((handled) => {
+      if (!handled) proxy(request, response, localPort, request.url ?? "/")
+    })
+    return
+  }
+  if (apnsFeature && url.pathname === "/api/client/manifest") {
+    // The local Smith's manifest, with the hub's push feature.
+    const upstream = httpRequest(
+      { host: "127.0.0.1", port: localPort, path: request.url },
+      async (answer) => {
+        let text = ""
+        for await (const chunk of answer) text += chunk
+        try {
+          const manifest = JSON.parse(text)
+          manifest.capabilities ??= {}
+          manifest.capabilities.features = [
+            ...(manifest.capabilities.features ?? []),
+            "apns-push",
+          ]
+          send(response, 200, manifest)
+        } catch {
+          send(response, 502, { ok: false })
+        }
+      }
+    )
+    upstream.on("error", () => send(response, 502, { ok: false }))
+    upstream.end()
     return
   }
   if (url.pathname === "/fake/approve") {

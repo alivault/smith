@@ -114,6 +114,8 @@ final class AppModel {
   func forget(_ server: RecentServer) {
     recents.removeAll { $0.url == server.url }
     saveRecents()
+    // A server you forget stops its pushes to this iPhone.
+    PushManager.shared.forget(hub: server.url)
   }
 
   private func saveRecents() {

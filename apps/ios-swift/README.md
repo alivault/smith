@@ -192,8 +192,16 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   with "Other answer" when the agent allows it.
 - **New agent**: pick a project (or type a folder on the Mac) and write the
   first message.
-- **Notifications** while the app runs: an agent finished a turn or waits
-  for your answer. A tap opens the agent.
+- **Push notifications** from the hub (APNs), also when the app is
+  closed: an agent finished its turn or asks a question. A tap opens the
+  agent (also at a cold launch). While the app is open, a banner shows
+  unless that agent's conversation is on screen. Settings, Notifications:
+  Allow Notifications (asks for permission; when denied, Turn On in
+  Settings), the status ("Registered with mac.tailnet.ts.net ·
+  Development"), the hub's APNs key ("Ready (key …)", or how to set it),
+  the hub's "Notify When" settings, Send Test Notification with its
+  result, and the hub's iOS devices (swipe to remove). A hub without
+  `apns-push` gets local notifications while the app runs, as before.
 
 ## Build and run
 
@@ -249,7 +257,7 @@ checks and screenshots (they are not saved):
 | `-openModels YES`                    | Open the model sheet.                                                                |
 | `-openProject <folder>`              | Open a project's Show All page.                                                      |
 | `-openMachine m_…`                   | The machine of `-openAgent` and `-openProject` (default: the local one).             |
-| `-settingsPath machines,machine:m_…` | With `-openSheet settings`: open these pages of Settings.                            |
+| `-settingsPath machines,machine:m_…` | With `-openSheet settings`: open these pages of Settings (also `notifications`).     |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -291,7 +299,10 @@ on 3.2.3).
 `POST /fake/machine?id=m_fake01&state=offline` changes a state live. It
 also answers the machine actions, updates (about 4 s, with steps), the
 setup jobs of Add Machine and Repair, and `/api/tailscale/devices`; its
-header lists the cases.
+header lists the cases. It also fakes the hub's APNs routes; with
+`--simctl <simulator UDID>`, Send Test Notification and `POST
+/fake/push?agent=s2&tag=done-s2` push to that simulator with `xcrun simctl
+push` (never real APNs).
 
 ### Run it on an iPhone or iPad
 
@@ -393,6 +404,26 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Push over APNs from the hub** (`services/apns.ts`, `push.ts`).
+  - **Registered on the hub's plain path** (`/api/push/` is in
+    `hubPaths`), at each launch, when the token or the server changes;
+    unregistered when you turn it off or forget the server (also an
+    earlier hub, at the next launch).
+  - **The environment comes from the profile, not from DEBUG:** a direct
+    install (also Release) has `embedded.mobileprovision` with
+    `aps-environment` development; TestFlight and the App Store have none
+    (production). The entitlement says development; an App Store export
+    switches it.
+  - **No `remote-notification` background mode:** alerts do not need it.
+  - **A push opens its agent** by `machineId` and `agentId` (`smith:<id>`),
+    else by the query of `url`; a tap before the list shows waits for it.
+  - **The delegate uses the completion-handler forms on the main actor:**
+    the async `didReceive` ended off the main thread, and UIKit stopped
+    the app at a tap.
+  - **"Notify When" are the hub's settings** (`/api/settings/agent`,
+    `notifyTurnDone`, `notifyNeedsInput`), as on the web: they apply to
+    every device and browser.
 
 - **Agent tab sections fold as on the web** (`agent-panel.tsx`,
   `useOpenSections`): one open state for each section key (`children`,
@@ -1030,10 +1061,11 @@ scripts/                 fake Smith, simulator run, screenshots
   has transparency and fits. The web client sends pasted images as they are
   (PNG, JPEG, GIF, WebP inline; at most 8); a phone photo is often 4000 px
   and HEIC, so the app scales it. The server takes up to 64 MB per request.
-- **Notifications are local** and only while the app runs (no push
-  server). They fire when an agent becomes unread-done or starts to wait,
-  not for the agent on screen. The app asks for permission when the agent
-  list first shows.
+- **Local notifications only without push**: they fire while the app
+  runs when an agent becomes unread-done or starts to wait, not for the
+  agent on screen, and only when the hub does not push to this iPhone
+  (`PushManager.active`), so nothing alerts twice. The app asks for
+  permission when the agent list first shows.
 - **One model-and-effort button that opens a sheet**: the model name,
   then the effort in muted text. On a narrow screen the model name
   truncates, never the effort. The sheet (medium and large, with a drag
@@ -1160,6 +1192,7 @@ scripts/                 fake Smith, simulator run, screenshots
 - In the Agent panel: the agent's profile, instructions, and tools, editing
   the plan, and a new timer or watch.
 - Extension dialogs (`extension_ui_request`: confirm, select, input).
-- Push notifications when the app is closed (use Smith's ntfy topic).
+- The device's own name in the hub's list: iOS gives "iPhone" without the
+  user-assigned device name entitlement, which Apple must grant.
 - Syntax colors for other languages (they show as plain monospaced text).
 - Automated tests (by design: the app is tried by hand on the iPhone).

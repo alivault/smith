@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct SmithApp: App {
   @State private var app = AppModel()
+  @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
   private static var appearance: ColorScheme? {
     switch UserDefaults.standard.string(forKey: "appearance") {

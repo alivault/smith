@@ -124,7 +124,10 @@ struct MainView: View {
         .environment(machines)
     }
     .task {
-      Notifier.shared.setUp()
+      Task {
+        await Notifier.shared.setUp()
+        await PushManager.shared.start(client: machines.local.client)
+      }
       machines.onChange = { [machines] ref, agent, status in
         let name = machines.multiple ? machines.machine(ref.machine)?.name : nil
         Notifier.shared.notify(ref, agent, status: status, machineName: name)
@@ -140,7 +143,10 @@ struct MainView: View {
       if let ref { machines.store(ref.machine).showProject(ofAgent: ref.path) }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active { machines.restart() }
+      if phase == .active {
+        machines.restart()
+        Task { await PushManager.shared.resume() }
+      }
     }
   }
 

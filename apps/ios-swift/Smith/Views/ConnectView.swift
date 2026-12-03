@@ -324,6 +324,14 @@ struct SettingsView: View {
     return online == all.count ? "\(all.count) Online" : "\(online) of \(all.count) Online"
   }
 
+  /// "On", "Off", or what needs you.
+  private var notificationsSummary: String {
+    let push = PushManager.shared
+    if push.authorization == .denied || !push.enabled { return "Off" }
+    if push.status?.configured == false { return "No Hub Key" }
+    return push.active ? "On" : "Not Registered"
+  }
+
   var body: some View {
     NavigationStack(path: $path) {
       Form {
@@ -358,6 +366,18 @@ struct SettingsView: View {
             }
           }
         }
+        // Push from the hub (an older hub has no `apns-push`).
+        if PushManager.shared.supported == true {
+          Section {
+            NavigationLink(value: "notifications") {
+              LabeledContent {
+                Text(notificationsSummary)
+              } label: {
+                Label("Notifications", systemImage: "bell.badge")
+              }
+            }
+          }
+        }
         Section {
           Toggle("Show Message Previews", isOn: $showPreviews)
         } header: {
@@ -384,6 +404,8 @@ struct SettingsView: View {
       .navigationDestination(for: String.self) { page in
         if page == "machines" {
           MachinesListView()
+        } else if page == "notifications" {
+          NotificationsSettingsView(client: agents.client)
         } else if page.hasPrefix("machine:") {
           MachineDetailView(id: String(page.dropFirst("machine:".count)))
         } else {
