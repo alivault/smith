@@ -25,6 +25,7 @@ import {
   formatSnapshot,
   type BrowserManager,
   type BrowserTab,
+  type SavedDownload,
 } from "../services/browser.ts"
 import { StringEnum } from "../core/schema.ts"
 import { askAndWait } from "./ask.ts"
@@ -222,8 +223,11 @@ export function createBrowserExtension(host: HostBridge) {
     await page
       .waitForLoadState("networkidle", { timeout: 3000 })
       .catch(() => undefined)
+    const downloads = downloadNotes(
+      await browser.takeDownloads(Number(api.conversationId))
+    )
     return textResult(
-      `Done: ${action}.\n${clip(formatSnapshot(await browser.snapshot(page)), 30_000)}`
+      `Done: ${action}.\n${downloads}${clip(formatSnapshot(await browser.snapshot(page)), 30_000)}`
     )
   }
 
@@ -487,4 +491,15 @@ export function createBrowserExtension(host: HostBridge) {
   })
 
   return defineExtension({ name: "browser", tools: [browserTool] })
+}
+
+/** Lines that tell the agent where its downloads went, or "". */
+export function downloadNotes(downloads: SavedDownload[]) {
+  return downloads
+    .map((download) =>
+      "path" in download
+        ? `Downloaded: ${download.path}\n`
+        : `Download of ${download.name} failed: ${download.error}\n`
+    )
+    .join("")
 }
