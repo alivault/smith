@@ -23,6 +23,10 @@ import {
   appShortcut,
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
+import {
+  setOpenAgentFiles,
+  useOpenAgentFiles,
+} from "@/features/smith/agent-file-settings"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
   SIDEBAR_VIEWS,
@@ -434,6 +438,7 @@ type SettingsCommandGroupsOptions = Pick<
   /** Whether the server of the machine has a feature. */
   hasFeature: (feature: string | undefined) => boolean
   showAgentPreviews: boolean
+  openAgentFiles: boolean
   /** How the sidebar shows the agents of this machine. */
   sidebarView: SidebarView
   onSidebarViewChange: (view: SidebarView) => void
@@ -483,6 +488,7 @@ function getSettingsCommandGroups({
   onOpenPage,
   hasFeature,
   showAgentPreviews,
+  openAgentFiles,
   sidebarView,
   onSidebarViewChange,
   piTransport,
@@ -573,6 +579,16 @@ function getSettingsCommandGroups({
           toggled: autoScrollEnabled,
           keywords: ["auto", "scroll", "latest", "follow", "streaming"],
           onSelect: () => onAutoScrollEnabledChange(!autoScrollEnabled),
+        },
+        {
+          id: "open-agent-files",
+          title: "Open files that agents open",
+          description:
+            "When an agent opens a file, show it in the Files tab at once. Off: ask first with a notice.",
+          valueLabel: formatToggleValue(openAgentFiles),
+          toggled: openAgentFiles,
+          keywords: ["open", "file", "agent", "files tab", "show", "ask"],
+          onSelect: () => setOpenAgentFiles(!openAgentFiles),
         },
       ],
     },
@@ -1054,6 +1070,7 @@ function AppShellSettingsDialog({
   const machineId = useMachineId()
   const queryClient = useQueryClient()
   const showAgentPreviews = useShowAgentPreviews()
+  const openAgentFiles = useOpenAgentFiles()
   const sidebarView = useSidebarView()
   const performanceQuery = useQuery({
     queryKey: smithQueryKeys.piPerformance(viewerContextId),
@@ -1197,6 +1214,7 @@ function AppShellSettingsDialog({
     onLoginProviders,
     onLogoutProviders,
     showAgentPreviews,
+    openAgentFiles,
     sidebarView,
     onSidebarViewChange: (view) => setSidebarView(view),
     piTransport: performance?.transport ?? "auto",

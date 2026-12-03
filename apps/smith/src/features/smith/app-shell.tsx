@@ -1,4 +1,5 @@
 import * as React from "react"
+import { getOpenAgentFiles } from "@/features/smith/agent-file-settings"
 import {
   emitSmithEvent,
   openJobTerminal,
@@ -1329,8 +1330,10 @@ function useAppShellAgentWorkspaceView({
     showAgentFile(detail)
   })
 
-  // The agent called open_file. When the Files tab shows, open the file
-  // there. Else do not take the user's view: a toast offers to show it.
+  // The agent called open_file. It opens in the Files tab when that tab
+  // shows, or when the "Open files that agents open" setting is on (not on
+  // a phone, where the file would cover the conversation). Else a toast
+  // offers to show it.
   const openedAgentFilesRef = React.useRef(new Set<string>())
   useSmithEvent("smith:agent-open-file", (detail) => {
     if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
@@ -1343,7 +1346,7 @@ function useAppShellAgentWorkspaceView({
       (isMobile
         ? appUiStore.state.currentTab === "git"
         : gitPanelOpen && getShellLayout().rightShown)
-    if (filesShown) {
+    if (filesShown || (!isMobile && getOpenAgentFiles())) {
       showAgentFile(detail)
       return
     }
