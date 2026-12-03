@@ -80,6 +80,12 @@ struct NotificationsSettingsView: View {
           "Allow Notifications",
           isOn: Binding(get: { push.enabled && allowed }, set: { on in Task { await push.setEnabled(on) } }))
       }
+      NavigationLink {
+        SoundPicker()
+      } label: {
+        LabeledContent("Sound", value: push.sound.title)
+      }
+      .accessibilityIdentifier("push-sound")
       LabeledContent("Status") {
         Text(statusText)
           .multilineTextAlignment(.trailing)
@@ -188,6 +194,7 @@ struct NotificationsSettingsView: View {
           Text(
             [
               device.environment == "development" ? "Development" : "Production",
+              device.sound.map { PushManager.Sound(rawValue: $0)?.title ?? $0 } ?? "Default (iOS)",
               "Added \(device.added.formatted(date: .abbreviated, time: .omitted))",
               "…\(device.tokenSuffix)",
             ].joined(separator: " · ")
@@ -252,5 +259,41 @@ struct NotificationsSettingsView: View {
     } catch {
       testResult = ("The test failed: \(error.localizedDescription)", true)
     }
+  }
+}
+
+/// The sound of notifications: a tap plays it and picks it (the list stays,
+/// as the system's Sounds lists).
+private struct SoundPicker: View {
+  private var push = PushManager.shared
+
+  var body: some View {
+    Form {
+      Section {
+        ForEach(PushManager.Sound.allCases) { sound in
+          Button {
+            sound.preview()
+            Task { await push.setSound(sound) }
+          } label: {
+            HStack {
+              Text(sound == .smile ? "\(sound.title) (Default)" : sound.title)
+                .foregroundStyle(Color.primary)
+              Spacer()
+              if push.sound == sound {
+                Image(systemName: "checkmark")
+                  .fontWeight(.semibold)
+                  .foregroundStyle(.tint)
+              }
+            }
+            .contentShape(.rect)
+          }
+          .accessibilityAddTraits(push.sound == sound ? .isSelected : [])
+        }
+      } footer: {
+        Text("The sound of Smith's notifications on this iPhone. The silent switch mutes it.")
+      }
+    }
+    .navigationTitle("Sound")
+    .navigationBarTitleDisplayMode(.inline)
   }
 }

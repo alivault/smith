@@ -46,7 +46,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
       content.body = agent.lastMessagePreview.map { Format.plainText($0) } ?? "Finished."
     }
     content.subtitle = [machineName, Format.projectName(agent.cwd ?? "")].compactMap { $0 }.joined(separator: " · ")
-    content.sound = .default
+    content.sound = PushManager.shared.sound.notificationSound
     content.userInfo = ["agentPath": ref.path, "machine": ref.machine]
     content.threadIdentifier = ref.machine + "/" + ref.path
     let request = UNNotificationRequest(
@@ -83,7 +83,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
   ) {
     let ref = Self.ref(notification.request.content.userInfo)
     Task { @MainActor in
-      completionHandler(ref != nil && ref == visibleAgent ? [] : [.banner, .list, .sound])
+      var options: UNNotificationPresentationOptions = [.banner, .list]
+      if PushManager.shared.sound != .none { options.insert(.sound) }
+      completionHandler(ref != nil && ref == visibleAgent ? [] : options)
     }
   }
 

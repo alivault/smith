@@ -197,7 +197,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   agent (also at a cold launch). While the app is open, a banner shows
   unless that agent's conversation is on screen. Settings, Notifications:
   Allow Notifications (asks for permission; when denied, Turn On in
-  Settings), the status ("Registered with mac.tailnet.ts.net ·
+  Settings), Sound (Smile, the default; Default (iOS); None: a tap plays
+  it), the status ("Registered with mac.tailnet.ts.net ·
   Development"), the hub's APNs key ("Ready (key …)", or how to set it),
   the hub's "Notify When" settings, Send Test Notification with its
   result, and the hub's iOS devices (swipe to remove). A hub without
@@ -404,6 +405,15 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **The notification sound is the device's, on the hub**
+  (`Smith/Resources/Sounds/smile.caf`, 16-bit PCM, 2 s). The app sends
+  `sound` (`smile.caf`, `default`, or `none`) with its registration and
+  registers again when you change it; the hub puts it in `aps.sound`.
+  Local notifications and the foreground banner use the same choice. The
+  preview is a system sound (`AudioServicesPlaySystemSound`), so the
+  silent switch mutes it as it mutes a notification. The source `.m4r`
+  stays out of git.
 
 - **Push over APNs from the hub** (`services/apns.ts`, `push.ts`).
   - **Registered on the hub's plain path** (`/api/push/` is in

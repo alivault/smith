@@ -661,6 +661,10 @@ const publicDevice = ({ token, ...device }) => device
 /** Send a payload to the simulator, as APNs would (no real APNs). */
 function simulatorPush(payload) {
   if (!simulator) return Promise.resolve(false)
+  // The sound of the last registered device, as the hub's `aps.sound`.
+  const sound = apnsDevices.at(-1)?.sound ?? "default"
+  if (sound === "none") delete payload.aps.sound
+  else payload.aps.sound = sound
   const file = join(tmpdir(), `fake-hub-push-${Date.now()}.apns`)
   writeFileSync(
     file,
@@ -730,7 +734,11 @@ async function apns(request, response, url) {
     return true
   }
   if (url.pathname === "/api/push/apns/register" && request.method === "POST") {
-    const { token, environment, label, bundleId } = await body()
+    const { token, environment, label, bundleId, sound } = await body()
+    if (sound !== undefined && !/^[\w.-]{1,64}$/.test(String(sound))) {
+      send(response, 400, { ok: false, error: "Invalid sound" })
+      return true
+    }
     if (typeof token !== "string" || !/^[0-9a-f]{32,200}$/i.test(token)) {
       send(response, 400, {
         ok: false,
@@ -759,9 +767,10 @@ async function apns(request, response, url) {
       environment,
       ...(label ? { label } : {}),
       ...(bundleId ? { bundleId } : {}),
+      ...(sound ? { sound } : {}),
     })
     console.log(
-      `[fake-hub] APNs register ${label} ${environment} …${device.tokenSuffix}`
+      `[fake-hub] APNs register ${label} ${environment} ${sound ?? ""} …${device.tokenSuffix}`
     )
     send(response, 200, {
       ok: true,

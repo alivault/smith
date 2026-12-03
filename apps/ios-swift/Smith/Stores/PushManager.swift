@@ -1,3 +1,4 @@
+import AudioToolbox
 import Observation
 import OSLog
 import UIKit
@@ -18,6 +19,53 @@ final class PushManager {
 
   private static let enabledKey = "smith.push.enabled"
   private static let registeredKey = "smith.push.registered"
+  private static let soundKey = "smith.push.sound"
+
+  /// The sound of a notification: a file in the app, the system's, or
+  /// none. The raw value goes to the hub (`sound` of the registration),
+  /// which puts it in `aps.sound`.
+  enum Sound: String, CaseIterable, Identifiable, Sendable {
+    case smile = "smile.caf"
+    case system = "default"
+    case none
+
+    var id: String { rawValue }
+
+    var title: String {
+      switch self {
+      case .smile: "Smile"
+      case .system: "Default (iOS)"
+      case .none: "None"
+      }
+    }
+
+    /// For a local notification.
+    var notificationSound: UNNotificationSound? {
+      switch self {
+      case .smile: UNNotificationSound(named: UNNotificationSoundName(rawValue))
+      case .system: .default
+      case .none: nil
+      }
+    }
+
+    /// Play it as a notification would: a system sound, so the silent
+    /// switch mutes it.
+    @MainActor func preview() {
+      switch self {
+      case .smile:
+        guard let url = Bundle.main.url(forResource: "smile", withExtension: "caf") else { return }
+        if Self.smileID == 0 { AudioServicesCreateSystemSoundID(url as CFURL, &Self.smileID) }
+        AudioServicesPlaySystemSound(Self.smileID)
+      case .system:
+        // Tri-tone, the system's notification sound.
+        AudioServicesPlaySystemSound(1007)
+      case .none:
+        break
+      }
+    }
+
+    @MainActor private static var smileID: SystemSoundID = 0
+  }
 
   /// The registration that the hub has: the hub and the token.
   nonisolated struct Registration: Codable, Equatable, Sendable {
@@ -44,6 +92,7 @@ final class PushManager {
     /// Milliseconds since 1970.
     var addedAt: Double
     var tokenSuffix: String
+    var sound: String?
     var added: Date { Date(timeIntervalSince1970: addedAt / 1000) }
   }
 
@@ -63,6 +112,8 @@ final class PushManager {
   private(set) var authorization: UNAuthorizationStatus = .notDetermined
   /// Whether you want push from this hub (Settings, Allow Notifications).
   private(set) var enabled: Bool
+  /// The sound of notifications (Smile for a new install).
+  private(set) var sound: Sound
   /// The APNs device token, as hex.
   private(set) var token: String?
   /// What the hub has from this app, saved across launches.
@@ -80,6 +131,7 @@ final class PushManager {
   private init() {
     let defaults = UserDefaults.standard
     enabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
+    sound = defaults.string(forKey: Self.soundKey).flatMap(Sound.init(rawValue:)) ?? .smile
     if let data = defaults.data(forKey: Self.registeredKey) {
       registration = try? JSONDecoder().decode(Registration.self, from: data)
     }
@@ -166,7 +218,7 @@ final class PushManager {
         "/api/push/apns/register",
         [
           "token": .string(token), "environment": .string(Self.environment), "label": .string(label),
-          "bundleId": .string(Bundle.main.bundleIdentifier ?? ""),
+          "bundleId": .string(Bundle.main.bundleIdentifier ?? ""), "sound": .string(sound.rawValue),
         ], as: Answer.self)
       save(Registration(hub: client.base, token: token, environment: Self.environment))
       if let status = answer.status { self.status = status }
@@ -225,6 +277,13 @@ final class PushManager {
     await refreshAuthorization()
     guard supported == true, enabled, authorization == .authorized || authorization == .provisional else { return }
     UIApplication.shared.registerForRemoteNotifications()
+  }
+
+  /// A new sound: the hub gets it with a new registration.
+  func setSound(_ value: Sound) async {
+    sound = value
+    UserDefaults.standard.set(value.rawValue, forKey: Self.soundKey)
+    if token != nil, registration != nil { await register() }
   }
 
   /// The hub's key and devices.
