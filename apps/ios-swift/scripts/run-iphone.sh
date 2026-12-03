@@ -31,12 +31,26 @@ if [ -z "$device" ]; then
 fi
 [ -n "$device" ] || { echo "No paired iPhone. Connect it (USB or the same network), or set SMITH_IOS_DEVICE."; exit 1; }
 
+# Signing: Xcode needs an App ID profile for Push Notifications (the
+# wildcard profile has none). Without an Xcode account, the App Store
+# Connect API key in ~/.appstoreconnect/smith.env (ASC_KEY_ID,
+# ASC_ISSUER_ID, ASC_KEY_PATH) lets xcodebuild make it.
+auth=""
+env_file="$HOME/.appstoreconnect/smith.env"
+if [ -f "$env_file" ]; then
+  # shellcheck disable=SC1090
+  . "$env_file"
+  key_path=$(eval echo "${ASC_KEY_PATH:-}")
+  [ -n "${ASC_KEY_ID:-}" ] && [ -f "$key_path" ] && \
+    auth="-authenticationKeyPath $key_path -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID ${ASC_ISSUER_ID:-}"
+fi
+
 start=$(date +%s)
 log=build/run-iphone.log
 mkdir -p build
 xcodebuild -project Smith.xcodeproj -scheme Smith -configuration "$config" \
   -destination "id=$device" -derivedDataPath build \
-  DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates \
+  DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates $auth \
   build >"$log" 2>&1 || true
 grep -E " error:|warning: " "$log" | grep -v appintents | sort -u || true
 grep -q "BUILD SUCCEEDED" "$log" || { echo "Build failed (see $log)"; exit 1; }
