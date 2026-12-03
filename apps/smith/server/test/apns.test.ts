@@ -24,6 +24,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 
 import {
+  apnsRequest,
   ApnsSender,
   APNS_DEFAULT_BUNDLE_ID,
   APNS_DEFAULT_TEAM_ID,
@@ -598,4 +599,40 @@ void test("smith push apns stores the key, and the API never shows it", async ()
     await exited
     await apns.close()
   }
+})
+
+void test("a device chooses its sound: a file in the app, the default, or none", async () => {
+  const config = { bundleId: "net.aliabbas.smith.native" }
+  const alert = { title: "t", body: "b" }
+  const sound = (device: { sound?: string }) =>
+    (
+      JSON.parse(
+        apnsRequest(
+          config,
+          { token: TOKEN("aaaaaa"), environment: "production", ...device },
+          alert,
+          0
+        ).body
+      ) as { aps: { sound?: string } }
+    ).aps.sound
+  assert.equal(sound({}), "default")
+  assert.equal(sound({ sound: "smile.caf" }), "smile.caf")
+  assert.equal(sound({ sound: "none" }), undefined)
+
+  const notifier = new Notifier(await tempDir("smith-apns-"), () => "", {})
+  const device = notifier.registerApns({
+    token: TOKEN("bbbbbb"),
+    environment: "production",
+    sound: "smile.caf",
+  })
+  assert.equal(device.sound, "smile.caf")
+  assert.throws(
+    () =>
+      notifier.registerApns({
+        token: TOKEN("cccccc"),
+        environment: "production",
+        sound: "../x.caf",
+      }),
+    /sound/
+  )
 })

@@ -45,6 +45,8 @@ type StoredApnsDevice = {
   /** A short name, for example "Ali's iPhone". */
   label?: string
   bundleId?: string
+  /** The sound file in the app (e.g. "smile.caf"), "default", or "none". */
+  sound?: string
 }
 
 type PushFile = {
@@ -60,6 +62,7 @@ export type ApnsDevice = {
   label?: string
   environment: ApnsEnvironment
   bundleId?: string
+  sound?: string
   addedAt: number
   /** The last 6 characters of the device token. */
   tokenSuffix: string
@@ -70,6 +73,7 @@ export type ApnsRegistration = {
   environment: ApnsEnvironment
   label?: string
   bundleId?: string
+  sound?: string
 }
 
 /** The result of one send, for each channel. */
@@ -265,6 +269,7 @@ export class Notifier {
       tokenSuffix: item.token.slice(-6),
       ...(item.label ? { label: item.label } : {}),
       ...(item.bundleId ? { bundleId: item.bundleId } : {}),
+      ...(item.sound ? { sound: item.sound } : {}),
     }))
   }
 
@@ -272,12 +277,20 @@ export class Notifier {
    * Add an iOS device. It replaces the same token, and the device with the
    * same label and bundle ID: iOS can give the app a new token.
    */
-  registerApns({ token, environment, label, bundleId }: ApnsRegistration) {
+  registerApns({
+    token,
+    environment,
+    label,
+    bundleId,
+    sound,
+  }: ApnsRegistration) {
     const clean = typeof token === "string" ? token.trim().toLowerCase() : ""
     if (!/^[0-9a-f]{32,200}$/.test(clean))
       throw new Error("token must be the device token in hex")
     if (environment !== "development" && environment !== "production")
       throw new Error('environment must be "development" or "production"')
+    if (sound !== undefined && !/^[\w.-]{1,64}$/.test(sound))
+      throw new Error("sound must be a file name in the app")
     const devices = this.#apnsDevices
     const previous = devices.find(
       (item) =>
@@ -293,6 +306,7 @@ export class Notifier {
       addedAt: previous?.token === clean ? previous.addedAt : Date.now(),
       ...(label ? { label } : {}),
       ...(bundleId ? { bundleId } : {}),
+      ...(sound ? { sound } : {}),
     }
     this.#data.apns = [
       ...devices.filter(

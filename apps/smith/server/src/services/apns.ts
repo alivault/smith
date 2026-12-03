@@ -219,6 +219,8 @@ export type ApnsDeviceTarget = {
   environment: ApnsEnvironment
   /** The app's bundle ID (the `apns-topic`); else the config's. */
   bundleId?: string
+  /** A sound file in the app, "default" (also when missing), or "none". */
+  sound?: string
 }
 
 export type ApnsResult =
@@ -264,8 +266,8 @@ export function apnsRequest(
   if (collapseId) headers["apns-collapse-id"] = collapseId
   const aps: Record<string, unknown> = {
     alert: { title: alert.title, body: alert.body },
-    sound: "default",
   }
+  if (device.sound !== "none") aps.sound = device.sound ?? "default"
   if (alert.threadId) aps["thread-id"] = alert.threadId
   if (typeof alert.badge === "number") aps.badge = alert.badge
   const payload = { ...alert.data, aps }

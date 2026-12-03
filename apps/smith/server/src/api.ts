@@ -2478,6 +2478,7 @@ export function createApi(api: ApiContext) {
       environment?: unknown
       label?: unknown
       bundleId?: unknown
+      sound?: unknown
     }>()
     try {
       const device = api.notifier.registerApns({
@@ -2489,6 +2490,7 @@ export function createApi(api: ApiContext) {
         ...(stringField(body.bundleId)
           ? { bundleId: stringField(body.bundleId)!.slice(0, 200) }
           : {}),
+        ...(stringField(body.sound) ? { sound: stringField(body.sound)! } : {}),
       })
       return { ok: true, device, status: api.notifier.apnsStatus }
     } catch (error) {
