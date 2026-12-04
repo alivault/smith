@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { useAgentJobs } from "@/features/smith/agent/job-state"
 import {
   TerminalTabPane,
   type TerminalStatus,
@@ -22,6 +23,9 @@ export default function InlineJobTerminal({
   inputRef?: React.Ref<((data: string) => boolean) | null>
 }) {
   const { viewerContextId, agentId } = useToolRenderContext()
+  const job = useAgentJobs(viewerContextId, agentId).jobs.find(
+    (item) => item.id === jobId
+  )
   const [active, setActive] = React.useState(false)
   const [status, setStatus] = React.useState<TerminalStatus>({
     type: "idle",
@@ -52,6 +56,7 @@ export default function InlineJobTerminal({
           agentId={agentId}
           tabId={`job:${jobId}`}
           viewerContextId={viewerContextId}
+          job={job}
           inputRef={inputRef}
         />
         {status.type === "error" ? (
