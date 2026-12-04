@@ -760,6 +760,10 @@ scripts/                 fake Smith, simulator run, screenshots
     - A segmented `Picker` in `ToolbarItem(placement: .subtitle)`. It sat
       in the row of the buttons and pushed the title up. UIKit's
       navigation bar palette has no public API.
+    - The system segmented `Picker` again (`0fcde46`, reverted), over the
+      pages where our switcher is, on a glass capsule. It worked there,
+      but you found it worse: no count badge (only "Agent · 2"), no
+      drag of the pill, and text that keeps one size with Dynamic Type.
   - **Other changes:** the More menu lost the Agent Panel item, the
     Subagents submenu, and its dot. The detail column is a
     `NavigationStack`, so a job's output is pushed on iPad too.
