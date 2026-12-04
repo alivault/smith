@@ -22,6 +22,11 @@ struct ConversationRowView: View {
 struct UserMessageView: View {
   @Environment(ConversationStore.self) private var store
   let item: UserItem
+  /// The bubble's width, for the long-press preview.
+  @State private var bubbleWidth: CGFloat = 0
+  /// A long message lifts at most this high (its top part), as Messages
+  /// keeps the menu on screen.
+  private static let maxPreviewHeight: CGFloat = 480
 
   var body: some View {
     VStack(alignment: .trailing, spacing: 6) {
@@ -38,8 +43,11 @@ struct UserMessageView: View {
       }
       if !item.text.isEmpty {
         bubble
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bubbleWidth = $0 }
           .opacity(item.queued == true ? 0.6 : 1)
-          // A long press: Copy and Edit, with the bubble as the preview.
+          // A long press: Copy and Edit, with the whole bubble as the
+          // preview: its width, all its lines (up to a height), its shape.
+          // A preview without a width took one line, cut short.
           .contextMenu {
             CopyButton(text: item.text)
             if item.forkEntryId != nil {
@@ -49,12 +57,25 @@ struct UserMessageView: View {
               .disabled(store.state.streaming)
             }
           } preview: {
-            bubble
+            preview
           }
       }
     }
     .frame(maxWidth: .infinity, alignment: .trailing)
     .padding(.leading, 48)
+  }
+
+  private var preview: some View {
+    Text(item.text)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 14)
+      .padding(.vertical, 9)
+      .frame(width: bubbleWidth > 0 ? bubbleWidth : nil, alignment: .leading)
+      .frame(maxHeight: Self.maxPreviewHeight, alignment: .top)
+      .clipped()
+      .foregroundStyle(.white)
+      .background(Color.accentColor, in: .rect(cornerRadius: 18))
+      .contentShape(.contextMenuPreview, .rect(cornerRadius: 18))
   }
 
   private var bubble: some View {

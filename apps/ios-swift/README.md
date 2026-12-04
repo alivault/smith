@@ -407,6 +407,13 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **The long-press preview of your message is the whole bubble**, built
+  with the bubble's measured width, all its lines, its shape, and at most
+  480 pt high (a longer one shows its top), so the menu stays on screen.
+  The old `preview:` bubble had no width, so the system gave it one line,
+  cut short and squashed. The system's own lift (no `preview:`) kept the
+  size, but a long bubble ran under the menu.
+
 - **The composer's glass is not interactive, and its "+" menu is its own
   view.** Two causes made the attach menu's items hard to tap:
   - **Interactive glass** (`.glassEffect(.regular.interactive())`) on the
