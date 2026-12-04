@@ -37,7 +37,7 @@ function serveHeaders(client: string): IncomingHttpHeaders {
   }
 }
 
-test("normalizeIp removes the IPv4-mapped prefix, brackets, and zones", () => {
+void test("normalizeIp removes the IPv4-mapped prefix, brackets, and zones", () => {
   assert.equal(normalizeIp("::ffff:127.0.0.1"), "127.0.0.1")
   assert.equal(normalizeIp("[FD7A:115C:A1E0::1]"), "fd7a:115c:a1e0::1")
   assert.equal(normalizeIp("fe80::1%en0"), "fe80::1")
@@ -48,7 +48,7 @@ test("normalizeIp removes the IPv4-mapped prefix, brackets, and zones", () => {
   assert.equal(isLoopbackIp(undefined), false)
 })
 
-test("a loopback peer without forwarded headers is this device", async () => {
+void test("a loopback peer without forwarded headers is this device", async () => {
   const ips = selfIps()
   assert.equal(
     await isSameDevice("127.0.0.1", { host: "localhost:3141" }, ips.get),
@@ -58,7 +58,7 @@ test("a loopback peer without forwarded headers is this device", async () => {
   assert.equal(ips.calls.count, 0, "no tailscale run for a plain loopback")
 })
 
-test("Tailscale Serve with this device's tailnet IP is this device", async () => {
+void test("Tailscale Serve with this device's tailnet IP is this device", async () => {
   const ips = selfIps()
   assert.equal(
     await isSameDevice("127.0.0.1", serveHeaders("100.64.0.1"), ips.get),
@@ -74,7 +74,7 @@ test("Tailscale Serve with this device's tailnet IP is this device", async () =>
   )
 })
 
-test("Tailscale Serve with another device's tailnet IP is not this device", async () => {
+void test("Tailscale Serve with another device's tailnet IP is not this device", async () => {
   const ips = selfIps()
   assert.equal(
     await isSameDevice("127.0.0.1", serveHeaders("100.64.0.2"), ips.get),
@@ -91,13 +91,13 @@ test("Tailscale Serve with another device's tailnet IP is not this device", asyn
   )
 })
 
-test("a loopback peer with Tailscale headers but no client IP is not this device", async () => {
+void test("a loopback peer with Tailscale headers but no client IP is not this device", async () => {
   const headers = serveHeaders("100.64.0.1")
   delete headers["x-forwarded-for"]
   assert.equal(await isSameDevice("127.0.0.1", headers, selfIps().get), false)
 })
 
-test("a peer that is not loopback cannot claim this device with a header", async () => {
+void test("a peer that is not loopback cannot claim this device with a header", async () => {
   const ips = selfIps()
   assert.equal(
     await isSameDevice("100.64.0.2", serveHeaders("100.64.0.1"), ips.get),
@@ -115,7 +115,7 @@ test("a peer that is not loopback cannot claim this device with a header", async
   assert.equal(await isSameDevice("100.64.0.1", {}, ips.get), true)
 })
 
-test("without Tailscale, only loopback clients are this device", async () => {
+void test("without Tailscale, only loopback clients are this device", async () => {
   const device = new SameDevice({
     interfaces: () => [],
     run: async () => {
@@ -139,7 +139,7 @@ test("without Tailscale, only loopback clients are this device", async () => {
   assert.equal(await device.check(request("100.64.0.1", {})), false)
 })
 
-test("SameDevice runs tailscale ip and caches the answer", async () => {
+void test("SameDevice runs tailscale ip and caches the answer", async () => {
   let runs = 0
   let now = 0
   const device = new SameDevice({
@@ -163,14 +163,14 @@ test("SameDevice runs tailscale ip and caches the answer", async () => {
   assert.equal(runs, 2)
 })
 
-test("parseTailscaleIps keeps only addresses", () => {
+void test("parseTailscaleIps keeps only addresses", () => {
   assert.deepEqual(
     parseTailscaleIps("100.64.0.1\nFD7A:115C:A1E0::1\n\nwarning: x\n"),
     ["100.64.0.1", "fd7a:115c:a1e0::1"]
   )
 })
 
-test("SameDevice reads the peer of a real connection", async () => {
+void test("SameDevice reads the peer of a real connection", async () => {
   const device = new SameDevice({
     run: async () => "100.64.0.1\n",
     interfaces: () => [],
@@ -197,7 +197,7 @@ test("SameDevice reads the peer of a real connection", async () => {
   }
 })
 
-test("SameDevice counts the addresses of this machine's interfaces", async () => {
+void test("SameDevice counts the addresses of this machine's interfaces", async () => {
   const device = new SameDevice({
     run: async () => {
       throw new Error("Tailscale is not running")
