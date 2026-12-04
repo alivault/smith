@@ -54,6 +54,7 @@ import {
   type AroundResult,
 } from "../core/agent-search.ts"
 import { bashCalls, commandLine, formatDuration } from "../core/bash-calls.ts"
+import type { PendingEdit } from "../core/agents.ts"
 import type { QueuedItem } from "../core/queue.ts"
 import { StringEnum } from "../core/schema.ts"
 import { createWorktree, discardWorktree } from "../services/worktree.ts"
@@ -1317,6 +1318,7 @@ export function createAgentsExtension(host: HostBridge) {
     query?: string | undefined
     entry?: number | undefined
     item?: string | undefined
+    position?: number | undefined
   }
 
   /** The send action: a message to another agent. */
@@ -2284,6 +2286,115 @@ export function createAgentsExtension(host: HostBridge) {
     return textResult(result.text, { details: result.details })
   }
 
+  /**
+   * The edit and move actions: change the text (or lane) of one queued item,
+   * or move it to another place. Both requeue the whole queue in its new
+   * order (`agents.requeue`), so the items get new IDs; senders and times
+   * stay.
+   */
+  const editQueue = async (
+    args: AgentsArgs,
+    api: ToolExecutionApi,
+    context: Context,
+    action: "edit" | "move"
+  ) => {
+    const done = await api.memo<{ text: string; details: JsonObject }>(
+      action,
+      context
+    )
+    if (done) return textResult(done.text, { details: done.details })
+    const services = await host.ready(context.abortSignal)
+    const prepared = queueTarget(services, args, api, action)
+    if (prepared.error) return prepared.error
+    const { target, self, all } = prepared
+    const itemId = args.item?.trim()
+    if (!itemId)
+      return errorResult(
+        `${action} needs id and item: an item ID from the queue action.`
+      )
+    const items = await services.agents.queue(target)
+    const item = items.find((entry) => entry.itemId === itemId)
+    if (!item)
+      return errorResult(
+        `${itemId} is not in the queue of ${target} now: the agent already got it, or it was removed. Use the queue action to see what waits.`
+      )
+    const sender = senderName(services, item.from, self)
+    if (!all && item.from !== self)
+      return errorResult(
+        `You may not ${action} ${itemId}: it is from ${sender}, and ${target} is not your subagent. In the queue of another agent, you may change only your own messages.`
+      )
+    let order = items
+    const edits: PendingEdit[] = []
+    if (action === "move") {
+      if (!all)
+        return errorResult(
+          `move works only in the queues of your subagents: it changes the place of other senders' messages too. Use unsend and send instead.`
+        )
+      const position = Math.round(Number(args.position))
+      if (!Number.isFinite(position) || position < 1)
+        return errorResult("move needs position: 1 is the first place.")
+      const rest = items.filter((entry) => entry !== item)
+      const index = Math.min(position, items.length) - 1
+      order = [...rest.slice(0, index), item, ...rest.slice(index)]
+    } else if (args.message === undefined && !args.mode)
+      return errorResult("edit needs message (the new text), mode, or both.")
+    for (const entry of order) {
+      const changed = action === "edit" && entry === item
+      edits.push({
+        pendingId: entry.itemId,
+        ...(changed && args.message !== undefined
+          ? { text: args.message }
+          : {}),
+        ...(changed && args.mode ? { streamingBehavior: args.mode } : {}),
+      })
+    }
+    try {
+      const { missed } = await services.agents.requeue(target, edits)
+      if (missed > 0 && action === "edit")
+        return errorResult(
+          `Could not ${action} ${itemId}: the agent got it (or another item) while the queue changed. Use the queue action to see what waits.`
+        )
+    } catch (error) {
+      return errorResult(
+        `Could not ${action} ${itemId} in the queue of ${target}: ${error instanceof Error ? error.message : String(error)}.`
+      )
+    }
+    if (item.from === "user")
+      services.events.push(
+        {
+          type: "extension_ui_request",
+          id: randomUUID(),
+          method: "notify",
+          notifyType: "warning",
+          message: `${self} ${action === "edit" ? "edited" : "moved"} your queued message.`,
+        },
+        { agentId: target }
+      )
+    const after = await services.agents.queue(target)
+    const visible = all ? after : after.filter((entry) => entry.from === self)
+    const lines = visible.map(
+      (entry) =>
+        `${after.indexOf(entry) + 1}. ${entry.itemId} from ${senderName(services, entry.from, self)}${entry.mode === "steer" ? ", steer" : ""}\n   ${queuedText(entry, 200)}`
+    )
+    const result = {
+      text: [
+        `${action === "edit" ? "Edited" : "Moved"} ${itemId} (from ${sender}) in the queue of ${target}. The items have new IDs now:`,
+        ...lines,
+      ].join("\n"),
+      details: {
+        agentId: target,
+        itemId,
+        items: visible.map((entry) => ({
+          itemId: entry.itemId,
+          ...(entry.from ? { from: entry.from } : {}),
+          text: queuedText(entry, 120),
+        })),
+      },
+    }
+    await api.memo(action, result, context)
+    return textResult(result.text, { details: result.details })
+  }
+
   const AGENT_ACTIONS = [
     "list",
     "search",
@@ -2292,6 +2403,8 @@ export function createAgentsExtension(host: HostBridge) {
     "send",
     "queue",
     "unsend",
+    "edit",
+    "move",
     "stop",
     "archive",
     "restore",
@@ -2310,6 +2423,7 @@ export function createAgentsExtension(host: HostBridge) {
       "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. With wait, the result is its answer; else its answer comes to you as a message. add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. A message to your parent always goes into its follow-up queue);",
       "queue (the messages that wait in the follow-up queue of id, with item IDs: all for your subagents, else only yours);",
       "unsend (take item out of the queue of id before the agent gets it: any item of your subagents, else only yours);",
+      "edit (change the message or mode of item in the queue of id; same rule as unsend); move (put item at position in the queue of your subagent id). Edit and move give the items new IDs;",
       "stop (stop the current work of ids, like Esc); archive, restore (hide or show ids in the sidebar; not a busy agent); mark_read, mark_unread.",
       "An answer that wait or read gave you does not come again as a message.",
     ].join(" "),
@@ -2339,14 +2453,20 @@ export function createAgentsExtension(host: HostBridge) {
       ),
       item: Type.Optional(
         Type.String({
-          description: "unsend: item ID from queue, e.g. pending:12",
+          description:
+            "unsend, edit, move: item ID from queue, e.g. pending:12",
         })
+      ),
+      position: Type.Optional(
+        Type.Number({ description: "move: the new place, 1 is first" })
       ),
       timeout: Type.Optional(
         Type.Number({ description: "wait, and send with wait: seconds" })
       ),
       any: Type.Optional(Type.Boolean()),
-      message: Type.Optional(Type.String({ description: "send: the text" })),
+      message: Type.Optional(
+        Type.String({ description: "send: the text; edit: the new text" })
+      ),
       mode: Type.Optional(StringEnum(["followUp", "steer"])),
       wait: Type.Optional(
         Type.Boolean({ description: "send: wait for the answer" })
@@ -2380,6 +2500,11 @@ export function createAgentsExtension(host: HostBridge) {
         return (
           deniedAction(host, api.conversationId, "agents.send") ??
           sendMessage(args, api, context)
+        )
+      if (action === "edit" || action === "move")
+        return (
+          deniedAction(host, api.conversationId, "agents.send") ??
+          editQueue(args, api, context, action)
         )
       const services = await host.ready(context.abortSignal)
       const ids = args.ids ?? (args.id ? [args.id] : [])
