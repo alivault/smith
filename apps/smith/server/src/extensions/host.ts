@@ -10,6 +10,7 @@ import type { ConversationId, Harness } from "@earendil-works/pi-durable"
 
 import type { AgentSearch } from "../core/agent-search.ts"
 import type { ToolLimits } from "../core/profiles.ts"
+import type { PendingEdit } from "../core/agents.ts"
 import type { QueuedItem } from "../core/queue.ts"
 import type { SmithSettingsData } from "../core/settings.ts"
 import type { MachineManager } from "../machines/manager.ts"
@@ -67,6 +68,11 @@ export type HostAgents = {
    * not in the queue now.
    */
   unqueue(id: string, itemId: string): Promise<QueuedItem>
+  /**
+   * Put an agent's queue in a new order, with changed text or lanes (the
+   * composer's queue edit). Returns how many named items were sent already.
+   */
+  requeue(id: string, edits?: PendingEdit[]): Promise<{ missed: number }>
   /** Give tools to an agent or take them away, and apply its profile again. */
   changeLimits(
     id: string,

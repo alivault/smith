@@ -288,6 +288,59 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     })
     assert.equal(own.isError, false, own.text)
 
+    // (5b) A edits its own message and moves it first; C may edit only its
+    // own messages and may not move anything. The items keep their senders.
+    const beforeEdit = listed((await call(a, { action: "queue", id: b })).text)
+    const edited = await call(a, {
+      action: "edit",
+      id: b,
+      item: beforeEdit[1]!.id,
+      message: "From the parent, edited",
+    })
+    assert.equal(edited.isError, false, edited.text)
+    assert.match(edited.text, /Edited .*From the parent, edited/s)
+    const afterEdit = listed(edited.text)
+    assert.deepEqual(
+      afterEdit.map((item) => item.from),
+      ["the user", `you (${a})`],
+      edited.text
+    )
+    await eventually(async () =>
+      composerQueue()?.includes("From the parent, edited") ? true : undefined
+    )
+    const moved = await call(a, {
+      action: "move",
+      id: b,
+      item: afterEdit[1]!.id,
+      position: 1,
+    })
+    assert.equal(moved.isError, false, moved.text)
+    assert.deepEqual(
+      listed(moved.text).map((item) => item.from),
+      [`you (${a})`, "the user"],
+      moved.text
+    )
+    assert.match(
+      moved.text,
+      /1\. \S+ from you[^\n]*\n\s+From the parent, edited/
+    )
+    const movedItems = listed(moved.text)
+    const otherEdit = await call(c, {
+      action: "edit",
+      id: b,
+      item: movedItems[1]!.id,
+      message: "hijack",
+    })
+    assert.equal(otherEdit.isError, true)
+    assert.match(otherEdit.text, /not your subagent/)
+    const otherMove = await call(c, {
+      action: "move",
+      id: b,
+      item: movedItems[0]!.id,
+      position: 2,
+    })
+    assert.equal(otherMove.isError, true)
+
     // (6) After B got the messages, unsend fails.
     release = true
     await eventually(async () =>
