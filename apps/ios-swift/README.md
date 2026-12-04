@@ -96,9 +96,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   In a conversation, a subagent shows a link to its parent above the title,
   and a parent lists its subagents first on the Agent tab.
 - **Header**: Back (and the parent link) and one More button (…) with
-  Rename, Pin, Mark as Unread, and Archive or Restore. Under the bar, a
-  glass switcher: Conversation and Agent. Swipe sideways between them.
-  The Agent segment has a count badge when jobs, timers, or subagents run.
+  Rename, Pin, Mark as Unread, and Archive or Restore. Under the bar, the
+  system segmented control on a glass capsule, as the Photos app's:
+  Conversation and Agent. Swipe sideways between them. The Agent segment
+  reads "Agent · 2" when jobs, timers, or subagents run.
 - **Conversation**: your messages as bubbles, the agent's answers as
   Markdown (headings, lists, quotes, tables, and code blocks). The agent's
   work shows as the web's trace lines: a muted line with a chevron that
@@ -731,11 +732,13 @@ scripts/                 fake Smith, simulator run, screenshots
   sit side by side and move with an offset (`Pager`, with its own drag
   state, so a drag does not build the conversation again). Both stay
   alive, so each keeps its scroll position; an agent opens on
-  Conversation. Above them floats a switcher like Photos → Memories: a
-  Liquid Glass capsule (`glassEffect(.regular, in: .capsule)`) with a
-  tinted glass pill (`.regular.tint(…).interactive()`), and a count
-  badge on Agent when jobs, timers, or subagents run ("Agent, 2 running"
-  to VoiceOver; the segments are buttons with an action).
+  Conversation. Above them floats the system's segmented control (`Picker`,
+  `.segmented`, `.controlSize(.large)`), on a glass capsule
+  (`glassEffect(.regular, in: .capsule)`), like the Photos app's "Photos |
+  Collections": iOS 26 and later draw it as a capsule with a white pill in
+  light mode and a darker one in dark mode, with no tint. Agent reads
+  "Agent · 2" when jobs, timers, or subagents run ("Agent, 2 running" to
+  VoiceOver).
   - **The swipe** is a UIKit pan (`UIGestureRecognizerRepresentable`). It
     begins only when the drag is mostly sideways and toward the other
     page. It does not begin in a sideways scroll view that can still
@@ -743,11 +746,13 @@ scripts/                 fake Smith, simulator run, screenshots
     and iOS 26's swipe from anywhere) wait for it to fail. So on
     Conversation a swipe to the right is Back, and on Agent it shows the
     conversation.
-  - **The switcher takes its own drag** (`highPriorityGesture`,
-    `DragGesture(minimumDistance: 0)`). The pill follows the finger,
-    clamped to the bar, and lands on the nearest segment with a spring.
-    It gives a selection haptic when it crosses a segment. A tap selects.
-    The pages move only when the selection changes.
+  - **The system control, not our own any more.** In the navigation bar
+    (below) a `Picker` broke the bar; over the pages it works. Without the
+    glass, the content under it showed through its track. Its text keeps
+    one size with Dynamic Type, as the system's control does (a long press
+    shows the Large Content Viewer); the count is text, not a badge. Our
+    own glass switcher (a tinted glass pill that followed a drag) was
+    removed.
   - **The soft edge:** each page has a clear `safeAreaBar` of the
     switcher's height, so the page's own scroll view goes under the
     navigation bar and the switcher with the system soft edge.
@@ -766,7 +771,8 @@ scripts/                 fake Smith, simulator run, screenshots
   - **Checked** with a temporary XCUITest:
     - vertical scrolling;
     - swipes both ways (no swipe past the ends);
-    - segment taps, and dragging the pill both ways;
+    - segment taps (the system control: 48 pt high, the selection follows
+      `-openPanel`);
     - a fast drag to the right on the bar, which does not go Back;
     - the same scroll position after a round trip;
     - a drag in a code block;

@@ -1475,99 +1475,32 @@ private struct PagePan: UIGestureRecognizerRepresentable {
   }
 }
 
-/// The Conversation and Agent switcher: a Liquid Glass capsule, full width
-/// under the navigation bar (as in Photos → Memories), with a tinted glass
-/// pill for the shown tab. As in a system segmented control, the pill
-/// follows a drag along the bar and lands on the nearest segment; a tap
-/// selects. The Agent segment counts what runs.
+/// The Conversation and Agent switcher: the system's segmented control (as
+/// iOS 26 and later draw it: a capsule, a white pill in light mode, a
+/// darker one in dark mode), on a glass capsule, as the Photos app's
+/// "Photos | Collections". Over the pages, not in the navigation bar,
+/// where a `Picker` broke the soft edge and the bar's layout. A swipe
+/// between the pages moves the selection (the same binding).
 private struct TabSwitcher: View {
   @Binding var tab: ConversationTab
   let running: Int
-  @Environment(\.colorScheme) private var colorScheme
-  @State private var width: CGFloat = 0
-  /// The pill's center while it is dragged.
-  @State private var dragX: CGFloat?
-  /// The segment under the dragged pill.
-  @State private var hover: ConversationTab?
-  @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 36
-  private let inset: CGFloat = 4
-
-  private static let tabs: [ConversationTab] = [.conversation, .agent]
-
-  private func nearest(_ x: CGFloat) -> ConversationTab { x < width / 2 ? .conversation : .agent }
 
   var body: some View {
-    let segment = max(0, (width - inset * 2) / 2)
-    let index = CGFloat(Self.tabs.firstIndex(of: tab) ?? 0)
-    let pillX =
-      dragX.map { min(max($0 - segment / 2, inset), width - inset - segment) } ?? (inset + index * segment)
-    let shown = hover ?? tab
-    HStack(spacing: 0) {
-      segmentLabel(.conversation, "Conversation", shown: shown)
-      segmentLabel(.agent, "Agent", count: running, shown: shown)
+    Picker("View", selection: $tab) {
+      Text("Conversation")
+        .tag(ConversationTab.conversation)
+      Text(running > 0 ? "Agent · \(running)" : "Agent")
+        .accessibilityLabel(running > 0 ? "Agent, \(running) running" : "Agent")
+        .tag(ConversationTab.agent)
     }
-    .padding(inset)
-    .background(alignment: .leading) {
-      Capsule()
-        .fill(.clear)
-        .frame(width: segment, height: height)
-        .glassEffect(
-          .regular.tint(Color.primary.opacity(colorScheme == .dark ? 0.22 : 0.1)).interactive(), in: .capsule
-        )
-        .offset(x: pillX)
-    }
+    .pickerStyle(.segmented)
+    .controlSize(.large)
     .glassEffect(.regular, in: .capsule)
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    .contentShape(.capsule)
-    .highPriorityGesture(
-      DragGesture(minimumDistance: 0)
-        .onChanged { value in
-          guard dragX != nil || abs(value.translation.width) > 6 else { return }
-          withAnimation(.interactiveSpring) { dragX = value.location.x }
-          hover = nearest(value.location.x)
-        }
-        .onEnded { value in
-          let target = dragX == nil ? nearest(value.location.x) : (hover ?? tab)
-          withAnimation(.spring(duration: 0.35, bounce: 0.2)) {
-            tab = target
-            dragX = nil
-          }
-          hover = nil
-        }
-    )
-    .sensoryFeedback(.selection, trigger: hover) { old, new in old != nil && new != nil && old != new }
     .frame(maxWidth: 760)
     .padding(.horizontal, 16)
     .padding(.top, 4)
     .padding(.bottom, 8)
-    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("conversation-tabs")
-  }
-
-  private func segmentLabel(
-    _ value: ConversationTab, _ title: LocalizedStringKey, count: Int = 0, shown: ConversationTab
-  ) -> some View {
-    let selected = shown == value
-    return HStack(spacing: 6) {
-      Text(title)
-      if count > 0 {
-        Text("\(count)")
-          .font(.caption2.weight(.bold))
-          .monospacedDigit()
-          .foregroundStyle(.white)
-          .padding(.horizontal, 6)
-          .padding(.vertical, 1)
-          .background(Color.accentColor, in: .capsule)
-      }
-    }
-    .font(.subheadline.weight(selected ? .semibold : .medium))
-    .foregroundStyle(selected ? .primary : .secondary)
-    .lineLimit(1)
-    .frame(maxWidth: .infinity, minHeight: height)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(value == .agent && count > 0 ? Text("Agent, \(count) running") : Text(title))
-    .accessibilityAddTraits(tab == value ? [.isButton, .isSelected] : .isButton)
-    .accessibilityAction { withAnimation(.snappy) { tab = value } }
   }
 }
 
