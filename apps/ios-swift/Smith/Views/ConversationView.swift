@@ -169,7 +169,8 @@ struct ConversationView: View {
     .environment(agents)
     .presentationDetents([.medium, .large])
     .presentationDragIndicator(.visible)
-    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+    // The system default: the conversation dims, and a tap on it closes
+    // the drawer.
   }
 
   /// The drawer's button, left of More, with a badge while the agent has

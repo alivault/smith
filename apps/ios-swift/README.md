@@ -134,8 +134,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   TypeScript and JavaScript, Swift, Python, shell, JSON, YAML, HTML, CSS,
   Go, Rust, diff, and Markdown; a language label, a copy button, and a
   sideways scroll. A diff has green and red lines.
-- **Agent panel**: a drawer (a sheet at medium or large height; the
-  conversation stays usable at medium), on iPhone and iPad. It has the
+- **Agent panel**: a drawer (a sheet at medium or large height; a tap on
+  the dimmed conversation closes it), on iPhone and iPad. It has the
   subagents first (tap to open), then the plan (todo), jobs (tap for the
   live output, which follows the end; swipe or Stop), and timers and
   watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
@@ -775,8 +775,12 @@ scripts/                 fake Smith, simulator run, screenshots
   More (`list.bullet.rectangle`, with a badge of what runs: jobs, timers
   and watches, and working subagents; "Agent panel, 2 running" to
   VoiceOver) opens a sheet with `.medium` and `.large` detents, a drag
-  indicator, and `.presentationBackgroundInteraction(.enabled(upThrough:
-  .medium))`, so the conversation stays usable behind it. The sheet has
+  indicator, and the system's background: the conversation dims, and a
+  tap on it closes the drawer. At large height on iPhone the sheet covers
+  all but the status bar, where a tap does not close it. (At first the
+  conversation stayed usable at medium, with
+  `.presentationBackgroundInteraction`, but a tap outside did not close
+  the drawer.) The sheet has
   its own `NavigationStack` (title "Agent", Done; a job's output is
   pushed in it) and follows the store live. A tap on a job's name in a
   terminal line opens it at the job.
