@@ -85,6 +85,15 @@ struct ComposerView: View {
       result in
       if case .success(let urls) = result { loadFiles(urls) }
     }
+    #if DEBUG
+      .task {
+        // `-openAttach YES`: open the attach panel (checks on a device).
+        if UserDefaults.standard.bool(forKey: "openAttach") {
+          try? await Task.sleep(for: .seconds(2))
+          showAttach = true
+        }
+      }
+    #endif
     .sheet(
       isPresented: $showAttach,
       onDismiss: {

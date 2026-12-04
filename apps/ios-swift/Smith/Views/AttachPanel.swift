@@ -1,4 +1,14 @@
 import AVFoundation
+
+/// Checks of the camera tile on a device: `-logCamera YES` prints its
+/// steps (read them with `devicectl device process launch --console`).
+nonisolated func cameraLog(_ text: @autoclosure () -> String) {
+  #if DEBUG
+    if UserDefaults.standard.bool(forKey: "logCamera") {
+      print("[camera]", Date().formatted(.dateTime.minute().second().secondFraction(.fractional(2))), text())
+    }
+  #endif
+}
 import Photos
 import SwiftUI
 
@@ -348,6 +358,8 @@ private struct CameraTile: View {
     Button(action: tap) {
       ZStack(alignment: .bottomLeading) {
         if hasCamera && status == .authorized {
+          // Dark until the first frame, then the preview fades in.
+          Color(white: 0.12)
           CameraPreview()
         } else {
           Color(.tertiarySystemFill)
@@ -370,6 +382,16 @@ private struct CameraTile: View {
     }
     .buttonStyle(.plain)
     .disabled(!hasCamera)
+    .task {
+      // Asked when the panel opens, so the tile shows the camera at once.
+      status = AVCaptureDevice.authorizationStatus(for: .video)
+      cameraLog("tile: camera \(hasCamera), access \(status.rawValue)")
+      if hasCamera && status == .notDetermined {
+        _ = await AVCaptureDevice.requestAccess(for: .video)
+        status = AVCaptureDevice.authorizationStatus(for: .video)
+        cameraLog("tile: access now \(status.rawValue)")
+      }
+    }
     .accessibilityLabel("Camera")
     .accessibilityValue(note ?? "")
     .accessibilityHint(hasCamera ? "Takes a photo to attach" : "")
@@ -389,9 +411,8 @@ private struct CameraTile: View {
       open()
     case .notDetermined:
       Task {
-        let granted = await AVCaptureDevice.requestAccess(for: .video)
+        _ = await AVCaptureDevice.requestAccess(for: .video)
         status = AVCaptureDevice.authorizationStatus(for: .video)
-        if granted { open() }
       }
     default:
       if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -399,43 +420,87 @@ private struct CameraTile: View {
   }
 }
 
-/// The live view of the back camera. The session runs only while the view
-/// is in a window.
+/// The live view of the back camera. The shared session runs while a
+/// preview is in a window. The view fades in at the first frame.
 private struct CameraPreview: UIViewRepresentable {
   final class PreviewView: UIView {
     override static var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
-    let camera = CameraSession()
+    private var previewing: NSKeyValueObservation?
+    private var inWindow = false
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      alpha = 0
+      previewLayer.videoGravity = .resizeAspectFill
+      previewLayer.masksToBounds = true
+      previewing = previewLayer.observe(\.isPreviewing, options: [.initial, .new]) { [weak self] layer, _ in
+        let on = layer.isPreviewing
+        DispatchQueue.main.async {
+          cameraLog("preview \(on ? "shows frames" : "has no frames"), frame \(self?.bounds.size ?? .zero)")
+          UIView.animate(withDuration: on ? 0.25 : 0) { self?.alpha = on ? 1 : 0 }
+        }
+      }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      if window != nil { camera.start() } else { camera.stop() }
+      let now = window != nil
+      guard now != inWindow else { return }
+      inWindow = now
+      cameraLog("preview in window: \(now)")
+      if now {
+        previewLayer.session = CameraSession.shared.session
+        CameraSession.shared.retain()
+      } else {
+        CameraSession.shared.release()
+      }
     }
   }
 
   func makeUIView(context: Context) -> PreviewView {
     let view = PreviewView()
-    view.previewLayer.session = view.camera.session
-    view.previewLayer.videoGravity = .resizeAspectFill
     view.isUserInteractionEnabled = false
     view.isAccessibilityElement = false
     return view
   }
 
   func updateUIView(_ view: PreviewView, context: Context) {}
-
-  static func dismantleUIView(_ view: PreviewView, coordinator: ()) { view.camera.stop() }
 }
 
-/// A capture session with the back camera as its only input, started and
-/// stopped on its own queue.
+/// The one capture session of the camera tiles, with the back camera as
+/// its only input. It runs while a preview is in a window, and stops a
+/// second after the last one leaves (a tile built again does not stop it).
+/// All its work is on its own queue (`startRunning` blocks).
 final class CameraSession: @unchecked Sendable {
+  static let shared = CameraSession()
   let session = AVCaptureSession()
   private let queue = DispatchQueue(label: "net.aliabbas.smith.camera-tile")
   private var configured = false
+  private var users = 0
+  private var observers: [NSObjectProtocol] = []
 
-  func start() {
+  private init() {
+    #if DEBUG
+      let names: [Notification.Name] = [
+        AVCaptureSession.didStartRunningNotification, AVCaptureSession.didStopRunningNotification,
+        AVCaptureSession.wasInterruptedNotification, AVCaptureSession.interruptionEndedNotification,
+        AVCaptureSession.runtimeErrorNotification,
+      ]
+      observers = names.map { name in
+        NotificationCenter.default.addObserver(forName: name, object: session, queue: nil) { note in
+          cameraLog("session: \(name.rawValue) \(note.userInfo ?? [:])")
+        }
+      }
+    #endif
+  }
+
+  func retain() {
     queue.async { [self] in
+      users += 1
+      guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
       if !configured {
         configured = true
         session.beginConfiguration()
@@ -446,14 +511,21 @@ final class CameraSession: @unchecked Sendable {
           session.addInput(input)
         }
         session.commitConfiguration()
+        cameraLog("session configured: inputs \(session.inputs.count)")
       }
       if !session.isRunning { session.startRunning() }
+      cameraLog("session running: \(session.isRunning), users \(users)")
     }
   }
 
-  func stop() {
+  func release() {
     queue.async { [self] in
-      if session.isRunning { session.stopRunning() }
+      users -= 1
+      queue.asyncAfter(deadline: .now() + 1) { [self] in
+        guard users == 0, session.isRunning else { return }
+        session.stopRunning()
+        cameraLog("session stopped")
+      }
     }
   }
 }

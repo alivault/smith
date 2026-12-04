@@ -241,6 +241,8 @@ checks and screenshots (they are not saved):
 | `-noNotificationPrompt YES`          | Do not ask for notifications.                                                          |
 | `-openPanel YES`                     | Open the Agent panel (the drawer).                                                     |
 | `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                    |
+| `-openAttach YES`                    | After 2 s, open the attach panel of the opened agent's composer.                       |
+| `-logCamera YES`                     | Print the camera tile's steps (access, session, first frame) to the console.           |
 | `-historyDelay <seconds>`            | Hold back each earlier page.                                                           |
 | `-openRows all\|work`                | Open all rows, or "Worked for".                                                        |
 | `-keyboardCycle YES\|fast`           | Show and hide the keyboard.                                                            |
@@ -430,9 +432,15 @@ scripts/                 fake Smith, simulator run, screenshots
     several photos in any order (the number on each is its place), and a
     stray tap does not attach a photo.
   - **The camera tile** is a live `AVCaptureVideoPreviewLayer` of the back
-    camera; its session runs only while the tile is in a window. Without
-    a camera (the simulator) it says "No camera"; without access, "Allow
-    in Settings"; a tap asks first.
+    camera, which fades in over a dark tile at its first frame
+    (`isPreviewing`). The panel asks for camera access when it opens: at
+    first the tile asked only on a tap, and then opened the full camera,
+    so on a first open you never saw the live view. All tiles share one
+    session (`CameraSession.shared`) on its own queue; it runs while a
+    tile is in a window and stops a second after the last one leaves, so
+    a tile built again does not stop it or take the camera from another
+    session. Without a camera (the simulator) the tile says "No camera";
+    without access, "Allow in Settings".
   - **Photos access:** PhotoKit has no read-only level for listing photos,
     so the panel asks for `.readWrite`. `.limited` shows the allowed
     photos and a Manage tile (`presentLimitedLibraryPicker`); the strip
