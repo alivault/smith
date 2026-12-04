@@ -1463,6 +1463,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       "notify_on_exit (default true): when it ends, you get a message with the exit code and the last output. wait_on_exit: set it when you continue after the job ends (a build, tests); until then you show as waiting. Not for a server or a watcher.",
       "To wait for the job to end, end your turn, also when you have nothing else to do: the exit message starts a new turn. Use terminal wait only for output that comes soon (e.g. 'ready').",
       "interactive: the command shows as a live terminal in the chat, where the user types (a login, a password, the user's choice); the call returns when it exits.",
+      "Do not send the output to a file (`> log 2>&1`): the user then sees an empty terminal, and the job keeps the output already. To keep a file too, use `2>&1 | tee log`.",
     ].join(" "),
     parameters: Type.Object({
       command: Type.String(),
