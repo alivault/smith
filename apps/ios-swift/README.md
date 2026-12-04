@@ -480,7 +480,7 @@ scripts/                 fake Smith, simulator run, screenshots
   so the Agent panel marks the job without a request.
   - **The name is a link in the text** (`smith-job:<id>`, caught by
     `openURL`), not a button: the line is already a button that opens it.
-    VoiceOver gets a "Show … in the Agent Tab" action.
+    VoiceOver gets a "Show … in the Agent Panel" action.
   - **The time left and the outcome do not truncate;** the name and the
     pattern do. A running wait shows the time left in place of the
     elapsed time. VoiceOver reads the end as a clock time ("at most until
