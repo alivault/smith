@@ -183,7 +183,8 @@ struct AgentPanelView: View {
     .listStyle(.insetGrouped)
     .scrollEdgeEffectStyle(.soft, for: .all)
     .animation(.default, value: panel)
-    .refreshable { store.refreshPanel() }
+    // No pull to refresh: the panel updates live, and a pull down at the
+    // top moves the drawer (medium closes, large goes to medium).
   }
 
   /// A section header that folds the section (a tap anywhere on it), as

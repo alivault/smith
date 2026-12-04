@@ -135,7 +135,9 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Go, Rust, diff, and Markdown; a language label, a copy button, and a
   sideways scroll. A diff has green and red lines.
 - **Agent panel**: a drawer (a sheet at medium or large height; a tap on
-  the dimmed conversation closes it), on iPhone and iPad. It has the
+  the dimmed conversation closes it at medium). It has no pull to
+  refresh, as it updates live: a pull down at the top of its list moves
+  the drawer (medium closes, large goes to medium). On iPhone and iPad. It has the
   subagents first (tap to open), then the plan (todo), jobs (tap for the
   live output, which follows the end; swipe or Stop), and timers and
   watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
