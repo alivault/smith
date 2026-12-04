@@ -27,6 +27,8 @@ import {
 import { CSS } from "@dnd-kit/utilities"
 import {
   ChevronDownIcon,
+  CopyIcon,
+  FileTextIcon,
   KeyboardIcon,
   KeyRoundIcon,
   PlusIcon,
@@ -62,6 +64,11 @@ import {
   matchesShortcutEvent,
 } from "@/features/smith/keyboard-shortcuts"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { openFileInViewer } from "@/features/smith/file-links"
+import { redirectedOutputFile } from "@/features/smith/job-output-redirect"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { formatDuration, useSecondClock } from "@/lib/smith/duration"
+import { toast } from "@/lib/smith/toast"
 import { readStoredTerminalTabs, rememberStoredTerminalTabs } from "@/lib/smith"
 import { machineOfflineLabel } from "@/lib/smith/machine"
 import type { TerminalCreateResponse, TerminalEvent } from "@/lib/smith/api"
@@ -160,6 +167,8 @@ type TerminalTabPaneProps = {
   agentId?: string | undefined
   tabId: string
   viewerContextId: string
+  /** The job of a job tab: an empty terminal tells about it. */
+  job?: AgentJob | undefined
   /**
    * Gets a function that types text into the terminal, for input that does
    * not come from its keyboard, such as a password field. It returns false
@@ -573,6 +582,8 @@ type TerminalSessionOptions = {
   agentId?: string | undefined
   tabId: string
   setStatus: (status: TerminalStatus) => void
+  /** Called once, at the first output (also replayed output). */
+  onFirstOutput: () => void
   terminalRef: React.RefObject<XtermTerminal | null>
   terminalIdRef: React.RefObject<string | null>
   activeRef: React.RefObject<boolean>
@@ -596,6 +607,7 @@ function startTerminalSession({
   agentId,
   tabId,
   setStatus,
+  onFirstOutput,
   terminalRef,
   terminalIdRef,
   activeRef,
@@ -625,6 +637,12 @@ function startTerminalSession({
   let reconnectAttempt = 0
   let terminalExited = false
   let terminalTransportReady = false
+  let hadOutput = false
+  const noteOutput = () => {
+    if (hadOutput || disposed) return
+    hadOutput = true
+    onFirstOutput()
+  }
   const pendingInputs = new Map<number, string>()
   // Input sequence numbers are per viewer on the server, so another tab
   // or client on the same terminal never makes this one's input a duplicate.
@@ -766,6 +784,7 @@ function startTerminalSession({
     if (!terminal) return
 
     if (event.type === "output") {
+      if (event.data) noteOutput()
       if (typeof event.seq === "number") {
         if (event.seq <= lastOutputSeq) return
         lastOutputSeq = event.seq
@@ -782,6 +801,7 @@ function startTerminalSession({
     }
 
     if (event.type === "reset") {
+      noteOutput()
       lastOutputSeq = Math.max(0, event.firstSeq - 1)
       terminal.clear()
       terminal.writeln("Terminal output replay gap; showing retained output.")
@@ -998,6 +1018,7 @@ export function TerminalTabPane({
   agentId,
   tabId,
   viewerContextId,
+  job,
   inputRef,
 }: TerminalTabPaneProps) {
   const machineId = useMachineId()
@@ -1015,6 +1036,7 @@ export function TerminalTabPane({
   const onStatusChangeRef = React.useRef(onStatusChange)
   const onTerminalIdChangeRef = React.useRef(onTerminalIdChange)
   const [status, setStatus] = React.useState<TerminalStatus>({ type: "idle" })
+  const [hasOutput, setHasOutput] = React.useState(false)
 
   React.useLayoutEffect(() => {
     activeRef.current = active
@@ -1038,6 +1060,7 @@ export function TerminalTabPane({
     const terminalElement = terminalElementRef.current
     if (!terminalElement) return
 
+    setHasOutput(false)
     return startTerminalSession({
       terminalElement,
       machineId,
@@ -1045,6 +1068,7 @@ export function TerminalTabPane({
       agentId,
       tabId,
       setStatus,
+      onFirstOutput: () => setHasOutput(true),
       terminalRef,
       terminalIdRef,
       activeRef,
@@ -1095,8 +1119,92 @@ export function TerminalTabPane({
       )}
     >
       <div ref={terminalElementRef} className="h-full min-h-0 w-full" />
+      {job &&
+      !hasOutput &&
+      (status.type === "connected" || status.type === "exited") ? (
+        <JobNoOutputHint job={job} agentId={agentId} />
+      ) : null}
     </div>
   )
+}
+
+/** The file that a job sends its output to, as an absolute path if known. */
+function jobOutputFile(job: AgentJob) {
+  const file = redirectedOutputFile(job.command)
+  if (!file || /^[/~]/.test(file) || !job.cwd) return file
+  return `${job.cwd.replace(/\/+$/, "")}/${file.replace(/^\.\//, "")}`
+}
+
+/**
+ * A line over the empty terminal of a job that has shown no output: the
+ * user sees that the job runs, and where its output goes.
+ */
+function JobNoOutputHint({
+  job,
+  agentId,
+}: {
+  job: AgentJob
+  agentId: string | undefined
+}) {
+  const machineId = useMachineId()
+  const file = jobOutputFile(job)
+  const canOpen = Boolean(file && agentId && /^[/~]/.test(file))
+  return (
+    <div
+      role="status"
+      data-job-no-output="true"
+      className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs text-muted-foreground"
+    >
+      <div>
+        {job.status === "running" ? (
+          <>
+            No output yet. <JobRunningTime startedAt={job.startedAt} />
+          </>
+        ) : (
+          "The job showed no output."
+        )}
+      </div>
+      {file ? (
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span className="min-w-0 break-all">
+            This job sends its output to{" "}
+            <code className="font-mono text-foreground">{file}</code>.
+          </span>
+          {canOpen && agentId ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                openFileInViewer({ machineId, agentId }, { path: file })
+              }
+            >
+              <FileTextIcon />
+              Open file
+            </Button>
+          ) : (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                copyTextToClipboard(file).then(
+                  () => toast.success("Copied the path"),
+                  () => toast.error("Could not copy the path")
+                )
+              }}
+            >
+              <CopyIcon />
+              Copy path
+            </Button>
+          )}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function JobRunningTime({ startedAt }: { startedAt: number }) {
+  const now = useSecondClock()
+  return <>Running for {formatDuration(now - startedAt)}.</>
 }
 
 type TerminalTabButtonProps = {
@@ -1699,6 +1807,7 @@ export function TerminalPanel({
                   agentId={agentId}
                   tabId={tab.id}
                   viewerContextId={viewerContextId}
+                  job={tab.job}
                 />
               )
             })}
