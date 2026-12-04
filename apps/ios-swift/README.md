@@ -279,7 +279,8 @@ streams a thinking block, "no tools" skips the `ls` tool call, and "ask"
 makes the model ask a question first (add "multi", "confirm", "text", or
 "form" for the other kinds; it asks again in a later turn). It has two
 models, Claude Opus 5.5 and Claude Sonnet 5 (shown as Opus 5.5 and Sonnet 5). "code samples" answers with a code block in
-each language. "call <tool> {json}" (several with ";;") calls those tools;
+each language. "endless" streams for about 10 minutes (to open an agent
+while it streams). "call <tool> {json}" (several with ";;") calls those tools;
 `$JOB` in the JSON is the job that the turn's `job_start` started, so
 `call job_start {"command":"…","name":"builder"};; call terminal
 {"action":"wait","id":"$JOB","pattern":"ready","timeout_ms":120000}`
@@ -405,6 +406,19 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **A conversation's stream follows its place in a window**
+  (`WindowProbe`, UIKit's `didMoveToWindow`), not `onAppear` and
+  `onDisappear`. SwiftUI sent `onDisappear` to a conversation it had just
+  opened, with no `onAppear` after it, when the list row of a streaming
+  agent changed (the detail column was built again). The stop there
+  cancelled the stream before its first `state_sync`, so a streaming agent
+  showed "Loading agent…" for ever (log: `connect …agent=smith:s13`, then
+  `error /events: cancelled` 0.3 ms later). Out of the window counts after
+  1 s; the store's `deinit` also ends its stream. A conversation left with
+  the keyboard up got no `onDisappear` at all; the probe stops it too.
+  `-openCycle` with the `stream` log category (`log stream --level debug`)
+  shows each `connect`, `state_sync`, `stop`, and `store gone`.
 
 - **The notification sound is the device's, on the hub**
   (`Smith/Resources/Sounds/smile.caf`, 16-bit PCM, 2 s). The app sends

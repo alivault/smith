@@ -1,4 +1,7 @@
 import Foundation
+import OSLog
+
+let streamLog = Logger(subsystem: "net.aliabbas.smith.native", category: "stream")
 
 /// One Server-Sent Event.
 nonisolated struct SSEEvent: Sendable, Equatable {
@@ -86,6 +89,7 @@ nonisolated enum EventStream {
         var attempt = 0
         while !Task.isCancelled {
           continuation.yield(.connecting)
+          streamLog.debug("connect \(url.path(), privacy: .public)?\(url.query() ?? "", privacy: .public)")
           var request = URLRequest(url: url)
           request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
           if resume, let lastEventId { request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID") }
@@ -95,6 +99,7 @@ nonisolated enum EventStream {
               throw URLError(.badServerResponse)
             }
             continuation.yield(.open)
+            streamLog.debug("open \(url.path(), privacy: .public)")
             attempt = 0
             var parser = SSEParser()
             var buffer: [UInt8] = []
@@ -114,6 +119,7 @@ nonisolated enum EventStream {
             }
           } catch {
             // Connect again below.
+            streamLog.debug("error \(url.path(), privacy: .public): \(error.localizedDescription, privacy: .public)")
           }
           if Task.isCancelled { break }
           continuation.yield(.closed)

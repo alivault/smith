@@ -79,7 +79,11 @@ final class ConversationStore {
         case .closed: self.connected = false
         case .connecting: break
         case .event(.stateSync(let sync)):
+          let wasLoaded = self.state.loaded
           if self.state.apply(sync) == .resync { self.restart() }
+          if !wasLoaded {
+            streamLog.debug("state_sync \(self.api.agentPath, privacy: .public) items=\(self.state.items.count)")
+          }
           if let images = sync.uiState?.editorImages, !images.isEmpty {
             let decoded = images.compactMap { image in
               Data(base64Encoded: image.data).map { PromptImage(mimeType: image.mimeType, data: $0) }
@@ -100,7 +104,16 @@ final class ConversationStore {
     }
   }
 
+  /// The view's state let the store go: end its stream and requests.
+  isolated deinit {
+    streamLog.debug("store gone \(self.api.agentPath, privacy: .public)")
+    streamTask?.cancel()
+    panelTask?.cancel()
+    usageTask?.cancel()
+  }
+
   func stop() {
+    if streamTask != nil { streamLog.debug("stop \(self.api.agentPath, privacy: .public)") }
     panelTask?.cancel()
     streamTask?.cancel()
     streamTask = nil

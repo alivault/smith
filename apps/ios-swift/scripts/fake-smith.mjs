@@ -17,6 +17,7 @@
  *   steps first (to try steer and the queue; "slow" makes them longer, "5
  *   steps" sets the number), and "short" answers "Done.". "code samples"
  *   answers with a code block in each language that the app colors.
+ *   "endless" streams the answer for about 10 minutes.
  *   "call <tool> {json}" (several with ";;") calls those tools; `$JOB` in
  *   the JSON is the ID of the last job that `job_start` started in the
  *   turn (`call job_start {"command":"…","name":"builder"};; call terminal
@@ -330,11 +331,16 @@ async function answer(request, response) {
         : /diagram/i.test(userText)
           ? `${ANSWER}${DIAGRAM}`
           : ANSWER
-    const words = answer.split(/(?<=\s)/)
+    // "endless": the answer 30 times, a word each 120 ms (about 10
+    // minutes), to open an agent while it streams.
+    const endless = /\bendless\b/i.test(userText)
+    const words = (
+      endless ? Array(30).fill(answer).join("\n\n") : answer
+    ).split(/(?<=\s)/)
     for (const word of words) {
       if (closed) break
       write(chunk(id, { content: word }))
-      await sleep(slow ? 400 : 25)
+      await sleep(endless ? 120 : slow ? 400 : 25)
     }
     write(chunk(id, {}, "stop"))
   }

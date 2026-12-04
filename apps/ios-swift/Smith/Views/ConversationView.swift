@@ -96,6 +96,18 @@ struct ConversationView: View {
       Button("Cancel", role: .cancel) {}
       Button("Rename") { rename() }
     }
+    // The stream follows the conversation's place in a window (UIKit's
+    // `didMoveToWindow`), not `onAppear` and `onDisappear`. SwiftUI sent
+    // `onDisappear` to a conversation it had just opened (the list row of
+    // a streaming agent changes all the time, and the detail column was
+    // built again), with no `onAppear` after it: a stop there ended the
+    // stream before its first `state_sync`, and the agent showed "Loading
+    // agent…" for ever. And a conversation left with the keyboard up got
+    // no `onDisappear` at all, and kept its stream.
+    .background(
+      WindowProbe { inWindow in
+        if inWindow { store?.start() } else { store?.stop() }
+      })
     .task(id: agentPath) {
       let store = ConversationStore(
         client: agents.client, context: app.context(for: agentPath), agentPath: agentPath)
@@ -113,7 +125,6 @@ struct ConversationView: View {
       // For screenshots and checks: `-openPanel YES` opens the Agent tab.
       if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
     }
-    .onDisappear { store?.stop() }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { store?.restart() }
     }
@@ -1558,4 +1569,42 @@ private struct TabSwitcher: View {
     .accessibilityAddTraits(tab == value ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { withAnimation(.snappy) { tab = value } }
   }
+}
+
+/// Tells when a SwiftUI view goes into a window and out of it (an empty
+/// UIKit view in its background). Out of the window counts after 1 s, so a
+/// view that moves between containers does not stop and start.
+struct WindowProbe: UIViewRepresentable {
+  let changed: (Bool) -> Void
+
+  final class Probe: UIView {
+    var changed: (Bool) -> Void = { _ in }
+    private var pending: Task<Void, Never>?
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      pending?.cancel()
+      if window != nil {
+        changed(true)
+      } else {
+        // A probe that is gone (the view was taken down) is out too.
+        let changed = changed
+        pending = Task { [weak self] in
+          try? await Task.sleep(for: .seconds(1))
+          guard !Task.isCancelled, self?.window == nil else { return }
+          changed(false)
+        }
+      }
+    }
+  }
+
+  func makeUIView(context: Context) -> Probe {
+    let view = Probe()
+    view.isUserInteractionEnabled = false
+    view.isAccessibilityElement = false
+    view.changed = changed
+    return view
+  }
+
+  func updateUIView(_ view: Probe, context: Context) { view.changed = changed }
 }
