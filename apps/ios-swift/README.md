@@ -407,6 +407,18 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **The composer's glass is not interactive, and its "+" menu is its own
+  view.** Two causes made the attach menu's items hard to tap:
+  - **Interactive glass** (`.glassEffect(.regular.interactive())`) on the
+    composer took the touches in its area also under the open menu, which
+    opens up over the composer: Photo Library and Camera ran 0 of 6
+    times, Files (above the composer) 6 of 6; with `.regular` glass, all
+    18 of 18.
+  - **Rebuilds while streaming:** the composer's body reads the
+    conversation, so each streaming change built the open menu's items
+    again (8 to 9 times a second, logged). `AttachMenu` is compared by its
+    size only (`.equatable()`), and was built only when it opened.
+
 - **A conversation's stream follows its place in a window**
   (`WindowProbe`, UIKit's `didMoveToWindow`), not `onAppear` and
   `onDisappear`. SwiftUI sent `onDisappear` to a conversation it had just

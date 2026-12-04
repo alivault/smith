@@ -117,7 +117,10 @@ struct ComposerView: View {
     .padding(.top, 14)
     .padding(.horizontal, 12)
     .padding(.bottom, 10)
-    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
+    // Not `.interactive()`: interactive glass took the touches in its area
+    // also under the open "+" menu, which opens up over the composer, so
+    // Photo Library and Camera did nothing (0 of 6 taps; 6 of 6 without).
+    .glassEffect(.regular, in: .rect(cornerRadius: 26))
     .contentShape(.rect(cornerRadius: 26))
     .onTapGesture { focused = true }
     #if DEBUG
@@ -286,23 +289,29 @@ struct ComposerView: View {
   /// adds its padding: about 32 pt in all).
   private static let statusHeight: CGFloat = 18
 
+  /// The attach menu in its own view, compared by its size only: the
+  /// composer's body reads the conversation, which changes many times a
+  /// second while the agent streams, and each new body built the open
+  /// menu's items again (8 to 9 times a second), so a tap on an item was
+  /// often lost.
   private func attachMenu(size: CGFloat) -> some View {
-    Menu {
-      Button("Photo Library", systemImage: "photo.on.rectangle") { showPhotos = true }
-      if UIImagePickerController.isSourceTypeAvailable(.camera) {
-        Button("Camera", systemImage: "camera") { showCamera = true }
-      }
-      Button("Files", systemImage: "folder") { showFiles = true }
-      if PastingTextView.pasteboardHasImages {
-        Button("Paste Image", systemImage: "doc.on.clipboard") { pasteFromMenu() }
-      }
-    } label: {
-      RoundFace(style: .gray, size: size) {
-        Image(systemName: "plus").roundGlyph(size: size)
-      }
-    }
-    .foregroundStyle(.primary)
-    .accessibilityLabel("Attach")
+    AttachMenu(
+      size: size,
+      photos: {
+        streamLog.debug("attach menu: Photo Library")
+        showPhotos = true
+      },
+      camera: {
+        streamLog.debug("attach menu: Camera")
+        showCamera = true
+      },
+      files: {
+        streamLog.debug("attach menu: Files")
+        showFiles = true
+      },
+      paste: { pasteFromMenu() }
+    )
+    .equatable()
   }
 
   static func same(_ left: ModelOption, _ right: ModelOption) -> Bool {
@@ -646,3 +655,35 @@ private struct CameraPicker: UIViewControllerRepresentable {
     static let debugCycleStep = Notification.Name("debugCycleStep")
   }
 #endif
+
+/// The composer's "+" menu (see `ComposerView.attachMenu`). Its actions only
+/// set the composer's state, so a new body with new closures is the same
+/// menu: `==` compares the size.
+private struct AttachMenu: View, Equatable {
+  let size: CGFloat
+  let photos: () -> Void
+  let camera: () -> Void
+  let files: () -> Void
+  let paste: () -> Void
+
+  nonisolated static func == (left: AttachMenu, right: AttachMenu) -> Bool { left.size == right.size }
+
+  var body: some View {
+    Menu {
+      Button("Photo Library", systemImage: "photo.on.rectangle", action: photos)
+      if UIImagePickerController.isSourceTypeAvailable(.camera) {
+        Button("Camera", systemImage: "camera", action: camera)
+      }
+      Button("Files", systemImage: "folder", action: files)
+      if PastingTextView.pasteboardHasImages {
+        Button("Paste Image", systemImage: "doc.on.clipboard", action: paste)
+      }
+    } label: {
+      RoundFace(style: .gray, size: size) {
+        Image(systemName: "plus").roundGlyph(size: size)
+      }
+    }
+    .foregroundStyle(.primary)
+    .accessibilityLabel("Attach")
+  }
+}
