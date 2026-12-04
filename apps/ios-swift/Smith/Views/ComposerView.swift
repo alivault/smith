@@ -13,6 +13,9 @@ struct ComposerView: View {
   @State private var showPhotos = false
   @State private var showCamera = false
   @State private var showFiles = false
+  /// The attach panel, and what to do when it has closed.
+  @State private var showAttach = false
+  @State private var afterAttach: AttachAction?
   @State private var sending = false
   @State private var sent = 0
   @State private var stopped = 0
@@ -82,6 +85,33 @@ struct ComposerView: View {
       result in
       if case .success(let urls) = result { loadFiles(urls) }
     }
+    .sheet(
+      isPresented: $showAttach,
+      onDismiss: {
+        guard let action = afterAttach else { return }
+        afterAttach = nil
+        switch action {
+        case .camera: showCamera = true
+        case .allPhotos: showPhotos = true
+        case .files: showFiles = true
+        case .paste: pasteFromMenu()
+        }
+      }
+    ) {
+      AttachPanel(
+        onAdd: { datas in
+          add(datas)
+          showAttach = false
+        },
+        onAction: { action in
+          afterAttach = action
+          showAttach = false
+        }
+      )
+      .equatable()
+      .presentationDetents([.height(300), .large])
+      .presentationDragIndicator(.visible)
+    }
     .fullScreenCover(isPresented: $showCamera) {
       CameraPicker { data in add([data]) }
         .ignoresSafeArea()
@@ -117,10 +147,9 @@ struct ComposerView: View {
     .padding(.top, 14)
     .padding(.horizontal, 12)
     .padding(.bottom, 10)
-    // Not `.interactive()`: interactive glass took the touches in its area
-    // also under the open "+" menu, which opens up over the composer, so
-    // Photo Library and Camera did nothing (0 of 6 taps; 6 of 6 without).
-    .glassEffect(.regular, in: .rect(cornerRadius: 26))
+    // Interactive (the press effect). It took the touches in its area also
+    // under a menu that opened over it, so "+" opens a sheet, not a menu.
+    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
     .contentShape(.rect(cornerRadius: 26))
     .onTapGesture { focused = true }
     #if DEBUG
@@ -289,29 +318,11 @@ struct ComposerView: View {
   /// adds its padding: about 32 pt in all).
   private static let statusHeight: CGFloat = 18
 
-  /// The attach menu in its own view, compared by its size only: the
-  /// composer's body reads the conversation, which changes many times a
-  /// second while the agent streams, and each new body built the open
-  /// menu's items again (8 to 9 times a second), so a tap on an item was
-  /// often lost.
+  /// The "+" button: it opens the attach panel. Its own view, compared by
+  /// its size, so a streaming change does not build it again.
   private func attachMenu(size: CGFloat) -> some View {
-    AttachMenu(
-      size: size,
-      photos: {
-        streamLog.debug("attach menu: Photo Library")
-        showPhotos = true
-      },
-      camera: {
-        streamLog.debug("attach menu: Camera")
-        showCamera = true
-      },
-      files: {
-        streamLog.debug("attach menu: Files")
-        showFiles = true
-      },
-      paste: { pasteFromMenu() }
-    )
-    .equatable()
+    AttachButton(size: size) { showAttach = true }
+      .equatable()
   }
 
   static func same(_ left: ModelOption, _ right: ModelOption) -> Bool {
@@ -656,34 +667,22 @@ private struct CameraPicker: UIViewControllerRepresentable {
   }
 #endif
 
-/// The composer's "+" menu (see `ComposerView.attachMenu`). Its actions only
-/// set the composer's state, so a new body with new closures is the same
-/// menu: `==` compares the size.
-private struct AttachMenu: View, Equatable {
+/// The composer's "+" (see `ComposerView.attachMenu`).
+private struct AttachButton: View, Equatable {
   let size: CGFloat
-  let photos: () -> Void
-  let camera: () -> Void
-  let files: () -> Void
-  let paste: () -> Void
+  let open: () -> Void
 
-  nonisolated static func == (left: AttachMenu, right: AttachMenu) -> Bool { left.size == right.size }
+  nonisolated static func == (left: AttachButton, right: AttachButton) -> Bool { left.size == right.size }
 
   var body: some View {
-    Menu {
-      Button("Photo Library", systemImage: "photo.on.rectangle", action: photos)
-      if UIImagePickerController.isSourceTypeAvailable(.camera) {
-        Button("Camera", systemImage: "camera", action: camera)
-      }
-      Button("Files", systemImage: "folder", action: files)
-      if PastingTextView.pasteboardHasImages {
-        Button("Paste Image", systemImage: "doc.on.clipboard", action: paste)
-      }
-    } label: {
+    Button(action: open) {
       RoundFace(style: .gray, size: size) {
         Image(systemName: "plus").roundGlyph(size: size)
       }
     }
+    .buttonStyle(.plain)
     .foregroundStyle(.primary)
     .accessibilityLabel("Attach")
+    .accessibilityIdentifier("attach-button")
   }
 }

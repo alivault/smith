@@ -155,8 +155,12 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   agent's job gets its own row ("A job of agent s298").
 - **Composer**, like the Claude app: one Liquid Glass container, always
   in full, with the attached images, the multiline text ("Reply to
-  Smith…"), and a toolbar row with only "+" (Photo Library, Camera,
-  Files, Paste Image) and Send. Below the container, as on the web, a
+  Smith…"), and a toolbar row with only "+" and Send. "+" opens the
+  attach panel, as in Messages: a sheet with a live camera tile (the full
+  camera on a tap) and the latest 30 photos (tap to select, numbered;
+  "Add 2 Photos"), All Photos (the system picker), Files, and Paste
+  Image. Without access to Photos, it says so with Open Settings; with
+  limited access, a Manage tile. Below the container, as on the web, a
   row of two glass capsules: the model and the effort ("Opus 5.5 · Medium
   ⌄"; it opens the Model sheet, with the effort levels of the
   model at the top and the models in a section for each provider, with
@@ -414,17 +418,30 @@ scripts/                 fake Smith, simulator run, screenshots
   cut short and squashed. The system's own lift (no `preview:`) kept the
   size, but a long bubble ran under the menu.
 
-- **The composer's glass is not interactive, and its "+" menu is its own
-  view.** Two causes made the attach menu's items hard to tap:
-  - **Interactive glass** (`.glassEffect(.regular.interactive())`) on the
-    composer took the touches in its area also under the open menu, which
-    opens up over the composer: Photo Library and Camera ran 0 of 6
-    times, Files (above the composer) 6 of 6; with `.regular` glass, all
-    18 of 18.
-  - **Rebuilds while streaming:** the composer's body reads the
-    conversation, so each streaming change built the open menu's items
-    again (8 to 9 times a second, logged). `AttachMenu` is compared by its
-    size only (`.equatable()`), and was built only when it opened.
+- **"+" opens an attach panel (a sheet), not a menu**, and the composer's
+  glass is interactive again (its press effect).
+  - **Why:** the interactive glass (`.glassEffect(.regular.interactive())`)
+    took the touches in its area also under an open menu, which opens up
+    over the composer: Photo Library and Camera ran 0 of 6 times, Files
+    (above the composer) 6 of 6; with plain glass, 18 of 18. Plain glass
+    lost the press effect you wanted, so the menu went instead: a sheet
+    is above the composer.
+  - **Multi-select with "Add n Photos"**, as in Messages: you can take
+    several photos in any order (the number on each is its place), and a
+    stray tap does not attach a photo.
+  - **The camera tile** is a live `AVCaptureVideoPreviewLayer` of the back
+    camera; its session runs only while the tile is in a window. Without
+    a camera (the simulator) it says "No camera"; without access, "Allow
+    in Settings"; a tap asks first.
+  - **Photos access:** PhotoKit has no read-only level for listing photos,
+    so the panel asks for `.readWrite`. `.limited` shows the allowed
+    photos and a Manage tile (`presentLimitedLibraryPicker`); the strip
+    follows library changes.
+  - **Not rebuilt while streaming:** the "+" button and the panel are
+    `.equatable()` views (as the menu was: an open menu was built again 8
+    to 9 times a second); the panel keeps its photos and selection in its
+    own state. Camera, All Photos, Files, and Paste run when the panel
+    has closed (`onDismiss`).
 
 - **A conversation's stream follows its place in a window**
   (`WindowProbe`, UIKit's `didMoveToWindow`), not `onAppear` and
