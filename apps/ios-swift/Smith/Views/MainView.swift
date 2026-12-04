@@ -156,7 +156,7 @@ struct MainView: View {
     #if DEBUG
       // Checks of the place at open: `-openCycle smith:s2,smith:s50,…`
       // opens the agents in turn (rounds of `-openRounds`, default 4), with
-      // a step in each before Back: none, the Agent tab, the keyboard, a
+      // a step in each before Back: none, the Agent panel, the keyboard, a
       // send, a scroll up.
       if let cycle = defaults.string(forKey: "openCycle") {
         let paths = cycle.split(separator: ",").map(String.init)

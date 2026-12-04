@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Agent tab of a conversation: the agent's subagents, plan, jobs,
+/// The Agent panel of a conversation: the agent's subagents, plan, jobs,
 /// timers and watches, as in the web's right sidebar. It follows the
 /// server's `agent_extensions` events.
 struct AgentPanelView: View {
@@ -596,7 +596,7 @@ struct JobOutputView: View {
   }
 }
 
-/// Which sections of the Agent tab are open, kept across launches (the
+/// Which sections of the Agent panel are open, kept across launches (the
 /// web's `smith-agent-sections-open`): one choice for each section, for all
 /// agents. A section without a choice is open, as the web's defaults for
 /// these sections.
