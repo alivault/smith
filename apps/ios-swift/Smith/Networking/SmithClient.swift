@@ -342,6 +342,12 @@ nonisolated struct AgentAPI: Sendable {
     try await client.post("/api/agent/job/stop", ["jobId": .string(jobId)], query: query)
   }
 
+  /// Change the plan; the answer is the new list.
+  func todo(_ change: TodoChange) async throws -> [TodoItem] {
+    struct Result: Decodable { var items: [TodoItem] }
+    return try await client.post("/api/agent/todo", change.body, query: query, as: Result.self).items
+  }
+
   func cancelTimer(_ id: String) async throws {
     try await client.post("/api/agent/timer/cancel", ["id": .string(id)], query: query)
   }

@@ -62,7 +62,28 @@ nonisolated struct Lenient<Value: Decodable & Sendable>: Decodable, Sendable {
 }
 
 nonisolated struct TodoItem: Decodable, Sendable, Equatable, Identifiable {
-  enum Status: String, Decodable, Sendable { case pending, active, done, blocked }
+  enum Status: String, Decodable, Sendable, CaseIterable {
+    case pending, active, done, blocked
+
+    /// The web's `STATUS_LABEL`.
+    var label: String {
+      switch self {
+      case .pending: "To do"
+      case .active: "In progress"
+      case .done: "Done"
+      case .blocked: "Blocked"
+      }
+    }
+
+    var symbol: String {
+      switch self {
+      case .pending: "circle"
+      case .active: "circle.dotted.circle"
+      case .done: "checkmark.circle.fill"
+      case .blocked: "exclamationmark.circle.fill"
+      }
+    }
+  }
   var id: String
   var text: String
   var status: Status
@@ -83,6 +104,58 @@ nonisolated struct TodoItem: Decodable, Sendable, Equatable, Identifiable {
     text = try container.decode(String.self, forKey: .text)
     status = (try? container.decode(Status.self, forKey: .status)) ?? .pending
     note = try container.decodeIfPresent(String.self, forKey: .note)
+  }
+}
+
+/// A change of the plan by the user (`POST /api/agent/todo`).
+nonisolated enum TodoChange: Sendable, Equatable {
+  case update(id: String, status: TodoItem.Status? = nil, text: String? = nil, note: String? = nil)
+  case add(text: String)
+  case remove(id: String)
+  case clearDone
+
+  var body: [String: JSONValue] {
+    switch self {
+    case .update(let id, let status, let text, let note):
+      var body: [String: JSONValue] = ["op": .string("update"), "id": .string(id)]
+      if let status { body["status"] = .string(status.rawValue) }
+      if let text { body["text"] = .string(text) }
+      if let note { body["note"] = .string(note) }
+      return body
+    case .add(let text): return ["op": .string("add"), "text": .string(text)]
+    case .remove(let id): return ["op": .string("remove"), "id": .string(id)]
+    case .clearDone: return ["op": .string("clear"), "scope": .string("done")]
+    }
+  }
+
+  /// The change applied here at once, as the server does it (`applyTodo`).
+  func applied(to items: [TodoItem]) -> [TodoItem] {
+    switch self {
+    case .update(let id, let status, let text, let note):
+      return items.map { item in
+        var item = item
+        if item.id == id {
+          if let status { item.status = status }
+          if let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { item.text = text }
+          if let note {
+            let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            item.note = note.isEmpty ? nil : note
+          }
+        } else if status == .active && item.status == .active {
+          // One item is active at a time.
+          item.status = .pending
+        }
+        return item
+      }
+    case .add(let text):
+      let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !text.isEmpty else { return items }
+      return items + [TodoItem(id: "pending-\(UUID().uuidString)", text: text, status: .pending)]
+    case .remove(let id):
+      return items.filter { $0.id != id }
+    case .clearDone:
+      return items.filter { $0.status != .done }
+    }
   }
 }
 

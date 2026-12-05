@@ -15,6 +15,13 @@ struct AgentPanelView: View {
   @State private var stopping: AgentJob?
   @State private var cancelling: AgentTimer?
   @State private var showFinishedJobs = false
+  /// The plan: the item whose text is edited, a new item, and an error.
+  @State private var editing: TodoItem?
+  @State private var editText = ""
+  @State private var editNote = ""
+  @State private var newItem = ""
+  @FocusState private var addFocused: Bool
+  @State private var todoError: String?
   /// The job that a tap on its name in a terminal call showed: marked for
   /// two seconds.
   @State private var revealed: String?
@@ -44,6 +51,29 @@ struct AgentPanelView: View {
   var body: some View {
     content
     .onAppear { store.refreshPanel() }
+    .alert(
+      "Edit Item", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
+      presenting: editing
+    ) { item in
+      TextField("Title", text: $editText)
+      TextField("Note", text: $editNote)
+      Button("Cancel", role: .cancel) {}
+      Button("Save") {
+        let text = editText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let note = editNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let change = TodoChange.update(
+          id: item.id, text: text.isEmpty || text == item.text ? nil : text,
+          note: note == (item.note ?? "") ? nil : note)
+        if change != .update(id: item.id) { changeTodo(change) }
+      }
+    }
+    .alert(
+      "Could Not Change the Plan", isPresented: Binding(get: { todoError != nil }, set: { if !$0 { todoError = nil } })
+    ) {
+      Button("OK") {}
+    } message: {
+      Text(todoError ?? "")
+    }
     .confirmationDialog(
       stopping.map { "Stop \($0.name)?" } ?? "", isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
       titleVisibility: .visible, presenting: stopping
@@ -115,10 +145,28 @@ struct AgentPanelView: View {
       if !panel.todo.isEmpty {
         Section {
           if sections.isOpen(AgentSections.plan) {
-            ForEach(panel.todo) { item in TodoRow(item: item) }
+            ForEach(panel.todo) { item in
+              TodoRow(item: item, change: changeTodo) {
+                editText = item.text
+                editNote = item.note ?? ""
+                editing = item
+              }
+            }
+            addItemRow
           }
         } header: {
-          header(AgentSections.plan, "Plan", "\(panel.todo.filter { $0.status == .done }.count) of \(panel.todo.count) done")
+          let done = panel.todo.filter { $0.status == .done }.count
+          HStack(spacing: 12) {
+            header(AgentSections.plan, "Plan", "\(done) of \(panel.todo.count) done")
+            if done > 0 {
+              Button("Clear Done") { changeTodo(.clearDone) }
+                .font(.footnote.weight(.semibold))
+                .textCase(nil)
+                .buttonStyle(.borderless)
+                .accessibilityHint("Removes the done items from the plan")
+                .accessibilityIdentifier("plan-clear-done")
+            }
+          }
         }
       }
       let waits = store.waits
@@ -286,13 +334,56 @@ struct AgentPanelView: View {
 
 // MARK: - Rows
 
+extension AgentPanelView {
+  /// Sends a plan change; it shows at once. A failure shows an alert.
+  fileprivate func changeTodo(_ change: TodoChange) {
+    Task {
+      do { try await store.changeTodo(change) } catch { todoError = error.localizedDescription }
+    }
+  }
+
+  /// The last row of the plan: a new item (Return adds it, and the field
+  /// stays ready for the next one).
+  fileprivate var addItemRow: some View {
+    HStack(spacing: 10) {
+      Image(systemName: "plus")
+        .foregroundStyle(.secondary)
+        .frame(width: 20)
+        .accessibilityHidden(true)
+      TextField("Add Item", text: $newItem)
+        .focused($addFocused)
+        .submitLabel(.done)
+        .onSubmit {
+          let text = newItem.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !text.isEmpty else { return }
+          changeTodo(.add(text: text))
+          newItem = ""
+          addFocused = true
+        }
+        .accessibilityLabel("New plan item")
+        .accessibilityIdentifier("plan-add")
+    }
+  }
+}
+
 private struct TodoRow: View {
   let item: TodoItem
+  let change: (TodoChange) -> Void
+  let edit: () -> Void
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
-      icon
-        .frame(width: 20)
+      Menu {
+        statusPicker
+      } label: {
+        icon
+          .frame(width: 20)
+          .contentShape(.rect.inset(by: -8))
+      }
+      .buttonStyle(.borderless)
+      .accessibilityLabel("Status: \(item.status.label)")
+      .accessibilityHint("Changes the status")
+      .accessibilityIdentifier("plan-status-\(item.id)")
       VStack(alignment: .leading, spacing: 2) {
         Text(item.text)
           .strikethrough(item.status == .done, color: .secondary)
@@ -305,27 +396,56 @@ private struct TodoRow: View {
         }
       }
     }
-    .accessibilityElement(children: .combine)
-    .accessibilityValue(Self.statusText(item.status))
+    .swipeActions(edge: .leading) {
+      if item.status == .done {
+        Button("Mark Not Done", systemImage: "arrow.uturn.backward") { change(.update(id: item.id, status: .pending)) }
+          .tint(.gray)
+      } else {
+        Button("Done", systemImage: "checkmark") { change(.update(id: item.id, status: .done)) }
+          .tint(.green)
+      }
+    }
+    .swipeActions(edge: .trailing) {
+      Button("Delete", systemImage: "trash", role: .destructive) { change(.remove(id: item.id)) }
+    }
+    .contextMenu {
+      statusPicker
+      Divider()
+      Button("Edit Text…", systemImage: "pencil", action: edit)
+      Button("Delete", systemImage: "trash", role: .destructive) { change(.remove(id: item.id)) }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel([item.text, item.note].compactMap { $0 }.joined(separator: ", "))
+    .accessibilityValue(item.status.label)
+    .accessibilityActions {
+      ForEach(TodoItem.Status.allCases.filter { $0 != item.status }, id: \.self) { status in
+        Button("Mark \(status.label)") { change(.update(id: item.id, status: status)) }
+      }
+      Button("Edit Text", action: edit)
+      Button("Delete") { change(.remove(id: item.id)) }
+    }
+  }
+
+  /// The four states, with a checkmark on the current one.
+  private var statusPicker: some View {
+    Picker("Status", selection: Binding(get: { item.status }, set: { change(.update(id: item.id, status: $0)) })) {
+      ForEach(TodoItem.Status.allCases, id: \.self) { status in
+        Label(status.label, systemImage: status.symbol).tag(status)
+      }
+    }
+    .pickerStyle(.inline)
   }
 
   @ViewBuilder private var icon: some View {
     switch item.status {
-    case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-    case .active: Image(systemName: "circle.dotted.circle").foregroundStyle(.tint).symbolEffect(.pulse)
-    case .blocked: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-    case .pending: Image(systemName: "circle").foregroundStyle(.tertiary)
+    case .done: Image(systemName: item.status.symbol).foregroundStyle(.green)
+    case .active: Image(systemName: item.status.symbol).foregroundStyle(.tint).symbolEffect(.pulse)
+    case .blocked: Image(systemName: item.status.symbol).foregroundStyle(.orange)
+    // Not `.tertiary`: in the menu's button it would be the tint's.
+    case .pending: Image(systemName: item.status.symbol).foregroundStyle(Color(.tertiaryLabel))
     }
   }
 
-  static func statusText(_ status: TodoItem.Status) -> String {
-    switch status {
-    case .done: "Done"
-    case .active: "In progress"
-    case .blocked: "Blocked"
-    case .pending: "To do"
-    }
-  }
 }
 
 /// The mark of a job that the agent's running terminal wait waits on.

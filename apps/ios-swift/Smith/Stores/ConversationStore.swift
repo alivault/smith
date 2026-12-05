@@ -260,6 +260,32 @@ final class ConversationStore {
     } catch { self.error = error.localizedDescription }
   }
 
+  /// Change the plan: shown at once, then the server's list. A failure
+  /// puts the list back, loads it again, and throws.
+  func changeTodo(_ change: TodoChange) async throws {
+    panelTask?.cancel()
+    let before = panel?.todo
+    // Read, then write: `panel?.todo = f(panel)` is two accesses at once.
+    if var shown = panel {
+      shown.todo = change.applied(to: shown.todo)
+      panel = shown
+    }
+    do {
+      let items = try await api.todo(change)
+      if var shown = panel {
+        shown.todo = items
+        panel = shown
+      }
+    } catch {
+      if let before, var shown = panel {
+        shown.todo = before
+        panel = shown
+      }
+      refreshPanel()
+      throw error
+    }
+  }
+
   func cancelTimer(_ id: String) async {
     do {
       try await api.cancelTimer(id)

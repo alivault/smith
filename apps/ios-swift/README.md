@@ -138,7 +138,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   the dimmed conversation closes it at medium). It has no pull to
   refresh, as it updates live: a pull down at the top of its list moves
   the drawer (medium closes, large goes to medium). On iPhone and iPad. It has the
-  subagents first (tap to open), then the plan (todo), jobs (tap for the
+  subagents first (tap to open), then the plan (todo; you can edit it, as
+  on the web: the status menu on an item's icon, swipe for Done and
+  Delete, a context menu with Edit Text…, Add Item at the end, and Clear
+  Done in the header), jobs (tap for the
   live output, which follows the end; swipe or Stop), and timers and
   watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
   A tap on a section's header folds it (the chevron turns); a folded
@@ -414,6 +417,26 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **You can edit the agent's plan, as on the web** (`todo.tsx`,
+  `POST /api/agent/todo`).
+  - **Controls:** the status icon is a menu of the four states (the
+    web's labels: To do, In progress, Done, Blocked; a checkmark on the
+    current one). A long press gives the same states, Edit Text… (an
+    alert with the title and the note; the server takes both), and
+    Delete. Swipe right for Done (or Mark Not Done), left for Delete.
+    "Add Item" is the last row; Return adds the item and keeps the field
+    ready for the next. "Clear Done" is in the Plan header while items
+    are done.
+  - **At once, then the server's list:** the change shows before the
+    answer (the server's rules: one active item at a time), and the
+    answer's `items` replace it; live events follow. A failure puts the
+    list back and shows "Could Not Change the Plan".
+  - **The agent is not told:** the server only changes the list (the web
+    does the same); the agent sees it at its next `todo` call.
+  - **VoiceOver:** a row reads its text, note, and status, with actions
+    for each other status, Edit Text, and Delete; the icon reads "Status:
+    To do".
 
 - **The long-press preview of your message is the whole bubble**, built
   with the bubble's measured width, all its lines, its shape, and at most
