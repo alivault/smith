@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Agent panel of a conversation: the agent's subagents, plan, jobs,
+/// The Agent tab of a conversation: the agent's subagents, plan, jobs,
 /// timers and watches, as in the web's right sidebar. It follows the
 /// server's `agent_extensions` events.
 struct AgentPanelView: View {
@@ -231,8 +231,7 @@ struct AgentPanelView: View {
     .listStyle(.insetGrouped)
     .scrollEdgeEffectStyle(.soft, for: .all)
     .animation(.default, value: panel)
-    // No pull to refresh: the panel updates live, and a pull down at the
-    // top moves the drawer (medium closes, large goes to medium).
+    .refreshable { store.refreshPanel() }
   }
 
   /// A section header that folds the section (a tap anywhere on it), as
@@ -396,7 +395,10 @@ private struct TodoRow: View {
         }
       }
     }
-    .swipeActions(edge: .leading) {
+    // Both to the left: on the Agent tab, a swipe to the right shows the
+    // conversation.
+    .swipeActions(edge: .trailing) {
+      Button("Delete", systemImage: "trash", role: .destructive) { change(.remove(id: item.id)) }
       if item.status == .done {
         Button("Mark Not Done", systemImage: "arrow.uturn.backward") { change(.update(id: item.id, status: .pending)) }
           .tint(.gray)
@@ -404,9 +406,6 @@ private struct TodoRow: View {
         Button("Done", systemImage: "checkmark") { change(.update(id: item.id, status: .done)) }
           .tint(.green)
       }
-    }
-    .swipeActions(edge: .trailing) {
-      Button("Delete", systemImage: "trash", role: .destructive) { change(.remove(id: item.id)) }
     }
     .contextMenu {
       statusPicker
@@ -717,7 +716,7 @@ struct JobOutputView: View {
   }
 }
 
-/// Which sections of the Agent panel are open, kept across launches (the
+/// Which sections of the Agent tab are open, kept across launches (the
 /// web's `smith-agent-sections-open`): one choice for each section, for all
 /// agents. A section without a choice is open, as the web's defaults for
 /// these sections.

@@ -94,10 +94,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   you. A subagent whose parent is archived shows at the top level with
   "Subagent". Search lists the matching subagents flat, with "in <parent>".
   In a conversation, a subagent shows a link to its parent above the title,
-  and a parent lists its subagents first in the Agent panel.
-- **Header**: Back (and the parent link), the Agent panel button (with a
-  badge when jobs, timers, or subagents run), and one More button (…)
-  with Rename, Pin, Mark as Unread, and Archive or Restore.
+  and a parent lists its subagents first on the Agent tab.
+- **Header**: Back (and the parent link) and one More button (…) with
+  Rename, Pin, Mark as Unread, and Archive or Restore. Under the bar, a
+  glass switcher: Conversation and Agent. Swipe sideways between them.
+  The Agent segment has a count badge when jobs, timers, or subagents run.
 - **Conversation**: your messages as bubbles, the agent's answers as
   Markdown (headings, lists, quotes, tables, and code blocks). The agent's
   work shows as the web's trace lines: a muted line with a chevron that
@@ -133,13 +134,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   TypeScript and JavaScript, Swift, Python, shell, JSON, YAML, HTML, CSS,
   Go, Rust, diff, and Markdown; a language label, a copy button, and a
   sideways scroll. A diff has green and red lines.
-- **Agent panel**: a drawer (a sheet at medium or large height; a tap on
-  the dimmed conversation closes it at medium). It has no pull to
-  refresh, as it updates live: a pull down at the top of its list moves
-  the drawer (medium closes, large goes to medium). On iPhone and iPad. It has the
+- **Agent tab** (the Agent panel): the second tab of the conversation,
+  on iPhone and iPad. It has the
   subagents first (tap to open), then the plan (todo; you can edit it, as
-  on the web: the status menu on an item's icon, swipe for Done and
-  Delete, a context menu with Edit Text…, Add Item at the end, and Clear
+  on the web: the status menu on an item's icon, swipe left for Done
+  and Delete, a context menu with Edit Text…, Add Item at the end, and Clear
   Done in the header), jobs (tap for the
   live output, which follows the end; swipe or Stop), and timers and
   watches (swipe to cancel, with a confirmation). It updates live (`agent_extensions` events).
@@ -152,8 +151,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   builder (:7481) until ready · 4m 52s left" (counted down each second),
   then "Waited for … · matched" (or input wanted, exited, timed out,
   stopped). Open, the call keeps the raw ID. A tap on the name opens the
-  Agent panel and marks the job's row for two seconds (another agent's job
-  opens that agent). In the Agent panel, the job that the agent waits on
+  Agent tab and marks the job's row for two seconds (another agent's job
+  opens that agent). On the Agent tab, the job that the agent waits on
   has a tinted row, a spinner, and an "Agent waiting" badge (VoiceOver
   hint: what ends the wait) until the wait ends; a wait on another
   agent's job gets its own row ("A job of agent s298").
@@ -237,38 +236,38 @@ scripts/run-sim.sh "iPhone 17 Pro" -server http://127.0.0.1:3263
 The script builds, installs, and starts the app. Launch arguments for
 checks and screenshots (they are not saved):
 
-| Argument                             | Effect                                                                                 |
-| ------------------------------------ | -------------------------------------------------------------------------------------- |
-| `-server <url>`                      | Use this server (skips Connect).                                                       |
-| `-openAgent smith:s18`               | Open this agent.                                                                       |
-| `-openSheet new\|archived\|settings` | Open a sheet.                                                                          |
-| `-noNotificationPrompt YES`          | Do not ask for notifications.                                                          |
-| `-openPanel YES`                     | Open the Agent panel (the drawer).                                                     |
-| `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                    |
-| `-openAttach YES`                    | After 2 s, open the attach panel of the opened agent's composer.                       |
-| `-logCamera YES`                     | Print the camera tile's steps (access, session, first frame) to the console.           |
-| `-historyDelay <seconds>`            | Hold back each earlier page.                                                           |
-| `-openRows all\|work`                | Open all rows, or "Worked for".                                                        |
-| `-keyboardCycle YES\|fast`           | Show and hide the keyboard.                                                            |
-| `-editLast YES`                      | Edit your last message.                                                                |
-| `-openQueue YES`                     | Open the queue drawer.                                                                 |
-| `-autoJump first,next,latest`        | Tap the jump buttons in turn.                                                          |
-| `-fakeUsage YES`                     | Show 5h and weekly usage.                                                              |
-| `-prefill <text>`                    | Put this text in the composer.                                                         |
-| `-openImage <n>`                     | Open the n-th image full screen.                                                       |
-| `-seedRecents <url,url>`             | Remember these servers.                                                                |
-| `-fakeDevices YES`                   | Sample tailnet devices (`empty`: only the hub has Smith).                              |
-| `-openChangeServer YES`              | With `-openSheet settings`: open Change Server.                                        |
-| `-logPlacement YES`                  | Write the scroll geometry at each open to `Documents/placement.log`.                   |
-| `-openCycle <path,path>`             | Open the agents in turn, with a step in each (Agent panel, keyboard, send, scroll up). |
-| `-openRounds <n>`                    | The rounds of `-openCycle` (default 4).                                                |
-| `-autoSend <text>`                   | Send this text after 6 s.                                                              |
-| `-noTopEdge YES`                     | No soft edge under the top bar.                                                        |
-| `-openUsage YES`                     | Open the usage sheet.                                                                  |
-| `-openModels YES`                    | Open the model sheet.                                                                  |
-| `-openProject <folder>`              | Open a project's Show All page.                                                        |
-| `-openMachine m_…`                   | The machine of `-openAgent` and `-openProject` (default: the local one).               |
-| `-settingsPath machines,machine:m_…` | With `-openSheet settings`: open these pages of Settings (also `notifications`).       |
+| Argument                             | Effect                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| `-server <url>`                      | Use this server (skips Connect).                                                      |
+| `-openAgent smith:s18`               | Open this agent.                                                                      |
+| `-openSheet new\|archived\|settings` | Open a sheet.                                                                         |
+| `-noNotificationPrompt YES`          | Do not ask for notifications.                                                         |
+| `-openPanel YES`                     | Open the Agent tab.                                                                   |
+| `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                   |
+| `-openAttach YES`                    | After 2 s, open the attach panel of the opened agent's composer.                      |
+| `-logCamera YES`                     | Print the camera tile's steps (access, session, first frame) to the console.          |
+| `-historyDelay <seconds>`            | Hold back each earlier page.                                                          |
+| `-openRows all\|work`                | Open all rows, or "Worked for".                                                       |
+| `-keyboardCycle YES\|fast`           | Show and hide the keyboard.                                                           |
+| `-editLast YES`                      | Edit your last message.                                                               |
+| `-openQueue YES`                     | Open the queue drawer.                                                                |
+| `-autoJump first,next,latest`        | Tap the jump buttons in turn.                                                         |
+| `-fakeUsage YES`                     | Show 5h and weekly usage.                                                             |
+| `-prefill <text>`                    | Put this text in the composer.                                                        |
+| `-openImage <n>`                     | Open the n-th image full screen.                                                      |
+| `-seedRecents <url,url>`             | Remember these servers.                                                               |
+| `-fakeDevices YES`                   | Sample tailnet devices (`empty`: only the hub has Smith).                             |
+| `-openChangeServer YES`              | With `-openSheet settings`: open Change Server.                                       |
+| `-logPlacement YES`                  | Write the scroll geometry at each open to `Documents/placement.log`.                  |
+| `-openCycle <path,path>`             | Open the agents in turn, with a step in each (Agent tab, keyboard, send, scroll up) . |
+| `-openRounds <n>`                    | The rounds of `-openCycle` (default 4).                                               |
+| `-autoSend <text>`                   | Send this text after 6 s.                                                             |
+| `-noTopEdge YES`                     | No soft edge under the top bar.                                                       |
+| `-openUsage YES`                     | Open the usage sheet.                                                                 |
+| `-openModels YES`                    | Open the model sheet.                                                                 |
+| `-openProject <folder>`              | Open a project's Show All page.                                                       |
+| `-openMachine m_…`                   | The machine of `-openAgent` and `-openProject` (default: the local one).              |
+| `-settingsPath machines,machine:m_…` | With `-openSheet settings`: open these pages of Settings (also `notifications`).      |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -417,6 +416,67 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **Conversation and Agent are tabs again, in our own pager** (after the
+  drawer; see the last item). The two pages
+  sit side by side and move with an offset (`Pager`, with its own drag
+  state, so a drag does not build the conversation again). Both stay
+  alive, so each keeps its scroll position; an agent opens on
+  Conversation. Above them floats a switcher like Photos → Memories: a
+  Liquid Glass capsule (`glassEffect(.regular, in: .capsule)`) with a
+  tinted glass pill (`.regular.tint(…).interactive()`), and a count
+  badge on Agent when jobs, timers, or subagents run ("Agent, 2 running"
+  to VoiceOver; the segments are buttons with an action).
+  - **The swipe** is a UIKit pan (`UIGestureRecognizerRepresentable`). It
+    begins only when the drag is mostly sideways and toward the other
+    page. It does not begin in a sideways scroll view that can still
+    scroll that way (a code block). The navigation pans (the edge swipe,
+    and iOS 26's swipe from anywhere) wait for it to fail. So on
+    Conversation a swipe to the right is Back, and on Agent it shows the
+    conversation.
+  - **The switcher takes its own drag** (`highPriorityGesture`,
+    `DragGesture(minimumDistance: 0)`). The pill follows the finger,
+    clamped to the bar, and lands on the nearest segment with a spring.
+    It gives a selection haptic when it crosses a segment. A tap selects.
+    The pages move only when the selection changes.
+  - **The soft edge:** each page has a clear `safeAreaBar` of the
+    switcher's height, so the page's own scroll view goes under the
+    navigation bar and the switcher with the system soft edge.
+  - **Tried first:**
+    - A `TabView` with `.page` style. Its own scroll view stopped the pages
+      at the navigation bar, and their scroll views drew no soft edge
+      (screenshots with and without `-noTopEdge` were the same, pixel for
+      pixel). When the pager's own edge effect was on, it blurred the
+      composer.
+    - A segmented `Picker` in `ToolbarItem(placement: .subtitle)`. It sat
+      in the row of the buttons and pushed the title up. UIKit's
+      navigation bar palette has no public API.
+    - The system segmented `Picker` again (`0fcde46`, reverted), over the
+      pages where our switcher is, on a glass capsule. It worked there,
+      but you found it worse: no count badge (only "Agent · 2"), no
+      drag of the pill, and text that keeps one size with Dynamic Type.
+  - **Other changes:** the More menu lost the Agent Panel item, the
+    Subagents submenu, and its dot. The detail column is a
+    `NavigationStack`, so a job's output is pushed on iPad too.
+  - **Checked** with a temporary XCUITest:
+    - vertical scrolling;
+    - swipes both ways (no swipe past the ends);
+    - segment taps, and dragging the pill both ways;
+    - a fast drag to the right on the bar, which does not go Back;
+    - the same scroll position after a round trip;
+    - a drag in a code block;
+    - the edge swipe;
+    - a job push, and back.
+
+    The soft edge was checked with the top band of screenshots with and
+    without `-noTopEdge`: they differ, while the middle band is the same.
+
+  - **The drawer, tried and dropped** (`142855e` to `e1cb267`, reverted):
+    a header button with a badge opened the Agent panel as a sheet
+    (medium and large, a tap outside closed it, no pull to refresh). You
+    found the tabs better. Kept from that time: jump to a job (it opens
+    the Agent tab), `-revealJob`, and the jump buttons in the bar of the
+    Conversation tab only.
+
 - **The jump buttons are one row in the bottom bar, above the composer
   and the queue**, not a column over the conversation.
   - **Why:** the column (an overlay at the right edge) covered the right
@@ -446,7 +506,8 @@ scripts/                 fake Smith, simulator run, screenshots
     web's labels: To do, In progress, Done, Blocked; a checkmark on the
     current one). A long press gives the same states, Edit Text… (an
     alert with the title and the note; the server takes both), and
-    Delete. Swipe right for Done (or Mark Not Done), left for Delete.
+    Delete. Swipe left for Delete and Done (or Mark Not Done); a swipe
+    to the right shows the conversation (the tabs).
     "Add Item" is the last row; Return adds the item and keeps the field
     ready for the next. "Clear Done" is in the Plan header while items
     are done.
@@ -540,7 +601,7 @@ scripts/                 fake Smith, simulator run, screenshots
     `notifyTurnDone`, `notifyNeedsInput`), as on the web: they apply to
     every device and browser.
 
-- **Agent panel sections fold as on the web** (`agent-panel.tsx`,
+- **Agent tab sections fold as on the web** (`agent-panel.tsx`,
   `useOpenSections`): one open state for each section key (`children`,
   `todo`, `jobs`, `timers`), for all agents, kept in UserDefaults
   (`smith.agentSectionsOpen`, as the web's `smith-agent-sections-open`).
@@ -556,7 +617,7 @@ scripts/                 fake Smith, simulator run, screenshots
   (`/api/resources`, loaded at most once a minute and only for a call
   without a name), then the ID. The running waits are the running
   `terminal` wait calls of the newest turn, read from the conversation,
-  so the Agent panel marks the job without a request.
+  so the Agent tab marks the job without a request.
   - **The name is a link in the text** (`smith-job:<id>`, caught by
     `openURL`), not a button: the line is already a button that opens it.
     VoiceOver gets a "Show … in the Agent Panel" action.
@@ -818,30 +879,6 @@ scripts/                 fake Smith, simulator run, screenshots
     unfold, and the header's accessibility value. Screenshots in light and
     dark mode with a PNG and an SVG favicon.
 
-- **The Agent panel is a drawer again, not a tab.** A button left of
-  More (`list.bullet.rectangle`, with a badge of what runs: jobs, timers
-  and watches, and working subagents; "Agent panel, 2 running" to
-  VoiceOver) opens a sheet with `.medium` and `.large` detents, a drag
-  indicator, and the system's background: the conversation dims, and a
-  tap on it closes the drawer. At large height on iPhone the sheet covers
-  all but the status bar, where a tap does not close it. (At first the
-  conversation stayed usable at medium, with
-  `.presentationBackgroundInteraction`, but a tap outside did not close
-  the drawer.) The sheet has
-  its own `NavigationStack` (title "Agent", Done; a job's output is
-  pushed in it) and follows the store live. A tap on a job's name in a
-  terminal line opens it at the job.
-  - **Why:** the tabs (`3b8f2e1`, `c0f1f70`: our own `Pager` with a
-    sideways swipe, and a glass switcher with a draggable pill and a count
-    badge) were rejected, and so was the system segmented control in
-    their place (`0fcde46`, reverted). The navigation bar and the soft
-    edge are as before the tabs: the conversation is the only page, with
-    no room kept for a switcher.
-  - **Tried for the tabs, for the record:** a `TabView` with `.page` style
-    (its scroll view stopped the pages at the navigation bar, with no soft
-    edge), and a segmented `Picker` in `ToolbarItem(placement: .subtitle)`
-    (it pushed the title up).
-
 - **Smith on your tailnet.** Settings → Change Server asks the hub for
   `GET /api/tailscale/devices` and shows the devices that run Smith over
   Tailscale Serve (not the current server): the name, the `dnsName`, the
@@ -988,7 +1025,7 @@ scripts/                 fake Smith, simulator run, screenshots
   Later, when the content gets shorter while you are at the end and the
   last row is not in view, the view goes to the end again.
 - **Soft scroll edges everywhere**: every vertical list, form, and scroll
-  view (agents, Agent panel, job output, settings, new agent, archived,
+  view (agents, Agent tab, job output, settings, new agent, archived,
   queue and its editor, model and usage sheets, the conversation) has
   `.scrollEdgeEffectStyle(.soft, for: .all)`, and bars over them are
   `safeAreaBar`s, so content blurs softly under every bar. Horizontal
@@ -1277,8 +1314,8 @@ scripts/                 fake Smith, simulator run, screenshots
   queue (as the web's queue editor does), slash commands, fork, and the
   tree view (Edit of a message goes back in the tree, as on the web).
 - The model name next to the copy button of a turn (the web shows it).
-- In the Agent panel: the agent's profile, instructions, and tools, editing
-  the plan, and a new timer or watch.
+- On the Agent tab: the agent's profile, instructions, and tools, and a
+  new timer or watch.
 - Extension dialogs (`extension_ui_request`: confirm, select, input).
 - The device's own name in the hub's list: iOS gives "iPhone" without the
   user-assigned device name entitlement, which Apple must grant.

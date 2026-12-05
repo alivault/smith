@@ -206,8 +206,8 @@ final class ConversationStore {
 
   // MARK: - Terminal jobs
 
-  /// A job to show in the Agent panel: a tap on its name in a terminal call.
-  /// The Agent panel scrolls to it, marks it, and clears this.
+  /// A job to show in the Agent tab: a tap on its name in a terminal call.
+  /// The Agent tab scrolls to it, marks it, and clears this.
   var revealJob: String?
 
   /// A job of another agent to reveal when that agent's conversation
