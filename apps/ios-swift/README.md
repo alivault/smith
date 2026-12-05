@@ -116,8 +116,7 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   web, a message you send moves to the top of the view (the keyboard goes
   away), and the reply grows below it into reserved room; the view does not
   follow the reply, and your own scroll stays where you put it. As on the
-  web, a column of round buttons at the bottom right, above the composer,
-  jumps to the first message (in one tap: it loads the first page, with a
+  web, round buttons in one row above the composer (and the queue) jump to the first message (in one tap: it loads the first page, with a
   ring), to the previous and next message of yours or notice of another
   agent, job, or timer (they stop where a sent message does; only your
   own message moves to the top when you send it), and to the latest message (with a ring while a reply
@@ -417,6 +416,29 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **The jump buttons are one row in the bottom bar, above the composer
+  and the queue**, not a column over the conversation.
+  - **Why:** the column (an overlay at the right edge) covered the right
+    side of messages and question cards, and a card's Send button. In the
+    bar (`safeAreaBar`), the conversation's bottom inset grows by the row,
+    so the end and the cards stop above it.
+  - **Layout:** first and previous at the leading edge, next and latest at
+    the trailing edge, 38 pt glass circles with 44 pt targets, 8 pt apart.
+    A button with nothing to do hides but keeps its place, so a button
+    does not move under your finger when another one comes (all four at
+    the trailing edge left a gap at the end, where only the up buttons
+    show). The row goes away only when no button applies (a short
+    conversation), with a fade.
+  - **The end stays the end:** the bar's measured height includes the row,
+    so a bar that grows keeps the view at the end, the keyboard follows
+    to the right place, and the room below a sent message (`reserve`)
+    counts from the visible height between the bars. A bar that gets
+    smaller pulls the offset in by itself.
+  - **Checked:** the long conversation at the end (first and previous),
+    in the middle (all four), after Jump to Latest, with the keyboard, with
+    a queued message while streaming, a sent message at the top, light and
+    dark.
 
 - **You can edit the agent's plan, as on the web** (`todo.tsx`,
   `POST /api/agent/todo`).
@@ -1221,14 +1243,12 @@ scripts/                 fake Smith, simulator run, screenshots
   scroll view's soft edge goes under it as under the navigation bar. In
   that bar, a `Menu` with a primary action did not take a tap, so the Send
   button while the agent works is a `Button` with a context menu (steer).
-- **The jump buttons are an overlay of the conversation**, up by the
-  measured height of the composer bar: it floats above the composer (and
-  the queue line) and does not change the bar's height. Placed above the
-  bar's top inside the bar, it did not take taps. It scrolls by the ID of a
+- **The jump buttons are a row in the bottom bar**, above the composer
+  and the queue (it scrolls by the ID of a
   view at the end (`ScrollViewReader`): `ScrollPosition.scrollTo(edge:)`
   did nothing after the first time. A tap during a fling first stops it
   (`ScrollViewHandle`, the UIKit scroll view: `setContentOffset` to where
-  it is), as a scroll while the content still moved was lost.
+  it is), as a scroll while the content still moved was lost).
 - **One composer layout**: the full container all the time. A closed,
   one-row capsule (as in the Claude app) was tried and dropped, and so was
   a Hide Keyboard button: a drag down or a tap on the conversation hides

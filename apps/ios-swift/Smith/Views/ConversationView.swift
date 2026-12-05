@@ -605,24 +605,35 @@ struct ConversationView: View {
     return result
   }
 
-  /// The size of the round jump buttons. With the bar's 8 pt top padding,
-  /// the column sits 12 pt above the composer (or the queue line).
+  /// The size of the round jump buttons (their targets are 44 pt).
   static let downButtonSize: CGFloat = 38
 
-  /// The jump buttons, as on the web (`ConversationJumpButtons`): a column
-  /// at the bottom right with first, previous, next, and latest. A button
-  /// with nothing to do hides but keeps its space, so the others stay.
+  private func showsFirst(_ store: ConversationStore) -> Bool {
+    !store.state.atStart || !jump.atTop || loadingFirst
+  }
+
+  /// Whether a jump button has something to do (else the row goes away).
+  private func jumpRowShows(_ store: ConversationStore) -> Bool {
+    showsFirst(store) || jump.previous != nil || jump.next != nil || !atBottom
+  }
+
+  /// The jump buttons, as on the web (`ConversationJumpButtons`): one row
+  /// above the composer (and the queue), in the bottom bar, so the
+  /// conversation's inset makes room for it. Up at the leading edge (first,
+  /// previous), down at the trailing edge (next, latest). A button with
+  /// nothing to do hides but keeps its place, so a button does not move
+  /// under your finger when another one comes.
   private func jumpButtons(_ store: ConversationStore) -> some View {
     let streaming = store.state.streaming
-    let showFirst = !store.state.atStart || !jump.atTop || loadingFirst
-    return VStack(spacing: 10) {
+    return HStack(spacing: 8) {
       jumpButton(
         "arrow.up", label: loadingFirst ? "Jump to first message, loading" : "Jump to first message",
-        shown: showFirst, spinning: loadingFirst
+        shown: showsFirst(store), spinning: loadingFirst
       ) { jumpToFirst(store) }
       jumpButton("arrow.up.to.line", label: "Jump to your previous message", shown: jump.previous != nil) {
         if let id = jump.previous { jump(to: id) }
       }
+      Spacer(minLength: 0)
       jumpButton("arrow.down.to.line", label: "Jump to your next message", shown: jump.next != nil) {
         if let id = jump.next { jump(to: id) }
       }
@@ -649,9 +660,11 @@ struct ConversationView: View {
           if spinning { SpinnerRing().padding(-1) }
         }
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        .frame(width: 44, height: 44)
         .contentShape(.circle)
     }
     .buttonStyle(.plain)
+    .scaleEffect(shown ? 1 : 0.6)
     .opacity(shown ? 1 : 0)
     .allowsHitTesting(shown)
     .accessibilityHidden(!shown)
@@ -849,25 +862,30 @@ struct ConversationView: View {
       // A bar, not a plain inset: the scroll view's soft edge (the progressive
       // blur) goes under the composer and the queue line, as under the
       // navigation bar.
+      // The jump buttons are in the bar, above the composer: the inset
+      // below the conversation makes room for them (as an overlay, they
+      // covered the right side of messages and question cards).
       .safeAreaBar(edge: .bottom, spacing: 0) {
-        ComposerView()
-          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            // The composer grew (a new line): keep the end in view.
-            let grew = height > barHeight + 0.5
-            barHeight = height
-            tracker.barHeight = height
-            if grew && tracker.stickToEnd && positioned && tracker.anchorID == nil { scrollToBottom() }
+        let showsRow = positioned && !rows.isEmpty && jumpRowShows(store)
+        VStack(spacing: 0) {
+          if showsRow {
+            jumpButtons(store)
+              .padding(.horizontal, 10)
+              .padding(.top, 4)
+              .frame(maxWidth: 760)
+              .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
           }
-      }
-      // A small round button in the middle, just above the composer (and the
-      // queue line), as in the Claude app. An overlay of the whole view, up
-      // by the bar's measured height: in the bar (above its top) it did not
-      // take taps, and inside the bar it would change the bar's height.
-      .overlay(alignment: .bottomTrailing) {
-        if positioned && !rows.isEmpty {
-          jumpButtons(store)
-            .padding(.trailing, 16)
-            .padding(.bottom, barHeight + 4)
+          ComposerView()
+        }
+        .animation(.easeInOut(duration: 0.2), value: showsRow)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+          // The bar grew (a new line, or the jump row): keep the end in
+          // view. When it gets smaller, the scroll view pulls the offset
+          // in to the new end by itself.
+          let grew = height > barHeight + 0.5
+          barHeight = height
+          tracker.barHeight = height
+          if grew && tracker.stickToEnd && positioned && tracker.anchorID == nil { scrollToBottom() }
         }
       }
       .defaultScrollAnchor(.bottom, for: .initialOffset)
