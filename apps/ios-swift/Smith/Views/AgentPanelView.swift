@@ -15,6 +15,8 @@ struct AgentPanelView: View {
   @State private var stopping: AgentJob?
   @State private var cancelling: AgentTimer?
   @State private var showFinishedJobs = false
+  /// The list's safe area at the sides (landscape), for its margins.
+  @State private var sideInsets = EdgeInsets()
   /// The plan: the item whose text is edited, a new item, and an error.
   @State private var editing: TodoItem?
   @State private var editText = ""
@@ -229,6 +231,17 @@ struct AgentPanelView: View {
       }
     }
     .listStyle(.insetGrouped)
+    // Fixed side margins: by default the list takes its margins from the
+    // page's edges, which the pager moves, so a page that slid in laid its
+    // rows out again (290 to 278 pt on a 440 pt iPhone) at the end of the
+    // slide, in its animation. The safe area comes from the layout, which
+    // the pager's offset does not change.
+    .contentMargins(.leading, 20 + sideInsets.leading, for: .scrollContent)
+    .contentMargins(.trailing, 20 + sideInsets.trailing, for: .scrollContent)
+    .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sideInsets = $0 }
+    #if DEBUG
+      .background(PagerProbe(tag: "list"))
+    #endif
     .scrollEdgeEffectStyle(.soft, for: .all)
     .animation(.default, value: panel)
     .refreshable { store.refreshPanel() }
@@ -279,6 +292,9 @@ struct AgentPanelView: View {
       withAnimation(.snappy(duration: 0.25)) { sections.setOpen(key, !open) }
     }
     .accessibilityIdentifier("panel-section-\(key)")
+    #if DEBUG
+      .background(PagerProbe(tag: "header-\(key)"))
+    #endif
   }
 
   @ViewBuilder private func headerStatus(_ summary: String?, agentWaiting: Bool) -> some View {
@@ -743,3 +759,65 @@ struct JobOutputView: View {
     UserDefaults.standard.set(stored, forKey: Self.storageKey)
   }
 }
+
+#if DEBUG
+  /// Checks of the Agent page's layout at a tab switch (`-logPager YES`):
+  /// at each display frame, its place on screen and the list's margins,
+  /// printed when they change.
+  struct PagerProbe: UIViewRepresentable {
+    let tag: String
+
+    final class Probe: UIView {
+      var name = ""
+      private var link: CADisplayLink?
+      private var last = ""
+      private static let start = Date()
+
+      override func didMoveToWindow() {
+        super.didMoveToWindow()
+        link?.invalidate()
+        link = nil
+        guard window != nil, UserDefaults.standard.bool(forKey: "logPager") else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+      }
+
+      @objc private func tick() {
+        guard let window else { return }
+        var view: UIView? = superview
+        var list: UICollectionView?
+        while let current = view {
+          if let found = current as? UICollectionView { list = found; break }
+          view = current.superview
+        }
+        // Where it shows now (the presentation layer, also in an animation).
+        let shown = (layer.presentation() ?? layer).convert(
+          (layer.presentation() ?? layer).bounds, to: window.layer.presentation() ?? window.layer)
+        let f = { (r: CGRect) in String(format: "x%.1f w%.1f", r.minX, r.width) }
+        var line = "\(name) \(f(shown))"
+        if let list {
+          let listShown = (list.layer.presentation() ?? list.layer).convert(list.bounds, to: window.layer)
+          line += String(
+            format: " | cv %@ margins %.1f/%.1f safe %.1f/%.1f readable %.1f inset %.1f/%.1f",
+            f(listShown), list.layoutMargins.left, list.layoutMargins.right, list.safeAreaInsets.left,
+            list.safeAreaInsets.right, list.readableContentGuide.layoutFrame.width,
+            list.adjustedContentInset.left, list.adjustedContentInset.right)
+        }
+        guard line != last else { return }
+        last = line
+        let t = Date().timeIntervalSince(Self.start)
+        print(String(format: "[pager] %.3f ", t) + line)
+      }
+    }
+
+    func makeUIView(context: Context) -> Probe {
+      let probe = Probe()
+      probe.name = tag
+      probe.isUserInteractionEnabled = false
+      return probe
+    }
+
+    func updateUIView(_ probe: Probe, context: Context) {}
+  }
+#endif

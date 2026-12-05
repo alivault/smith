@@ -243,6 +243,8 @@ checks and screenshots (they are not saved):
 | `-openSheet new\|archived\|settings` | Open a sheet.                                                                         |
 | `-noNotificationPrompt YES`          | Do not ask for notifications.                                                         |
 | `-openPanel YES`                     | Open the Agent tab.                                                                   |
+| `-autoTabs YES`                      | Switch between the tabs six times, 2.5 s apart.                                       |
+| `-logPager YES`                      | Print the Agent page's frames and the list's margins at each display frame.           |
 | `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                   |
 | `-openAttach YES`                    | After 2 s, open the attach panel of the opened agent's composer.                      |
 | `-logCamera YES`                     | Print the camera tile's steps (access, session, first frame) to the console.          |
@@ -482,16 +484,17 @@ scripts/                 fake Smith, simulator run, screenshots
     The soft edge was checked with the top band of screenshots with and
     without `-noTopEdge`: they differ, while the middle band is the same.
 
-  - **No width jump at the switch:** each page gets the pager's width
-    from the first frame (`.frame(width:)`), and the tab's offset has its
-    own animation (`.animation(_:body:)`), apart from the drag's offset,
-    which follows the finger. Without them, the Agent page's list first
-    showed its rows too wide and in the wrong place, then shrank (seen in
-    a screen recording at 30 fps). Stopping the switch's animation inside
-    the pages (`.transaction`) also stopped the slide, so it is not used.
-    In landscape the list's inset at the Dynamic Island still grows while
-    the page slides in (its UIKit safe area follows its place on screen),
-    and is right at the end.
+  - **No width jump at the switch:** the Agent list has fixed side
+    margins (`.contentMargins`, 20 pt plus its safe area). By default a
+    list takes its margins from its host's edges (UIKit's
+    `preservesSuperviewLayoutMargins`): the pager moves the page, so off
+    screen its rows were laid out wider (a header 290 pt wide, inset 28)
+    and, as the page landed, laid out again to 278 pt at inset 40, in the
+    switch's spring: on every switch, on the iPhone. Found with
+    `-logPager` and `-autoTabs` on the device (the simulator's 30 fps
+    recordings did not show it). Each page also gets the pager's width;
+    the pager measures the space it is offered (measured from the pages,
+    it kept the portrait width after a rotation).
   - **The drawer, tried and dropped** (`142855e` to `e1cb267`, reverted):
     a header button with a badge opened the Agent panel as a sheet
     (medium and large, a tap outside closed it, no pull to refresh). You

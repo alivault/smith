@@ -125,6 +125,15 @@ struct ConversationView: View {
       // For screenshots and checks: `-openPanel YES` opens the Agent tab.
       if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
       #if DEBUG
+        // Checks of the tab switch on a device: `-autoTabs YES` switches
+        // six times, 2.5 s apart (see `PagerProbe`).
+        if UserDefaults.standard.bool(forKey: "autoTabs") {
+          for step in 0..<6 {
+            try? await Task.sleep(for: .seconds(2.5))
+            print("[pager] switch to \(step % 2 == 0 ? "agent" : "conversation")")
+            withAnimation(.spring(duration: 0.35, bounce: 0.2)) { tab = step % 2 == 0 ? .agent : .conversation }
+          }
+        }
         // Checks of the jump to a job: `-revealJob <id>` does what a tap
         // on the job's name in a terminal line does, after 3 s.
         if let job = UserDefaults.standard.string(forKey: "revealJob") {
@@ -1417,6 +1426,9 @@ private struct Pager<First: View, Second: View>: View {
         .offset(x: drag)
         .accessibilityHidden(tab != .agent)
     }
+    // The offered size, not the pages' (they take the width measured here:
+    // measured from them, it kept the portrait width after a rotation).
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     // Only sideways: the pages go on under the bars.
     .mask { Rectangle().ignoresSafeArea() }
