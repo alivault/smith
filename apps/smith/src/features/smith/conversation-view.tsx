@@ -499,7 +499,8 @@ function sameAssistantBlock(
       if (right.type !== "text") return false
       return (
         left.text === right.text &&
-        Boolean(left.isError) === Boolean(right.isError)
+        Boolean(left.isError) === Boolean(right.isError) &&
+        Boolean(left.narration) === Boolean(right.narration)
       )
     case "thinking":
       if (right.type !== "thinking") return false
@@ -2357,6 +2358,8 @@ function AssistantSubscribedBlockView({
           {block.text}
         </div>
       ) : (
+        // Narration (text that Claude sent as a summarized thinking block)
+        // shows as plain reply text.
         <MarkdownBlock text={block.text} streaming={streaming} />
       )
     case "thinking":

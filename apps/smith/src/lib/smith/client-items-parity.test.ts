@@ -105,6 +105,38 @@ const steps: Array<Operations> = [
     },
   ],
   [{ op: "updateTool", callId: "b", output: "file\n", running: true }],
+  // A thinking block whose signature says narration turns into text in
+  // place, and appends keep its narration flag.
+  [
+    {
+      op: "appendBlock",
+      contentIndex: 3,
+      blockKey: "s:part:3:thinking",
+      blockType: "thinking",
+      delta: "Here are",
+    },
+  ],
+  [
+    {
+      op: "replaceBlock",
+      contentIndex: 3,
+      block: {
+        type: "text",
+        blockKey: "s:part:3:thinking",
+        text: "Here are the steps.",
+        narration: true,
+      },
+    },
+  ],
+  [
+    {
+      op: "appendBlock",
+      contentIndex: 3,
+      blockKey: "s:part:3:thinking",
+      blockType: "text",
+      delta: " More.",
+    },
+  ],
   [
     {
       op: "updateTool",
@@ -152,6 +184,25 @@ describe("the server's copy of the client items", () => {
       server = next as unknown as Array<ConversationItem>
       expect(comparable(server)).toEqual(comparable(client))
     }
+  })
+
+  it("turns a streaming thinking block into narration text in place", () => {
+    let client = committed
+    for (const operations of steps.slice(0, 9)) {
+      client = applyConversationDelta(client, {
+        type: "conversation_delta",
+        agentId: "s1",
+        operations,
+      })
+    }
+    const streaming = client.at(-1)
+    const blocks = streaming?.kind === "assistant" ? streaming.blocks : []
+    expect(blocks).toHaveLength(4)
+    expect(blocks[3]).toMatchObject({
+      type: "text",
+      text: "Here are the steps. More.",
+      narration: true,
+    })
   })
 
   it("keeps a thinking block's times when text is appended", () => {
