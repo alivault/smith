@@ -416,18 +416,17 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
-- **Claude's narration shows as text, with a faint "· summarized"** (as
-  on the web, `64c06bf`). On Claude Opus and Sonnet 5.5, the prose between
-  tool calls comes as thinking blocks marked as narration; the server
-  sends them as `{type: "text", narration: true}` under the thinking
-  block's `blockKey`. While it streams, a `replaceBlock` turns the
-  thinking block into text with the same key: the reducer replaces a
-  block by its key whatever its type (`place`), and the next
-  `appendBlock` keeps the flag. The label is a caption in the tertiary
-  color, with the VoiceOver hint "Claude summarized the text it wrote
-  between tool calls". Checked with a temporary unit test of the web's
-  parity steps (thinking, replace, append: one text block, narration,
-  "Here are the steps. More.").
+- **Claude's narration shows as plain reply text** (as on the web). On
+  Claude Opus and Sonnet 5.5, the prose between tool calls comes as
+  thinking blocks marked as narration; the server sends them as
+  `{type: "text", narration: true}` under the thinking block's
+  `blockKey`. While it streams, a `replaceBlock` turns the thinking block
+  into text with the same key: the reducer replaces a block by its key
+  whatever its type (`place`), and the next `appendBlock` keeps the flag.
+  A faint "· summarized" label was tried and dropped (on the web too):
+  narration looks exactly like other text. Checked with a temporary unit
+  test of the web's parity steps (thinking, replace, append: one text
+  block, narration, "Here are the steps. More.").
 
 - **Conversation and Agent are tabs again, in our own pager** (after the
   drawer; see the last item). The two pages
