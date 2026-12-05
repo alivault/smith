@@ -31,6 +31,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
 import { errorText } from "@/features/smith/agent/shared"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { fetchSameDevice } from "@/features/smith/agent/browser-preview"
+import { isRemoteMachine } from "@/lib/smith/machine"
 import {
   useMachineFeature,
   useMachineReadOnly,
@@ -58,6 +60,9 @@ type BrowserProfile = {
   browserName: string
   name: string
 }
+
+/** The computer that has the browsers, as the server tells it. */
+type ProfilesComputer = { name: string; platform: string }
 
 type SiteTag = "Email" | "Bank or payments" | "Sign-in provider"
 
@@ -185,8 +190,46 @@ function TagChip({ tag }: { tag: SiteTag }) {
 
 // --- The dialog ---------------------------------------------------------------
 
+/**
+ * What the dialog says under the profile: which computer has the browser,
+ * and where a password prompt shows. The prompt shows on that computer's
+ * screen, so a user at another computer cannot answer it.
+ */
+export function cookieImportHint(options: {
+  browserName: string | undefined
+  firefox: boolean
+  computer: ProfilesComputer | undefined
+  sameDevice: boolean | undefined
+}) {
+  const { browserName, firefox, computer, sameDevice } = options
+  const name = computer?.name ?? "this computer"
+  const on = computer ? ` on ${computer.name}` : ""
+  const read = browserName
+    ? `Smith reads ${browserName}${on}. Nothing leaves ${name}.`
+    : `Nothing leaves ${name}.`
+  if (firefox || !browserName) return { text: read, warning: undefined }
+  if (computer?.platform === "darwin")
+    return sameDevice === false
+      ? {
+          text: read,
+          warning: `macOS asks for the login password of ${name} on ${name}'s own screen. You are not at ${name}, so you cannot answer it from here: import while you are at ${name}, or choose Firefox, which needs no password.`,
+        }
+      : {
+          text: `${read} macOS may ask for your Mac login password to unlock ${browserName}'s cookies. Enter it and choose Allow.`,
+          warning: undefined,
+        }
+  if (computer?.platform === "linux")
+    return {
+      text: `${read} Smith gets ${browserName}'s key from the login keyring of ${name}, which must be unlocked.${sameDevice === false ? ` If the keyring asks for a password, it asks on ${name}'s screen.` : ""}`,
+      warning: undefined,
+    }
+  return { text: read, warning: undefined }
+}
+
 function ChooseProfileStep({
   profiles,
+  computer,
+  sameDevice,
   loading,
   error,
   profileId,
@@ -196,6 +239,8 @@ function ChooseProfileStep({
   onNext,
 }: {
   profiles: Array<BrowserProfile>
+  computer: ProfilesComputer | undefined
+  sameDevice: boolean | undefined
   loading: boolean
   error?: string
   profileId: string | null
@@ -205,12 +250,19 @@ function ChooseProfileStep({
   onNext: () => void
 }) {
   const profile = profiles.find((item) => item.id === profileId)
+  const hint = cookieImportHint({
+    browserName: profile?.browserName,
+    firefox: profile?.browser === "firefox",
+    computer,
+    sameDevice,
+  })
   return (
     <>
       <DialogHeader>
         <DialogTitle>Import cookies from your browser</DialogTitle>
         <DialogDescription>
-          Choose the browser profile to import cookies from.
+          Choose the browser profile to import cookies from
+          {computer ? ` on ${computer.name}` : ""}.
         </DialogDescription>
       </DialogHeader>
       {loading ? (
@@ -221,8 +273,8 @@ function ChooseProfileStep({
         <p className="text-sm text-destructive">{error}</p>
       ) : profiles.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Found no Chrome, Edge, Brave, Arc, Chromium, or Firefox profiles on
-          this computer.
+          Found no Chrome, Edge, Brave, Arc, Chromium, or Firefox profiles on{" "}
+          {computer?.name ?? "this computer"}.
         </p>
       ) : (
         <div className="flex flex-col gap-2">
@@ -256,12 +308,12 @@ function ChooseProfileStep({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
-            Nothing leaves this computer.
-            {profile && profile.browser !== "firefox"
-              ? ` macOS may ask for your Mac login password to unlock ${profile.browserName}'s cookies. Enter it and choose Allow.`
-              : null}
-          </p>
+          <p className="text-xs text-muted-foreground">{hint.text}</p>
+          {hint.warning ? (
+            <p className="rounded-md bg-amber-500/10 px-2 py-1.5 text-xs text-amber-700 dark:text-amber-400">
+              {hint.warning}
+            </p>
+          ) : null}
         </div>
       )}
       <DialogFooter>
@@ -446,13 +498,31 @@ function CookieImportDialog({
   const profiles = useQuery({
     queryKey: ["smith", "browser-cookie-profiles", machineId],
     queryFn: () =>
-      fetchJson<{ ok: true; profiles: Array<BrowserProfile> }>(
-        cookiesUrl(machineId, "/profiles")
-      ),
+      fetchJson<{
+        ok: true
+        profiles: Array<BrowserProfile>
+        computer?: ProfilesComputer
+      }>(cookiesUrl(machineId, "/profiles")),
     staleTime: 0,
   })
   const list = profiles.data?.profiles ?? []
   const chosen = profileId ?? list[0]?.id ?? null
+  // Whether the user sits at the computer that has the browsers: only the
+  // hub's own machine can be this device.
+  const remote = isRemoteMachine(machineId)
+  const [sameDevice, setSameDevice] = React.useState<boolean | undefined>(
+    remote ? false : undefined
+  )
+  React.useEffect(() => {
+    if (remote) return
+    let current = true
+    void fetchSameDevice().then((same) => {
+      if (current) setSameDevice(same)
+    })
+    return () => {
+      current = false
+    }
+  }, [remote])
 
   const read = useMutation({
     mutationFn: (id: string) =>
@@ -506,6 +576,8 @@ function CookieImportDialog({
         ) : (
           <ChooseProfileStep
             profiles={list}
+            computer={profiles.data?.computer}
+            sameDevice={sameDevice}
             loading={profiles.isPending}
             error={profiles.error ? errorText(profiles.error) : undefined}
             profileId={chosen}

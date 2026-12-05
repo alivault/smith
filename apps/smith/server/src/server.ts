@@ -4,7 +4,7 @@
  */
 import { statSync } from "node:fs"
 import { createServer, type IncomingMessage, type Server } from "node:http"
-import { homedir } from "node:os"
+import { homedir, hostname } from "node:os"
 import { isAbsolute, join, resolve } from "node:path"
 import type { Duplex } from "node:stream"
 import {
@@ -471,6 +471,12 @@ export async function startServer(options: {
   router.get("/api/browser/cookies/profiles", () => ({
     ok: true,
     profiles: cookieImporter.profiles().map(publicProfile),
+    // The computer whose browsers these are: the dialog names it, because
+    // the user may sit at another one.
+    computer: {
+      name: hostname().replace(/\.(local|lan)$/i, ""),
+      platform: process.platform,
+    },
   }))
   router.post("/api/browser/cookies/sites", async (request) => {
     const body = await request.body<{ profileId?: unknown }>()
