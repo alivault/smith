@@ -37,6 +37,7 @@ import {
   FolderTreeIcon,
   GitForkIcon,
   ListTodoIcon,
+  MessageCircleQuestionIcon,
   PinIcon,
   Rows2Icon,
   SearchIcon,
@@ -818,10 +819,10 @@ function SidebarAgentItem({
       {entry.needsInput ? (
         <TitleTooltip title="The agent waits for your answer" side="right">
           <span className={AGENT_STATUS_ICON_CLASS}>
-            {/* The same symbols as in the window title. */}
-            <StatusEmoji label="The agent waits for your answer">
-              ❓
-            </StatusEmoji>
+            <MessageCircleQuestionIcon
+              className="size-3.5 text-red-500"
+              aria-label="The agent waits for your answer"
+            />
           </span>
         </TitleTooltip>
       ) : entry.streaming ? (
@@ -1599,7 +1600,7 @@ function ProjectCounts({
         title="Waiting for you"
         className="text-red-500 hover:text-red-500"
       >
-        <StatusEmoji className="text-[11px]">❓</StatusEmoji>
+        <MessageCircleQuestionIcon className="size-3" />
       </ProjectCountButton>
       <ProjectCountButton
         {...shared}
@@ -3393,9 +3394,10 @@ function SplitProjectCounts({
   if (counts.waiting > 0)
     parts.push(
       <span key="waiting" className="flex items-center gap-1 text-red-500">
-        <StatusEmoji label="Waiting for you" className="text-[11px]">
-          ❓
-        </StatusEmoji>
+        <MessageCircleQuestionIcon
+          className="size-3"
+          aria-label="Waiting for you"
+        />
         {counts.waiting}
       </span>
     )

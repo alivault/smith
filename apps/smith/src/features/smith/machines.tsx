@@ -18,7 +18,12 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { ChevronDownIcon, ChevronRightIcon, RefreshCwIcon } from "lucide-react"
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  MessageCircleQuestionIcon,
+  RefreshCwIcon,
+} from "lucide-react"
 import { toast } from "@/lib/smith/toast"
 
 import {
@@ -429,7 +434,7 @@ function MachineCounts({
         title="Waiting for you"
         className="text-red-500 hover:text-red-500"
       >
-        <StatusEmoji className="text-[11px]">❓</StatusEmoji>
+        <MessageCircleQuestionIcon className="size-3" />
       </MachineCountButton>
       <MachineCountButton
         machine={machine}

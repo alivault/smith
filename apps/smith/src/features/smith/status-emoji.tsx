@@ -1,8 +1,9 @@
 import { cn } from "@/lib/utils"
 
 /**
- * A state symbol as an emoji, the same as in the window title: ❓ the agent
- * waits for the user, ⏳ it waits on a job, a timer, or a watch.
+ * A state symbol as an emoji, the same as in the window title: ⏳ the agent
+ * waits on a job, a timer, or a watch. (The window title also uses ❓ for an
+ * agent that waits for the user; the page shows a red question icon there.)
  */
 export function StatusEmoji({
   children,
