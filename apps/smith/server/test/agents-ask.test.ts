@@ -128,7 +128,10 @@ void test("a chat message answers an open question once, with its images", async
         content: Array<{ type: string; text?: string }>
       }
     ).content
-    assert.equal(content[0]?.text, "The user answered in chat: This one")
+    assert.match(
+      content[0]?.text ?? "",
+      /^The user answered in chat, not with an option: This one\n\nIf this is a question/
+    )
     assert.equal(content.filter((part) => part.type === "image").length, 1)
     await agents.flushMeta()
   } finally {
