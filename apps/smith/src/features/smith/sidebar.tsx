@@ -1,6 +1,5 @@
 import { SmithMark } from "@/components/smith-mark"
 import * as React from "react"
-import { StatusEmoji } from "@/features/smith/status-emoji"
 import { copyAgentId } from "@/features/smith/copy-agent-id"
 import { createPortal } from "react-dom"
 
@@ -31,6 +30,7 @@ import {
   SettingsIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ClockIcon,
   EllipsisVerticalIcon,
   FolderIcon,
   FolderPlusIcon,
@@ -832,9 +832,12 @@ function SidebarAgentItem({
       ) : entry.waiting ? (
         <TitleTooltip title={`Waiting on ${entry.waiting}`} side="right">
           <span className={AGENT_STATUS_ICON_CLASS}>
-            {/* An hourglass: the agent is not done. It goes on when the
-                job ends. The job's green dot is at the end of the row. */}
-            <StatusEmoji label={`Waiting on ${entry.waiting}`}>⏳</StatusEmoji>
+            {/* A clock: the agent is not done. It goes on when the job
+                ends. The job's green dot is at the end of the row. */}
+            <ClockIcon
+              className="size-3.5 text-sidebar-foreground/70"
+              aria-label={`Waiting on ${entry.waiting}`}
+            />
           </span>
         </TitleTooltip>
       ) : showUnread ? (
@@ -1616,7 +1619,7 @@ function ProjectCounts({
         count={counts.pending}
         title="Waiting on a job, timer, or watch"
       >
-        <StatusEmoji className="text-[11px]">⏳</StatusEmoji>
+        <ClockIcon className="size-3" />
       </ProjectCountButton>
       <ProjectCountButton
         {...shared}
@@ -3411,12 +3414,10 @@ function SplitProjectCounts({
   if (counts.pending > 0)
     parts.push(
       <span key="pending" className="flex items-center gap-1">
-        <StatusEmoji
-          label="Waiting on a job, timer, or watch"
-          className="text-[11px]"
-        >
-          ⏳
-        </StatusEmoji>
+        <ClockIcon
+          className="size-3"
+          aria-label="Waiting on a job, timer, or watch"
+        />
         {counts.pending}
       </span>
     )

@@ -1,5 +1,4 @@
 import * as React from "react"
-import { StatusEmoji } from "@/features/smith/status-emoji"
 import {
   closestCenter,
   DndContext,
@@ -21,6 +20,7 @@ import { CSS } from "@dnd-kit/utilities"
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  ClockIcon,
   MessageCircleQuestionIcon,
   RefreshCwIcon,
 } from "lucide-react"
@@ -452,7 +452,7 @@ function MachineCounts({
         count={pending}
         title="Waiting on a job, timer, or watch"
       >
-        <StatusEmoji className="text-[11px]">⏳</StatusEmoji>
+        <ClockIcon className="size-3" />
       </MachineCountButton>
       <MachineCountButton
         machine={machine}
