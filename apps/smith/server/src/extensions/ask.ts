@@ -292,7 +292,7 @@ const askTool = defineTool({
           : `${images.length} images`
     const text =
       answer.via === "chat"
-        ? `The user answered in chat: ${answer.text}`
+        ? `The user answered in chat, not with an option: ${answer.text}\n\nIf this is a question or an objection, answer it in your reply text first: the user does not see your thinking. Ask again only after that, and only if you still need a decision.`
         : !attached
           ? `The user answered: ${answer.text}`
           : answer.text.trim()
