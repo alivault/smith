@@ -482,6 +482,16 @@ scripts/                 fake Smith, simulator run, screenshots
     The soft edge was checked with the top band of screenshots with and
     without `-noTopEdge`: they differ, while the middle band is the same.
 
+  - **No width jump at the switch:** each page gets the pager's width
+    from the first frame (`.frame(width:)`), and the tab's offset has its
+    own animation (`.animation(_:body:)`), apart from the drag's offset,
+    which follows the finger. Without them, the Agent page's list first
+    showed its rows too wide and in the wrong place, then shrank (seen in
+    a screen recording at 30 fps). Stopping the switch's animation inside
+    the pages (`.transaction`) also stopped the slide, so it is not used.
+    In landscape the list's inset at the Dynamic Island still grows while
+    the page slides in (its UIKit safe area follows its place on screen),
+    and is right at the end.
   - **The drawer, tried and dropped** (`142855e` to `e1cb267`, reverted):
     a header button with a badge opened the Agent panel as a sheet
     (medium and large, a tap outside closed it, no pull to refresh). You

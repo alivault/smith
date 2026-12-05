@@ -1397,12 +1397,24 @@ private struct Pager<First: View, Second: View>: View {
 
   var body: some View {
     let index: CGFloat = tab == .agent ? 1 : 0
+    // Each page: the pager's width from the first frame, and no animation
+    // of the switch inside it: only the offsets move. The tab's offset has
+    // its own animation (the transaction inside also stopped an offset
+    // outside it); the drag's follows the finger, and its end comes in the
+    // caller's animation. The switch's
+    // animation reached the Agent page's list, whose rows, laid out at the
+    // switch, grew from a wrong, too wide frame into place.
+    let pageWidth = width > 0 ? width : nil
     ZStack(alignment: .top) {
       first
-        .offset(x: -index * width + drag)
+        .frame(width: pageWidth)
+        .animation(.spring(duration: 0.35, bounce: 0)) { $0.offset(x: -index * width) }
+        .offset(x: drag)
         .accessibilityHidden(tab != .conversation)
       second
-        .offset(x: (1 - index) * width + drag)
+        .frame(width: pageWidth)
+        .animation(.spring(duration: 0.35, bounce: 0)) { $0.offset(x: (1 - index) * width) }
+        .offset(x: drag)
         .accessibilityHidden(tab != .agent)
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
