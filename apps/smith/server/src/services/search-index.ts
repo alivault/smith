@@ -5,7 +5,8 @@
  * changes the schema of the durable database, and it can be deleted at any
  * time: it builds again. It holds one row for each entry with text: user
  * messages, assistant text with the tool calls in short, compaction
- * summaries, and the start of each tool result. It does not hold thinking,
+ * summaries, and the start of each tool result. It does not hold thinking
+ * (narration thinking blocks count as assistant text, see `core/narration.ts`),
  * images, or the rest of long tool results.
  *
  * Entry IDs only grow, so the index reads the durable database from the
@@ -20,8 +21,10 @@ import { mkdirSync, rmSync } from "node:fs"
 import { dirname } from "node:path"
 import { DatabaseSync, type StatementSync } from "node:sqlite"
 
+import { visiblePartText } from "../core/narration.ts"
+
 /** Change it when the rows change: a new version builds the index again. */
-const INDEX_VERSION = 1
+const INDEX_VERSION = 2
 
 /** How much of a tool result the index keeps. */
 const TOOL_RESULT_CHARS = 1000
@@ -130,11 +133,9 @@ export function entryRow(
         "assistant",
         parts
           .map((part) =>
-            part.type === "text"
-              ? (part.text ?? "")
-              : part.type === "toolCall"
-                ? toolCallText(part)
-                : ""
+            part.type === "toolCall"
+              ? toolCallText(part)
+              : (visiblePartText(part) ?? "")
           )
           .filter(Boolean)
           .join("\n")

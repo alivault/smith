@@ -176,6 +176,12 @@ type TextBlock = {
   renderKey?: string
   text: string
   isError?: boolean
+  /**
+   * The model wrote this text between tool calls, and the API sent it as a
+   * thinking block with a summary of the text ("narration"). It shows as
+   * text with a faint "summarized" label.
+   */
+  narration?: boolean
 }
 
 type ThinkingBlock = {
