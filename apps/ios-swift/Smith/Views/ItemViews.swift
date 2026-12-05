@@ -360,9 +360,22 @@ private struct BlockView: View {
   var body: some View {
     switch entry.block {
     case .text(let text):
-      MarkdownView(text: text.text)
-        .foregroundStyle(text.isError == true ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-        .textSelection(.enabled)
+      if text.narration == true {
+        // As on the web (`NarrationTextBlock`): a faint label after it.
+        VStack(alignment: .leading, spacing: 4) {
+          MarkdownView(text: text.text)
+            .textSelection(.enabled)
+          Text("· summarized")
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+            .accessibilityLabel("Summarized")
+            .accessibilityHint("Claude summarized the text it wrote between tool calls")
+        }
+      } else {
+        MarkdownView(text: text.text)
+          .foregroundStyle(text.isError == true ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+          .textSelection(.enabled)
+      }
     case .thinking(let thinking):
       if hideThinking {
         TraceRow(key: "thinking:\(entry.id)", status: entry.streaming ? .running : .normal) {

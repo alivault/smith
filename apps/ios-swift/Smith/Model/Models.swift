@@ -150,6 +150,10 @@ nonisolated struct TextBlock: Codable, Sendable, Hashable {
   var blockKey: String?
   var text: String
   var isError: Bool?
+  /// Text that Claude wrote between tool calls, which the API sent as a
+  /// summarized thinking block ("narration"). While it streams, the server
+  /// replaces the thinking block with this one under the same `blockKey`.
+  var narration: Bool?
 }
 
 nonisolated struct ThinkingBlock: Codable, Sendable, Hashable {
