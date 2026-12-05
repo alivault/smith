@@ -166,7 +166,8 @@ function sameAssistantBlockPayload(
       return (
         right.type === "text" &&
         left.text === right.text &&
-        Boolean(left.isError) === Boolean(right.isError)
+        Boolean(left.isError) === Boolean(right.isError) &&
+        Boolean(left.narration) === Boolean(right.narration)
       )
     case "thinking":
       return (

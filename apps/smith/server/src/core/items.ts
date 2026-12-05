@@ -8,6 +8,7 @@
  */
 import type { EntryRecord, LiveState } from "@earendil-works/pi-durable"
 
+import { isNarrationPart, visiblePartText } from "./narration.ts"
 import type { EntryTimes, Span } from "./part-times.ts"
 
 export type PromptImage = {
@@ -39,6 +40,12 @@ export type TextBlock = {
   blockKey: string
   text: string
   isError?: boolean
+  /**
+   * The text came as a narration thinking block (see `narration.ts`): text
+   * the model wrote between tool calls, summarized by the API. The model
+   * context keeps the thinking block.
+   */
+  narration?: true
 }
 
 export type ThinkingBlock = {
@@ -176,12 +183,15 @@ function parts(content: unknown): ContentPart[] {
   return Array.isArray(content) ? (content as ContentPart[]) : []
 }
 
+/** The text of a message, with narration thinking blocks as text. */
 export function messageText(message: MessageLike | undefined): string {
   const content = message?.content
   if (typeof content === "string") return content
   return parts(content)
-    .filter((part) => part?.type === "text" && typeof part.text === "string")
-    .map((part) => part.text as string)
+    .flatMap((part) => {
+      const text = visiblePartText(part)
+      return text === undefined ? [] : [text]
+    })
     .join("\n")
 }
 
@@ -311,6 +321,18 @@ export function assistantBlocks(
     } else if (part?.type === "thinking") {
       const text = part.thinking ?? ""
       if (!text.trim()) return
+      // Narration is text: it keeps the key of its thinking block, so a
+      // streaming block that turns out to be narration (its signature comes
+      // at its end) is replaced in place.
+      if (isNarrationPart(part)) {
+        blocks.push({
+          type: "text",
+          blockKey: `${partKey}:thinking`,
+          text,
+          narration: true,
+        })
+        return
+      }
       blocks.push({
         type: "thinking",
         blockKey: `${partKey}:thinking`,
@@ -687,7 +709,13 @@ export function streamingDelta(
           (before?.type === "thinking" ? before.endedAt : undefined) !==
             block.endedAt)
       ) &&
-      !(block.type === "text" && block.isError)
+      !(block.type === "text" && block.isError) &&
+      // An append makes a plain text block: narration goes in a whole block.
+      !(
+        block.type === "text" &&
+        Boolean(block.narration) !==
+          Boolean(before?.type === "text" && before.narration)
+      )
     ) {
       const previousText = before && "text" in before ? before.text : ""
       operations.push({

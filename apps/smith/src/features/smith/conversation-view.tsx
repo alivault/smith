@@ -499,7 +499,8 @@ function sameAssistantBlock(
       if (right.type !== "text") return false
       return (
         left.text === right.text &&
-        Boolean(left.isError) === Boolean(right.isError)
+        Boolean(left.isError) === Boolean(right.isError) &&
+        Boolean(left.narration) === Boolean(right.narration)
       )
     case "thinking":
       if (right.type !== "thinking") return false
@@ -2356,6 +2357,8 @@ function AssistantSubscribedBlockView({
         <div className="text-sm leading-6 wrap-break-word whitespace-pre-wrap text-destructive">
           {block.text}
         </div>
+      ) : block.narration ? (
+        <NarrationTextBlock text={block.text} streaming={streaming} />
       ) : (
         <MarkdownBlock text={block.text} streaming={streaming} />
       )
@@ -2366,6 +2369,30 @@ function AssistantSubscribedBlockView({
     default:
       return null
   }
+}
+
+/**
+ * Text that the model wrote between tool calls and that the API sent as a
+ * summarized thinking block ("narration"). It shows as text, with a faint
+ * label as in Claude Code.
+ */
+function NarrationTextBlock({
+  streaming,
+  text,
+}: {
+  streaming: boolean
+  text: string
+}) {
+  return (
+    <div data-narration="true">
+      <MarkdownBlock text={text} streaming={streaming} />
+      <TitleTooltip title="Claude summarized the text it wrote between tool calls.">
+        <span className="mt-1 inline-block cursor-default text-xs text-muted-foreground/60 select-none">
+          · summarized
+        </span>
+      </TitleTooltip>
+    </div>
+  )
 }
 
 // Rows of collapsed tools and thinking sit closer together.

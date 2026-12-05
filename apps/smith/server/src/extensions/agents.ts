@@ -80,6 +80,7 @@ import { JobsDoc } from "./jobs.ts"
 import { TimersDoc } from "./timers.ts"
 import { waitingLabel } from "./waiting.ts"
 import { clip, deniedAction, errorResult, json, textResult } from "./util.ts"
+import { visiblePartText } from "../core/narration.ts"
 
 /** An agent ID from `s123`, `123`, or `smith:s123`. */
 export function normalizeAgentId(value: string) {
@@ -98,11 +99,9 @@ function entryText(entry: EntryRecord) {
     message.content as Array<{ type?: string; text?: string; name?: string }>
   )
     .map((part) =>
-      part.type === "text"
-        ? (part.text ?? "")
-        : part.type === "toolCall"
-          ? `[tool call: ${part.name}]`
-          : ""
+      part.type === "toolCall"
+        ? `[tool call: ${part.name}]`
+        : (visiblePartText(part) ?? "")
     )
     .filter(Boolean)
     .join("\n")
