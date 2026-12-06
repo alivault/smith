@@ -28,6 +28,10 @@ struct QuestionCard: View {
       switch question.status {
       case .waiting where !question.id.isEmpty:
         QuestionForm(question: question, disabled: sending) { answer($0, question: question) }
+      case .answered(_, _)
+      where (question.kind == .choice || question.kind == .multi) && !question.options.isEmpty
+        && question.answerValues != nil:
+        AnsweredChoices(question: question, values: question.answerValues ?? [])
       case .answered(let text, let viaChat):
         VStack(alignment: .leading, spacing: 2) {
           Text(viaChat ? "You answered in chat" : "Your answer")
@@ -71,6 +75,55 @@ struct QuestionCard: View {
       }
       sending = false
     }
+  }
+}
+
+/// The choices of an answered question, as they looked while it waited, but
+/// done: the chosen ones checked, the others dimmed. A typed answer that no
+/// option has shows as one more checked row (the web's `AnsweredChoices`).
+private struct AnsweredChoices: View {
+  let question: Question
+  let values: [String]
+
+  var body: some View {
+    let labels = Set(question.options.map(\.label))
+    let chosen = Set(values.filter { labels.contains($0) })
+    let other = values.filter { !$0.isEmpty && !labels.contains($0) }
+    VStack(alignment: .leading, spacing: 8) {
+      ForEach(question.options, id: \.self) { option in
+        row(option.label, description: option.description, checked: chosen.contains(option.label))
+      }
+      ForEach(other, id: \.self) { text in
+        row(text, description: nil, checked: true)
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Choices")
+  }
+
+  private func row(_ label: String, description: String?, checked: Bool) -> some View {
+    let multi = question.kind == .multi
+    let symbol = checked ? (multi ? "checkmark.circle.fill" : "largecircle.fill.circle") : "circle"
+    return HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Image(systemName: symbol)
+        .foregroundStyle(checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+      VStack(alignment: .leading, spacing: 2) {
+        Text(label).foregroundStyle(checked ? .primary : .secondary)
+        if let description {
+          Text(description).font(.footnote).foregroundStyle(checked ? .secondary : .tertiary)
+        }
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color(.tertiarySystemBackground).opacity(checked ? 1 : 0.5), in: .rect(cornerRadius: 12))
+    .overlay {
+      if checked { RoundedRectangle(cornerRadius: 12).stroke(.tint.opacity(0.4), lineWidth: 1) }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(description.map { "\(label), \($0)" } ?? label)
+    .accessibilityValue(checked ? "selected" : "not selected")
   }
 }
 

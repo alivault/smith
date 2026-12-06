@@ -34,6 +34,9 @@ nonisolated struct Question: Sendable, Equatable {
   var allowOther: Bool
   var placeholder: String?
   var status: Status
+  /// The chosen values of an answer from the app or the web (a string, or
+  /// labels): the card shows the choices done. Nil for an answer in chat.
+  var answerValues: [String]?
 
   init(_ block: ToolBlock) {
     let args = block.args?.asObject ?? [:]
@@ -66,6 +69,9 @@ nonisolated struct Question: Sendable, Equatable {
         answer?["text"]?.string
         ?? block.output.replacingOccurrences(of: "^The user answered[^:]*: ", with: "", options: .regularExpression)
       status = .answered(text: text, viaChat: answer?["via"]?.string == "chat")
+      if answer?["via"]?.string != "chat", let value = answer?["value"] {
+        answerValues = value.string.map { [$0] } ?? value.array?.compactMap(\.string)
+      }
     } else {
       status = .closed
     }

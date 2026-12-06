@@ -213,7 +213,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   app with the Paste menu or ⌘V; they become attachments (up to 8), not
   text. A paste of text works as usual.
 - **Questions** (`ask_user`): choice, multi, confirm, text, and form cards,
-  with "Other answer" when the agent allows it.
+  with "Other answer" when the agent allows it. An answered choice or
+  multi question (answered in the app or on the web) keeps its options,
+  done, as on the web: the chosen ones checked, the others dimmed, and a
+  typed answer as one more checked row. Other answers show in a "Your
+  answer" box.
 - **New agent**: pick a project (or type a folder on the Mac) and write the
   first message.
 - **Push notifications** from the hub (APNs), also when the app is
