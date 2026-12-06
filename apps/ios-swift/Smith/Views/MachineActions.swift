@@ -296,9 +296,7 @@ struct RemoveMachineDialog: ViewModifier {
     ) { machine in
       Button("Remove", role: .destructive) { remove(machine) }
     } message: { machine in
-      Text(
-        "This hub stops showing \(machine.name). Smith and its agents keep running on \(machine.name). To add it again, use Add Machine with the SSH target \(machine.target ?? "")."
-      )
+      Text("Its agents keep running.")
     }
   }
 }

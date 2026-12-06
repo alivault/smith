@@ -919,9 +919,7 @@ private struct RemoveProjectDialog: ViewModifier {
     ) {
       Button("Remove from List", role: .destructive, action: remove)
     } message: {
-      Text(
-        "The project and its agents leave the list here, on the web, and on your other devices. Nothing is deleted: the agents stay on your Mac and show in search, Pinned, and Archived. The project comes back when you open one of its agents or start a new agent in it."
-      )
+      Text("Its agents are not deleted.")
     }
   }
 }
