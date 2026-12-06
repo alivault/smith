@@ -1,5 +1,4 @@
 import * as React from "react"
-import { StatusEmoji } from "@/features/smith/status-emoji"
 import {
   closestCenter,
   DndContext,
@@ -18,7 +17,13 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { ChevronDownIcon, ChevronRightIcon, RefreshCwIcon } from "lucide-react"
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  MessageCircleQuestionIcon,
+  RefreshCwIcon,
+} from "lucide-react"
 import { toast } from "@/lib/smith/toast"
 
 import {
@@ -427,9 +432,9 @@ function MachineCounts({
         filter="waiting"
         count={waiting}
         title="Waiting for you"
-        className="text-red-500 hover:text-red-500"
+        className="text-amber-500 hover:text-amber-500"
       >
-        <StatusEmoji className="text-[11px]">❓</StatusEmoji>
+        <MessageCircleQuestionIcon className="size-3" />
       </MachineCountButton>
       <MachineCountButton
         machine={machine}
@@ -447,7 +452,7 @@ function MachineCounts({
         count={pending}
         title="Waiting on a job, timer, or watch"
       >
-        <StatusEmoji className="text-[11px]">⏳</StatusEmoji>
+        <ClockIcon className="size-3" />
       </MachineCountButton>
       <MachineCountButton
         machine={machine}

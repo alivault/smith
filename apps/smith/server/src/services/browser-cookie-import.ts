@@ -27,7 +27,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
+import { homedir, hostname, tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, join } from "node:path"
 
 /** A cookie as Playwright takes it. */
@@ -692,7 +692,7 @@ const readSecret: SecretReader = async (vendor, platform) => {
       return password.trim() || undefined
     } catch {
       throw new Error(
-        `macOS did not unlock the cookies of ${vendor.name}. Try again, enter your Mac login password, and choose Allow.`
+        `macOS on ${hostname().replace(/\.(local|lan)$/i, "")} did not unlock the cookies of ${vendor.name}. The password prompt shows on that Mac's own screen: try again while you are at it, enter the login password, and choose Allow.`
       )
     }
   }
