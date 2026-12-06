@@ -22,6 +22,8 @@ struct AgentListView: View {
   @State private var projectPage: ProjectRef?
   /// The project to remove from the list, while the confirmation shows.
   @State private var removing: ProjectRef?
+  /// The machines whose projects the Reorder Projects sheet orders.
+  @State private var reordering: ReorderTarget?
   /// Opens Settings at a machine's page.
   var openMachine: (String) -> Void = { _ in }
 
@@ -88,6 +90,10 @@ struct AgentListView: View {
               newAgent: { newAgent(machine.id, $0) },
               showAll: { projectPage = ProjectRef(machine.id, $0) },
               remove: { removing = ProjectRef(machine.id, $0) },
+              moveToTop: { project in
+                withAnimation { group.store.moveToTop(project) }
+              },
+              reorder: { reordering = ReorderTarget(machines: [machine.id]) },
               rename: { agent in
                 newName = agent.displayTitle
                 renaming = AgentRefSummary(machine: machine.id, agent: agent)
@@ -158,6 +164,11 @@ struct AgentListView: View {
       if project == nil {
         ToolbarItem(placement: .topBarLeading) {
           Menu {
+            if !reorderableMachines.isEmpty {
+              Button("Reorder Projects", systemImage: "arrow.up.arrow.down") {
+                reordering = ReorderTarget(machines: reorderableMachines)
+              }
+            }
             Button("Archived Agents", systemImage: "archivebox") { showArchived = true }
             Button("Settings", systemImage: "gear") { showSettings = true }
           } label: {
@@ -185,10 +196,21 @@ struct AgentListView: View {
       Text(actionError ?? "")
     }
     .sensoryFeedback(.impact(weight: .light), trigger: feedback)
+    .sheet(item: $reordering) { target in
+      ReorderProjectsView(machineIDs: target.machines)
+    }
     .modifier(
       RemoveProjectDialog(removing: $removing) { ref in
         if let folder = ref.project { machines.store(ref.machine).removeFromList(folder) }
       })
+  }
+
+  /// The machines with projects to order: online, with the shared list.
+  private var reorderableMachines: [String] {
+    machines.machines.filter { machine in
+      let store = machines.store(machine.id)
+      return (machine.reachable || !machines.multiple) && store.canReorder && store.orderedProjects.count > 1
+    }.map(\.id)
   }
 
   private func newAgent(_ machine: String, _ project: String?) {
@@ -348,6 +370,8 @@ private struct MachineSections: View {
     var newAgent: (String?) -> Void
     var showAll: (String) -> Void
     var remove: (String) -> Void
+    var moveToTop: (String) -> Void
+    var reorder: () -> Void
     var rename: (AgentSummary) -> Void
     var failed: (String) -> Void
   }
@@ -483,10 +507,18 @@ private struct MachineSections: View {
     .modifier(
       HeaderActions(
         mode: project != nil ? .none : section.id == "pinned" ? .fold : .foldAndMenu,
-        toggle: { toggle(section.id) }, newAgent: { newAgent(in: section.id) }, remove: { actions.remove(section.id) }))
+        toggle: { toggle(section.id) }, newAgent: { newAgent(in: section.id) }, remove: { actions.remove(section.id) },
+        moveToTop: canMoveToTop(section.id) ? { actions.moveToTop(section.id) } : nil,
+        reorder: agents.canReorder && agents.orderedProjects.count > 1 ? actions.reorder : nil))
     .accessibilityActions {
       if project == nil && section.id != "pinned" {
         Button("New Agent") { newAgent(in: section.id) }
+        if canMoveToTop(section.id) {
+          Button("Move to Top") { actions.moveToTop(section.id) }
+        }
+        if agents.canReorder && agents.orderedProjects.count > 1 {
+          Button("Reorder Projects") { actions.reorder() }
+        }
         Button("Remove from List") { actions.remove(section.id) }
       }
     }
@@ -530,6 +562,11 @@ private struct MachineSections: View {
   }
 
   private func newAgent(in project: String?) { actions.newAgent(project) }
+
+  /// Move to Top: not for the first project.
+  private func canMoveToTop(_ project: String) -> Bool {
+    agents.canReorder && agents.orderedProjects.first != project && agents.orderedProjects.contains(project)
+  }
 
   @ViewBuilder
   private func menu(_ agent: AgentSummary) -> some View {
@@ -793,6 +830,92 @@ private struct FoldedActivity: View {
   }
 }
 
+/// The machines that the Reorder Projects sheet shows.
+struct ReorderTarget: Identifiable {
+  var machines: [String]
+  var id: String { machines.joined(separator: ",") }
+}
+
+/// Reorder Projects: the shown projects of each machine (a section each
+/// with more than one; a project stays on its machine), with drag
+/// handles. Done saves the shared order (the web's too); Cancel drops it.
+struct ReorderProjectsView: View {
+  @Environment(MachinesStore.self) private var machines
+  @Environment(\.dismiss) private var dismiss
+  let machineIDs: [String]
+  @State private var drafts: [String: [String]] = [:]
+
+  var body: some View {
+    NavigationStack {
+      List {
+        ForEach(machineIDs, id: \.self) { id in
+          let store = machines.store(id)
+          let order = drafts[id] ?? store.orderedProjects
+          Section {
+            ForEach(order, id: \.self) { project in
+              row(project, index: order.firstIndex(of: project) ?? 0, count: order.count, machine: id)
+            }
+            .onMove { from, to in move(id, from: from, to: to) }
+          } header: {
+            if machineIDs.count > 1 {
+              Text(machines.machines.first { $0.id == id }?.name ?? id)
+            }
+          }
+          .environment(store)
+        }
+      }
+      .environment(\.editMode, .constant(.active))
+      .navigationTitle("Reorder Projects")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Done") {
+            for (id, order) in drafts { machines.store(id).reorderProjects(order) }
+            dismiss()
+          }
+          .accessibilityIdentifier("reorder-done")
+        }
+      }
+    }
+  }
+
+  private func row(_ project: String, index: Int, count: Int, machine: String) -> some View {
+    HStack(spacing: 12) {
+      ProjectIcon(project: project, size: 20)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(Format.projectName(project))
+          .lineLimit(1)
+        Text(Format.shortPath(project))
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .truncationMode(.middle)
+      }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityValue("\(index + 1) of \(count)")
+    .accessibilityActions {
+      if index > 0 {
+        Button("Move Up") { move(machine, from: IndexSet(integer: index), to: index - 1) }
+        Button("Move to Top") { move(machine, from: IndexSet(integer: index), to: 0) }
+      }
+      if index < count - 1 {
+        Button("Move Down") { move(machine, from: IndexSet(integer: index), to: index + 2) }
+      }
+    }
+    .accessibilityIdentifier("reorder-\(Format.projectName(project))")
+  }
+
+  private func move(_ machine: String, from: IndexSet, to: Int) {
+    var order = drafts[machine] ?? machines.store(machine).orderedProjects
+    withAnimation { order.move(fromOffsets: from, toOffset: to) }
+    drafts[machine] = order
+  }
+}
+
 /// The confirmation of Remove from List on a project header.
 private struct RemoveProjectDialog: ViewModifier {
   @Binding var removing: ProjectRef?
@@ -825,6 +948,8 @@ private struct HeaderActions: ViewModifier {
   let toggle: () -> Void
   let newAgent: () -> Void
   let remove: () -> Void
+  var moveToTop: (() -> Void)? = nil
+  var reorder: (() -> Void)? = nil
   @State private var lastToggle = Date.distantPast
 
   private func toggleOnce() {
@@ -845,6 +970,16 @@ private struct HeaderActions: ViewModifier {
     case .foldAndMenu:
       Menu {
         Button("New Agent", systemImage: "square.and.pencil", action: newAgent)
+        if moveToTop != nil || reorder != nil {
+          Section {
+            if let moveToTop {
+              Button("Move to Top", systemImage: "arrow.up.to.line", action: moveToTop)
+            }
+            if let reorder {
+              Button("Reorder Projects…", systemImage: "arrow.up.arrow.down", action: reorder)
+            }
+          }
+        }
         Button("Remove from List", systemImage: "minus.circle", role: .destructive, action: remove)
       } label: {
         content

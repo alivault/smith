@@ -77,7 +77,9 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   waiting for you, pending, unread). Search, pull to refresh, and live
   updates from the event stream. Swipe or touch and hold a row to pin,
   mark as read or unread, rename, or archive. Archived agents (in the More
-  menu) can be restored. Each project shows its first 3 agents (as on
+  menu) can be restored. Reorder Projects (in the More menu and a project
+  header's menu) and Move to Top change the project order, shared with
+  the web. Each project shows its first 3 agents (as on
   the web), and agents that work, wait for a job, or wait for your answer,
   with their parents. When it has more, its last row is "Show All" with
   the count; it opens a page with all the agents of the project (in the
@@ -417,6 +419,29 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **You can reorder projects, shared with the web.** The order is the
+  `projects` list of the machine's shared sidebar state, as the web's
+  drag (`reorderSidebarProjects`): the app sends the whole list with its
+  client ID (`POST /api/sidebar-state`, the call of Remove from List), and
+  a change on the web comes in live (`sidebar_state`).
+  - **Reorder Projects** is a sheet: the shown projects (icon, name, and
+    folder) in a List in edit mode with drag handles, Cancel and Done.
+    From the More menu it has a section for each online machine with more
+    than one project (a project cannot change machines); from a project
+    header's menu, only that machine. Done saves; Cancel drops the
+    change. VoiceOver: each row reads "2 of 5" and has Move Up, Move Down,
+    and Move to Top actions.
+  - **Move to Top** in a project header's menu saves at once. The first
+    project does not have it.
+  - The list changes at once; a failed send puts the old order back.
+    Without the shared list (an older server), there is no order to save,
+    so the items do not show.
+  - **Checked** with a temporary XCUITest on the fake Smith (three
+    projects): Move to Top, a drag in the sheet and Done, a drag and
+    Cancel (no change), and a relaunch. After each step the server's
+    `sidebar-state` and the order of the headers matched. A change from
+    another client showed at once.
 
 - **Claude's narration shows as plain reply text** (as on the web). On
   Claude Opus and Sonnet 5.5, the prose between tool calls comes as
@@ -820,7 +845,8 @@ scripts/                 fake Smith, simulator run, screenshots
     samples now and then).
 
 - **Project header menu.** A long press on a project header shows New
-  Agent and Remove from List. VoiceOver gets the same two as actions.
+  Agent, Move to Top (not on the first project), Reorder Projects…, and
+  Remove from List. VoiceOver gets the same as actions.
   - **Why our own header:** `Section(isExpanded:)`'s system header took
     a long press as a tap, and a `.contextMenu` on a List section header
     did not open. So the header is our own, with the system's chevron, in

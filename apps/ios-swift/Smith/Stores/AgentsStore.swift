@@ -135,10 +135,34 @@ final class AgentsStore {
     Task { await saveProjects(next) }
   }
 
+  // MARK: - Project order
+
+  /// The projects as the list shows them, in order (not the removed ones).
+  var orderedProjects: [String] { projects.filter { !hiddenProjects.contains($0) } }
+
+  /// The order is the shared list's (as the web's drag, `reorderSidebarProjects`),
+  /// so a server without it cannot keep one.
+  var canReorder: Bool { sidebarShared }
+
+  /// A new order of the shown projects; the others keep their places after them.
+  func reorderProjects(_ order: [String]) {
+    let next = order + projects.filter { !order.contains($0) }
+    guard sidebarShared, next != projects else { return }
+    // At once (in the caller's animation); the send puts it back on a failure.
+    let previous = sidebar
+    sidebar.projects = next
+    sidebar.initialized = true
+    Task { await saveProjects(next, previous: previous) }
+  }
+
+  func moveToTop(_ project: String) {
+    reorderProjects([project] + orderedProjects.filter { $0 != project })
+  }
+
   /// Send the project list to the server (the web's update: the whole
   /// list, with this client's ID, so its own event is skipped).
-  private func saveProjects(_ next: [String]) async {
-    let previous = sidebar
+  private func saveProjects(_ next: [String], previous: SidebarState? = nil) async {
+    let previous = previous ?? sidebar
     sidebar.projects = next
     sidebar.initialized = true
     sidebarSends += 1
