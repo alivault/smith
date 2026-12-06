@@ -435,7 +435,8 @@ export async function devServerTabUrl(
   const pageHostname = window.location.hostname
   const loadFrom = readLoadFrom(machineId)
   const forwarded = helperUrl({
-    state: await checkForwardHelper(),
+    // A user action: it may ask the helper also before the page saw it.
+    state: await checkForwardHelper(true),
     machineId,
     address,
     loadFrom,
@@ -1420,7 +1421,28 @@ export function PreviewPanel({
             // A button, not a link: the tooltip does not open on a link that
             // the Button renders.
             onClick={() => {
-              if (newTabSrc) window.open(newTabSrc, "_blank", "noopener")
+              if (!newTabSrc) return
+              if (helper.running || !opened || !shownSrc || !showsLoadFrom) {
+                window.open(newTabSrc, "_blank", "noopener")
+                return
+              }
+              // The page has not seen `smith forward` yet: ask it now (a
+              // user action), in a tab opened in the click.
+              const tab = window.open("", "_blank")
+              void checkForwardHelper(true).then((state) => {
+                const url =
+                  helperTabUrl({
+                    state,
+                    machineId,
+                    port: opened.port,
+                    src: shownSrc,
+                    loadFrom,
+                  }) ?? newTabSrc
+                if (tab) {
+                  tab.opener = null
+                  tab.location.href = url
+                } else window.open(url, "_blank", "noopener")
+              })
             }}
           >
             <ExternalLinkIcon />

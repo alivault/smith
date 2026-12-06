@@ -160,11 +160,35 @@ let watchingFocus = false
 const listeners = new Set<() => void>()
 /** A check after focus waits this long after the last one. */
 const FOCUS_CHECK_MS = 5000
+/**
+ * Set when this browser found the helper one time. Until then, only a user
+ * action (the Load from menu, a new tab) asks the helper: Chrome can show a
+ * local network prompt for each request to 127.0.0.1, and most users never
+ * run the helper.
+ */
+const SEEN_KEY = "smith.forwardHelperSeen"
+
+function helperSeen() {
+  try {
+    return window.localStorage.getItem(SEEN_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+function markHelperSeen() {
+  try {
+    window.localStorage.setItem(SEEN_KEY, "1")
+  } catch {
+    // Private mode: the page asks only on user actions.
+  }
+}
 
 /**
  * Ask the helper which ports it forwards. After the first check, the page
  * asks again when it gets the focus: the user may have started or stopped
- * the helper in the meantime.
+ * the helper in the meantime. `force` (a user action) always asks; other
+ * checks ask only after this browser found the helper one time.
  */
 export function checkForwardHelper(force = false) {
   if (typeof window === "undefined") return Promise.resolve(state)
@@ -174,6 +198,7 @@ export function checkForwardHelper(force = false) {
     watchingFocus = true
     window.addEventListener("focus", () => void checkForwardHelper())
   }
+  if (!force && !helperSeen()) return Promise.resolve(state)
   if (checking) return checking
   if (!force && checkedAt && Date.now() - checkedAt < FOCUS_CHECK_MS)
     return Promise.resolve(state)
@@ -188,6 +213,7 @@ export function checkForwardHelper(force = false) {
     .then((next) => {
       checkedAt = Date.now()
       checking = undefined
+      if (next.running) markHelperSeen()
       if (JSON.stringify(next) !== JSON.stringify(state)) {
         state = next
         for (const listener of listeners) listener()
