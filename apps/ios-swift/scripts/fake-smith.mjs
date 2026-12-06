@@ -27,7 +27,11 @@
  *   server first with `pnpm --filter @smith/server build`), with its own
  *   temporary data folder and Pi agent folder. It does not touch ~/.smith
  *   or ~/.pi.
- * - Two demo projects get a few agents (unless --no-seed).
+ * - Two demo projects get a few agents (unless --no-seed). smith-demo is
+ *   a Git repository with three commits (two authors, one with a GitHub
+ *   noreply email) and changes in the work tree: a staged edit, an edit in
+ *   two places of a 60-line file (folds in the diff), and an untracked
+ *   file. website is not a repository (the Changes tab says so).
  * - `--root` uses the folders of an earlier run again, with their agents
  *   (no new seed).
  * - It is a launcher, like `bin/smith.mjs`: when Smith restarts (Settings,
@@ -35,7 +39,7 @@
  *
  * Stop it with Ctrl-C. The temporary folders stay in $TMPDIR/smith-ios-swift-*.
  */
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
@@ -432,8 +436,68 @@ const projects = ["smith-demo", "website"].map((name) => {
   mkdirSync(join(dir, "src"), { recursive: true })
   writeFileSync(join(dir, "README.md"), `# ${name}\n\nA demo project.\n`)
   writeFileSync(join(dir, "src/index.ts"), "export const answer = 42\n")
+  if (name === "smith-demo") makeRepository(dir)
   return dir
 })
+
+/** A small Git history and work-tree changes, for the Changes tab. */
+function makeRepository(dir) {
+  const git = (args, env = {}) =>
+    execFileSync("git", args, {
+      cwd: dir,
+      env: { ...process.env, ...env },
+      stdio: "pipe",
+    })
+  const commit = (message, author, daysAgo) => {
+    const date = new Date(Date.now() - daysAgo * 86_400_000).toISOString()
+    git(["add", "-A"])
+    git(["commit", "-q", "-m", message, "--author", author], {
+      GIT_AUTHOR_DATE: date,
+      GIT_COMMITTER_DATE: date,
+    })
+  }
+  const greet = (changed) =>
+    Array.from({ length: 60 }, (_, index) => {
+      const n = index + 1
+      if (changed && n === 5)
+        return "export function greet(name: string, loud = false) {"
+      if (changed && n === 50)
+        return "  return loud ? text.toUpperCase() : text"
+      if (n === 5) return "export function greet(name: string) {"
+      return `  // line ${n} of the greeting module`
+    }).join("\n") + "\n"
+  git(["init", "-q", "-b", "main"])
+  git(["config", "user.name", "Fake Smith"])
+  git(["config", "user.email", "fake@example.com"])
+  commit(
+    "Start the demo project",
+    "Ali Abbas <48610822+alivault@users.noreply.github.com>",
+    30
+  )
+  writeFileSync(join(dir, "src/greet.ts"), greet(false))
+  commit(
+    "Add greet()\n\nA greeting module with one function, for the tests.",
+    "Jane Doe <jane@example.com>",
+    3
+  )
+  writeFileSync(
+    join(dir, "src/index.ts"),
+    'export const answer = 42\nexport { greet } from "./greet"\n'
+  )
+  commit(
+    "Export greet from the index",
+    "Ali Abbas <48610822+alivault@users.noreply.github.com>",
+    0.1
+  )
+  // The work tree: staged, not staged (two places), and untracked.
+  writeFileSync(
+    join(dir, "README.md"),
+    `# ${"smith-demo"}\n\nA demo project with a greeting.\n`
+  )
+  git(["add", "README.md"])
+  writeFileSync(join(dir, "src/greet.ts"), greet(true))
+  writeFileSync(join(dir, "NOTES.md"), "# Notes\n\n- Try the Changes tab.\n")
+}
 
 // ---------------------------------------------------------------------------
 // Smith

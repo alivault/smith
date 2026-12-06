@@ -37,6 +37,9 @@ struct ConversationView: View {
   @State private var switcherHeight: CGFloat = 52
   /// The job whose output is pushed from the Agent tab (iPhone).
   @State private var pushedJob: AgentPanelView.JobRef?
+  /// The Git state of the agent's folder (the Changes tab), and its page.
+  @State private var changes: GitChanges?
+  @State private var changesRoute: ChangesRoute?
   /// The full-screen image viewer, and the namespace of its zoom.
   @State private var lightbox = Lightbox()
   @Namespace private var imageSpace
@@ -124,6 +127,8 @@ struct ConversationView: View {
       reserve = 0
       // For screenshots and checks: `-openPanel YES` opens the Agent tab.
       if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
+      // `-openTab changes` opens the Changes tab.
+      if UserDefaults.standard.string(forKey: "openTab") == "changes" { tab = .changes }
       #if DEBUG
         // Checks of the tab switch on a device: `-autoTabs YES` switches
         // six times, 2.5 s apart (see `PagerProbe`).
@@ -155,12 +160,31 @@ struct ConversationView: View {
     Pager(
       tab: $tab,
       first: page(content(store)),
-      second: page(AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) }))
+      second: page(changesPage(store)),
+      third: page(AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) }))
     )
     // Over the pages, so that it stays in place while they move.
     .overlay(alignment: .top) {
-      TabSwitcher(tab: $tab, running: runningCount(store))
+      TabSwitcher(tab: $tab, running: runningCount(store), changed: changes?.status?.changedFiles ?? 0)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { switcherHeight = $0 }
+    }
+    // The Git state of the agent's folder: its branch line at once (the
+    // count on Changes), again on each `git_changed` of the folder.
+    .task(id: store.state.cwd) {
+      guard let cwd = store.state.cwd, changes?.cwd != cwd else { return }
+      let value = GitChanges(api: store.api, cwd: cwd)
+      changes = value
+      await value.loadStatus()
+    }
+    .task(id: store.gitChange) {
+      guard store.gitChange > 0 else { return }
+      // A burst of changes loads once.
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      await changes?.refresh()
+    }
+    .navigationDestination(item: $changesRoute) { route in
+      if let changes { ChangesDestination(changes: changes, route: route) }
     }
     .onChange(of: tab) {
       // The composer is on the Conversation page only.
@@ -169,6 +193,15 @@ struct ConversationView: View {
     .navigationDestination(item: $pushedJob) { job in
       JobOutputView(jobId: job.id)
         .environment(store)
+    }
+  }
+
+  @ViewBuilder private func changesPage(_ store: ConversationStore) -> some View {
+    if let changes {
+      ChangesView(changes: changes, visible: tab == .changes) { changesRoute = $0 }
+    } else {
+      ProgressView()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 
@@ -1390,41 +1423,31 @@ private struct SpinnerRing: View {
 }
 
 /// The tabs of a conversation.
-enum ConversationTab: Hashable {
-  case conversation, agent
+enum ConversationTab: Int, Hashable, CaseIterable {
+  case conversation, changes, agent
 }
 
-/// The two pages of a conversation, side by side, moved with an offset.
-/// Its own state (the drag), so that a drag does not build the
-/// conversation again.
-private struct Pager<First: View, Second: View>: View {
+/// The pages of a conversation (Conversation, Changes, Agent), side by
+/// side, moved with an offset. Its own state (the drag), so that a drag
+/// does not build the conversation again.
+private struct Pager<First: View, Second: View, Third: View>: View {
   @Binding var tab: ConversationTab
   let first: First
   let second: Second
+  let third: Third
   @State private var drag: CGFloat = 0
   @State private var width: CGFloat = 0
 
   var body: some View {
-    let index: CGFloat = tab == .agent ? 1 : 0
-    // Each page: the pager's width from the first frame, and no animation
-    // of the switch inside it: only the offsets move. The tab's offset has
-    // its own animation (the transaction inside also stopped an offset
-    // outside it); the drag's follows the finger, and its end comes in the
-    // caller's animation. The switch's
-    // animation reached the Agent page's list, whose rows, laid out at the
-    // switch, grew from a wrong, too wide frame into place.
+    let index = CGFloat(tab.rawValue)
+    // Each page: the pager's width from the first frame, and only the
+    // offsets move. The tab's offset has its own animation; the drag's
+    // follows the finger, and its end comes in the caller's animation.
     let pageWidth = width > 0 ? width : nil
     ZStack(alignment: .top) {
-      first
-        .frame(width: pageWidth)
-        .animation(.spring(duration: 0.35, bounce: 0)) { $0.offset(x: -index * width) }
-        .offset(x: drag)
-        .accessibilityHidden(tab != .conversation)
-      second
-        .frame(width: pageWidth)
-        .animation(.spring(duration: 0.35, bounce: 0)) { $0.offset(x: (1 - index) * width) }
-        .offset(x: drag)
-        .accessibilityHidden(tab != .agent)
+      page(first, at: 0, index: index, width: pageWidth)
+      page(second, at: 1, index: index, width: pageWidth)
+      page(third, at: 2, index: index, width: pageWidth)
     }
     // The offered size, not the pages' (they take the width measured here:
     // measured from them, it kept the portrait width after a rotation).
@@ -1435,25 +1458,33 @@ private struct Pager<First: View, Second: View>: View {
     .gesture(
       PagePan(
         canPage: { direction in
-          // To the left: the Agent page; to the right: the conversation.
-          // On the conversation, a swipe to the right is Back.
-          tab == .conversation ? direction < 0 : direction > 0
+          // To the left: the next page; to the right: the one before. On
+          // the conversation, a swipe to the right is Back.
+          direction < 0 ? tab != .agent : tab != .conversation
         },
         onChange: { translation in
-          drag = tab == .conversation ? min(0, max(-width, translation)) : max(0, min(width, translation))
+          let left: CGFloat = tab == .agent ? 0 : -width
+          let right: CGFloat = tab == .conversation ? 0 : width
+          drag = min(right, max(left, translation))
         },
         onEnd: { translation, velocity in
           let far = abs(translation) > width * 0.35 || abs(velocity) > 500
           withAnimation(.spring(duration: 0.35, bounce: 0)) {
-            if far && tab == .conversation && translation < 0 {
-              tab = .agent
-            } else if far && tab == .agent && translation > 0 {
-              tab = .conversation
+            if far, let next = ConversationTab(rawValue: tab.rawValue + (translation < 0 ? 1 : -1)) {
+              tab = next
             }
             drag = 0
           }
         }
       ))
+  }
+
+  private func page(_ content: some View, at position: CGFloat, index: CGFloat, width pageWidth: CGFloat?) -> some View {
+    content
+      .frame(width: pageWidth)
+      .animation(.spring(duration: 0.35, bounce: 0)) { $0.offset(x: (position - index) * width) }
+      .offset(x: drag)
+      .accessibilityHidden(tab.rawValue != Int(position))
   }
 }
 
@@ -1531,6 +1562,8 @@ private struct PagePan: UIGestureRecognizerRepresentable {
 private struct TabSwitcher: View {
   @Binding var tab: ConversationTab
   let running: Int
+  /// The changed files of the agent's folder (a count on Changes).
+  var changed = 0
   @Environment(\.colorScheme) private var colorScheme
   @State private var width: CGFloat = 0
   /// The pill's center while it is dragged.
@@ -1540,18 +1573,23 @@ private struct TabSwitcher: View {
   @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 36
   private let inset: CGFloat = 4
 
-  private static let tabs: [ConversationTab] = [.conversation, .agent]
+  private static let tabs = ConversationTab.allCases
 
-  private func nearest(_ x: CGFloat) -> ConversationTab { x < width / 2 ? .conversation : .agent }
+  private func nearest(_ x: CGFloat) -> ConversationTab {
+    let segment = max(1, (width - inset * 2) / CGFloat(Self.tabs.count))
+    let index = min(max(Int((x - inset) / segment), 0), Self.tabs.count - 1)
+    return Self.tabs[index]
+  }
 
   var body: some View {
-    let segment = max(0, (width - inset * 2) / 2)
+    let segment = max(0, (width - inset * 2) / CGFloat(Self.tabs.count))
     let index = CGFloat(Self.tabs.firstIndex(of: tab) ?? 0)
     let pillX =
       dragX.map { min(max($0 - segment / 2, inset), width - inset - segment) } ?? (inset + index * segment)
     let shown = hover ?? tab
     HStack(spacing: 0) {
       segmentLabel(.conversation, "Conversation", shown: shown)
+      segmentLabel(.changes, "Changes", count: changed, shown: shown, quiet: true)
       segmentLabel(.agent, "Agent", count: running, shown: shown)
     }
     .padding(inset)
@@ -1593,27 +1631,33 @@ private struct TabSwitcher: View {
   }
 
   private func segmentLabel(
-    _ value: ConversationTab, _ title: LocalizedStringKey, count: Int = 0, shown: ConversationTab
+    _ value: ConversationTab, _ title: LocalizedStringKey, count: Int = 0, shown: ConversationTab,
+    quiet: Bool = false
   ) -> some View {
     let selected = shown == value
     return HStack(spacing: 6) {
       Text(title)
       if count > 0 {
+        // Quiet (gray) for changed files; the accent for what runs.
         Text("\(count)")
           .font(.caption2.weight(.bold))
           .monospacedDigit()
-          .foregroundStyle(.white)
+          .foregroundStyle(quiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
           .padding(.horizontal, 6)
           .padding(.vertical, 1)
-          .background(Color.accentColor, in: .capsule)
+          .background(quiet ? AnyShapeStyle(.quaternary) : AnyShapeStyle(Color.accentColor), in: .capsule)
       }
     }
     .font(.subheadline.weight(selected ? .semibold : .medium))
     .foregroundStyle(selected ? .primary : .secondary)
     .lineLimit(1)
+    .minimumScaleFactor(0.75)
     .frame(maxWidth: .infinity, minHeight: height)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(value == .agent && count > 0 ? Text("Agent, \(count) running") : Text(title))
+    .accessibilityLabel(
+      value == .agent && count > 0
+        ? Text("Agent, \(count) running")
+        : value == .changes && count > 0 ? Text("Changes, \(count) changed \(count == 1 ? "file" : "files")") : Text(title))
     .accessibilityAddTraits(tab == value ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { withAnimation(.snappy) { tab = value } }
   }

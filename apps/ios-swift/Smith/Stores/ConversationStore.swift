@@ -92,6 +92,11 @@ final class ConversationStore {
           }
         case .event(.delta(let delta)):
           if self.state.apply(delta) == .resync { self.restart() }
+        case .event(.gitChanged(let cwd, let root)):
+          // This agent's folder, or its repository.
+          if let mine = self.state.cwd, mine == cwd || root.map({ mine == $0 || mine.hasPrefix($0 + "/") }) == true {
+            self.gitChange += 1
+          }
         case .event(.agentExtensions(let agentId)):
           if agentId == nil || agentId == "*" || agentId == self.state.agentId
             || "smith:\(agentId ?? "")" == self.api.agentPath
@@ -189,6 +194,10 @@ final class ConversationStore {
     let delay = UserDefaults.standard.double(forKey: "historyDelay")
     if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
   }
+
+  /// Counts the `git_changed` events of this agent's folder (the Changes
+  /// tab loads again on each).
+  var gitChange = 0
 
   // MARK: - Agent panel
 

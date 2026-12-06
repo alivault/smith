@@ -487,6 +487,8 @@ nonisolated enum ServerEvent: Sendable {
   case sidebarState(clientId: String?)
   /// The Agent panel state of an agent changed.
   case agentExtensions(agentId: String?)
+  /// A Git work tree or its refs changed (the server's git watcher).
+  case gitChanged(cwd: String, root: String?)
   /// The hub's machines (`/api/machines/events`).
   case machines(MachinesSnapshot)
   /// A setup job after a change (`/api/machines/setup/<job>/events`).
@@ -512,6 +514,13 @@ nonisolated enum ServerEvent: Sendable {
       case "agents": return .agents(try decoder.decode(AgentsEvent.self, from: data))
       case "sidebar_state": return .sidebarState(clientId: head.clientId)
       case "agent_extensions": return .agentExtensions(agentId: head.agentId)
+      case "git_changed":
+        struct Changed: Decodable {
+          var cwd: String
+          var repositoryRoot: String?
+        }
+        let changed = try decoder.decode(Changed.self, from: data)
+        return .gitChanged(cwd: changed.cwd, root: changed.repositoryRoot)
       case "machines": return .machines(try decoder.decode(MachinesSnapshot.self, from: data))
       case "machine_setup":
         struct Wrapper: Decodable { var job: SetupJob }

@@ -99,8 +99,24 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   and a parent lists its subagents first on the Agent tab.
 - **Header**: Back (and the parent link) and one More button (…) with
   Rename, Pin, Mark as Unread, and Archive or Restore. Under the bar, a
-  glass switcher: Conversation and Agent. Swipe sideways between them.
-  The Agent segment has a count badge when jobs, timers, or subagents run.
+  glass switcher: Conversation, Changes, and Agent. Swipe sideways between
+  them. The Agent segment has a count badge when jobs, timers, or
+  subagents run; Changes a gray count of the changed files.
+- **Changes tab** (the web's Git panel, read only): the Git state of the
+  agent's folder (its worktree), with a segmented control for Diffs and
+  History. Diffs has the branch line (name, ↑ahead ↓behind) and the
+  changed files: the two status letters (staged green, not staged orange,
+  untracked blue, conflict red, as on the web), the name with its folder
+  in gray, and `+N −M`. A file opens its unified diff: monospaced, line
+  numbers, green and red lines, runs of unchanged lines folded behind
+  "Show N lines", a sideways scroll for long lines, and Previous and Next
+  File in the bar. History lists the commits (50 at a time, more at the
+  end) with the author's avatar (the web's rules: the GitHub avatar of a
+  noreply email or of the email, else the initials on the author's
+  color), the subject, the short hash, the author, and the age. Touch and
+  hold for Copy Hash. A commit opens its message and files, and each file
+  its diff. Pull to refresh; a `git_changed` event of the folder loads it
+  again. A folder outside Git says so. No stage, discard, or commit.
 - **Conversation**: your messages as bubbles, the agent's answers as
   Markdown (headings, lists, quotes, tables, and code blocks). The agent's
   work shows as the web's trace lines: a muted line with a chevron that
@@ -245,6 +261,7 @@ checks and screenshots (they are not saved):
 | `-openSheet new\|archived\|settings` | Open a sheet.                                                                         |
 | `-noNotificationPrompt YES`          | Do not ask for notifications.                                                         |
 | `-openPanel YES`                     | Open the Agent tab.                                                                   |
+| `-openTab changes`                   | Open the Changes tab.                                                                 |
 | `-autoTabs YES`                      | Switch between the tabs six times, 2.5 s apart.                                       |
 | `-logPager YES`                      | Print the Agent page's frames and the list's margins at each display frame.           |
 | `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                   |
@@ -419,6 +436,29 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Changes is a third tab, between Conversation and Agent** (the order
+  of the web's panels: the work, then what it changed, then the agent).
+  The pager moves three pages by their index. Changes loads the branch
+  line when the conversation opens (for the count on the tab), and the
+  files or the history only when the tab shows. While it shows, it asks
+  for the branch line each minute, as the web does: the server watches a
+  folder only while a client asks about it. A `git_changed` event whose
+  `cwd` (or repository root) is the agent's folder loads again what has
+  shown, 300 ms later, so a burst loads once.
+  - **Line counts come from each file's patch.** `/api/git-changes` has no
+    counts for the work tree (only commit files have them, from
+    `--numstat`), so the app counts the `+` and `−` lines of
+    `/api/git-diff` for the first 100 files, four at a time.
+  - **A work-tree diff comes from the whole old and new text**
+    (`/api/git-review`, as the web's review), diffed on the device
+    (`CollectionDifference` by line), so each fold opens with its lines. A
+    file over 1 MB, and a commit's file, use the patch; there a fold shows
+    "N unchanged lines" and does not open.
+  - **One lazy stack that scrolls both ways**, not a `List`: every row has
+    the width of the longest line (measured in the monospaced font), so
+    the backgrounds go to the same edge and a long line scrolls sideways
+    with the others. A line shows at most 2,000 characters.
 
 - **A confirmation sits on the view it is about.** iOS 26 shows a
   `confirmationDialog` as a popover with an arrow to the view that has
@@ -1370,8 +1410,12 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Not done
 
-- Terminals, files, git review, pull requests, and settings beyond the
-  server address (by design for this version).
+- Terminals, files, pull requests, and settings beyond the server address
+  (by design for this version).
+- In the Changes tab: stage, discard, commit, branches, the side-by-side
+  diff, syntax colors in a diff, comments on diff lines, and commit
+  search. A fold of a commit's diff shows its count but does not open
+  (the patch has no text for it).
 - The terminal of a machine setup (SSH asks for a password): finish it in
   Smith on the web. Moving an agent between machines. Hiding machines in the list and their order (the web's
   sidebar preferences).
