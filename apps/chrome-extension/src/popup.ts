@@ -151,6 +151,10 @@ document.getElementById("options")?.addEventListener("click", (event) => {
 
 onStatus(render)
 void (async () => {
-  ;[tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  // `?tab=<id>`: the popup for another tab, when it opens as a page (tests).
+  const wanted = Number(new URLSearchParams(location.search).get("tab"))
+  tab = wanted
+    ? await chrome.tabs.get(wanted).catch(() => undefined)
+    : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]
   await run(() => ask({ type: "status" }))
 })()

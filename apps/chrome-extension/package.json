@@ -8,6 +8,7 @@
   "scripts": {
     "build": "node ./build.mjs",
     "test": "node --test --experimental-strip-types test/*.test.ts",
+    "e2e": "node --experimental-strip-types scripts/e2e.ts",
     "typecheck": "tsc --noEmit -p .",
     "check": "pnpm typecheck && pnpm test && pnpm build"
   },
