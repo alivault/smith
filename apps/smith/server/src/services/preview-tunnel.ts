@@ -38,11 +38,11 @@ import { isListening, isSmithServer } from "./dev-server-url.ts"
 /** The capability of a server that has the tunnel and the server list. */
 export const PREVIEW_TUNNEL_FEATURE = "preview-tunnel"
 /** The `Upgrade` protocol between the hub and a machine: raw TCP bytes. */
-const TUNNEL_PROTOCOL = "smith-tcp"
+export const TUNNEL_PROTOCOL = "smith-tcp"
 /** The hub sets it on requests to a machine (as in `preview-proxy.ts`). */
-const HUB_HEADER = "x-smith-preview-proxy"
+export const HUB_HEADER = "x-smith-preview-proxy"
 
-const LOCAL_MACHINE_ID = "local"
+export const LOCAL_MACHINE_ID = "local"
 /** The most dev servers that a machine keeps. */
 const MAX_SERVERS = 64
 /** A dev server that did not listen for this long drops off the list. */
@@ -79,7 +79,7 @@ export type ForwardableMachine = {
   tunnel: boolean
 }
 
-function validPort(port: unknown): port is number {
+export function validPort(port: unknown): port is number {
   return (
     typeof port === "number" &&
     Number.isInteger(port) &&
@@ -262,6 +262,9 @@ export function connectLoopback(port: number) {
     socket.once("connect", () => {
       clearTimeout(timer)
       socket.off("error", failed)
+      // Until the caller adds its own listener: a reset in between must not
+      // throw. A net socket closes itself after an error.
+      socket.on("error", ignoreError)
       resolve(socket)
     })
     const failed = (error: NodeJS.ErrnoException) => {
@@ -283,13 +286,15 @@ const STATUS_TEXT: Record<number, string> = {
   400: "Bad Request",
   403: "Forbidden",
   404: "Not Found",
+  409: "Conflict",
+  410: "Gone",
   429: "Too Many Requests",
   502: "Bad Gateway",
   503: "Service Unavailable",
 }
 
 /** Answer an upgrade request with an error, and close the socket. */
-function refuse(socket: Duplex, status: number, message: string) {
+export function refuse(socket: Duplex, status: number, message: string) {
   if (socket.destroyed) return
   const body = Buffer.from(message)
   socket.end(
@@ -300,6 +305,8 @@ function refuse(socket: Duplex, status: number, message: string) {
       body.toString()
   )
 }
+
+function ignoreError() {}
 
 /**
  * Pipe two streams both ways, with backpressure (`pipe` pauses the source
@@ -313,8 +320,10 @@ export function splice(left: Duplex, right: Duplex) {
   }
   left.pipe(right)
   right.pipe(left)
-  left.once("error", close)
-  right.once("error", close)
+  // `on`, not `once`: a socket can emit a second error (ECONNRESET after
+  // a write error), and an error without a listener throws.
+  left.on("error", close)
+  right.on("error", close)
   left.once("close", () => {
     if (!left.readableEnded) right.destroy()
   })
@@ -342,7 +351,9 @@ export function upgradeMachineTunnel(
   request: IncomingMessage,
   socket: Duplex,
   head: Buffer,
-  servers: PreviewServers
+  servers: PreviewServers,
+  /** The connection to a port of this machine; tests change it. */
+  connect: (port: number) => Promise<Socket> = connectLoopback
 ) {
   const route = machineTunnelRoute(request.url ?? "")
   if (!route) return false
@@ -357,7 +368,7 @@ export function upgradeMachineTunnel(
     let target: Socket
     try {
       await checkTunnelPort(servers, route.port, route.explicit)
-      target = await connectLoopback(route.port)
+      target = await connect(route.port)
     } catch (error) {
       refuse(
         socket,
@@ -390,6 +401,25 @@ export function openRemoteTunnel(
   port: number,
   explicit: boolean
 ) {
+  return openUpgrade(open, {
+    path: `/api/preview-tunnel/${port}${explicit ? "?explicit=1" : ""}`,
+    protocol: TUNNEL_PROTOCOL,
+    missing:
+      "Update Smith on this machine: it has no tunnel for smith forward.",
+  })
+}
+
+/**
+ * An upgrade request to a Smith server on a new socket (`open`), as the
+ * hub sends it to a machine. Resolves with the socket after the
+ * `101 Switching Protocols`; then it carries the protocol's bytes. Rejects
+ * with the status and body of an error answer. `missing` is the error for
+ * a 404: the server has no such route (an old Smith).
+ */
+export function openUpgrade(
+  open: () => Socket,
+  options: { path: string; protocol: string; missing: string }
+) {
   return new Promise<Socket>((resolve, reject) => {
     let socket: Socket
     try {
@@ -418,10 +448,10 @@ export function openRemoteTunnel(
     )
     socket.once("connect", () => {
       socket.write(
-        `GET /api/preview-tunnel/${port}${explicit ? "?explicit=1" : ""} HTTP/1.1\r\n` +
+        `GET ${options.path} HTTP/1.1\r\n` +
           "Host: 127.0.0.1\r\n" +
           "Connection: Upgrade\r\n" +
-          `Upgrade: ${TUNNEL_PROTOCOL}\r\n` +
+          `Upgrade: ${options.protocol}\r\n` +
           `${HUB_HEADER}: 1\r\n\r\n`
       )
     })
@@ -441,6 +471,11 @@ export function openRemoteTunnel(
         socket.off("data", onData)
         socket.off("error", onError)
         socket.off("end", onEnd)
+        socket.on("error", ignoreError)
+        // Keep the bytes after the answer until the caller reads: the
+        // machine can send at once (a waiting connection of a reverse
+        // forward).
+        socket.pause()
         const rest = buffer.subarray(end + 4)
         if (rest.length > 0) socket.unshift(rest)
         resolve(socket)
@@ -448,12 +483,7 @@ export function openRemoteTunnel(
       }
       // An error: the body follows, then the machine closes.
       if (status === 404 || status === 0) {
-        fail(
-          new TunnelError(
-            502,
-            "Update Smith on this machine: it has no tunnel for smith forward."
-          )
-        )
+        fail(new TunnelError(502, options.missing))
         return
       }
       const body = buffer.subarray(end + 4).toString("utf8")
@@ -585,7 +615,11 @@ export class PreviewTunnels {
     this.#windowCount += 1
   }
 
-  async #target(machineId: string, port: number, explicit: boolean) {
+  /**
+   * A connection to a port on a machine's loopback address, with the same
+   * checks as a tunnel. The reverse forwards (`preview-reverse.ts`) use it.
+   */
+  async target(machineId: string, port: number, explicit: boolean) {
     if (machineId === LOCAL_MACHINE_ID) {
       await checkTunnelPort(this.#servers, port, explicit)
       return this.#connectLocal(port)
@@ -633,7 +667,7 @@ export class PreviewTunnels {
       counted = false
       this.#open -= 1
     }
-    void this.#target(machineId, port, explicit).then(
+    void this.target(machineId, port, explicit).then(
       (target) => {
         if (socket.destroyed) {
           target.destroy()

@@ -39,6 +39,7 @@ async function echoServer() {
   const sockets = new Set<import("node:net").Socket>()
   const server = createNetServer((socket) => {
     sockets.add(socket)
+    socket.on("error", () => {})
     socket.on("close", () => sockets.delete(socket))
     socket.on("data", (data) => {
       if (data.toString() === "drop") socket.destroy()

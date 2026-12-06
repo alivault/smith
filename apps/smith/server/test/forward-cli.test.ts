@@ -151,6 +151,11 @@ void test("chooseForwards picks one machine for each port and warns", () => {
 /** A dev server that sets a cookie and reads it back. */
 async function devServer() {
   const server = createServer((request, response) => {
+    if (request.url === "/page") {
+      response.writeHead(200, { "content-type": "text/html" })
+      response.end("<html><head></head><body>page</body></html>")
+      return
+    }
     if (request.url === "/big") {
       // The whole body must arrive before the close goes through.
       response.writeHead(200, { connection: "close" })
@@ -280,6 +285,22 @@ void test("smith forward forwards a hub's dev server to localhost, with cookies"
       host: `127.0.0.1:${remotePort}`,
       cookie: "session=abc123",
     })
+
+    // An iframe document gets the Preview's page script; a tab does not.
+    const framed = await fetch(`${local}/page`, {
+      headers: { "sec-fetch-dest": "iframe" },
+    })
+    assert.match(
+      await framed.text(),
+      /^<html><head><script data-smith-preview>/
+    )
+    const tab = await fetch(`${local}/page`, {
+      headers: { "sec-fetch-dest": "document" },
+    })
+    assert.equal(
+      await tab.text(),
+      "<html><head></head><body>page</body></html>"
+    )
 
     const big = await fetch(`${local}/big`)
     assert.equal((await big.arrayBuffer()).byteLength, 3 * 1024 * 1024)

@@ -76,7 +76,99 @@ export type Question = {
 type AskDetails = {
   questionId: string
   status: "waiting" | "answered" | "cancelled"
-  answer?: { text: string; via: "ui" | "chat" }
+  answer?: { text: string; via: "ui" | "chat"; value?: AnswerValue }
+}
+
+/** The chosen labels of an answer, and the typed answer that no option has. */
+export function answeredChoices(
+  options: Array<QuestionOption>,
+  value: AnswerValue | undefined
+) {
+  const values =
+    typeof value === "string" ? [value] : Array.isArray(value) ? value : []
+  const labels = new Set(options.map((option) => option.label))
+  return {
+    chosen: new Set(values.filter((item) => labels.has(item))),
+    other: values.filter((item) => item && !labels.has(item)),
+  }
+}
+
+/**
+ * The choices of an answered question, as they looked, but done: the
+ * chosen ones checked, the others dimmed. A typed answer shows as one more
+ * checked row.
+ */
+function AnsweredChoices({
+  multi,
+  options,
+  value,
+}: {
+  multi: boolean
+  options: Array<QuestionOption>
+  value: AnswerValue | undefined
+}) {
+  const { chosen, other } = answeredChoices(options, value)
+  const row = (key: string, checked: boolean, body: React.ReactNode) => (
+    <li
+      key={key}
+      aria-checked={checked}
+      role={multi ? "checkbox" : "radio"}
+      aria-disabled="true"
+      className={cn(
+        "flex min-h-11 items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm",
+        checked
+          ? "border-primary/40 bg-muted"
+          : "border-input text-muted-foreground opacity-60"
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex size-4 shrink-0 translate-y-[--spacing(0.45)] items-center justify-center border",
+          multi ? "rounded-[4px]" : "rounded-full",
+          checked
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-input"
+        )}
+      >
+        {checked ? (
+          multi ? (
+            <CheckIcon className="size-3.5" />
+          ) : (
+            <span className="size-2 rounded-full bg-primary-foreground" />
+          )
+        ) : null}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
+        {body}
+      </span>
+    </li>
+  )
+  return (
+    <ul className="flex flex-col gap-2" aria-label="Choices">
+      {options.map((option) =>
+        row(
+          option.label,
+          chosen.has(option.label),
+          <>
+            <span className="font-medium">{option.label}</span>
+            {option.description ? (
+              <span className="text-xs text-muted-foreground">
+                {option.description}
+              </span>
+            ) : null}
+          </>
+        )
+      )}
+      {other.map((text) =>
+        row(
+          `other:${text}`,
+          true,
+          <span className="whitespace-pre-wrap">{text}</span>
+        )
+      )}
+    </ul>
+  )
 }
 
 /** The question from the tool call's arguments, as the server stores it. */
@@ -655,6 +747,21 @@ export function QuestionCardView({
           question={question}
           onAnswer={(value, images) => answer(questionId, value, images)}
         />
+      ) : answered &&
+        details.answer?.via !== "chat" &&
+        details.answer?.value !== undefined &&
+        (question.kind === "choice" || question.kind === "multi") &&
+        (question.options?.length ?? 0) > 0 ? (
+        <div className="space-y-2">
+          <AnsweredChoices
+            multi={question.kind === "multi"}
+            options={question.options ?? []}
+            value={details.answer.value}
+          />
+          {block.images?.length ? (
+            <ToolResultImages images={block.images} />
+          ) : null}
+        </div>
       ) : answered ? (
         <div className="rounded-lg bg-muted/60 px-3 py-2">
           <span className="block text-xs text-muted-foreground">

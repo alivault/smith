@@ -24,6 +24,8 @@ import {
   stringField,
   type Router,
 } from "../http.ts"
+import type { LocalhostForwardSetting } from "../services/preview-reverse.ts"
+import type { UserTabs } from "../services/user-tab.ts"
 import { LOCAL_MACHINE_ID } from "./profiles.ts"
 import type { SetupJobs } from "./setup-jobs.ts"
 import { MachineUpdater, parseUpdateRequest } from "./update.ts"
@@ -134,9 +136,11 @@ export function addMachineServerRoutes(
     hub: EventHub
     viewers: Viewers
     ops: LocalAgentOps
+    /** The agents that wait for a tab of the user, for the hub. */
+    userTabs?: UserTabs
   }
 ) {
-  const { agents, runtime, hub, viewers, ops } = context
+  const { agents, runtime, hub, viewers, ops, userTabs } = context
 
   router.get("/api/machine/summary", () => ({
     ok: true,
@@ -155,9 +159,14 @@ export function addMachineServerRoutes(
     const stopNotify = hub.subscribe((event) => {
       if (isNotifyEvent(event.payload)) stream.send(event.payload)
     })
+    // The hub lists these agents in the Chrome extension.
+    const stopTabs = userTabs?.onRequests(() =>
+      stream.send({ type: "user_tab_requests", requests: userTabs.requests() })
+    )
     void stream.closed.then(() => {
       stopSummary()
       stopNotify()
+      stopTabs?.()
     })
     return HANDLED
   })
@@ -478,15 +487,24 @@ export function addHubRoutes(
     updater?: MachineUpdater
     /** The setup jobs of the web dialog. */
     setups?: SetupJobs
+    /**
+     * The machine setting "Open dev servers at localhost on this computer"
+     * (services/preview-reverse.ts).
+     */
+    localhostForward?: LocalhostForwardSetting
   }
 ) {
-  const { agents, runtime, hub, viewers, machines } = context
+  const { agents, runtime, hub, viewers, machines, localhostForward } = context
   const updater = context.updater ?? new MachineUpdater(machines)
+  const withSetting = (machine: MachineInfo) =>
+    localhostForward
+      ? { ...machine, localhostForward: localhostForward.enabled(machine.id) }
+      : machine
   const snapshot = () => ({
     machines: [
       localMachine(agents, runtime, viewers, context.startedAt),
       ...updater.withStatus(machines.list()),
-    ],
+    ].map(withSetting),
     ...(machines.fileError ? { fileError: machines.fileError } : {}),
   })
 
@@ -506,6 +524,7 @@ export function addHubRoutes(
     const stopLocal = onSummaryChange(hub, viewers, send)
     const stopRemote = machines.subscribe(send)
     const stopUpdates = updater.subscribe(send)
+    const stopSetting = localhostForward?.subscribe(send)
     // The page also learns of a restart here: the event stream of a hidden
     // machine shell is closed.
     const stopRestart = hub.subscribe((event) => {
@@ -516,6 +535,7 @@ export function addHubRoutes(
       stopLocal()
       stopRemote()
       stopUpdates()
+      stopSetting?.()
       stopRestart()
       if (timer) clearTimeout(timer)
     })
@@ -542,6 +562,18 @@ export function addHubRoutes(
   addMachineUpdateRoute(router, updater, snapshot)
   if (context.setups) addMachineSetupRoutes(router, context.setups)
 
+  // `{ enabled }`: also for the hub's own machine.
+  router.post("/api/machines/:id/localhost-forward", async (request) => {
+    if (!localhostForward) throw new ApiError(404, "Not found")
+    const id = request.params.id ?? ""
+    if (id !== LOCAL_MACHINE_ID && !machines.get(id))
+      throw new ApiError(404, `Unknown machine: ${id}`)
+    const body = await request.body<{ enabled?: unknown }>()
+    if (typeof body.enabled !== "boolean")
+      throw badRequest("enabled must be true or false")
+    localhostForward.set(id, body.enabled)
+    return { ok: true, ...snapshot() }
+  })
   router.post(
     "/api/machines/:id/retry",
     mutate((id) => machines.retry(id))

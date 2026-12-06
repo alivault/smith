@@ -26,6 +26,8 @@ const HUB_PATHS = [
   "/api/machines",
   // The hub shows dev servers of all machines (preview-proxy.ts).
   "/api/preview/",
+  // The Chrome extension pairs with the hub (browser-extension.ts).
+  "/api/browser/extensions",
 ]
 
 /** A machine ID from the URL; `local` for a missing or bad value. */

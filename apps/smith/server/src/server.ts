@@ -37,6 +37,11 @@ import {
   type BrowserViewInput,
 } from "./services/browser-view.ts"
 import { Notifier } from "./services/notify.ts"
+import { UserTabs } from "./services/user-tab.ts"
+import {
+  BrowserExtensionHub,
+  EXTENSION_PATH,
+} from "./services/browser-extension.ts"
 import { ApiError, sendError, sendJson, serveStatic } from "./http.ts"
 import { GitHubWatcher } from "./services/github-watch.ts"
 import { GitWatcher } from "./services/git.ts"
@@ -64,9 +69,16 @@ import {
   validPort,
 } from "./services/preview-proxy.ts"
 import { SameDevice } from "./services/same-device.ts"
+import { PreviewClients } from "./services/preview-client.ts"
+import {
+  LocalhostForwardSetting,
+  ReverseForwards,
+  ReverseListeners,
+} from "./services/preview-reverse.ts"
 import {
   PreviewServers,
   PreviewTunnels,
+  TunnelError,
   upgradeMachineTunnel,
 } from "./services/preview-tunnel.ts"
 import {
@@ -177,6 +189,9 @@ export async function startServer(options: {
     options.paths.dataDir,
     () => runtime.settings.data.browserHeadless
   )
+  // Tabs of the user's own Chrome, for this machine's agents
+  // (services/user-tab.ts).
+  const userTabs = new UserTabs()
   const machines = new MachineManager({
     machinesFile: options.paths.machinesFile,
     machinesDir: options.paths.machinesDir,
@@ -320,6 +335,7 @@ export async function startServer(options: {
     dataDir: options.paths.dataDir,
     notifier,
     browser,
+    userTabs,
     machines,
   })
   await agents.load()
@@ -387,8 +403,19 @@ export async function startServer(options: {
     search,
     dataDir: options.paths.dataDir,
   })
-  addMachineServerRoutes(router, { agents, runtime, hub, viewers, ops })
+  addMachineServerRoutes(router, {
+    agents,
+    runtime,
+    hub,
+    viewers,
+    ops,
+    userTabs,
+  })
   addMcpRoutes(router, { ops, machines })
+  // "Open dev servers at localhost on this computer", per machine.
+  const localhostForward = new LocalhostForwardSetting(
+    join(options.paths.dataDir, "localhost-forward.json")
+  )
   addHubRoutes(router, {
     agents,
     runtime,
@@ -397,6 +424,7 @@ export async function startServer(options: {
     machines,
     startedAt: Date.now(),
     setups,
+    localhostForward,
   })
   const proxy = new MachineProxy(machines)
   // Previews of dev servers in the Browser tab (services/preview-proxy.ts).
@@ -432,10 +460,121 @@ export async function startServer(options: {
   // Whether the browser runs on this machine (services/same-device.ts). Then
   // it can load the previews of this machine from http://localhost.
   const sameDevice = new SameDevice()
-  router.get("/api/preview/client", async (request) => ({
+  const localLabel = hostname().replace(/\.(local|lan)$/i, "")
+  // The machine that the browser runs on (services/preview-client.ts), and
+  // the forwards of dev servers to localhost there
+  // (services/preview-reverse.ts).
+  const previewClients = new PreviewClients({
+    sameDevice,
+    machines,
+    localLabel,
+  })
+  const reverseListeners = new ReverseListeners()
+  const reverseForwards = new ReverseForwards({
+    machines,
+    tunnels,
+    setting: localhostForward,
+    local: reverseListeners,
+    localLabel,
+  })
+  // The Smith Chrome extension (services/browser-extension.ts): pairing,
+  // its socket, and the tabs that it shares with the agents of all
+  // machines.
+  const extensionHub = new BrowserExtensionHub({
+    dataDir: options.paths.dataDir,
+    local: userTabs,
+    localLabel,
+    machines,
+  })
+  // A machine route: the agents here that wait for a tab, for the hub.
+  router.get("/api/browser/user-tab/requests", () => ({
     ok: true,
-    sameDevice: await sameDevice.check(request.raw),
+    requests: userTabs.requests(),
   }))
+  // Hub routes for Settings → Browser extension.
+  router.get("/api/browser/extensions", async () => {
+    await extensionHub.refresh()
+    return { ok: true, ...extensionHub.status() }
+  })
+  router.post("/api/browser/extensions/code", () => ({
+    ok: true,
+    ...extensionHub.pairings.createCode(),
+  }))
+  router.delete("/api/browser/extensions/:id", (request) => {
+    if (!extensionHub.remove(request.params.id ?? ""))
+      throw new ApiError(404, "No such extension")
+    return { ok: true, ...extensionHub.status() }
+  })
+  router.get("/api/preview/client", async (request) => {
+    const [same, client] = await Promise.all([
+      sameDevice.check(request.raw),
+      previewClients.find(request.raw),
+    ])
+    const machine = client.machineId
+      ? client.machineId === "local"
+        ? undefined
+        : machines.get(client.machineId)?.info()
+      : undefined
+    return {
+      ok: true,
+      sameDevice: same,
+      ...client,
+      ...(client.machineId
+        ? {
+            localhostForward: localhostForward.enabled(client.machineId),
+            // A machine with an old Smith cannot listen for the hub.
+            canForward:
+              client.machineId === "local" ||
+              Boolean(machine?.features?.includes("preview-reverse")),
+          }
+        : {}),
+    }
+  })
+  // A machine route: this machine's addresses, so that the hub can tell
+  // whether a browser runs here.
+  router.get("/api/preview/reverse/info", async () => ({
+    ok: true,
+    ips: await sameDevice.selfIps(),
+    hostname: hostname(),
+  }))
+  // `{ targetMachine, port }`: forward the dev server to localhost on the
+  // browser's machine.
+  router.post("/api/preview/forward-to-client", async (request) => {
+    const body = await request.body<{
+      targetMachine?: unknown
+      port?: unknown
+    }>()
+    if (!validPort(body.port)) throw new ApiError(400, "port must be a port")
+    const targetId =
+      typeof body.targetMachine === "string" && body.targetMachine
+        ? body.targetMachine
+        : "local"
+    const client = await previewClients.find(request.raw)
+    if (!client.machineId)
+      throw new ApiError(
+        400,
+        "This browser does not run on a machine of this hub."
+      )
+    try {
+      return {
+        ok: true,
+        ...(await reverseForwards.ensure({
+          clientId: client.machineId,
+          targetId,
+          port: body.port,
+        })),
+        machineId: client.machineId,
+        machineLabel: client.machineLabel,
+      }
+    } catch (error) {
+      // A user error, not a gateway failure of the hub (status < 500).
+      const status = error instanceof TunnelError ? error.status : 400
+      throw new ApiError(
+        status >= 500 ? 400 : status,
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  })
   router.post("/api/preview/open", async (request) => {
     const body = await request.body<{
       machineId?: unknown
@@ -708,15 +847,26 @@ export async function startServer(options: {
   server.on(
     "upgrade",
     (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      // The extension's origin is its own, so it has its own check.
+      const extension =
+        new URL(request.url ?? "/", "http://localhost").pathname ===
+        EXTENSION_PATH
       try {
-        security.check(request)
+        if (extension) security.checkExtension(request)
+        else security.check(request)
       } catch {
         socket.destroy()
         return
       }
+      if (extension) {
+        extensionHub.upgrade(request, socket, head)
+        return
+      }
+      if (userTabs.upgrade(request, socket, head)) return
       if (proxy.upgrade(request, socket, head)) return
       if (upgradePreviewProxy(request, socket, head)) return
       if (upgradeMachineTunnel(request, socket, head, previewServers)) return
+      if (reverseListeners.upgrade(request, socket, head)) return
       if (tunnels.upgrade(request, socket, head)) return
       const url = new URL(request.url ?? "/", "http://localhost")
       if (url.pathname === "/api/browser/ws") {
@@ -762,6 +912,7 @@ export async function startServer(options: {
     const conversationId = conversationIdOf(agentId)
     const view = new BrowserView({
       browser,
+      userTabs,
       conversationId: Number(conversationId),
       savedTabs: async () =>
         (
@@ -990,7 +1141,11 @@ export async function startServer(options: {
         notifier.close()
         await machines.close()
         await previews.close()
+        reverseForwards.close()
+        reverseListeners.close()
         tunnels.close()
+        extensionHub.close()
+        await userTabs.close()
         await browser.shutdown()
         for (const client of sockets.clients) client.terminate()
         server.closeAllConnections()

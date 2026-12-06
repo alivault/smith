@@ -30,7 +30,7 @@ import {
   type ServerResponse,
 } from "node:http"
 import { connect as netConnect, type AddressInfo, type Socket } from "node:net"
-import type { Duplex } from "node:stream"
+import type { Duplex, Readable } from "node:stream"
 
 import type { MachineManager } from "../machines/manager.ts"
 import type { Security } from "../security.ts"
@@ -144,6 +144,24 @@ function previewResponseHeaders(headers: IncomingHttpHeaders, port: number) {
   return result
 }
 
+/**
+ * The answer for the iframe from the dev server's reply: its status,
+ * headers (`previewResponseHeaders`), and body. With `inject`, an HTML page
+ * gets the page script (`previewPage`). Also used by the localhost forwards
+ * (`preview-frames.ts`).
+ */
+export function previewReply(
+  request: { method?: string; headers: IncomingHttpHeaders },
+  reply: IncomingMessage,
+  port: number,
+  inject: boolean
+): { status: number; headers: OutgoingHttpHeaders; body: Readable } {
+  const headers = previewResponseHeaders(reply.headers, port)
+  const page = inject ? previewPage(request, reply, headers) : undefined
+  if (page) return { status: 200, headers: page.headers, body: page.body }
+  return { status: reply.statusCode ?? 502, headers, body: reply }
+}
+
 function sendText(response: ServerResponse, status: number, text: string) {
   if (response.headersSent) {
     response.destroy()
@@ -170,16 +188,11 @@ function forwardHttp(
       headers: target.headers,
     },
     (reply) => {
-      const headers = previewResponseHeaders(reply.headers, port)
-      const page = inject ? previewPage(request, reply, headers) : undefined
-      if (page) {
-        response.writeHead(200, page.headers)
-        page.body.once("error", () => response.destroy())
-        page.body.pipe(response)
-        return
-      }
-      response.writeHead(reply.statusCode ?? 502, headers)
-      reply.pipe(response)
+      const answer = previewReply(request, reply, port, inject)
+      response.writeHead(answer.status, answer.headers)
+      if (answer.body !== reply)
+        answer.body.once("error", () => response.destroy())
+      answer.body.pipe(response)
     }
   )
   upstream.on("error", (error: NodeJS.ErrnoException) => {

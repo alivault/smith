@@ -116,6 +116,11 @@ export type MachineInfo = {
   summary?: MachineSummary
   /** The last update from this hub (`update.ts`). */
   update?: MachineUpdateStatus
+  /**
+   * "Open dev servers at localhost on this computer" (on by default), in
+   * the hub's machine list.
+   */
+  localhostForward?: boolean
 }
 
 /** An event of a remote machine that the hub acts on, for example a push. */
