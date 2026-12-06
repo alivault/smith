@@ -2,7 +2,10 @@
  * The Preview of the Browser tab: a dev server of the machine, such as
  * `localhost:5173`, in an iframe. The hub shows it on its own port
  * (server/src/services/preview-proxy.ts), so the page is real: it scrolls,
- * selects, and reloads as in a browser tab, and hot reload works.
+ * selects, and reloads as in a browser tab, and hot reload works. When this
+ * computer is a machine of the hub, "Automatic" loads it at
+ * `http://localhost:<port>` here instead (`framesFromClient`), so logins
+ * see the real origin.
  */
 import * as React from "react"
 import {
@@ -70,10 +73,12 @@ import {
   wantsForwardHelper,
 } from "@/features/smith/agent/forward-helper"
 import {
+  acceptsFrameMessage,
   clientIsMachine,
   clientTabUrl,
   fetchPreviewClient,
   forwardsToClient,
+  framesFromClient,
   forwardToClient,
   previewClientAnswer,
   tabRoute,
@@ -963,7 +968,8 @@ export function PreviewPanel({
     if (!frameKey) return
     const onMessage = (event: MessageEvent) => {
       const frame = frameRef.current?.contentWindow
-      if (!frame || event.source !== frame) return
+      if (!acceptsFrameMessage(event, { window: frame, origin: frameOrigin }))
+        return
       const color = pageBackground(event.data)
       if (color) {
         setPageColor({ key: frameKey, color })
@@ -1033,16 +1039,34 @@ export function PreviewPanel({
       setNote("")
       try {
         // "This computer": the dev server itself through `smith forward`,
-        // without the hub's listener (so without its page script).
+        // without the hub's listener. The helper puts the page script into
+        // iframe documents, so Back and Forward work.
         const wantsHelper = readLoadFrom(machineId) === "forward"
         const viaHelper = wantsHelper
           ? forwardedUrl(await checkForwardHelper(true), machineId, parsed)
           : undefined
-        // "This computer (macbook-air)": the hub forwards the dev server to
-        // localhost on this computer, a machine of the hub.
+        // "This computer (macbook-air)", and "Automatic" when this computer
+        // is a machine of the hub: the hub forwards the dev server to
+        // localhost on this computer. The forward puts the page script into
+        // iframe documents.
         const wantsClient = readLoadFrom(machineId) === "client"
         let viaClient: string | undefined
         let clientNote = ""
+        const autoClient =
+          !wantsClient &&
+          framesFromClient({
+            targetMachineId: machineId,
+            pageHostname: window.location.hostname,
+            loadFrom: readLoadFrom(machineId),
+            client: await fetchPreviewClient(),
+            localhostBlocked,
+          })
+        if (autoClient)
+          try {
+            viaClient = `${await forwardToClient(machineId, parsed.port)}${parsed.path}`
+          } catch (caught) {
+            clientNote = `${clientForwardError(previewClientAnswer(), parsed.port, caught)}; using ${remoteLoadLabel(window.location.hostname)}`
+          }
         if (wantsClient) {
           const client = await fetchPreviewClient()
           if (forwardsToClient(client, machineId))
@@ -1347,7 +1371,9 @@ export function PreviewPanel({
                       <span className="ml-auto text-xs text-muted-foreground">
                         {sameDevice && choosesLoadFrom
                           ? "This Mac"
-                          : remoteLabel}
+                          : toClient
+                            ? "This computer"
+                            : remoteLabel}
                       </span>
                     ) : null}
                   </DropdownMenuRadioItem>

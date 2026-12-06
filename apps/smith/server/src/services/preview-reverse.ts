@@ -21,6 +21,12 @@
  * (SSH → target Smith →) target localhost:<p>. When the client machine is
  * the hub itself, the hub listens in its own process.
  *
+ * The hub reads the request heads on its side of the pipe: iframe
+ * documents get the Preview's page script (`preview-frames.ts`), so the
+ * Preview can load `http://localhost:<port>`. All else goes on unchanged.
+ * The hub does it, not the client machine, because only the hub can open a
+ * new connection to the target for such a request.
+ *
  * A listener closes when the control socket closes (the hub or the SSH
  * connection went away), after an idle time without connections, when the
  * dev server is gone, or when the user turns the machine's setting off.
@@ -37,6 +43,7 @@ import type { Duplex } from "node:stream"
 
 import type { MachineManager } from "../machines/manager.ts"
 import { isListening } from "./dev-server-url.ts"
+import { pipePreviewFrames } from "./preview-frames.ts"
 import {
   HUB_HEADER,
   LOCAL_MACHINE_ID,
@@ -551,7 +558,11 @@ export class ReverseForwards {
     return forward
   }
 
-  /** Pipe one connection of the client machine to the target. */
+  /**
+   * Pipe one connection of the client machine to the target. The bytes go
+   * on unchanged, but for iframe documents: they get the page script
+   * (`preview-frames.ts`), so the Preview can load `localhost:<port>`.
+   */
   #pipe(forward: Forward, client: Promise<Socket>) {
     forward.open += 1
     forward.lastUsed = this.#now()
@@ -562,30 +573,24 @@ export class ReverseForwards {
       forward.open -= 1
       forward.lastUsed = this.#now()
     }
-    void Promise.all([
-      client,
-      this.#tunnels.target(forward.targetId, forward.port, true),
-    ] as const).then(
-      ([socket, target]) => {
+    const connect = () =>
+      this.#tunnels
+        .target(forward.targetId, forward.port, true)
+        .catch((error: unknown) => {
+          // The dev server is gone: the listener goes too.
+          if (
+            error instanceof TunnelError &&
+            /Nothing listens/.test(error.message)
+          )
+            forward.close()
+          throw error
+        })
+    void client.then(
+      (socket) => {
         socket.once("close", done)
-        target.once("close", done)
-        splice(socket, target)
-        socket.resume()
+        pipePreviewFrames(socket, { port: forward.port, connect })
       },
-      async (error: unknown) => {
-        done()
-        // Close what did open.
-        void client.then(
-          (socket) => socket.destroy(),
-          () => undefined
-        )
-        // The dev server is gone: the listener goes too.
-        if (
-          error instanceof TunnelError &&
-          /Nothing listens/.test(error.message)
-        )
-          forward.close()
-      }
+      () => done()
     )
   }
 

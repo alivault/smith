@@ -116,6 +116,42 @@ export function tabRoute(options: {
   return "helper"
 }
 
+/**
+ * With "Automatic", the Preview iframe loads the dev server at
+ * `http://localhost:<port>` on this computer through the hub's forward
+ * (`tabRoute` "client"), so it has the same origin and cookies as a new
+ * tab. The forward puts the page script into iframe documents
+ * (server/src/services/preview-frames.ts), so Back and Forward work.
+ * Not when this browser blocked localhost before: then the hub's listener.
+ */
+export function framesFromClient(options: {
+  targetMachineId: string
+  pageHostname: string
+  loadFrom: PreviewLoadFrom
+  client: PreviewClient | undefined
+  localhostBlocked?: boolean
+}) {
+  if (options.loadFrom !== "auto" || options.localhostBlocked) return false
+  return tabRoute(options) === "client"
+}
+
+/**
+ * Smith takes a message of the Preview iframe only from its window and
+ * from the exact origin of the URL it loaded: the hub's listener, or
+ * `http://localhost:<port>` of this preview. Not another localhost port.
+ */
+export function acceptsFrameMessage(
+  event: { origin: string; source: unknown },
+  frame: { window: unknown; origin: string }
+) {
+  return (
+    Boolean(frame.window) &&
+    event.source === frame.window &&
+    Boolean(frame.origin) &&
+    event.origin === frame.origin
+  )
+}
+
 /** The URL at localhost on this computer, with the path of the page. */
 export function clientTabUrl(port: number, src: string | undefined) {
   let path = "/"

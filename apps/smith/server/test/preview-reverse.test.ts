@@ -59,6 +59,12 @@ async function freePort() {
 /** The dev server on the target machine: a body, and a cookie. */
 async function devServer() {
   const server = createServer((request, response) => {
+    if (request.url === "/page") {
+      response.setHeader("content-type", "text/html")
+      response.setHeader("x-seen-host", request.headers.host ?? "")
+      response.end("<html><head></head><body>page</body></html>")
+      return
+    }
     const cookie = request.headers.cookie ?? ""
     if (!cookie.includes("sid="))
       response.setHeader("set-cookie", "sid=abc123; Path=/; HttpOnly")
@@ -70,7 +76,12 @@ async function devServer() {
 }
 
 /** A GET to localhost:<port> on the "client machine" (this computer). */
-function get(port: number, path = "/", cookie?: string) {
+function get(
+  port: number,
+  path = "/",
+  cookie?: string,
+  extra: Record<string, string> = {}
+) {
   return new Promise<{ status: number; body: string; setCookie?: string }>(
     (resolve, reject) => {
       const request = httpRequest(
@@ -79,7 +90,11 @@ function get(port: number, path = "/", cookie?: string) {
           port,
           path,
           agent: false,
-          headers: { host: `localhost:${port}`, ...(cookie ? { cookie } : {}) },
+          headers: {
+            host: `localhost:${port}`,
+            ...(cookie ? { cookie } : {}),
+            ...extra,
+          },
         },
         (response) => {
           let body = ""
@@ -283,6 +298,15 @@ void test("the client machine listens on localhost and pipes to the target's dev
     assert.ok(
       many.every((item, index) => item.body.startsWith(`hello /${index} `))
     )
+    // An iframe document gets the Preview's page script; a tab does not.
+    const framed = await get(hub.port, "/page", undefined, {
+      "sec-fetch-dest": "iframe",
+    })
+    assert.match(framed.body, /^<html><head><script data-smith-preview>/)
+    const tab = await get(hub.port, "/page", undefined, {
+      "sec-fetch-dest": "document",
+    })
+    assert.equal(tab.body, "<html><head></head><body>page</body></html>")
   } finally {
     await hub.close()
   }
@@ -345,6 +369,8 @@ void test("a listener closes after the idle time", async () => {
       port: hub.port,
     })
     await get(hub.port, "/")
+    // The connection closes over the tunnel a moment after the answer.
+    await until(() => hub.forwards.list()[0]?.open === 0)
     clock += 30_000
     hub.forwards.sweep()
     assert.equal(hub.forwards.list().length, 1)

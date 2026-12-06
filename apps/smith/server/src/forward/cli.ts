@@ -11,6 +11,8 @@
  * (`GET /api/preview/forward`), listens on `127.0.0.1:<port>` and
  * `[::1]:<port>` for each, and sends each connection through a WebSocket
  * tunnel to the hub (`/api/preview/tunnel`, services/preview-tunnel.ts).
+ * The bytes go on unchanged, but iframe documents get the Preview's page
+ * script (services/preview-frames.ts), so Back and Forward work there.
  *
  * Authentication is the same as for the web: the hub trusts its network
  * (Tailscale or a firewall). Over Tailscale Serve, only devices of the
@@ -30,10 +32,11 @@ import {
   type Server as NetServer,
   type Socket,
 } from "node:net"
+import type { Duplex } from "node:stream"
 
 import { createWebSocketStream, WebSocket } from "ws"
 
-import { splice } from "../services/preview-tunnel.ts"
+import { pipePreviewFrames } from "../services/preview-frames.ts"
 
 /** The port of the status endpoint. Not 3141, 3142, or 3150: Smith uses them. */
 export const FORWARD_STATUS_PORT = 3149
@@ -503,47 +506,57 @@ export class Forwarder {
     socket.once("close", done)
     socket.on("error", () => socket.destroy())
     this.#onChange()
-    const { target } = entry
-    const query = new URLSearchParams({
-      machine: target.machineId,
-      port: String(target.port),
-      ...(target.explicit ? { explicit: "1" } : {}),
+    // Raw bytes, but iframe documents get the Preview's page script.
+    pipePreviewFrames(socket, {
+      port: entry.localPort ?? entry.target.port,
+      connect: () => this.#tunnel(entry, socket),
     })
-    const websocket = new WebSocket(
-      `${this.#wsOrigin}/api/preview/tunnel?${query}`,
-      { perMessageDeflate: false, handshakeTimeout: 15_000 }
-    )
-    socket.once("close", () => {
-      if (websocket.readyState === WebSocket.CONNECTING) websocket.terminate()
-    })
-    websocket.on("unexpected-response", (request, response) => {
-      let text = ""
-      response.setEncoding("utf8")
-      response.on("data", (chunk: string) => {
-        if (text.length < 2000) text += chunk
+  }
+
+  /** A WebSocket tunnel to the hub for a connection of `socket`. */
+  #tunnel(entry: Entry, socket: Socket) {
+    return new Promise<Duplex>((resolve, reject) => {
+      const { target } = entry
+      const query = new URLSearchParams({
+        machine: target.machineId,
+        port: String(target.port),
+        ...(target.explicit ? { explicit: "1" } : {}),
       })
-      const finish = () => {
-        entry.lastError = `${response.statusCode}: ${text.trim() || "the hub refused the tunnel"}`
-        request.destroy()
-        socket.destroy()
+      const websocket = new WebSocket(
+        `${this.#wsOrigin}/api/preview/tunnel?${query}`,
+        { perMessageDeflate: false, handshakeTimeout: 15_000 }
+      )
+      socket.once("close", () => {
+        if (websocket.readyState === WebSocket.CONNECTING) websocket.terminate()
+      })
+      const failed = (message: string) => {
+        entry.lastError = message
         this.#onChange()
+        reject(new Error(message))
       }
-      response.once("end", finish)
-      response.once("error", finish)
-    })
-    websocket.once("error", (error) => {
-      entry.lastError = error.message
-      socket.destroy()
-      this.#onChange()
-    })
-    websocket.once("open", () => {
-      if (entry.lastError) {
-        entry.lastError = undefined
-        this.#onChange()
-      }
-      const stream = createWebSocketStream(websocket)
-      splice(stream, socket)
-      socket.resume()
+      websocket.on("unexpected-response", (request, response) => {
+        let text = ""
+        response.setEncoding("utf8")
+        response.on("data", (chunk: string) => {
+          if (text.length < 2000) text += chunk
+        })
+        const finish = () => {
+          request.destroy()
+          failed(
+            `${response.statusCode}: ${text.trim() || "the hub refused the tunnel"}`
+          )
+        }
+        response.once("end", finish)
+        response.once("error", finish)
+      })
+      websocket.once("error", (error) => failed(error.message))
+      websocket.once("open", () => {
+        if (entry.lastError) {
+          entry.lastError = undefined
+          this.#onChange()
+        }
+        resolve(createWebSocketStream(websocket))
+      })
     })
   }
 
