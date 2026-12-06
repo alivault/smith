@@ -37,6 +37,7 @@ import {
   showPreview,
 } from "@/features/smith/agent/browser-preview"
 import { canChooseLoadFrom } from "@/features/smith/agent/preview-origin"
+import { checkForwardHelper } from "@/features/smith/agent/forward-helper"
 import {
   openJobTerminal,
   takePendingRevealJob,
@@ -118,9 +119,9 @@ function statusText(job: Job, now: number) {
 }
 
 /**
- * Open a dev server in a new browser tab: from localhost when this browser
- * runs on its machine (the Preview's "Load from" choice), else through the
- * hub.
+ * Open a dev server in a new browser tab: from `smith forward` on this
+ * computer when it forwards the port, from localhost when this browser runs
+ * on its machine (the Preview's "Load from" choice), else through the hub.
  */
 async function openInNewTab(
   machineId: string,
@@ -159,11 +160,13 @@ function JobsSection({
   const machineId = useMachineId()
   // The Preview is part of the Browser tab.
   const previewAvailable = useMachineFeature("browser")
-  // Ask early whether this browser runs on the machine, so that a job link
-  // opens localhost in the click.
+  // Ask early whether this browser runs on the machine, and whether
+  // `smith forward` runs on this computer, so that a job link opens
+  // localhost in the click.
   React.useEffect(() => {
     if (canChooseLoadFrom(machineId, window.location.hostname))
       void fetchSameDevice()
+    void checkForwardHelper()
   }, [machineId])
   const jobs = (state.jobs as Array<Job> | undefined) ?? []
   const now = useNow()

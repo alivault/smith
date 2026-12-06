@@ -126,7 +126,7 @@ import {
 } from "@/features/smith/agent/events"
 import { openAddMachine } from "@/features/smith/machine-setup-dialog"
 import {
-  SidebarAgentJobDots,
+  SidebarAgentJobBadge,
   SidebarAgentJobsContext,
   type SidebarAgentJobsActions,
 } from "@/features/smith/sidebar-agent-jobs"
@@ -833,7 +833,7 @@ function SidebarAgentItem({
         <TitleTooltip title={`Waiting on ${entry.waiting}`} side="right">
           <span className={AGENT_STATUS_ICON_CLASS}>
             {/* A clock: the agent is not done. It goes on when the job
-                ends. The job's green dot is at the end of the row. */}
+                ends. The job's green dot is on this icon. */}
             <ClockIcon
               className="size-3.5 text-sidebar-foreground/70"
               aria-label={`Waiting on ${entry.waiting}`}
@@ -854,10 +854,8 @@ function SidebarAgentItem({
             <span className="min-w-0 flex-1 truncate font-medium">
               {entry.title}
             </span>
-            {/* An invisible copy of the job dots and of the timestamp (or
-                of the number) keeps space for the real ones, which sit on
-                top of the row. */}
-            <SidebarAgentJobDots entry={entry} placeholder />
+            {/* An invisible copy of the timestamp (or of the number)
+                keeps space for the real one, which sits on top of the row. */}
             {agentNumber > 0 && !overlay ? (
               <Kbd aria-hidden="true" className="invisible shrink-0">
                 {agentNumberLabel}
@@ -902,7 +900,6 @@ function SidebarAgentItem({
 
   const agentTrailingControls = (
     <span className="absolute top-(--sidebar-row-icon-top) right-(--sidebar-item-pad) z-10 flex min-w-4 items-center justify-end gap-2 empty:hidden">
-      {overlay ? null : <SidebarAgentJobDots entry={entry} />}
       {agentNumber > 0 && !overlay ? (
         <Kbd>{agentNumberLabel}</Kbd>
       ) : hasTimestamp ? (
@@ -946,6 +943,14 @@ function SidebarAgentItem({
           level={nestingDepth - subagentDepth + index}
         />
       ))}
+      {overlay ? null : (
+        <SidebarAgentJobBadge
+          entry={entry}
+          corner={Boolean(
+            entry.needsInput || entry.streaming || entry.waiting || showUnread
+          )}
+        />
+      )}
       {agentTrailingControls}
     </div>
   )
