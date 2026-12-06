@@ -173,6 +173,37 @@ smith --host <tailscale-ip> --no-open
 
 Use Tailscale Serve for HTTPS (needed for push notifications).
 
+### Dev servers at localhost on your computer
+
+When you use a hub from another computer, `smith forward` opens the dev
+servers of the hub and its machines at `http://localhost:<port>` on the
+computer where you sit. Cookies and OAuth callbacks that are bound to
+`localhost:<port>` then work, as on the machine itself. It needs no Smith
+server on your computer:
+
+```sh
+npx @alivault/smith forward --hub https://<hub>.<tailnet>.ts.net
+```
+
+It forwards the dev servers that agents started (the ones in the Preview's
+list), on all machines, and shows a live table. Each connection goes through
+a WebSocket to the hub, which connects to `localhost:<port>` on the machine.
+Options: `--ports 3000,5173` (only these ports; a port that Smith does not
+know is forwarded too), `--machine <label>` (one machine, also when two
+machines use the same port), `--all` (also dev servers that are down now),
+and `--any-port` (use the next free port when a port is busy on your
+computer; this can break logins that are bound to the port). Without
+`--any-port`, a busy port is skipped.
+
+The hub has no login, so the helper needs no token: as for the web, the
+network is the lock (only devices of your tailnet reach the hub). When the
+helper runs, the Smith page finds it at `http://127.0.0.1:3149` (only the
+hub's page may read it), and **Open in a new tab** and the job links open
+`http://localhost:<port>`. The Preview's **Load from** menu has
+**This computer (smith forward)**, and shows the command when the helper
+does not run. Chrome can ask to allow access to the local network first;
+Safari can block it, and then the links go through the hub as before.
+
 ## Multiple machines
 
 One Smith can show the agents of other computers, for example a build

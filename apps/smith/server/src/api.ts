@@ -285,6 +285,7 @@ export function createApi(api: ApiContext) {
         "browser-color-scheme",
         "tool-profiles",
         "machine-hub",
+        "preview-tunnel",
         "github-issues",
         "github-prs",
         "github-pr-writes",
