@@ -952,6 +952,68 @@ void test("the builder profile refuses the agents send action", async () => {
   }
 })
 
+void test("agents send with noReply delivers a notice, and no answer comes back", async () => {
+  const dir = await tempDir()
+  const host = new HostBridge()
+  let other = ""
+  const script: Script = (messages) => {
+    const user = lastUser(messages)
+    if (user.startsWith("[Message from agent"))
+      return { text: "Thanks, noted." }
+    return lastToolResult(messages)
+      ? { text: "done" }
+      : {
+          tools: [
+            {
+              name: "agents",
+              arguments: {
+                action: "send",
+                id: other,
+                message: "I stopped your tunnel.",
+                noReply: true,
+              },
+            },
+          ],
+        }
+  }
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [createAgentsExtension(host)],
+    script,
+    dir
+  )
+  const fake = bind(host, harness, dir)
+  try {
+    const self = await fake.agents.create(dir)
+    other = await fake.agents.create(dir)
+    const conversation = (await harness.conversation(
+      conversationOf(self),
+      ctx
+    ))!
+    await (
+      await conversation.submit({ type: "input", content: "go" }, ctx)
+    ).wait(ctx)
+    const view = await conversation.context(ctx)
+    const result = view.entries.find((entry) => entry.kind === "pi.tool-result")
+    assert.match(JSON.stringify(result?.model), /stays in its own conversation/)
+    const target = (await harness.conversation(conversationOf(other), ctx))!
+    const answered = await eventually(async () => {
+      const entries = (await target.context(ctx)).entries
+      return entries.some((entry) => entry.kind === "pi.assistant")
+        ? entries
+        : undefined
+    })
+    const received = answered
+      .filter((entry) => entry.kind === "pi.user")
+      .map((entry) => lastUser(entry.model as Message[]))
+    assert.match(received[0] ?? "", /a notice: no reply expected\] I stopped/)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.deepEqual(await reportsIn(harness, self), [])
+  } finally {
+    await harness.close(ctx)
+  }
+})
+
 /** The user entries of a conversation that are reports of other agents. */
 async function reportsIn(harness: Harness, id: string) {
   const conversation = (await harness.conversation(conversationOf(id), ctx))!
