@@ -17,6 +17,7 @@ import type { MachineManager } from "../machines/manager.ts"
 import type { BrowserManager } from "../services/browser.ts"
 import type { Notifier } from "../services/notify.ts"
 import type { Terminals } from "../services/terminal.ts"
+import type { UserTabs } from "../services/user-tab.ts"
 import type { AgentJob } from "./waiting.ts"
 
 /** Agent operations that extensions use. `Agents` implements it. */
@@ -184,6 +185,8 @@ export type HostServices = {
   dataDir: string
   notifier?: Notifier
   browser?: BrowserManager
+  /** Tabs of the user's own Chrome, shared with the Smith extension. */
+  userTabs?: UserTabs
   /** The remote machines of a hub, for the agent tools. */
   machines?: Pick<MachineManager, "find" | "list">
   /** Search across agents. */

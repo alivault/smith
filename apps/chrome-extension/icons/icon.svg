@@ -1,0 +1,6 @@
+<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+<rect width="128" height="128" rx="28" fill="#111"/>
+<g transform="translate(14 36.5) scale(5)">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M7.354.854A.5.5 0 0 1 7.707 0h11.086a.5.5 0 0 1 .353.854l-3 3a.5.5 0 0 0-.146.353v4.086a.5.5 0 0 1-.854.353zm5.292 9.292a.5.5 0 0 1-.353.854H1.207a.5.5 0 0 1-.353-.854l3-3A.5.5 0 0 0 4 6.793V2.707a.5.5 0 0 1 .854-.353z" fill="#fff"/>
+</g>
+</svg>

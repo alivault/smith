@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Smith extension</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="page">
+    <header>
+      <img src="icons/icon-32.png" alt="" />
+      <strong>Smith extension</strong>
+      <span class="state"
+        ><span id="dot" class="dot"></span><span id="state"></span
+      ></span>
+    </header>
+    <p class="muted">
+      Share a tab of this Chrome with a Smith agent. The agent then uses your
+      logins in that tab only. Chrome shows a bar while an agent controls a tab.
+    </p>
+    <form id="pair" class="card">
+      <label for="hubUrl">Hub URL</label>
+      <input
+        id="hubUrl"
+        placeholder="https://my-mac.tailnet.ts.net"
+        autocomplete="off"
+        required
+      />
+      <label for="code">Pairing code</label>
+      <input id="code" placeholder="ABCD2345" autocomplete="off" required />
+      <p class="muted">
+        In Smith, open Settings → Browser extension and click Pair a new
+        extension.
+      </p>
+      <label for="name">Name of this browser</label>
+      <input id="name" placeholder="Chrome on my laptop" autocomplete="off" />
+      <div class="row">
+        <button class="primary" type="submit" id="submit">Pair</button>
+      </div>
+      <p id="message"></p>
+    </form>
+    <div id="paired" class="card" hidden>
+      <p>Paired with <strong id="pairedHub"></strong>.</p>
+      <p id="pairedState" class="muted"></p>
+      <div class="row">
+        <button type="button" id="reconnect">Connect again</button>
+        <button type="button" id="forget">Forget this hub</button>
+      </div>
+    </div>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

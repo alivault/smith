@@ -218,7 +218,7 @@ export type PageSnapshot = {
   text: string
 }
 
-export class BrowserManager {
+export class BrowserManager implements AgentBrowser {
   readonly #dataDir: string
   readonly #headless: () => boolean
   #browser: Promise<Browser> | undefined
@@ -373,23 +373,10 @@ export class BrowserManager {
     paths: string[],
     timeout: number
   ) {
-    const isInput = await target
-      .evaluate(
-        (element: { tagName: string; type?: string }) =>
-          element.tagName === "INPUT" && element.type === "file"
-      )
-      .catch(() => false)
-    if (isInput) {
-      await target.setInputFiles(paths, { timeout })
-      return
-    }
-    const [chooser] = await Promise.all([
-      page.waitForEvent("filechooser", { timeout }),
-      target.click({ timeout }),
-    ])
+    const chooser = await uploadFiles(page, target, paths, timeout)
+    if (!chooser) return
     const session = await this.#sessions.get(conversationId)
     if (session?.fileChooser === chooser) delete session.fileChooser
-    await chooser.setFiles(paths)
     this.#emit(conversationId)
   }
 
@@ -664,12 +651,8 @@ export class BrowserManager {
     return { id: id!, page }
   }
 
-  async snapshot(page: Page): Promise<PageSnapshot> {
-    const result = (await page.evaluate(SNAPSHOT_SCRIPT)) as Omit<
-      PageSnapshot,
-      "url" | "title"
-    >
-    return { url: page.url(), title: await page.title(), ...result }
+  snapshot(page: Page): Promise<PageSnapshot> {
+    return snapshotPage(page)
   }
 
   /** The tabs of a conversation, for its document. */
@@ -842,6 +825,71 @@ export class BrowserManager {
     this.#browser = undefined
     await browser?.close().catch(() => undefined)
   }
+}
+
+/**
+ * What the `browser` tool needs from a browser: the agent's own browser
+ * (`BrowserManager`) or a tab of the user (`services/user-tab.ts`).
+ */
+export interface AgentBrowser {
+  page(conversationId: number, tabs: BrowserTab[]): Promise<{ page: Page }>
+  open(
+    conversationId: number,
+    tabs: BrowserTab[],
+    url: string,
+    newTab: boolean
+  ): Promise<{ id: string; page: Page }>
+  snapshot(page: Page): Promise<PageSnapshot>
+  takeDownloads(conversationId: number): Promise<SavedDownload[]>
+  upload(
+    conversationId: number,
+    page: Page,
+    target: ReturnType<Page["locator"]>,
+    paths: string[],
+    timeout: number
+  ): Promise<void>
+  /** Make sure that the browser is ready. */
+  session(conversationId: number, tabs?: BrowserTab[]): Promise<unknown>
+  switchTab(conversationId: number, id: string): Promise<unknown>
+  closeTab(conversationId: number, id: string): Promise<void>
+  tabs(conversationId: number): Promise<{ tabs: BrowserTab[]; active?: string }>
+}
+
+/** Read a page: title, headings, numbered interactive elements, text. */
+export async function snapshotPage(page: Page): Promise<PageSnapshot> {
+  const result = (await page.evaluate(SNAPSHOT_SCRIPT)) as Omit<
+    PageSnapshot,
+    "url" | "title"
+  >
+  return { url: page.url(), title: await page.title(), ...result }
+}
+
+/**
+ * Set files on a file input, or click the element and answer the dialog
+ * that it opens. Returns the dialog, if one opened.
+ */
+export async function uploadFiles(
+  page: Page,
+  target: ReturnType<Page["locator"]>,
+  paths: string[],
+  timeout: number
+) {
+  const isInput = await target
+    .evaluate(
+      (element: { tagName: string; type?: string }) =>
+        element.tagName === "INPUT" && element.type === "file"
+    )
+    .catch(() => false)
+  if (isInput) {
+    await target.setInputFiles(paths, { timeout })
+    return undefined
+  }
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser", { timeout }),
+    target.click({ timeout }),
+  ])
+  await chooser.setFiles(paths)
+  return chooser
 }
 
 export function formatSnapshot(snapshot: PageSnapshot, maxElements = 150) {

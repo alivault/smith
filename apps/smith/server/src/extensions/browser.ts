@@ -4,12 +4,18 @@
  * Each conversation has its own Chrome context. Its cookies and local storage
  * survive restarts (a file per conversation), and its open tabs are kept in
  * the `smith.browser` document, so they open again after a restart.
+ *
+ * With `use_user_tab`, the agent drives a tab in the user's own Chrome
+ * instead (`services/user-tab.ts`, through the Smith Chrome extension), with
+ * the same actions, until `release_user_tab`. The document notes it
+ * (`userTab`), so a lost tab is an error and never a silent switch back to
+ * the agent's own browser.
  */
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
 
-import type { Context } from "@earendil-works/chord/context"
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context"
 import type { ImageContent } from "@earendil-works/pi-ai"
 import Type from "typebox"
 import { resizeImage } from "@earendil-works/pi-coding-agent"
@@ -22,13 +28,14 @@ import {
 } from "@earendil-works/pi-durable"
 
 import {
+  BrowserManager,
   formatSnapshot,
-  type BrowserManager,
+  type AgentBrowser,
   type BrowserTab,
   type SavedDownload,
 } from "../services/browser.ts"
 import { StringEnum } from "../core/schema.ts"
-import { askAndWait } from "./ask.ts"
+import { answerQuestion, askAndWait, QuestionsDoc } from "./ask.ts"
 import { agentIdOf, type HostBridge } from "./host.ts"
 import { announcePreview, findLocalUrls } from "../services/dev-server-url.ts"
 import {
@@ -44,6 +51,8 @@ export type BrowserState = {
   tabs: BrowserTab[]
   active?: string
   updatedAt: number
+  /** The agent drives a tab of the user (`use_user_tab`). */
+  userTab?: { title: string; url: string; since: number }
 }
 
 export const BrowserDoc = defineDoc<BrowserState>({
@@ -94,18 +103,90 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string) {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
 }
 
+/** Actions that work on a tab of the user, as on the agent's own browser. */
+const USER_TAB_ACTIONS = new Set([
+  "open",
+  "snapshot",
+  "click",
+  "fill",
+  "type",
+  "press",
+  "select",
+  "check",
+  "uncheck",
+  "hover",
+  "scroll",
+  "upload",
+  "screenshot",
+  "eval",
+  "tabs",
+  "switch_tab",
+  "close_tab",
+])
+
+/** Wait until `read` gives a value, for at most `ms`. */
+async function waitFor<T>(read: () => Promise<T | undefined>, ms: number) {
+  const deadline = Date.now() + ms
+  for (;;) {
+    const value = await read()
+    if (value !== undefined || Date.now() > deadline) return value
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}
+
 export function createBrowserExtension(host: HostBridge) {
+  /** The tab of the user, for an agent in user-tab mode. */
+  const withUserTab = async (
+    api: ToolExecutionApi,
+    context: Context,
+    action: string,
+    work: (browser: AgentBrowser) => Promise<ToolExecutionResult>
+  ): Promise<ToolExecutionResult> => {
+    const services = await host.ready(context.abortSignal)
+    const conversation = Number(api.conversationId)
+    const lost = (reason: string) =>
+      errorResult(
+        `The user's tab is not shared with you any more: ${reason}. Call use_user_tab to ask again, but only if the user wants it; or call release_user_tab to go back to your own browser. Do not use your own browser for this work unless the user agrees.`
+      )
+    if (!USER_TAB_ACTIONS.has(action))
+      return errorResult(
+        action === "handoff"
+          ? "You drive the user's own tab: the user sees it. Ask the user with ask_user when you need them."
+          : "You drive the user's tab. Call release_user_tab to stop, then close your own browser."
+      )
+    const userTabs = services.userTabs
+    if (!userTabs) return errorResult("The user's tab is not available here")
+    if (!userTabs.attachment(conversation))
+      return lost(
+        userTabs.endReason(conversation) ??
+          "the share ended (for example, Smith restarted)"
+      )
+    const signal = context.abortSignal
+    try {
+      const driver = await untilAborted(userTabs.driver(conversation), signal)
+      return await untilAborted(work(driver), signal)
+    } catch (error) {
+      if (signal?.aborted) throw error
+      if (!userTabs.attachment(conversation))
+        return lost(userTabs.endReason(conversation) ?? "the share ended")
+      return errorResult(error instanceof Error ? error.message : String(error))
+    }
+  }
+
   const withBrowser = async (
     api: ToolExecutionApi,
     context: Context,
+    action: string,
     work: (
-      browser: BrowserManager,
+      browser: AgentBrowser,
       tabs: BrowserTab[]
     ) => Promise<ToolExecutionResult>
   ): Promise<ToolExecutionResult> => {
     const services = await host.ready(context.abortSignal)
-    if (!services.browser) return errorResult("The browser is not available")
     const state = await api.snapshot(BrowserDoc, api.conversationId, context)
+    if (state?.userTab)
+      return withUserTab(api, context, action, (browser) => work(browser, []))
+    if (!services.browser) return errorResult("The browser is not available")
     const signal = context.abortSignal
     try {
       const result = await untilAborted(
@@ -143,7 +224,7 @@ export function createBrowserExtension(host: HostBridge) {
     paths?: string[] | undefined
   }
   type Action = (
-    browser: BrowserManager,
+    browser: AgentBrowser,
     tabs: BrowserTab[],
     args: Args,
     api: ToolExecutionApi,
@@ -379,6 +460,8 @@ export function createBrowserExtension(host: HostBridge) {
   const handoff: Action = async (browser, tabs, args, api, context) => {
     const reason = args.text?.trim()
     if (!reason) throw new Error("handoff needs text: what the user should do")
+    if (!(browser instanceof BrowserManager))
+      throw new Error("handoff works only in your own browser")
     const conversation = Number(api.conversationId)
     await browser.session(conversation, tabs)
     const end = browser.startHandoff(conversation, {
@@ -416,8 +499,140 @@ export function createBrowserExtension(host: HostBridge) {
   }
 
   const close: Action = async (browser, _tabs, _args, api) => {
+    if (!(browser instanceof BrowserManager))
+      throw new Error("close works only in your own browser")
     await browser.closeSession(Number(api.conversationId))
     return textResult("The browser is closed. Its cookies are saved.")
+  }
+
+  const setUserTab = (
+    api: ToolExecutionApi,
+    context: Context,
+    userTab: BrowserState["userTab"]
+  ) =>
+    api.commit(async (tx) => {
+      const draft = await tx.doc(BrowserDoc, api.conversationId)
+      if (userTab) draft.userTab = json(userTab)
+      else delete draft.userTab
+      draft.updatedAt = Date.now()
+    }, context)
+
+  /**
+   * Ask the user for a tab of their own Chrome, and wait until they share
+   * one with the Smith extension, deny, or answer in chat. The wait is a
+   * question, so the web shows a card and a notification goes out.
+   */
+  const useUserTab = async (
+    args: Args,
+    api: ToolExecutionApi,
+    context: Context
+  ): Promise<ToolExecutionResult> => {
+    const reason = args.text?.trim()
+    if (!reason)
+      return errorResult(
+        "use_user_tab needs text: why you need a tab of the user's Chrome"
+      )
+    const services = await host.ready(context.abortSignal)
+    const userTabs = services.userTabs
+    if (!userTabs) return errorResult("The user's tab is not available here")
+    const conversation = Number(api.conversationId)
+    if (!userTabs.attachment(conversation)) {
+      const agentId = agentIdOf(api.conversationId)
+      const title =
+        services.agents.list({}).find((agent) => agent.id === agentId)?.title ??
+        agentId
+      const asking = askAndWait(api, context, {
+        prompt: reason,
+        kind: "choice",
+        options: [{ label: "Deny" }],
+        userTab: true,
+      })
+      // The request shows in the extension after the card is there, so
+      // a share always finds the question to answer.
+      await waitFor(async () => {
+        const state = await api.snapshot(
+          QuestionsDoc,
+          api.conversationId,
+          context
+        )
+        return state?.items[api.callId]
+      }, 5000)
+      const cancel = userTabs.ask(
+        { conversationId: conversation, agentId, title, reason },
+        () => {
+          void answerQuestion(
+            services.harness,
+            api.conversationId,
+            api.callId,
+            "Shared",
+            "ui",
+            BACKGROUND_CONTEXT
+          ).catch(() => undefined)
+        }
+      )
+      let question: Awaited<typeof asking>
+      try {
+        question = await asking
+      } finally {
+        cancel()
+      }
+      if (!userTabs.attachment(conversation)) {
+        if (question.cancelled || !question.answer)
+          return textResult("The request for a tab was closed.", {
+            isError: true,
+            details: { questionId: question.id, status: "cancelled" },
+          })
+        const answer = question.answer.text
+        return textResult(
+          answer === "Deny"
+            ? "The user denied the request: do not use the user's tab."
+            : `The user did not share a tab, and answered: ${answer}`,
+          {
+            isError: answer === "Deny",
+            details: {
+              questionId: question.id,
+              status: "answered",
+              answer: { text: answer, via: question.answer.via },
+            },
+          }
+        )
+      }
+    }
+    const attachment = userTabs.attachment(conversation)!
+    await setUserTab(api, context, { ...attachment.tab, since: Date.now() })
+    try {
+      const driver = await untilAborted(
+        userTabs.driver(conversation),
+        context.abortSignal
+      )
+      const { page } = await driver.page()
+      const snapshot = await driver.snapshot(page)
+      return textResult(
+        `The user shared a tab of their Chrome. Your browser actions now go to this tab (u1), with the user's logins, until you call release_user_tab. Act only as the user asked.\n${clip(formatSnapshot(snapshot), 30_000)}`,
+        { details: { questionId: api.callId, status: "answered" } }
+      )
+    } catch (error) {
+      if (context.abortSignal?.aborted) throw error
+      return errorResult(
+        `The user shared a tab, but it did not answer: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+  }
+
+  /** Stop using the user's tab: back to the agent's own browser. */
+  const releaseUserTab = async (
+    api: ToolExecutionApi,
+    context: Context
+  ): Promise<ToolExecutionResult> => {
+    const services = await host.ready(context.abortSignal)
+    services.userTabs?.stop(
+      Number(api.conversationId),
+      "The agent let go of the tab"
+    )
+    await setUserTab(api, context, undefined)
+    return textResult(
+      "You let go of the user's tab. Your browser actions go to your own browser again."
+    )
   }
 
   const ACT = [
@@ -444,6 +659,11 @@ export function createBrowserExtension(host: HostBridge) {
     handoff,
     close,
   }
+  const ACTION_NAMES = [
+    ...Object.keys(ACTIONS),
+    "use_user_tab",
+    "release_user_tab",
+  ]
 
   const browserTool = defineTool({
     name: "browser",
@@ -457,9 +677,10 @@ export function createBrowserExtension(host: HostBridge) {
       "screenshot (full_page); eval (a JavaScript expression; returns its JSON value); tabs, switch_tab (id), close_tab (id);",
       "handoff (text: what the user must do, e.g. log in or solve a captcha; the user uses your browser live, and the call waits for the answer; only when you cannot go on);",
       "close (cookies stay).",
+      "use_user_tab (text: why): ask to drive a tab in the user's own Chrome, with the user's logins and session, through the Smith extension. Use it only when the user asked for it or agreed, for sites where the user is logged in; never to get around a login of your own browser. The call waits until the user shares a tab or denies. Then the actions above go to that tab (open navigates it; new_tab opens a tab next to it) until release_user_tab (back to your own browser). If the user stops sharing, the actions fail: do not go on in your own browser unless the user agrees.",
     ].join(" "),
     parameters: Type.Object({
-      action: StringEnum(Object.keys(ACTIONS)),
+      action: StringEnum(ACTION_NAMES),
       url: Type.Optional(Type.String()),
       new_tab: Type.Optional(Type.Boolean()),
       ref: Type.Optional(Type.Number()),
@@ -475,6 +696,16 @@ export function createBrowserExtension(host: HostBridge) {
     }),
     async execute(args, api, context) {
       const action = String(args.action)
+      if (action === "use_user_tab") {
+        const denied = deniedAction(
+          host,
+          api.conversationId,
+          "browser.user_tab"
+        )
+        if (denied) return denied
+        return useUserTab({ ...args, action }, api, context)
+      }
+      if (action === "release_user_tab") return releaseUserTab(api, context)
       const run = ACTIONS[action]
       if (!run) return errorResult(`Unknown action: ${action}`)
       const denied =
@@ -484,7 +715,7 @@ export function createBrowserExtension(host: HostBridge) {
             ? deniedAction(host, api.conversationId, "browser.act")
             : undefined
       if (denied) return denied
-      return withBrowser(api, context, (browser, tabs) =>
+      return withBrowser(api, context, action, (browser, tabs) =>
         run(browser, tabs, { ...args, action }, api, context)
       )
     },
