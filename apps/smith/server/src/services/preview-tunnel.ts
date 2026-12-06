@@ -262,6 +262,9 @@ export function connectLoopback(port: number) {
     socket.once("connect", () => {
       clearTimeout(timer)
       socket.off("error", failed)
+      // Until the caller adds its own listener: a reset in between must not
+      // throw. A net socket closes itself after an error.
+      socket.on("error", ignoreError)
       resolve(socket)
     })
     const failed = (error: NodeJS.ErrnoException) => {
@@ -303,6 +306,8 @@ export function refuse(socket: Duplex, status: number, message: string) {
   )
 }
 
+function ignoreError() {}
+
 /**
  * Pipe two streams both ways, with backpressure (`pipe` pauses the source
  * while the target is full). An end goes on to the other side, after the
@@ -315,8 +320,10 @@ export function splice(left: Duplex, right: Duplex) {
   }
   left.pipe(right)
   right.pipe(left)
-  left.once("error", close)
-  right.once("error", close)
+  // `on`, not `once`: a socket can emit a second error (ECONNRESET after
+  // a write error), and an error without a listener throws.
+  left.on("error", close)
+  right.on("error", close)
   left.once("close", () => {
     if (!left.readableEnded) right.destroy()
   })
@@ -464,6 +471,7 @@ export function openUpgrade(
         socket.off("data", onData)
         socket.off("error", onError)
         socket.off("end", onEnd)
+        socket.on("error", ignoreError)
         // Keep the bytes after the answer until the caller reads: the
         // machine can send at once (a waiting connection of a reverse
         // forward).
