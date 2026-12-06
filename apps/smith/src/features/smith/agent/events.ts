@@ -75,7 +75,7 @@ export type SmithEventMap = {
   /** Ask to remove a machine from the hub. */
   "smith:remove-machine": { machineId: string }
   /** Open the dialog that adds a machine (`machine-setup-dialog.tsx`). */
-  "smith:add-machine": Record<string, never>
+  "smith:add-machine": { target?: string }
   /** Open the dialog that repairs the connection of a machine. */
   "smith:repair-machine": { machineId: string }
   /** Open the dialog that moves a project folder of a machine. */

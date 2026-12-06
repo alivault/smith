@@ -81,6 +81,19 @@ export async function isSameDevice(
   return contains(client)
 }
 
+/**
+ * The address of the browser's computer: the peer, or behind a proxy on
+ * loopback (Tailscale Serve), the client that the proxy saw. Undefined for
+ * a loopback peer without a proxy, and for a proxy without the header.
+ */
+export function clientIp(
+  peer: string | undefined,
+  headers: IncomingHttpHeaders
+) {
+  if (!isLoopbackIp(peer)) return normalizeIp(peer) || undefined
+  return forwardedClient(headers)
+}
+
 /** Parses `tailscale ip`: one address on each line. */
 export function parseTailscaleIps(output: string) {
   return output

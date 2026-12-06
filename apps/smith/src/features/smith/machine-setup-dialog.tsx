@@ -63,10 +63,13 @@ import {
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
-type Mode = { kind: "add" } | { kind: "repair"; machineId: string }
+type Mode =
+  | { kind: "add"; target?: string }
+  | { kind: "repair"; machineId: string }
 
-export function openAddMachine() {
-  emitSmithEvent("smith:add-machine", {})
+/** Open Add Machine; `target` fills the SSH target, as `ali@macbook-air`. */
+export function openAddMachine(target?: string) {
+  emitSmithEvent("smith:add-machine", target ? { target } : {})
 }
 
 export function openRepairMachine(machineId: string) {
@@ -76,8 +79,8 @@ export function openRepairMachine(machineId: string) {
 /** Mounted once in the window: the setup dialog. */
 export function MachineSetupController() {
   const [mode, setMode] = React.useState<Mode & { key: number }>()
-  useSmithEvent("smith:add-machine", () =>
-    setMode({ kind: "add", key: Date.now() })
+  useSmithEvent("smith:add-machine", ({ target }) =>
+    setMode({ kind: "add", ...(target ? { target } : {}), key: Date.now() })
   )
   useSmithEvent("smith:repair-machine", ({ machineId }) =>
     setMode({ kind: "repair", machineId, key: Date.now() })
@@ -137,7 +140,9 @@ function MachineSetupDialog({
     mode.kind === "repair"
       ? machines.find((machine) => machine.id === mode.machineId)
       : undefined
-  const [target, setTarget] = React.useState("")
+  const [target, setTarget] = React.useState(
+    mode.kind === "add" ? (mode.target ?? "") : ""
+  )
   const [label, setLabel] = React.useState("")
   const [dataDir, setDataDir] = React.useState("")
   const [advanced, setAdvanced] = React.useState(false)

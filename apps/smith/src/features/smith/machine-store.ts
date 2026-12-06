@@ -85,6 +85,11 @@ export type MachineInfo = {
   }
   /** The last update from the hub (`POST /api/machines/update`). */
   update?: MachineUpdateStatus
+  /**
+   * "Open dev servers at localhost on this computer" (on by default). Absent
+   * from a hub without the setting.
+   */
+  localhostForward?: boolean
 }
 
 export type MachineUpdateStatus = {

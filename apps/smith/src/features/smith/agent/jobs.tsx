@@ -33,11 +33,13 @@ import { registerAgentSection } from "@/features/smith/agent/agent-panel"
 import {
   devServerTabUrl,
   directPreviewUrl,
-  fetchSameDevice,
   showPreview,
 } from "@/features/smith/agent/browser-preview"
-import { canChooseLoadFrom } from "@/features/smith/agent/preview-origin"
 import { checkForwardHelper } from "@/features/smith/agent/forward-helper"
+import {
+  clientIsMachine,
+  fetchPreviewClient,
+} from "@/features/smith/agent/preview-client"
 import {
   openJobTerminal,
   takePendingRevealJob,
@@ -119,9 +121,11 @@ function statusText(job: Job, now: number) {
 }
 
 /**
- * Open a dev server in a new browser tab: from `smith forward` on this
- * computer when it forwards the port, from localhost when this browser runs
- * on its machine (the Preview's "Load from" choice), else through the hub.
+ * Open a dev server in a new browser tab (`tabRoute` in
+ * preview-client.ts): from localhost when this browser runs on its
+ * machine, from localhost on this computer when it is another machine of
+ * the hub, from `smith forward` on this computer when it forwards the
+ * port, else through the hub.
  */
 async function openInNewTab(
   machineId: string,
@@ -160,13 +164,13 @@ function JobsSection({
   const machineId = useMachineId()
   // The Preview is part of the Browser tab.
   const previewAvailable = useMachineFeature("browser")
-  // Ask early whether this browser runs on the machine, and whether
-  // `smith forward` runs on this computer, so that a job link opens
-  // localhost in the click.
+  // Ask early which computer this browser runs on, and, when it is not a
+  // machine of the hub, whether `smith forward` runs there, so that a job
+  // link opens localhost in the click.
   React.useEffect(() => {
-    if (canChooseLoadFrom(machineId, window.location.hostname))
-      void fetchSameDevice()
-    void checkForwardHelper()
+    void fetchPreviewClient().then((client) => {
+      if (!clientIsMachine(client)) void checkForwardHelper()
+    })
   }, [machineId])
   const jobs = (state.jobs as Array<Job> | undefined) ?? []
   const now = useNow()

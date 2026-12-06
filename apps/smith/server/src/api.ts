@@ -286,6 +286,7 @@ export function createApi(api: ApiContext) {
         "tool-profiles",
         "machine-hub",
         "preview-tunnel",
+        "preview-reverse",
         "github-issues",
         "github-prs",
         "github-pr-writes",

@@ -7,9 +7,16 @@ import { isRemoteMachine } from "@/lib/smith/machine"
 
 /**
  * The user's choice in the Preview: "Load from". "forward": from
- * `smith forward` on this computer (`forward-helper.ts`).
+ * `smith forward` on this computer (`forward-helper.ts`). "client": from
+ * localhost on this computer when it is a machine of the hub, which
+ * listens for the hub (`preview-client.ts`).
  */
-export type PreviewLoadFrom = "auto" | "localhost" | "tailscale" | "forward"
+export type PreviewLoadFrom =
+  | "auto"
+  | "localhost"
+  | "tailscale"
+  | "forward"
+  | "client"
 
 /** Stored per machine (`machineLocalStorage…`). */
 export const PREVIEW_LOAD_FROM_STORAGE_KEY = "smith-preview-load-from"
@@ -21,7 +28,10 @@ export function isLoopbackHost(hostname: string) {
 }
 
 export function parseLoadFrom(value: string | null | undefined) {
-  return value === "localhost" || value === "tailscale" || value === "forward"
+  return value === "localhost" ||
+    value === "tailscale" ||
+    value === "forward" ||
+    value === "client"
     ? (value as PreviewLoadFrom)
     : "auto"
 }
@@ -58,7 +68,12 @@ export function usesLocalhost({
   if (loadFrom === "localhost") return true
   // `smith forward` loads from localhost on this computer, with the
   // helper's port (`forward-helper.ts`), not the hub's listener.
-  if (loadFrom === "tailscale" || loadFrom === "forward") return false
+  if (
+    loadFrom === "tailscale" ||
+    loadFrom === "forward" ||
+    loadFrom === "client"
+  )
+    return false
   return sameDevice === true && !localhostBlocked
 }
 

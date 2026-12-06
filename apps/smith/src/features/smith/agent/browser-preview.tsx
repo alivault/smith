@@ -69,6 +69,18 @@ import {
   useForwardHelper,
   wantsForwardHelper,
 } from "@/features/smith/agent/forward-helper"
+import {
+  clientIsMachine,
+  clientTabUrl,
+  fetchPreviewClient,
+  forwardsToClient,
+  forwardToClient,
+  previewClientAnswer,
+  tabRoute,
+  type PreviewClient,
+} from "@/features/smith/agent/preview-client"
+import { openAddMachine } from "@/features/smith/machine-setup-dialog"
+import { errorText } from "@/features/smith/agent/shared"
 import { useMachineReadOnly } from "@/features/smith/machine-store"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/smith/toast"
@@ -172,38 +184,51 @@ function setLoadFrom(machineId: string, value: PreviewLoadFrom) {
   window.dispatchEvent(new Event(STORAGE_EVENT))
 }
 
-// Whether this browser runs on the hub's machine. It does not change while
-// the page is open, so the page asks one time.
-let sameDeviceRequest: Promise<boolean> | undefined
-let sameDeviceAnswer: boolean | undefined
 // The Preview could not load localhost in this browser (mixed content or
 // local network access): "auto" uses Smith's address then.
 let localhostBlocked = false
 
-/** Ask the hub whether this browser runs on its machine (false on error). */
+/**
+ * Ask the hub whether this browser runs on its machine (false on error).
+ * It does not change while the page is open, so the page asks one time
+ * (`preview-client.ts`).
+ */
 export function fetchSameDevice() {
-  sameDeviceRequest ??= fetchJson<{ ok: boolean; sameDevice?: boolean }>(
-    hubUrl("/api/preview/client")
-  )
-    .then((response) => response.sameDevice === true)
-    .catch(() => false)
-    .then((same) => (sameDeviceAnswer = same))
-  return sameDeviceRequest
+  return fetchPreviewClient().then((client) => client.sameDevice)
 }
 
-function useSameDevice(enabled: boolean) {
-  const [same, setSame] = React.useState(sameDeviceAnswer)
+/** The hub's answer about this browser's computer, asked one time. */
+function usePreviewClient() {
+  const [client, setClient] = React.useState<PreviewClient | undefined>(
+    previewClientAnswer
+  )
   React.useEffect(() => {
-    if (!enabled) return
     let current = true
-    void fetchSameDevice().then((value) => {
-      if (current) setSame(value)
+    void fetchPreviewClient().then((value) => {
+      if (current) setClient(value)
     })
     return () => {
       current = false
     }
-  }, [enabled])
-  return same
+  }, [])
+  return client
+}
+
+/** Load a URL in a tab that the click opened, or open a new one. */
+function navigateTab(tab: Window | null, url: string) {
+  if (tab) {
+    tab.opener = null
+    tab.location.href = url
+  } else window.open(url, "_blank", "noopener,noreferrer")
+}
+
+/** The error of a forward to this computer, for a toast or a note. */
+function clientForwardError(
+  client: PreviewClient | undefined,
+  port: number,
+  error: unknown
+) {
+  return `Could not open port ${port} at localhost on ${client?.machineLabel ?? "this computer"}: ${errorText(error)}`
 }
 
 /** Whether the dev servers of a machine load from localhost now. */
@@ -404,53 +429,65 @@ export function directPreviewUrl(
   machineId: string,
   address: { port: number; path: string }
 ) {
-  const pageHostname = window.location.hostname
   const loadFrom = readLoadFrom(machineId)
-  const forwarded = helperUrl({
-    state: forwardHelperState(),
-    machineId,
-    address,
+  const route = tabRoute({
+    targetMachineId: machineId,
+    pageHostname: window.location.hostname,
     loadFrom,
+    client: previewClientAnswer(),
   })
-  if (forwarded) return forwarded
-  const local = usesLocalhost({
-    machineId,
-    pageHostname,
-    loadFrom,
-    sameDevice: sameDeviceAnswer,
-  })
-  return local ? localhostUrl(address) : undefined
+  if (route === "localhost") return localhostUrl(address)
+  if (route === "helper")
+    return helperUrl({
+      state: forwardHelperState(),
+      machineId,
+      address,
+      loadFrom,
+    })
+  return undefined
 }
 
 /**
- * The URL of a dev server for a new tab: from `smith forward` on this
- * computer when it forwards the port, direct from localhost when this
- * browser runs on the machine, else through the hub. A new tab is not mixed
- * content, so localhost works in every browser.
+ * The URL of a dev server for a new tab (`tabRoute`): direct from
+ * localhost when this browser runs on the machine; from localhost on this
+ * computer when it is another machine of the hub, which listens for the
+ * hub; from `smith forward` on this computer when it forwards the port;
+ * else through the hub. A new tab is not mixed content, so localhost works
+ * in every browser. A forward that fails shows a toast and uses the hub.
  */
 export async function devServerTabUrl(
   machineId: string,
   address: { port: number; path: string }
 ) {
-  const pageHostname = window.location.hostname
   const loadFrom = readLoadFrom(machineId)
-  const forwarded = helperUrl({
-    // A user action: it may ask the helper also before the page saw it.
-    state: await checkForwardHelper(true),
-    machineId,
-    address,
+  const client = await fetchPreviewClient()
+  const route = tabRoute({
+    targetMachineId: machineId,
+    pageHostname: window.location.hostname,
     loadFrom,
+    client,
   })
-  if (forwarded) return forwarded
-  const needsAnswer =
-    canChooseLoadFrom(machineId, pageHostname) && loadFrom === "auto"
-  const local = usesLocalhost({
-    machineId,
-    pageHostname,
-    loadFrom,
-    sameDevice: needsAnswer ? await fetchSameDevice() : undefined,
-  })
-  return local ? localhostUrl(address) : previewUrl(machineId, address)
+  if (route === "localhost") return localhostUrl(address)
+  if (route === "client") {
+    try {
+      return `${await forwardToClient(machineId, address.port)}${address.path}`
+    } catch (error) {
+      toast.error(clientForwardError(client, address.port, error))
+      return previewUrl(machineId, address)
+    }
+  }
+  if (route === "helper") {
+    const forwarded = helperUrl({
+      // A user action: it may ask the helper also before the page saw it.
+      state: await checkForwardHelper(true),
+      machineId,
+      address,
+      // The helper's own choice, or "auto".
+      loadFrom: loadFrom === "forward" ? "forward" : "auto",
+    })
+    if (forwarded) return forwarded
+  }
+  return previewUrl(machineId, address)
 }
 
 /** The saved preview address of a project, or "". */
@@ -476,6 +513,8 @@ type OpenedPreview = {
   localhost?: boolean
   /** Loaded from `smith forward` on this computer. */
   forward?: boolean
+  /** Loaded from localhost on this computer, a machine of the hub. */
+  client?: boolean
 }
 
 const LOCALHOST_BLOCKED_NOTE =
@@ -488,10 +527,18 @@ const LOCALHOST_LOAD_CHECK_MS = 8000
 const FORWARD_FAILED_ERROR =
   "This browser does not load localhost from smith forward in the Preview. Choose Automatic or Tailscale in Load from."
 const FORWARD_LABEL = "This computer (smith forward)"
+const CLIENT_FAILED_ERROR =
+  "This browser does not load localhost on this computer in the Preview. Choose Automatic or Tailscale in Load from."
+
+/** The "Load from" label of this computer when it is a machine. */
+function clientLabel(client: PreviewClient | undefined) {
+  return `This computer (${client?.machineLabel ?? "localhost"})`
+}
 
 const LOAD_FROM_CHOICES: { value: PreviewLoadFrom; label: string }[] = [
   { value: "auto", label: "Automatic" },
   { value: "localhost", label: "This Mac (localhost)" },
+  { value: "client", label: "This computer" },
   { value: "forward", label: FORWARD_LABEL },
   { value: "tailscale", label: "Tailscale" },
 ]
@@ -849,9 +896,16 @@ export function PreviewPanel({
   // The menu also shows `smith forward`, for every machine, on a page that
   // is not on loopback.
   const showsLoadFrom = wantsForwardHelper(pageHostname)
-  const helper = useForwardHelper(showsLoadFrom)
+  // The browser's computer: the hub's machine, another machine, or not a
+  // machine. Only for the last one, the page asks `smith forward` on
+  // 127.0.0.1 (a local network prompt in Chrome).
+  const client = usePreviewClient()
+  const helperAllowed =
+    showsLoadFrom && client !== undefined && !clientIsMachine(client)
+  const helper = useForwardHelper(helperAllowed)
   const loadFrom = useLoadFrom(machineId)
-  const sameDevice = useSameDevice(choosesLoadFrom)
+  const sameDevice = choosesLoadFrom ? client?.sameDevice : undefined
+  const toClient = forwardsToClient(client, machineId)
   const remoteLabel = remoteLoadLabel(pageHostname)
   const [viewport, setViewport] = usePreviewViewport(machineId, cwd)
   const fixedSize = viewportSize(viewport)
@@ -984,19 +1038,40 @@ export function PreviewPanel({
         const viaHelper = wantsHelper
           ? forwardedUrl(await checkForwardHelper(true), machineId, parsed)
           : undefined
+        // "This computer (macbook-air)": the hub forwards the dev server to
+        // localhost on this computer, a machine of the hub.
+        const wantsClient = readLoadFrom(machineId) === "client"
+        let viaClient: string | undefined
+        let clientNote = ""
+        if (wantsClient) {
+          const client = await fetchPreviewClient()
+          if (forwardsToClient(client, machineId))
+            try {
+              viaClient = `${await forwardToClient(machineId, parsed.port)}${parsed.path}`
+            } catch (caught) {
+              clientNote = clientForwardError(client, parsed.port, caught)
+            }
+          else
+            clientNote = `This computer does not open dev servers of this machine at localhost; using ${remoteLoadLabel(window.location.hostname)}`
+        }
+        const viaLocal = viaHelper ?? viaClient
         // Smith open on loopback loads from the page host, as always.
         const choosing = canChooseLoadFrom(machineId, window.location.hostname)
         const fromLocalhost =
-          !viaHelper && choosing && (await loadsFromLocalhost(machineId))
+          !viaLocal && choosing && (await loadsFromLocalhost(machineId))
         let src =
-          viaHelper ?? (await previewUrl(machineId, parsed, fromLocalhost))
-        let localhost = Boolean(viaHelper) || fromLocalhost
+          viaLocal ?? (await previewUrl(machineId, parsed, fromLocalhost))
+        let localhost = Boolean(viaLocal) || fromLocalhost
         // An https page can block an http://localhost frame (Safari), and
         // Chrome can ask for local network access. Check it first.
         if (localhost && !(await canReach(new URL(src).origin))) {
           if (readLoadFrom(machineId) !== "auto")
             throw new Error(
-              viaHelper ? FORWARD_FAILED_ERROR : LOCALHOST_FAILED_ERROR
+              viaHelper
+                ? FORWARD_FAILED_ERROR
+                : viaClient
+                  ? CLIENT_FAILED_ERROR
+                  : LOCALHOST_FAILED_ERROR
             )
           localhostBlocked = true
           src = await previewUrl(machineId, parsed)
@@ -1007,6 +1082,7 @@ export function PreviewPanel({
           setNote(
             `smith forward does not forward port ${parsed.port} on this computer; using ${remoteLoadLabel(window.location.hostname)}`
           )
+        if (clientNote) setNote(clientNote)
         setAddress(formatted)
         if (byUser) {
           setPreviewAddress(machineId, cwd, parsed, true)
@@ -1018,6 +1094,7 @@ export function PreviewPanel({
           port: parsed.port,
           localhost,
           ...(viaHelper && localhost ? { forward: true } : {}),
+          ...(viaClient && localhost ? { client: true } : {}),
         })
         setReloads((count) => count + 1)
       } catch (caught) {
@@ -1067,7 +1144,9 @@ export function PreviewPanel({
           setError(
             readLoadFrom(machineId) === "forward"
               ? FORWARD_FAILED_ERROR
-              : LOCALHOST_FAILED_ERROR
+              : readLoadFrom(machineId) === "client"
+                ? CLIENT_FAILED_ERROR
+                : LOCALHOST_FAILED_ERROR
           )
           return
         }
@@ -1111,8 +1190,10 @@ export function PreviewPanel({
   const loadChoices = LOAD_FROM_CHOICES.filter(
     (choice) =>
       (choice.value !== "localhost" || choosesLoadFrom) &&
+      (choice.value !== "client" || toClient || loadFrom === "client") &&
       (choice.value !== "forward" || helper.running || loadFrom === "forward")
   )
+  const candidate = clientIsMachine(client) ? undefined : client?.candidate
   const helperCommand = forwardCommand(window.location.origin)
 
   return (
@@ -1196,7 +1277,7 @@ export function PreviewPanel({
         {showsLoadFrom ? (
           <DropdownMenu
             onOpenChange={(menuOpen) => {
-              if (menuOpen) void checkForwardHelper(true)
+              if (menuOpen && helperAllowed) void checkForwardHelper(true)
             }}
           >
             <TitleTooltip
@@ -1215,7 +1296,9 @@ export function PreviewPanel({
                     ? "This Mac (localhost)"
                     : loadFrom === "forward"
                       ? FORWARD_LABEL
-                      : remoteLabel
+                      : loadFrom === "client"
+                        ? clientLabel(client)
+                        : remoteLabel
               }`}
             >
               <DropdownMenuTrigger
@@ -1232,7 +1315,9 @@ export function PreviewPanel({
                 {(
                   opened
                     ? opened.localhost
-                    : (sameDevice && choosesLoadFrom) || loadFrom === "forward"
+                    : (sameDevice && choosesLoadFrom) ||
+                      loadFrom === "forward" ||
+                      loadFrom === "client"
                 ) ? (
                   <LaptopIcon />
                 ) : (
@@ -1253,7 +1338,11 @@ export function PreviewPanel({
                     value={choice.value}
                     closeOnClick
                   >
-                    {choice.value === "tailscale" ? remoteLabel : choice.label}
+                    {choice.value === "tailscale"
+                      ? remoteLabel
+                      : choice.value === "client"
+                        ? clientLabel(client)
+                        : choice.label}
                     {choice.value === "auto" ? (
                       <span className="ml-auto text-xs text-muted-foreground">
                         {sameDevice && choosesLoadFrom
@@ -1264,11 +1353,32 @@ export function PreviewPanel({
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
-              {helper.running ? null : (
+              {candidate ? (
                 <>
                   <DropdownMenuSeparator />
                   <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                    Run <code className="font-mono">smith forward</code> on this
+                    Open dev servers at localhost on this computer
+                  </div>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      openAddMachine(
+                        candidate.user
+                          ? `${candidate.user}@${candidate.host}`
+                          : candidate.host
+                      )
+                    }
+                  >
+                    <LaptopIcon />
+                    Add {candidate.host}…
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {helper.running || clientIsMachine(client) ? null : (
+                <>
+                  <DropdownMenuSeparator />
+                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                    {candidate ? "Or run" : "Run"}{" "}
+                    <code className="font-mono">smith forward</code> on this
                     computer to open dev servers at localhost.
                   </div>
                   <DropdownMenuItem
@@ -1422,27 +1532,46 @@ export function PreviewPanel({
             // the Button renders.
             onClick={() => {
               if (!newTabSrc) return
-              if (helper.running || !opened || !shownSrc || !showsLoadFrom) {
+              // The frame loads from localhost already (this device,
+              // `smith forward`, or this computer as a machine).
+              if (!opened || !shownSrc || opened.localhost) {
                 window.open(newTabSrc, "_blank", "noopener")
                 return
               }
-              // The page has not seen `smith forward` yet: ask it now (a
-              // user action), in a tab opened in the click.
+              // Decide in a tab opened in the click (`tabRoute`): the
+              // browser blocks a tab that opens later.
               const tab = window.open("", "_blank")
-              void checkForwardHelper(true).then((state) => {
-                const url =
-                  helperTabUrl({
-                    state,
-                    machineId,
-                    port: opened.port,
-                    src: shownSrc,
-                    loadFrom,
-                  }) ?? newTabSrc
-                if (tab) {
-                  tab.opener = null
-                  tab.location.href = url
-                } else window.open(url, "_blank", "noopener")
-              })
+              void (async () => {
+                const info = await fetchPreviewClient()
+                const route = tabRoute({
+                  targetMachineId: machineId,
+                  pageHostname: window.location.hostname,
+                  loadFrom,
+                  client: info,
+                })
+                let url = newTabSrc
+                if (route === "localhost")
+                  url = clientTabUrl(opened.port, shownSrc)
+                else if (route === "client")
+                  try {
+                    await forwardToClient(machineId, opened.port)
+                    url = clientTabUrl(opened.port, shownSrc)
+                  } catch (caught) {
+                    toast.error(clientForwardError(info, opened.port, caught))
+                  }
+                else if (route === "helper" && showsLoadFrom)
+                  url =
+                    helperTabUrl({
+                      // A user action: it may ask the helper also before
+                      // the page saw it.
+                      state: await checkForwardHelper(true),
+                      machineId,
+                      port: opened.port,
+                      src: shownSrc,
+                      loadFrom: loadFrom === "forward" ? "forward" : "auto",
+                    }) ?? newTabSrc
+                navigateTab(tab, url)
+              })()
             }}
           >
             <ExternalLinkIcon />

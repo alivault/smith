@@ -74,6 +74,8 @@ import { TitleTooltip } from "@/components/ui/tooltip"
 import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
 import { errorText, relativeTime } from "@/features/smith/agent/shared"
 import { fetchJson } from "@/features/smith/app-shell-utils"
+import { Switch } from "@/components/ui/switch"
+import { resetPreviewClient } from "@/features/smith/agent/preview-client"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
   hubUrl,
@@ -1453,6 +1455,55 @@ export function MachineConnectionBanner() {
   )
 }
 
+/**
+ * "Open dev servers at localhost on this computer": when the browser runs
+ * on this machine, the hub forwards dev servers of other machines to
+ * `http://localhost:<port>` here (server/src/services/preview-reverse.ts).
+ */
+function LocalhostForwardSwitch({ machine }: { machine: MachineInfo }) {
+  const [saving, setSaving] = React.useState(false)
+  const old =
+    machine.id !== LOCAL_MACHINE_ID &&
+    machine.state === "online" &&
+    !machine.features?.includes("preview-reverse")
+  const id = `localhost-forward-${machine.id}`
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      <Switch
+        id={id}
+        size="sm"
+        checked={machine.localhostForward !== false}
+        disabled={saving}
+        onCheckedChange={(checked) => {
+          setSaving(true)
+          void fetchJson(
+            hubUrl(
+              `/api/machines/${encodeURIComponent(machine.id)}/localhost-forward`
+            ),
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ enabled: checked }),
+            }
+          )
+            .then(() => resetPreviewClient())
+            .catch((error: unknown) => toast.error(errorText(error)))
+            .finally(() => setSaving(false))
+        }}
+      />
+      <label htmlFor={id} className="min-w-0 flex-1">
+        Open dev servers at localhost on this computer
+        {old ? (
+          <span className="text-muted-foreground">
+            {" "}
+            (update Smith on {machine.label} first)
+          </span>
+        ) : null}
+      </label>
+    </div>
+  )
+}
+
 export function emitOpenMachines() {
   emitSmithEvent("smith:open-machines", {})
 }
@@ -1506,6 +1557,11 @@ function MachineRow({
           {version ? ` · ${version}` : ""}
         </span>
       </div>
+      {machine.localhostForward !== undefined ? (
+        <div className="pl-4">
+          <LocalhostForwardSwitch machine={machine} />
+        </div>
+      ) : null}
       {!local ? (
         <div className="space-y-2 pl-4">
           <div className="truncate font-mono text-xs text-muted-foreground">
