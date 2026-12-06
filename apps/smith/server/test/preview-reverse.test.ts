@@ -309,7 +309,12 @@ void test("the hub's own machine can be the client", async () => {
 
 void test("a busy port on the client machine is an error, with no other port", async () => {
   const hub = await setup()
-  const other = createNetServer((socket) => socket.end("other"))
+  // The busy check connects and closes at once: on Linux the server side
+  // then gets ECONNRESET, which must not throw.
+  const other = createNetServer((socket) => {
+    socket.on("error", () => {})
+    socket.end("other")
+  })
   await listen(other, hub.port)
   try {
     await assert.rejects(
