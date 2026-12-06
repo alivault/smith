@@ -283,6 +283,7 @@ export function createApi(api: ApiContext) {
         "browser",
         "browser-cookie-import",
         "browser-color-scheme",
+        "user-tab",
         "tool-profiles",
         "machine-hub",
         "preview-tunnel",

@@ -9,6 +9,7 @@
  */
 import * as React from "react"
 import {
+  AppWindowIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   ChevronDownIcon,
@@ -59,6 +60,8 @@ type ViewState = {
   active?: string
   handoff?: BrowserHandoff
   fileChooser?: { multiple: boolean }
+  /** The agent drives a tab of the user's own Chrome. */
+  userTab?: { title: string; url: string }
 }
 
 type ViewEvent =
@@ -183,6 +186,7 @@ function useBrowserSocket({
             ...(event.active ? { active: event.active } : {}),
             ...(event.handoff ? { handoff: event.handoff } : {}),
             ...(event.fileChooser ? { fileChooser: event.fileChooser } : {}),
+            ...(event.userTab ? { userTab: event.userTab } : {}),
           })
           setError("")
           if (!event.open) setFrame(null)
@@ -479,6 +483,42 @@ function AgentBrowserView({
         ) : null}
         <div className="p-4 text-sm text-muted-foreground">
           Select an agent to see its browser.
+        </div>
+      </div>
+    )
+
+  // The agent drives a tab of the user's Chrome: the user sees the real
+  // tab, so no video here.
+  if (state?.userTab)
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {modeSwitch ? (
+          <div className={BROWSER_TOOLBAR_CLASS}>{modeSwitch}</div>
+        ) : null}
+        <div className="space-y-2 p-3">
+          <div className="flex items-center gap-3 rounded-xl border border-primary/40 bg-primary/5 p-3 text-sm">
+            <AppWindowIcon className="size-4 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium">
+                Driving your tab: {state.userTab.title || "Untitled"}
+              </div>
+              <div className="truncate text-xs text-muted-foreground">
+                {state.userTab.url}
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={readOnly}
+              onClick={() => send({ type: "stop_user_tab" })}
+            >
+              Stop
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            The agent uses this tab in your Chrome, with your logins. Watch it
+            there. Stop gives the tab back to you.
+          </p>
         </div>
       </div>
     )

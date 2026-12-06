@@ -8,6 +8,7 @@
 import type { CDPSession, Page } from "playwright-core"
 
 import type { BrowserHandoff, BrowserManager, BrowserTab } from "./browser.ts"
+import type { UserTabs } from "./user-tab.ts"
 
 /** What the server sends to the view. */
 export type BrowserViewEvent =
@@ -19,6 +20,8 @@ export type BrowserViewEvent =
       handoff?: BrowserHandoff
       /** A page opened a file dialog: the view asks the user for files. */
       fileChooser?: { multiple: boolean }
+      /** The agent drives a tab of the user's Chrome (`user-tab.ts`). */
+      userTab?: { title: string; url: string }
     }
   | {
       type: "frame"
@@ -64,6 +67,8 @@ export type BrowserViewInput =
     }
   /** Close the open file dialog with no files. */
   | { type: "cancel_files" }
+  /** Stop the agent's use of the user's tab. */
+  | { type: "stop_user_tab" }
 
 const NAVIGATION_TIMEOUT_MS = 30_000
 const ATTACH_RETRY_MS = 300
@@ -73,10 +78,12 @@ const PERSIST_DELAY_MS = 2000
 
 export class BrowserView {
   readonly #browser: BrowserManager
+  readonly #userTabs: UserTabs | undefined
   readonly #conversationId: number
   readonly #savedTabs: () => Promise<BrowserTab[]>
   readonly #send: (event: BrowserViewEvent, done?: () => void) => void
   #stopWatch: (() => void) | undefined
+  #stopUserTabWatch: (() => void) | undefined
   #page: Page | undefined
   #cdp: CDPSession | undefined
   #stopped = false
@@ -87,12 +94,14 @@ export class BrowserView {
 
   constructor(options: {
     browser: BrowserManager
+    userTabs?: UserTabs
     conversationId: number
     /** The tabs of the conversation's document, to open them again. */
     savedTabs: () => Promise<BrowserTab[]>
     send: (event: BrowserViewEvent, done?: () => void) => void
   }) {
     this.#browser = options.browser
+    this.#userTabs = options.userTabs
     this.#conversationId = options.conversationId
     this.#savedTabs = options.savedTabs
     this.#send = options.send
@@ -102,12 +111,16 @@ export class BrowserView {
     this.#stopWatch = this.#browser.watch(this.#conversationId, () =>
       this.#update()
     )
+    this.#stopUserTabWatch = this.#userTabs?.watch(this.#conversationId, () =>
+      this.#update()
+    )
     this.#update()
   }
 
   stop() {
     this.#stopped = true
     this.#stopWatch?.()
+    this.#stopUserTabWatch?.()
     if (this.#persistTimer) {
       clearTimeout(this.#persistTimer)
       void this.#browser.persist(this.#conversationId).catch(() => undefined)
@@ -135,6 +148,7 @@ export class BrowserView {
     const fileChooser = open
       ? await this.#browser.fileChooser(conversation)
       : undefined
+    const userTab = this.#userTabs?.attachment(conversation)?.tab
     this.#send({
       type: "state",
       open,
@@ -142,6 +156,7 @@ export class BrowserView {
       ...(activeId ? { active: activeId } : {}),
       ...(handoff ? { handoff } : {}),
       ...(fileChooser ? { fileChooser } : {}),
+      ...(userTab ? { userTab } : {}),
     })
     if (active?.page !== this.#page) {
       await this.#detach()
@@ -242,6 +257,10 @@ export class BrowserView {
     const conversation = this.#conversationId
     this.#browser.touch(conversation)
     try {
+      if (message.type === "stop_user_tab") {
+        this.#userTabs?.stop(conversation, "The user clicked Stop in Smith")
+        return
+      }
       if (message.type === "start") {
         await this.#browser.session(conversation, await this.#savedTabs())
         return

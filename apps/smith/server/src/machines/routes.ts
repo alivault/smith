@@ -25,6 +25,7 @@ import {
   type Router,
 } from "../http.ts"
 import type { LocalhostForwardSetting } from "../services/preview-reverse.ts"
+import type { UserTabs } from "../services/user-tab.ts"
 import { LOCAL_MACHINE_ID } from "./profiles.ts"
 import type { SetupJobs } from "./setup-jobs.ts"
 import { MachineUpdater, parseUpdateRequest } from "./update.ts"
@@ -135,9 +136,11 @@ export function addMachineServerRoutes(
     hub: EventHub
     viewers: Viewers
     ops: LocalAgentOps
+    /** The agents that wait for a tab of the user, for the hub. */
+    userTabs?: UserTabs
   }
 ) {
-  const { agents, runtime, hub, viewers, ops } = context
+  const { agents, runtime, hub, viewers, ops, userTabs } = context
 
   router.get("/api/machine/summary", () => ({
     ok: true,
@@ -156,9 +159,14 @@ export function addMachineServerRoutes(
     const stopNotify = hub.subscribe((event) => {
       if (isNotifyEvent(event.payload)) stream.send(event.payload)
     })
+    // The hub lists these agents in the Chrome extension.
+    const stopTabs = userTabs?.onRequests(() =>
+      stream.send({ type: "user_tab_requests", requests: userTabs.requests() })
+    )
     void stream.closed.then(() => {
       stopSummary()
       stopNotify()
+      stopTabs?.()
     })
     return HANDLED
   })

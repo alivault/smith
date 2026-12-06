@@ -3,7 +3,7 @@
  * for earlier transcripts.
  */
 import * as React from "react"
-import { GlobeIcon } from "lucide-react"
+import { AppWindowIcon, GlobeIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { QuestionCardView } from "@/features/smith/agent/ask"
@@ -27,7 +27,58 @@ function openBrowserTab() {
  * A handoff: the agent waits until the user used its browser, for example
  * to log in. The card opens the Browser tab one time when it starts.
  */
-function BrowserCard({ block, fallback }: ToolRendererProps) {
+function BrowserCard(props: ToolRendererProps) {
+  if (toolArgs(props.block).action === "use_user_tab")
+    return <UserTabCard {...props} />
+  return <HandoffCard {...props} />
+}
+
+/**
+ * The agent asks for a tab of the user's Chrome. The user shares one with
+ * the Smith extension (the server then answers the question), or denies.
+ */
+function UserTabCard({ block }: ToolRendererProps) {
+  const args = toolArgs(block)
+  const details = toolDetails<{ questionId: string; status: string }>(block)
+  const questionId = details.questionId ?? block.callId ?? ""
+  const waiting = block.running && details.status !== "answered"
+  const [help, setHelp] = React.useState(false)
+  return (
+    <QuestionCardView
+      block={block}
+      icon={<AppWindowIcon className="size-4" />}
+      title={
+        waiting
+          ? "The agent asks to use a tab in your Chrome"
+          : "A tab of your Chrome"
+      }
+      question={{
+        id: questionId,
+        prompt: typeof args.text === "string" ? args.text : "",
+        kind: "choice",
+        options: [{ label: "Deny" }],
+      }}
+      actions={
+        <div className="space-y-2">
+          <Button size="sm" onClick={() => setHelp((value) => !value)}>
+            <AppWindowIcon />
+            Share a tab
+          </Button>
+          {help ? (
+            <p className="text-xs text-muted-foreground">
+              In Chrome, go to the tab, click the Smith icon in the toolbar, and
+              choose this agent. The agent then uses that tab with your logins
+              until you stop it. To set up the extension, open Settings →
+              Browser extension.
+            </p>
+          ) : null}
+        </div>
+      }
+    />
+  )
+}
+
+function HandoffCard({ block, fallback }: ToolRendererProps) {
   const args = toolArgs(block)
   const handoff = args.action === "handoff"
   const details = toolDetails<{ questionId: string; status: string }>(block)
@@ -134,8 +185,9 @@ registerToolRenderer("browser", {
       return `screenshot ${toolDetails<{ title?: string }>(block).title ?? ""}`.trim()
     if (action === "eval" || action === "tabs" || action === "snapshot")
       return action
-    if (action === "handoff")
-      return `handoff ${typeof args.text === "string" ? args.text : ""}`.trim()
+    if (action === "handoff" || action === "use_user_tab")
+      return `${action} ${typeof args.text === "string" ? args.text : ""}`.trim()
+    if (action === "release_user_tab") return action
     if (action === "switch_tab" || action === "close_tab")
       return `${action} ${typeof args.id === "string" ? args.id : ""}`.trim()
     return browserActSummary(args)

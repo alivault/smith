@@ -37,6 +37,11 @@ import {
   type BrowserViewInput,
 } from "./services/browser-view.ts"
 import { Notifier } from "./services/notify.ts"
+import { UserTabs } from "./services/user-tab.ts"
+import {
+  BrowserExtensionHub,
+  EXTENSION_PATH,
+} from "./services/browser-extension.ts"
 import { ApiError, sendError, sendJson, serveStatic } from "./http.ts"
 import { GitHubWatcher } from "./services/github-watch.ts"
 import { GitWatcher } from "./services/git.ts"
@@ -184,6 +189,9 @@ export async function startServer(options: {
     options.paths.dataDir,
     () => runtime.settings.data.browserHeadless
   )
+  // Tabs of the user's own Chrome, for this machine's agents
+  // (services/user-tab.ts).
+  const userTabs = new UserTabs()
   const machines = new MachineManager({
     machinesFile: options.paths.machinesFile,
     machinesDir: options.paths.machinesDir,
@@ -327,6 +335,7 @@ export async function startServer(options: {
     dataDir: options.paths.dataDir,
     notifier,
     browser,
+    userTabs,
     machines,
   })
   await agents.load()
@@ -394,7 +403,14 @@ export async function startServer(options: {
     search,
     dataDir: options.paths.dataDir,
   })
-  addMachineServerRoutes(router, { agents, runtime, hub, viewers, ops })
+  addMachineServerRoutes(router, {
+    agents,
+    runtime,
+    hub,
+    viewers,
+    ops,
+    userTabs,
+  })
   addMcpRoutes(router, { ops, machines })
   // "Open dev servers at localhost on this computer", per machine.
   const localhostForward = new LocalhostForwardSetting(
@@ -460,6 +476,34 @@ export async function startServer(options: {
     setting: localhostForward,
     local: reverseListeners,
     localLabel,
+  })
+  // The Smith Chrome extension (services/browser-extension.ts): pairing,
+  // its socket, and the tabs that it shares with the agents of all
+  // machines.
+  const extensionHub = new BrowserExtensionHub({
+    dataDir: options.paths.dataDir,
+    local: userTabs,
+    localLabel,
+    machines,
+  })
+  // A machine route: the agents here that wait for a tab, for the hub.
+  router.get("/api/browser/user-tab/requests", () => ({
+    ok: true,
+    requests: userTabs.requests(),
+  }))
+  // Hub routes for Settings → Browser extension.
+  router.get("/api/browser/extensions", async () => {
+    await extensionHub.refresh()
+    return { ok: true, ...extensionHub.status() }
+  })
+  router.post("/api/browser/extensions/code", () => ({
+    ok: true,
+    ...extensionHub.pairings.createCode(),
+  }))
+  router.delete("/api/browser/extensions/:id", (request) => {
+    if (!extensionHub.remove(request.params.id ?? ""))
+      throw new ApiError(404, "No such extension")
+    return { ok: true, ...extensionHub.status() }
   })
   router.get("/api/preview/client", async (request) => {
     const [same, client] = await Promise.all([
@@ -803,12 +847,22 @@ export async function startServer(options: {
   server.on(
     "upgrade",
     (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      // The extension's origin is its own, so it has its own check.
+      const extension =
+        new URL(request.url ?? "/", "http://localhost").pathname ===
+        EXTENSION_PATH
       try {
-        security.check(request)
+        if (extension) security.checkExtension(request)
+        else security.check(request)
       } catch {
         socket.destroy()
         return
       }
+      if (extension) {
+        extensionHub.upgrade(request, socket, head)
+        return
+      }
+      if (userTabs.upgrade(request, socket, head)) return
       if (proxy.upgrade(request, socket, head)) return
       if (upgradePreviewProxy(request, socket, head)) return
       if (upgradeMachineTunnel(request, socket, head, previewServers)) return
@@ -858,6 +912,7 @@ export async function startServer(options: {
     const conversationId = conversationIdOf(agentId)
     const view = new BrowserView({
       browser,
+      userTabs,
       conversationId: Number(conversationId),
       savedTabs: async () =>
         (
@@ -1089,6 +1144,8 @@ export async function startServer(options: {
         reverseForwards.close()
         reverseListeners.close()
         tunnels.close()
+        extensionHub.close()
+        await userTabs.close()
         await browser.shutdown()
         for (const client of sockets.clients) client.terminate()
         server.closeAllConnections()

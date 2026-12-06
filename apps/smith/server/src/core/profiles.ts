@@ -76,6 +76,8 @@ const WRITE_TOOLS = [
   "watch.command",
   "browser.act",
   "browser.eval",
+  // Driving a tab in the user's own Chrome, with the user's logins.
+  "browser.user_tab",
   "spawn_subagent",
   "agents.send",
   "agents.stop",

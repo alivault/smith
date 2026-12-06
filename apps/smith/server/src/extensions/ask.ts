@@ -57,6 +57,8 @@ export type Question = {
   placeholder?: string
   /** A browser handoff: the user uses the agent's browser, then answers. */
   browser?: boolean
+  /** A request for a tab of the user's Chrome (`browser` use_user_tab). */
+  userTab?: boolean
   createdAt: number
   answer?: QuestionAnswer
   cancelled?: boolean
