@@ -50,8 +50,9 @@ struct MachineDetailView: View {
         settingsSection(machine)
         if let remove = actions.item(.remove) {
           Section {
-            Button(remove.title, role: .destructive) { command(.remove, machine) }
-              .frame(maxWidth: .infinity, alignment: .leading)
+            // Its own view in an anchor: the popover points at the button.
+            RemoveMachineButton(machine: machine, title: remove.title)
+              .modifier(MachineRemoveAnchor())
           }
         }
       }
@@ -310,5 +311,17 @@ private struct MachineHeaderSection: View {
     case .attention: return .orange
     case .offline, .disabled: return .secondary
     }
+  }
+}
+
+/// The Remove button of a machine's page (in a `MachineRemoveAnchor`).
+private struct RemoveMachineButton: View {
+  let machine: MachineInfo
+  let title: String
+  @Environment(\.machineCommand) private var command
+
+  var body: some View {
+    Button(title, role: .destructive) { command(.remove, machine) }
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 }

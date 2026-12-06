@@ -420,6 +420,23 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **A confirmation sits on the view it is about.** iOS 26 shows a
+  `confirmationDialog` as a popover with an arrow to the view that has
+  the modifier. Remove from List was one dialog on the whole list, with
+  the project in shared state, so its arrow pointed at another project.
+  Now each project header has its own (in `HeaderActions`, with its
+  VoiceOver actions), and a machine's Remove asks on the view where you
+  chose it: `MachineRemoveAnchor` around the agents list's machine
+  heading, a row of Settings → Machines, and the machine page's Remove
+  button. Inside the anchor, Remove asks there; the confirmed removal and
+  the other commands still run in `MachineActionHost` (its own dialog is
+  left for a Remove outside an anchor).
+  - **Checked** with a temporary XCUITest on the fake hub (two
+    machines): the first, a middle, and the last project; the asahi
+    heading; the machine page's Remove; a swipe on the Machines list. Each
+    arrow pointed at its view, and a confirmed Remove from List took the
+    project out of the server's list.
+
 - **You can reorder projects, shared with the web.** The order is the
   `projects` list of the machine's shared sidebar state, as the web's
   drag (`reorderSidebarProjects`): the app sends the whole list with its

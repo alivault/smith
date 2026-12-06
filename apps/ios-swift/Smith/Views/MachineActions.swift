@@ -181,12 +181,17 @@ struct MachineActionHost: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .environment(\.machineCommand, MachineCommandAction { command, machine in perform(command, machine) })
+      .environment(
+        \.machineCommand,
+        MachineCommandAction(
+          { command, machine in perform(command, machine) },
+          confirmedRemove: { machine in run(machine) { try await machines.act(machine.id, "remove") } }))
       .alert("Rename Machine", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
         TextField("Name", text: $newName)
         Button("Cancel", role: .cancel) {}
         Button("Rename") { rename() }
       }
+      // For a Remove without a `MachineRemoveAnchor` around it.
       .modifier(RemoveMachineDialog(removing: $removing) { machine in run(machine) { try await machines.act(machine.id, "remove") } })
       .sheet(item: $setupMode) { mode in MachineSetupView(mode: mode) }
       .alert("Something went wrong", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -240,14 +245,42 @@ struct MachineActionHost: ViewModifier {
 /// Runs a machine command through the nearest `MachineActionHost`.
 struct MachineCommandAction {
   var run: (MachineCommand, MachineInfo) -> Void = { _, _ in }
+  /// Remove, after the confirmation (the host runs it and shows an error).
+  var confirmedRemove: (MachineInfo) -> Void = { _ in }
 
-  init(_ run: @escaping (MachineCommand, MachineInfo) -> Void = { _, _ in }) { self.run = run }
+  init(
+    _ run: @escaping (MachineCommand, MachineInfo) -> Void = { _, _ in },
+    confirmedRemove: @escaping (MachineInfo) -> Void = { _ in }
+  ) {
+    self.run = run
+    self.confirmedRemove = confirmedRemove
+  }
 
   func callAsFunction(_ command: MachineCommand, _ machine: MachineInfo) { run(command, machine) }
 }
 
 extension EnvironmentValues {
   @Entry var machineCommand = MachineCommandAction()
+}
+
+/// Shows the Remove confirmation on this view, so iOS's popover points at
+/// it (a machine's heading, row, or Remove button), not at the view of the
+/// host. Inside it, Remove asks here; the other commands go to the host.
+struct MachineRemoveAnchor: ViewModifier {
+  @Environment(\.machineCommand) private var parent
+  @State private var removing: MachineInfo?
+
+  func body(content: Content) -> some View {
+    let parent = parent
+    content
+      .environment(
+        \.machineCommand,
+        MachineCommandAction(
+          { command, machine in
+            if command == .remove { removing = machine } else { parent(command, machine) }
+          }, confirmedRemove: parent.confirmedRemove))
+      .modifier(RemoveMachineDialog(removing: $removing) { parent.confirmedRemove($0) })
+  }
 }
 
 /// The confirmation of Remove for a machine, with the web's text.

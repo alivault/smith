@@ -21,41 +21,9 @@ struct MachinesListView: View {
       }
       Section {
         ForEach(machines.machines) { machine in
-          let actions = MachineActions(machine: machine, hub: hub)
-          NavigationLink(value: "machine:" + machine.id) {
-            MachineListRow(machine: machine, hub: hub)
-          }
-          .contextMenu {
-            MachineMenuContent(actions: actions, manage: false) { command($0, machine) }
-          }
-          .swipeActions(edge: .trailing) {
-            // Red, but not the destructive role: that role makes the
-            // List take the row away at once, and Remove asks first (a
-            // canceled Remove lost a row of the list).
-            ForEach(actions.trailingSwipe) { item in
-              Button {
-                command(item.command, machine)
-              } label: {
-                Label(item.shortTitle, systemImage: item.systemImage)
-              }
-              .tint(.red)
-            }
-          }
-          .swipeActions(edge: .leading) {
-            ForEach(actions.leadingSwipe) { item in
-              Button {
-                command(item.command, machine)
-              } label: {
-                Label(item.shortTitle, systemImage: item.systemImage)
-              }
-              .tint(item.command == .update ? .blue : .orange)
-            }
-          }
-          .accessibilityActions {
-            ForEach(actions.accessibilityItems(manage: false)) { item in
-              Button(item.spokenTitle) { command(item.command, machine) }
-            }
-          }
+          // Remove asks on the row (the popover points at it).
+          MachineListEntry(machine: machine, hub: hub)
+            .modifier(MachineRemoveAnchor())
         }
       } footer: {
         Text("Add, repair, and update the machines that Smith runs agents on.")
@@ -123,5 +91,51 @@ struct MachineListRow: View {
     if let problem = machine.problemText, !problem.isEmpty, machine.state != .online { return problem }
     if let hub, machine.canUpdate(hub: hub) { return "Update available" }
     return machine.isLocal ? "\(machine.stateText) · This hub" : machine.stateText
+  }
+}
+
+/// A machine's row with its menu, swipe actions, and VoiceOver actions.
+/// Its own view, so it reads the command inside its `MachineRemoveAnchor`.
+private struct MachineListEntry: View {
+  let machine: MachineInfo
+  let hub: String?
+  @Environment(\.machineCommand) private var command
+
+  var body: some View {
+    let actions = MachineActions(machine: machine, hub: hub)
+    NavigationLink(value: "machine:" + machine.id) {
+      MachineListRow(machine: machine, hub: hub)
+    }
+    .contextMenu {
+      MachineMenuContent(actions: actions, manage: false) { command($0, machine) }
+    }
+    .swipeActions(edge: .trailing) {
+      // Red, but not the destructive role: that role makes the
+      // List take the row away at once, and Remove asks first (a
+      // canceled Remove lost a row of the list).
+      ForEach(actions.trailingSwipe) { item in
+        Button {
+          command(item.command, machine)
+        } label: {
+          Label(item.shortTitle, systemImage: item.systemImage)
+        }
+        .tint(.red)
+      }
+    }
+    .swipeActions(edge: .leading) {
+      ForEach(actions.leadingSwipe) { item in
+        Button {
+          command(item.command, machine)
+        } label: {
+          Label(item.shortTitle, systemImage: item.systemImage)
+        }
+        .tint(item.command == .update ? .blue : .orange)
+      }
+    }
+    .accessibilityActions {
+      ForEach(actions.accessibilityItems(manage: false)) { item in
+        Button(item.spokenTitle) { command(item.command, machine) }
+      }
+    }
   }
 }

@@ -20,8 +20,6 @@ struct AgentListView: View {
   @State private var feedback = 0
   /// The project whose "Show All" page is open.
   @State private var projectPage: ProjectRef?
-  /// The project to remove from the list, while the confirmation shows.
-  @State private var removing: ProjectRef?
   /// The machines whose projects the Reorder Projects sheet orders.
   @State private var reordering: ReorderTarget?
   /// Opens Settings at a machine's page.
@@ -75,6 +73,8 @@ struct AgentListView: View {
             ) {
               withAnimation(.snappy(duration: 0.25)) { machines.setCollapsed(machine.id, !folded) }
             }
+            // Remove asks on the heading (the popover points at it).
+            .modifier(MachineRemoveAnchor())
           }
         }
         if !folded && (machine.reachable || !headings) {
@@ -89,7 +89,10 @@ struct AgentListView: View {
             actions: .init(
               newAgent: { newAgent(machine.id, $0) },
               showAll: { projectPage = ProjectRef(machine.id, $0) },
-              remove: { removing = ProjectRef(machine.id, $0) },
+              // Confirmed on the header (its own confirmation, so it points there).
+              remove: { project in
+                withAnimation { group.store.removeFromList(project) }
+              },
               moveToTop: { project in
                 withAnimation { group.store.moveToTop(project) }
               },
@@ -199,10 +202,6 @@ struct AgentListView: View {
     .sheet(item: $reordering) { target in
       ReorderProjectsView(machineIDs: target.machines)
     }
-    .modifier(
-      RemoveProjectDialog(removing: $removing) { ref in
-        if let folder = ref.project { machines.store(ref.machine).removeFromList(folder) }
-      })
   }
 
   /// The machines with projects to order: online, with the shared list.
@@ -507,21 +506,10 @@ private struct MachineSections: View {
     .modifier(
       HeaderActions(
         mode: project != nil ? .none : section.id == "pinned" ? .fold : .foldAndMenu,
-        toggle: { toggle(section.id) }, newAgent: { newAgent(in: section.id) }, remove: { actions.remove(section.id) },
+        toggle: { toggle(section.id) }, newAgent: { newAgent(in: section.id) },
+        projectName: section.title, remove: { actions.remove(section.id) },
         moveToTop: canMoveToTop(section.id) ? { actions.moveToTop(section.id) } : nil,
         reorder: agents.canReorder && agents.orderedProjects.count > 1 ? actions.reorder : nil))
-    .accessibilityActions {
-      if project == nil && section.id != "pinned" {
-        Button("New Agent") { newAgent(in: section.id) }
-        if canMoveToTop(section.id) {
-          Button("Move to Top") { actions.moveToTop(section.id) }
-        }
-        if agents.canReorder && agents.orderedProjects.count > 1 {
-          Button("Reorder Projects") { actions.reorder() }
-        }
-        Button("Remove from List") { actions.remove(section.id) }
-      }
-    }
     .overlay(alignment: .trailing) {
       if project == nil {
         // About 16 pt (at the default size) between the plus and the
@@ -916,21 +904,21 @@ struct ReorderProjectsView: View {
   }
 }
 
-/// The confirmation of Remove from List on a project header.
+/// The confirmation of Remove from List on a project header. Each header
+/// has its own (in `HeaderActions`): iOS shows it as a popover with an
+/// arrow to the view it is on, and one on the list pointed at another
+/// project.
 private struct RemoveProjectDialog: ViewModifier {
-  @Binding var removing: ProjectRef?
-  let remove: (ProjectRef) -> Void
+  let projectName: String
+  @Binding var isPresented: Bool
+  let remove: () -> Void
 
   func body(content: Content) -> some View {
     content.confirmationDialog(
-      removing.map { "Remove \(Format.projectName($0.project ?? "")) from the list?" } ?? "",
-      isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-      titleVisibility: .visible, presenting: removing
-    ) { project in
-      Button("Remove from List", role: .destructive) {
-        withAnimation { remove(project) }
-      }
-    } message: { _ in
+      "Remove \(projectName) from the list?", isPresented: $isPresented, titleVisibility: .visible
+    ) {
+      Button("Remove from List", role: .destructive, action: remove)
+    } message: {
       Text(
         "The project and its agents leave the list here, on the web, and on your other devices. Nothing is deleted: the agents stay on your Mac and show in search, Pinned, and Archived. The project comes back when you open one of its agents or start a new agent in it."
       )
@@ -947,10 +935,13 @@ private struct HeaderActions: ViewModifier {
   let mode: Mode
   let toggle: () -> Void
   let newAgent: () -> Void
+  var projectName = ""
+  /// Remove from List, after the header's confirmation.
   let remove: () -> Void
   var moveToTop: (() -> Void)? = nil
   var reorder: (() -> Void)? = nil
   @State private var lastToggle = Date.distantPast
+  @State private var confirmRemove = false
 
   private func toggleOnce() {
     guard Date.now.timeIntervalSince(lastToggle) > 0.4 else { return }
@@ -980,7 +971,7 @@ private struct HeaderActions: ViewModifier {
             }
           }
         }
-        Button("Remove from List", systemImage: "minus.circle", role: .destructive, action: remove)
+        Button("Remove from List", systemImage: "minus.circle", role: .destructive) { confirmRemove = true }
       } label: {
         content
       } primaryAction: {
@@ -992,6 +983,13 @@ private struct HeaderActions: ViewModifier {
       .simultaneousGesture(TapGesture().onEnded { toggleOnce() })
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { toggle() }
+      .accessibilityActions {
+        Button("New Agent", action: newAgent)
+        if let moveToTop { Button("Move to Top", action: moveToTop) }
+        if let reorder { Button("Reorder Projects", action: reorder) }
+        Button("Remove from List") { confirmRemove = true }
+      }
+      .modifier(RemoveProjectDialog(projectName: projectName, isPresented: $confirmRemove, remove: remove))
     }
   }
 }
