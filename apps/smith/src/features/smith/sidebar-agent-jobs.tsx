@@ -5,15 +5,12 @@ import type { AgentJob, AgentListEntry } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
 
 /**
- * The jobs of an agent as dots at the end of its sidebar row:
+ * The jobs of an agent as one dot on the status icon of its sidebar row:
  * - green: the process runs (a dev server, a watcher).
  * - sky, pulsing: the process waits for input.
  * A job that ended (also with an error) shows no dot: the agent hears of
  * it, and the Agent panel lists it.
  */
-
-/** The most dots that a row shows. More jobs show as "+N". */
-const MAX_DOTS = 3
 
 /** The machine of the rows and what a click on a dot does. */
 export type SidebarAgentJobsActions = {
@@ -52,81 +49,66 @@ function dotClassName(state: AgentJob["state"]) {
 }
 
 /**
- * The dots of an agent's jobs. With `placeholder`, an invisible copy that
- * keeps space in the row for the real dots, which sit on top of the row.
+ * One dot for an agent's jobs, as a badge on the row's status icon, so it
+ * takes no width from the title. A job that waits for input wins over a
+ * running one. The tooltip lists every job; a click shows the first.
+ * Without a status icon (`corner` false), the dot fills the icon's place.
+ * It sits in the row's overlay, over the status slot (`--agent-slot-left`).
  */
-export function SidebarAgentJobDots({
+export function SidebarAgentJobBadge({
   entry,
-  placeholder = false,
-  className,
+  corner,
 }: {
   entry: AgentListEntry
-  placeholder?: boolean
-  className?: string
+  corner: boolean
 }) {
   const actions = React.useContext(SidebarAgentJobsContext)
   const jobs = shownAgentJobs(entry.jobs)
   if (jobs.length === 0) return null
-  // A job that needs input first: it must show.
   const ordered = [
     ...jobs.filter((job) => job.state !== "running"),
     ...jobs.filter((job) => job.state === "running"),
   ]
-  const shown = ordered.slice(0, MAX_DOTS)
-  const rest = ordered.slice(MAX_DOTS)
-
-  if (placeholder) {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn("invisible flex shrink-0 items-center", className)}
-      >
-        {shown.map((job) => (
-          <span key={job.id} className="p-0.5">
-            <span className="block size-1.5" />
-          </span>
-        ))}
-        {rest.length > 0 ? (
-          <span className="pl-0.5 text-[11px]">+{rest.length}</span>
-        ) : null}
-      </span>
-    )
-  }
-
+  const first = ordered[0]
+  const label =
+    ordered.length === 1 ? jobLabel(first) : `${ordered.length} jobs`
   return (
-    <span className={cn("flex shrink-0 items-center", className)}>
-      {shown.map((job) => (
-        <TitleTooltip key={job.id} title={jobLabel(job)} side="right">
-          <button
-            type="button"
-            aria-label={`Show job ${jobLabel(job)}`}
-            className="rounded-full p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation()
-              actions?.openJob(entry, job)
-            }}
-          >
-            <span
-              className={cn(
-                "block size-1.5 rounded-full",
-                dotClassName(job.state)
-              )}
-            />
-          </button>
-        </TitleTooltip>
-      ))}
-      {rest.length > 0 ? (
-        <TitleTooltip
-          title={`${rest.length} more jobs`}
-          rows={rest.map((job) => ({ title: jobLabel(job) }))}
-          side="right"
+    <span className="pointer-events-none absolute top-(--sidebar-row-icon-top) left-(--agent-slot-left) z-10 size-(--sidebar-icon)">
+      <TitleTooltip
+        title={label}
+        rows={
+          ordered.length > 1
+            ? ordered.map((job) => ({ title: jobLabel(job) }))
+            : undefined
+        }
+        side="right"
+      >
+        <button
+          type="button"
+          aria-label={
+            ordered.length === 1
+              ? `Show job ${label}`
+              : `Show jobs: ${ordered.map(jobLabel).join(", ")}`
+          }
+          className={cn(
+            "pointer-events-auto absolute flex items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+            corner ? "-right-1 -bottom-1 size-2.5" : "inset-0 m-auto size-3"
+          )}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation()
+            actions?.openJob(entry, first)
+          }}
         >
-          <span className="pl-0.5 text-[11px] text-sidebar-foreground/50">
-            +{rest.length}
-          </span>
-        </TitleTooltip>
-      ) : null}
+          <span
+            className={cn(
+              "block rounded-full",
+              corner ? "size-2 ring-2 ring-sidebar" : "size-2",
+              dotClassName(first.state)
+            )}
+          />
+        </button>
+      </TitleTooltip>
     </span>
   )
 }
