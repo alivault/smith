@@ -17,6 +17,8 @@
  *   smith-server machine add|list|status|reconnect|rename|enable|disable|remove|update …
  *   smith-server agent list|start|send|show|wait|stop …   (see control/cli.ts)
  *   smith-server mcp      the MCP URL (see control/mcp.ts)
+ *   smith-server forward --hub <url> …   dev servers of a hub at localhost
+ *     on this computer (see forward/cli.ts)
  *   smith-server move-project <old-path> <new-path>
  *     After a project folder moved, rewrite the stored paths and repair its
  *     worktrees (see services/data-migration.ts).
@@ -61,6 +63,7 @@ import {
   type ServerPaths,
 } from "./config.ts"
 import { agentCommand, mcpCommand } from "./control/cli.ts"
+import { forwardCommand } from "./forward/cli.ts"
 import { machineCommand } from "./machines/cli.ts"
 import { installApnsKey, readApnsConfig } from "./services/apns.ts"
 import { startServer, type SmithServer } from "./server.ts"
@@ -895,6 +898,11 @@ async function importCommand(options: Map<string, string | boolean>) {
 
 async function main() {
   const argv = process.argv.slice(2)
+  // `smith forward` runs on the user's computer, without a data directory.
+  if (argv[0] === "forward") {
+    process.exitCode = await forwardCommand(argv.slice(1))
+    return
+  }
   if (argv[0] === "machine") {
     const hubIndex = argv.indexOf("--hub-dir")
     const hubDir =
@@ -951,7 +959,7 @@ async function main() {
     default:
       console.error(`Unknown command: ${command}`)
       console.error(
-        "Usage: smith-server serve|status|stop|restart|update|channel|import-pi|move-project|push|machine|agent|mcp [--port N] [--host H] [--data-dir D] [--web-dir D] [--source-dir D] [--detach] [--json]"
+        "Usage: smith-server serve|status|stop|restart|update|channel|import-pi|move-project|push|machine|agent|mcp|forward [--port N] [--host H] [--data-dir D] [--web-dir D] [--source-dir D] [--detach] [--json]"
       )
       process.exitCode = 2
   }

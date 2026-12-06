@@ -9,7 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const args = process.argv.slice(2)
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 // `agent` and `mcp` have their own help, and take any text as a message.
-const ownArgs = ["agent", "mcp"].includes(args[0])
+// `forward` has its own help too.
+const ownArgs = ["agent", "mcp", "forward"].includes(args[0])
 if (!ownArgs && args.includes("--help")) {
   console.log(`Smith — durable Pi sessions in your browser
 Usage: smith [serve|status|stop|restart|import-pi] [--port N] [--host H]
@@ -26,6 +27,8 @@ Usage: smith [serve|status|stop|restart|import-pi] [--port N] [--host H]
        smith move-project <old-path> <new-path>
        smith push apns [--key-id <id> --key <AuthKey_<id>.p8>]
              [--team-id <id>] [--bundle-id <id>]
+       smith forward --hub <url> [--ports 3000,5173] [--all]
+             [--machine <label>] [--any-port]
 The default address is 127.0.0.1:3141. Data is stored in ~/.smith.
 Use a separate --data-dir for development. Smith was called Pico: the first
 start moves ~/.pico to ~/.smith.
@@ -52,7 +55,10 @@ After you move a project folder, run smith move-project <old-path>
 project's worktrees.
 smith push apns --key-id <id> --key <AuthKey_<id>.p8> stores the APNs key
 of the Smith iOS app in <data>/apns/, so the hub sends push notifications
-to the app. Without options, it shows the APNs status.`)
+to the app. Without options, it shows the APNs status.
+smith forward runs on the computer where you sit, and needs no Smith server
+there: it opens the dev servers of a hub at http://localhost:<port>, so
+logins that are bound to localhost work. Run smith forward --help.`)
   process.exit(0)
 }
 if (!ownArgs && args.includes("--version")) {
@@ -88,8 +94,9 @@ const dataDir = resolve(
       join(homedir(), ".smith")
   )
 )
-// `agent` takes text after `--`, so its data option goes first.
-if (dataIndex < 0 && !inlineData) {
+// `agent` takes text after `--`, so its data option goes first. `forward`
+// runs on the user's computer and has no data directory.
+if (dataIndex < 0 && !inlineData && command !== "forward") {
   if (command === "agent" || command === "mcp")
     forwarded.unshift(dataFlag, dataDir)
   else forwarded.push(dataFlag, dataDir)

@@ -65,6 +65,11 @@ import {
 } from "./services/preview-proxy.ts"
 import { SameDevice } from "./services/same-device.ts"
 import {
+  PreviewServers,
+  PreviewTunnels,
+  upgradeMachineTunnel,
+} from "./services/preview-tunnel.ts"
+import {
   TailscaleServe,
   tailscaleHttpsHost,
 } from "./services/tailscale-serve.ts"
@@ -404,6 +409,26 @@ export async function startServer(options: {
       join(options.paths.dataDir, "preview-tailscale-serve.json")
     )
   )
+  // The dev servers that agents announced, and the tunnels of
+  // `smith forward` to them (services/preview-tunnel.ts).
+  const previewServers = new PreviewServers(
+    join(options.paths.dataDir, "preview-servers.json")
+  )
+  hub.subscribe((event) => {
+    if (event.payload.type === "preview_available")
+      previewServers.record(event.payload)
+  })
+  const tunnels = new PreviewTunnels({ machines, servers: previewServers })
+  // A machine route: the hub asks each machine for its dev servers.
+  router.get("/api/preview/servers", async () => ({
+    ok: true,
+    servers: await previewServers.list(),
+  }))
+  // A hub route: the dev servers of all machines, for `smith forward`.
+  router.get("/api/preview/forward", async () => ({
+    ok: true,
+    ...(await tunnels.forwardable()),
+  }))
   // Whether the browser runs on this machine (services/same-device.ts). Then
   // it can load the previews of this machine from http://localhost.
   const sameDevice = new SameDevice()
@@ -691,6 +716,8 @@ export async function startServer(options: {
       }
       if (proxy.upgrade(request, socket, head)) return
       if (upgradePreviewProxy(request, socket, head)) return
+      if (upgradeMachineTunnel(request, socket, head, previewServers)) return
+      if (tunnels.upgrade(request, socket, head)) return
       const url = new URL(request.url ?? "/", "http://localhost")
       if (url.pathname === "/api/browser/ws") {
         sockets.handleUpgrade(request, socket, head, (websocket) => {
@@ -963,6 +990,7 @@ export async function startServer(options: {
         notifier.close()
         await machines.close()
         await previews.close()
+        tunnels.close()
         await browser.shutdown()
         for (const client of sockets.clients) client.terminate()
         server.closeAllConnections()
