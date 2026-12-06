@@ -63,17 +63,6 @@ struct ChangesView: View {
 
   private var list: some View {
     List {
-      Section {
-        Picker("View", selection: $mode) {
-          Text("Diffs").tag(Mode.diffs)
-          Text("History").tag(Mode.history)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
-        .accessibilityIdentifier("changes-mode")
-      }
       if let error = changes.error {
         Section {
           Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -87,8 +76,23 @@ struct ChangesView: View {
     // Fixed side margins, as on the Agent tab (the pager moves the page).
     .contentMargins(.leading, 20 + sideInsets.leading, for: .scrollContent)
     .contentMargins(.trailing, 20 + sideInsets.trailing, for: .scrollContent)
+    .contentMargins(.top, 24, for: .scrollContent)
     .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sideInsets = $0 }
     .scrollEdgeEffectStyle(.soft, for: .all)
+    // The picker stays under the switcher (as close as the Agent tab's
+    // first heading), and the list scrolls under it.
+    .safeAreaBar(edge: .top) {
+      Picker("View", selection: $mode) {
+        Text("Diffs").tag(Mode.diffs)
+        Text("History").tag(Mode.history)
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .accessibilityIdentifier("changes-mode")
+      .padding(.leading, 20 + sideInsets.leading)
+      .padding(.trailing, 20 + sideInsets.trailing)
+      .padding(.top, 14)
+    }
     .refreshable { await changes.refresh() }
   }
 

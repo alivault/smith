@@ -455,6 +455,10 @@ scripts/                 fake Smith, simulator run, screenshots
     (`CollectionDifference` by line), so each fold opens with its lines. A
     file over 1 MB, and a commit's file, use the patch; there a fold shows
     "N unchanged lines" and does not open.
+  - **The Diffs and History picker is pinned in a top bar** under the
+    switcher, at about the gap of the Agent tab's first heading, and the
+    list scrolls under it. In the list's first section it sat twice as
+    far down (a grouped list's top spacing).
   - **One lazy stack that scrolls both ways**, not a `List`: every row has
     the width of the longest line (measured in the monospaced font), so
     the backgrounds go to the same edge and a long line scrolls sideways
