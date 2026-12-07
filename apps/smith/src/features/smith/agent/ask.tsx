@@ -684,6 +684,24 @@ export function QuestionCardView({
   const waiting = block.running && details.status !== "answered"
   const answered =
     details.status === "answered" || (!block.running && !block.isError)
+  // An answered question keeps its choices (yes and no for a confirm). The
+  // chosen ones are checked when the answer came from the card.
+  const answeredOptions: Array<QuestionOption> =
+    question.kind === "confirm"
+      ? [{ label: "Yes" }, { label: "No" }]
+      : question.kind === "choice" || question.kind === "multi"
+        ? (question.options ?? [])
+        : []
+  const rawValue =
+    details.answer?.via === "chat" ? undefined : details.answer?.value
+  const answeredValue =
+    question.kind === "confirm" && typeof rawValue === "string"
+      ? rawValue === "yes"
+        ? "Yes"
+        : rawValue === "no"
+          ? "No"
+          : undefined
+      : rawValue
   // A yes or no question that waits shows as a Confirmation.
   const confirming =
     waiting && Boolean(questionId) && question.kind === "confirm"
@@ -747,32 +765,30 @@ export function QuestionCardView({
           question={question}
           onAnswer={(value, images) => answer(questionId, value, images)}
         />
-      ) : answered &&
-        details.answer?.via !== "chat" &&
-        details.answer?.value !== undefined &&
-        (question.kind === "choice" || question.kind === "multi") &&
-        (question.options?.length ?? 0) > 0 ? (
-        <div className="space-y-2">
-          <AnsweredChoices
-            multi={question.kind === "multi"}
-            options={question.options ?? []}
-            value={details.answer.value}
-          />
-          {block.images?.length ? (
-            <ToolResultImages images={block.images} />
-          ) : null}
-        </div>
       ) : answered ? (
-        <div className="rounded-lg bg-muted/60 px-3 py-2">
-          <span className="block text-xs text-muted-foreground">
-            {details.answer?.via === "chat"
-              ? "You answered in chat"
-              : "Your answer"}
-          </span>
-          <span className="whitespace-pre-wrap">
-            {details.answer?.text ??
-              block.output.replace(/^The user answered[^:]*: /, "")}
-          </span>
+        <div className="space-y-2">
+          {/* The choices stay, also after an answer in chat, so the user
+              can look them up later. */}
+          {answeredOptions.length > 0 ? (
+            <AnsweredChoices
+              multi={question.kind === "multi"}
+              options={answeredOptions}
+              value={answeredValue}
+            />
+          ) : null}
+          {answeredValue === undefined || answeredOptions.length === 0 ? (
+            <div className="rounded-lg bg-muted/60 px-3 py-2">
+              <span className="block text-xs text-muted-foreground">
+                {details.answer?.via === "chat"
+                  ? "You answered in chat"
+                  : "Your answer"}
+              </span>
+              <span className="whitespace-pre-wrap">
+                {details.answer?.text ??
+                  block.output.replace(/^The user answered[^:]*: /, "")}
+              </span>
+            </div>
+          ) : null}
           {block.images?.length ? (
             <ToolResultImages images={block.images} />
           ) : null}
