@@ -229,7 +229,13 @@ async function fakeHub(remotePort: number, devPort: number) {
     }
     response.writeHead(404).end()
   })
+  // Upgraded sockets leave the server's connection list: close them in
+  // close(), or one left open keeps the test process waiting.
+  const upgraded = new Set<Duplex>()
   hub.on("upgrade", (request: IncomingMessage, socket: Duplex, head) => {
+    upgraded.add(socket)
+    socket.on("error", () => {})
+    socket.once("close", () => upgraded.delete(socket))
     try {
       security.check(request)
     } catch {
@@ -247,6 +253,7 @@ async function fakeHub(remotePort: number, devPort: number) {
     unlist: () => (listed = false),
     close: async () => {
       tunnels.close()
+      for (const socket of upgraded) socket.destroy()
       await close(hub)
     },
   }
