@@ -27,8 +27,10 @@ extension VerticalAlignment {
 }
 
 struct UsageGauges: View {
-  /// Labels, bars, and percents; bars and percents; or only the bars.
-  enum Style { case full, bars, barsOnly }
+  /// Labels, bars, and percents; bars and percents; or only the bars, in
+  /// one line. `stacked`: one meter under the other, with the web's full
+  /// labels ("Context", "5h", "Week") and full-width bars (the Agent tab).
+  enum Style { case full, bars, barsOnly, stacked }
 
   let view: UsageView
   let style: Style
@@ -43,8 +45,43 @@ struct UsageGauges: View {
   }
 
   var body: some View {
+    if style == .stacked {
+      stacked
+    } else {
+      line
+    }
+  }
+
+  private var stacked: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(view.rings) { ring in
+        VStack(alignment: .leading, spacing: 5) {
+          HStack(alignment: .firstTextBaseline) {
+            Text(fullLabel(ring))
+              .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(ring.percent.map { "\(Int($0.rounded()))%" } ?? "–")
+              .monospacedDigit()
+          }
+          UsageBar(
+            percent: ring.percent ?? 0,
+            marks: [ring.id == "context" ? view.compactAtPercent : nil, ring.pacePercent].compactMap { $0 },
+            color: ring.percent.map { usageColor($0, pace: ring.pacePercent) } ?? .secondary, height: 5
+          )
+          .frame(maxWidth: .infinity)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken(ring))
+        .accessibilityValue(ring.percent.map { "\(Int($0.rounded())) percent used" } ?? "Unknown")
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Usage")
+  }
+
+  private var line: some View {
     let cap = capHeight
-    HStack(alignment: .capCenter, spacing: 8) {
+    return HStack(alignment: .capCenter, spacing: 8) {
       ForEach(view.rings) { ring in
         HStack(alignment: .capCenter, spacing: 4) {
           if style == .full {
@@ -80,6 +117,15 @@ struct UsageGauges: View {
     case "context": "C"
     case "five-hour": "5h"
     default: "W"
+    }
+  }
+
+  /// The web's long labels (`context-usage.tsx`).
+  private func fullLabel(_ ring: UsageView.Ring) -> String {
+    switch ring.id {
+    case "context": "Context"
+    case "five-hour": "5h"
+    default: "Week"
     }
   }
 

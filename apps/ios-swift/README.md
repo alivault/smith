@@ -1184,7 +1184,9 @@ scripts/                 fake Smith, simulator run, screenshots
   same height, no chevron, as "+" has none), and reads "Model, Opus 5.5,
   effort Medium" to VoiceOver. The usage meters are a row at the top of
   the Agent tab (also above "Nothing Here Yet"), with a chevron, and open
-  the same usage sheet. The composer now sits 8 pt above the tab bar.
+  the same usage sheet. There they have room: one meter under the
+  other, with the web's long labels ("Context", "5h", "Week") on the
+  left, the percent on the right, and a bar at the full width below. The composer now sits 8 pt above the tab bar.
 - **Usage as on the web** (`context-usage.tsx`): the same parsing of the
   context usage (with the web's fallback keys for 5h and weekly quotas),
   `GET /api/provider-usage`, labels, and colors (yellow only when usage is

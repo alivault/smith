@@ -160,15 +160,15 @@ struct AgentPanelView: View {
         Button {
           showUsage = true
         } label: {
-          HStack {
-            UsageGauges(view: usage, style: .full)
-            Spacer(minLength: 8)
+          HStack(spacing: 12) {
+            UsageGauges(view: usage, style: .stacked)
             Image(systemName: "chevron.right")
               .font(.footnote.weight(.semibold))
               .foregroundStyle(.tertiary)
               .accessibilityHidden(true)
           }
-          .font(.footnote)
+          .font(.subheadline)
+          .padding(.vertical, 4)
           .contentShape(.rect)
         }
         .buttonStyle(.plain)
