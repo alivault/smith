@@ -71,9 +71,16 @@ async function hub(options: {
     ...(options.limits ? { limits: options.limits } : {}),
   })
   const server = createServer((_request, response) => response.end())
+  // Upgraded sockets leave the server's connection list: close them here,
+  // or a socket that a test left open keeps `server.close` (and the test
+  // process) waiting.
+  const upgraded = new Set<Duplex>()
   server.on(
     "upgrade",
     (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      upgraded.add(socket)
+      socket.on("error", () => {})
+      socket.once("close", () => upgraded.delete(socket))
       try {
         security.check(request)
       } catch {
@@ -91,6 +98,7 @@ async function hub(options: {
     tunnels,
     close: async () => {
       tunnels.close()
+      for (const socket of upgraded) socket.destroy()
       await close(server)
     },
   }
