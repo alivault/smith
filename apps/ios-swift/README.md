@@ -463,9 +463,14 @@ scripts/                 fake Smith, simulator run, screenshots
     and context controls, and the jump row. No `tabBarMinimizeBehavior`:
     a smaller tab bar does not give its room to the content, so the
     composer would float above a gap.
-  - The shown tab is kept for each open of an agent (it starts on
-    Conversation), and the Diffs and History pages are now tabs, so
-    there is no picker and no stored choice.
+  - Each open of an agent starts on Conversation: from the list, a
+    notification, Archived, New Agent, or a parent or subagent link. An
+    open of the agent that already shows (a notification) resets the tab
+    too, and closes a pushed page (`openRequest`). `-openTab` and
+    `-openPanel` apply to the first open after launch only: read at each
+    open, a launch with `-openTab history` sent every agent of that
+    process to History. The Diffs and History pages are tabs, so there is
+    no picker and no stored choice.
 - **Diffs and History come after Conversation** (the order of the web's
   panels: the work, then what it changed, then the agent). Diffs loads the branch
   line when the conversation opens (for the count on the tab), and the

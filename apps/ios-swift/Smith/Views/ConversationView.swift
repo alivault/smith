@@ -8,6 +8,13 @@ struct ConversationView: View {
   var onArchived: () -> Void
   /// Open another agent (the parent or a subagent).
   var onOpen: (String) -> Void = { _ in }
+  /// Grows at each open of this agent (the list, a notification, a link):
+  /// an open while the agent shows starts on Conversation too.
+  var openRequest = 0
+  /// `-openTab` and `-openPanel` apply to the first open after launch
+  /// only. Read at each open, they sent every agent of the process to that
+  /// tab (a launch with `-openTab history` kept History for all opens).
+  private static var launchTabUsed = false
 
   @State private var store: ConversationStore?
   @State private var position = ScrollPosition(edge: .bottom)
@@ -124,14 +131,17 @@ struct ConversationView: View {
       tracker.anchorID = nil
       tracker.reserve = 0
       reserve = 0
-      // For screenshots and checks: `-openPanel YES` opens the Agent tab.
-      if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
-      // `-openTab diffs|history|agent` (`changes` is Diffs) opens that tab.
-      switch UserDefaults.standard.string(forKey: "openTab") {
-      case "changes", "diffs": tab = .diffs
-      case "history": tab = .history
-      case "agent": tab = .agent
-      default: break
+      if !Self.launchTabUsed {
+        Self.launchTabUsed = true
+        // For screenshots and checks: `-openPanel YES` opens the Agent tab.
+        if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
+        // `-openTab diffs|history|agent` (`changes` is Diffs) opens that tab.
+        switch UserDefaults.standard.string(forKey: "openTab") {
+        case "changes", "diffs": tab = .diffs
+        case "history": tab = .history
+        case "agent": tab = .agent
+        default: break
+        }
       }
       #if DEBUG
         // Checks of the tab switch on a device: `-autoTabs YES` goes
@@ -153,6 +163,13 @@ struct ConversationView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { store?.restart() }
+    }
+    // Opened again while it shows (a notification, a link): Conversation,
+    // with no page pushed over the tabs.
+    .onChange(of: openRequest) {
+      changesRoute = nil
+      pushedJob = nil
+      tab = .conversation
     }
   }
 

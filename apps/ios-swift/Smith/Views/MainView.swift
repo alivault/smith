@@ -9,6 +9,9 @@ struct MainView: View {
   @Environment(\.openURL) private var openURL
   @State private var machines: MachinesStore
   @State private var selection: AgentRef?
+  /// Grows at each open of an agent: the conversation starts on its
+  /// Conversation tab also when that agent already shows.
+  @State private var openRequest = 0
   @State private var columns = NavigationSplitViewVisibility.all
   @State private var showNewAgent = false
   /// The machine and project that New Agent starts in (a project
@@ -60,7 +63,7 @@ struct MainView: View {
         NavigationStack {
           ConversationView(
             agentPath: selection.path, onArchived: { self.selection = nil },
-            onOpen: { self.selection = AgentRef(selection.machine, $0) })
+            onOpen: { open(AgentRef(selection.machine, $0)) }, openRequest: openRequest)
         }
         .environment(machines.store(selection.machine))
         .id(selection)
@@ -79,7 +82,7 @@ struct MainView: View {
       showNewAgent = false
     }
     .sheet(item: $newAgentRequest) { request in
-      NewAgentView(initial: request.project) { ref in selection = ref }
+      NewAgentView(initial: request.project) { ref in open(ref) }
         .environment(machines)
     }
     // An item with the pages to open: a value read only in the sheet's
@@ -120,7 +123,7 @@ struct MainView: View {
       Text(machines.notice?.message ?? "")
     }
     .sheet(isPresented: $showArchived) {
-      ArchivedView { ref in selection = ref }
+      ArchivedView { ref in open(ref) }
         .environment(machines)
     }
     .task {
@@ -132,7 +135,7 @@ struct MainView: View {
         let name = machines.multiple ? machines.machine(ref.machine)?.name : nil
         Notifier.shared.notify(ref, agent, status: status, machineName: name)
       }
-      Notifier.shared.onOpen = { ref in selection = ref }
+      Notifier.shared.onOpen = { ref in open(ref) }
       machines.start()
       await app.refreshHealth()
       applyLaunchArguments()
@@ -148,6 +151,12 @@ struct MainView: View {
         Task { await PushManager.shared.resume() }
       }
     }
+  }
+
+  /// Open an agent: on its Conversation tab, also when it already shows.
+  private func open(_ ref: AgentRef) {
+    openRequest += 1
+    selection = ref
   }
 
   /// For screenshots and checks: `-openAgent smith:s2`, `-openSheet new|settings|archived`.
