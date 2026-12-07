@@ -27,6 +27,7 @@ struct AgentPanelView: View {
   /// The job that a tap on its name in a terminal call showed: marked for
   /// two seconds.
   @State private var revealed: String?
+  @State private var showUsage = false
   /// Which sections are open: one choice for each section, for all agents.
   private var sections = AgentSections.shared
   struct JobRef: Identifiable, Hashable {
@@ -37,9 +38,22 @@ struct AgentPanelView: View {
     Group {
       if let panel = store.panel {
         if panel.isEmpty && store.waits.isEmpty {
-          ContentUnavailableView(
-            "Nothing Here Yet", systemImage: "sidebar.right",
-            description: Text("The agent's plan, jobs, timers, watches, and subagents show here when it uses them."))
+          List {
+            usageSection
+            Section {
+              ContentUnavailableView(
+                "Nothing Here Yet", systemImage: "sidebar.right",
+                description: Text(
+                  "The agent's plan, jobs, timers, watches, and subagents show here when it uses them."))
+                .listRowBackground(Color.clear)
+            }
+          }
+          .listStyle(.insetGrouped)
+          .contentMargins(.leading, 20 + sideInsets.leading, for: .scrollContent)
+          .contentMargins(.trailing, 20 + sideInsets.trailing, for: .scrollContent)
+          .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sideInsets = $0 }
+          .scrollEdgeEffectStyle(.soft, for: .all)
+          .refreshable { store.refreshPanel() }
         } else {
           list(panel)
         }
@@ -52,7 +66,22 @@ struct AgentPanelView: View {
 
   var body: some View {
     content
-    .onAppear { store.refreshPanel() }
+    .onAppear {
+      store.refreshPanel()
+      store.refreshProviderUsage()
+    }
+    .sheet(isPresented: $showUsage) {
+      UsageSheet()
+        .environment(store)
+        .composerSheet()
+    }
+    #if DEBUG
+      // Check of the usage sheet: `-openUsage YES` opens it.
+      .task {
+        try? await Task.sleep(for: .seconds(2))
+        if UserDefaults.standard.bool(forKey: "openUsage") { showUsage = true }
+      }
+    #endif
     .alert(
       "Edit Item", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
       presenting: editing
@@ -123,8 +152,36 @@ struct AgentPanelView: View {
     }
   }
 
+  /// The context and usage meters (they were under the composer): the
+  /// first item of the tab. A tap opens the usage sheet.
+  @ViewBuilder private var usageSection: some View {
+    if let usage = UsageView(store.state.contextUsage, windows: store.providerUsage) {
+      Section {
+        Button {
+          showUsage = true
+        } label: {
+          HStack {
+            UsageGauges(view: usage, style: .full)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+              .font(.footnote.weight(.semibold))
+              .foregroundStyle(.tertiary)
+              .accessibilityHidden(true)
+          }
+          .font(.footnote)
+          .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .accessibilityHint("Shows the context and the usage limits")
+        .accessibilityIdentifier("usage-row")
+      }
+    }
+  }
+
   private func listContent(_ panel: AgentPanelState) -> some View {
     List {
+      usageSection
       if !panel.subagents.isEmpty {
         let open = sections.isOpen(AgentSections.subagents)
         Section {

@@ -177,18 +177,19 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   agent's job gets its own row ("A job of agent s298").
 - **Composer**, like the Claude app: one Liquid Glass container, always
   in full, with the attached images, the multiline text ("Reply to
-  Smith…"), and a toolbar row with only "+" and Send. "+" opens the
+  Smith…"), and a toolbar row with "+", the model button, and Send. "+" opens the
   attach panel, as in Messages: a sheet with a live camera tile (the full
   camera on a tap) and the latest 30 photos (tap to select, numbered;
   "Add 2 Photos"), All Photos (the system picker), Files, and Paste
   Image. Without access to Photos, it says so with Open Settings; with
-  limited access, a Manage tile. Below the container, as on the web, a
-  row of two glass capsules: the model and the effort ("Opus 5.5 · Medium
-  ⌄"; it opens the Model sheet, with the effort levels of the
+  limited access, a Manage tile. Right of "+", a gray capsule in the
+  same face (height, fill) has the model and the effort ("Opus 5.5
+  Medium", the effort faded; the model name truncates first, and at the
+  accessibility text sizes the effort goes). It opens the Model sheet, with the effort levels of the
   model at the top and the models in a section for each provider, with
   short names as on the web, the model ID, a Reasoning tag, and a
-  checkmark; a search field with more than 8 models), then the usage:
-  small bars with a percent for the context window and, when the provider
+  checkmark; a search field with more than 8 models). The usage is the
+  first item of the Agent tab: small bars with a percent for the context window and, when the provider
   reports them, the 5h and weekly usage (a mark shows the compaction
   point, or how much of the window passed). A tap on the usage opens a
   sheet with the numbers: context tokens and percent, the compaction
@@ -289,7 +290,7 @@ checks and screenshots (they are not saved):
 | `-openRounds <n>`                    | The rounds of `-openCycle` (default 4).                                               |
 | `-autoSend <text>`                   | Send this text after 6 s.                                                             |
 | `-noTopEdge YES`                     | No soft edge under the top bar.                                                       |
-| `-openUsage YES`                     | Open the usage sheet.                                                                 |
+| `-openUsage YES`                     | Open the usage sheet (with `-openTab agent`).                                         |
 | `-openModels YES`                    | Open the model sheet.                                                                 |
 | `-openProject <folder>`              | Open a project's Show All page.                                                       |
 | `-openMachine m_…`                   | The machine of `-openAgent` and `-openProject` (default: the local one).              |
@@ -1171,10 +1172,18 @@ scripts/                 fake Smith, simulator run, screenshots
   drawn only on the glyphs (an overlay masked by the text itself). An
   earlier version masked the text with a gradient and dimmed parts of it.
   With Reduce Motion it does not move. The "Working…" line has it too.
+- **The model button is in the composer, and the usage in the Agent
+  tab.** With the tab bar under the composer, a row of capsules under
+  the composer made three bars at the bottom. The model button sits
+  right of "+" in the face of "+" (a `tertiarySystemFill` capsule of the
+  same height, no chevron, as "+" has none), and reads "Model, Opus 5.5,
+  effort Medium" to VoiceOver. The usage meters are a row at the top of
+  the Agent tab (also above "Nothing Here Yet"), with a chevron, and open
+  the same usage sheet. The composer now sits 8 pt above the tab bar.
 - **Usage as on the web** (`context-usage.tsx`): the same parsing of the
   context usage (with the web's fallback keys for 5h and weekly quotas),
   `GET /api/provider-usage`, labels, and colors (yellow only when usage is
-  ahead of the pace). The usage is in a row under the composer, not in
+  ahead of the pace). Before the tab bar (see above), the usage was in a row under the composer, not in
   its toolbar, so the toolbar has room for the Follow-up, Steer, and Stop
   buttons. Two Liquid Glass capsules (`.buttonStyle(.glass)`, about 32
   pt tall, in a `GlassEffectContainer`): "Opus 5.5 · Medium ⌄" opens the

@@ -3,8 +3,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The composer, like the Claude app: one rounded container with the
-/// attachments, the text, and a toolbar row (attach, model, thinking,
-/// context use, Send or Stop). The queue sits above it.
+/// attachments, the text, and a toolbar row (attach, the model and its
+/// effort, Send or Stop). The queue sits above it. The context and usage
+/// meters are at the top of the Agent tab.
 struct ComposerView: View {
   @Environment(ConversationStore.self) private var store
   @State private var text = ""
@@ -21,9 +22,9 @@ struct ComposerView: View {
   @State private var stopped = 0
   @State private var focused = false
   @State private var showQueue = false
-  @State private var showUsage = false
   @State private var showModels = false
   @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   private var hasContent: Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty
@@ -47,12 +48,10 @@ struct ComposerView: View {
         QueueView(open: $showQueue)
       }
       composer(state)
-      statusRow(state)
-        .padding(.horizontal, 12)
     }
     .padding(.horizontal, 12)
     .padding(.top, 8)
-    .padding(.bottom, 6)
+    .padding(.bottom, 8)
     .frame(maxWidth: 760)
     .frame(maxWidth: .infinity)
     .photosPicker(
@@ -64,11 +63,6 @@ struct ComposerView: View {
     .sheet(isPresented: $showQueue) {
       QueueDrawer()
         .environment(store)
-    }
-    .sheet(isPresented: $showUsage) {
-      UsageSheet()
-        .environment(store)
-        .composerSheet()
     }
     .sheet(isPresented: $showModels) {
       ModelSheet()
@@ -210,11 +204,9 @@ struct ComposerView: View {
         }.first
         if let last { await store.edit(last) }
       }
-      // Checks of the composer sheets: `-openUsage YES` and `-openModels
-      // YES` open them.
+      // Check of the model sheet: `-openModels YES` opens it.
       .task {
         try? await Task.sleep(for: .seconds(2))
-        if UserDefaults.standard.bool(forKey: "openUsage") { showUsage = true }
         if UserDefaults.standard.bool(forKey: "openModels") { showModels = true }
       }
       // The steps of `-openCycle` (see `MainView`).
@@ -248,84 +240,54 @@ struct ComposerView: View {
   private func toolbar(_ state: ConversationState) -> some View {
     HStack(spacing: 8) {
       attachMenu(size: control)
+      modelButton(state)
       Spacer(minLength: 0)
       actionButton(streaming: state.streaming, answers: state.waitsForAnswer, size: control)
     }
     .frame(minHeight: control)
   }
 
-  // MARK: - Status row
-
-  /// The row under the composer: one Liquid Glass capsule for the model
-  /// and the effort (it opens the model sheet), and one for the usage (it
-  /// opens the usage sheet). On a narrow row the usage drops its labels,
-  /// then its percents; it never wraps.
+  /// The model and its effort, right of "+", in the same gray capsule
+  /// face: "Opus 5.5 Medium", the effort faded. It opens the model sheet.
+  /// The model name truncates first; at the accessibility text sizes the
+  /// effort goes (it stays in the VoiceOver label and the sheet).
   @ViewBuilder
-  private func statusRow(_ state: ConversationState) -> some View {
+  private func modelButton(_ state: ConversationState) -> some View {
     let hasModels = !state.availableModels.isEmpty
     let model = hasModels ? state.model.map { ModelOption.shortLabel($0, in: state.availableModels) } ?? "Model" : nil
     let effort = state.availableThinkingLevels.isEmpty ? nil : state.thinkingLevel.map(Self.effortLabel)
-    let usage = UsageView(state.contextUsage, windows: store.providerUsage)
-    if model != nil || effort != nil || usage != nil {
-      GlassEffectContainer(spacing: 8) {
-        // Narrower and narrower: the gauge labels go first; then the
-        // percents (they stay in the accessibility values and the usage
-        // sheet); at last the effort, and the model name truncates.
-        ViewThatFits(in: .horizontal) {
-          statusRow(model: model, effort: effort, usage: usage, style: .full)
-          statusRow(model: model, effort: effort, usage: usage, style: .bars)
-          statusRow(model: model, effort: effort, usage: usage, style: .barsOnly)
-          statusRow(model: model, effort: nil, usage: usage, style: .barsOnly)
-        }
-      }
-      .font(.footnote)
-    }
-  }
-
-  private func statusRow(model: String?, effort: String?, usage: UsageView?, style: UsageGauges.Style)
-    -> some View
-  {
-    HStack(spacing: 8) {
-      if model != nil || effort != nil {
-        let text = [model, effort].compactMap { $0 }.joined(separator: " · ")
-        Button {
-          showModels = true
-        } label: {
-          HStack(spacing: 4) {
-            Text(text)
+    if model != nil || effort != nil {
+      Button {
+        showModels = true
+      } label: {
+        HStack(spacing: 5) {
+          if let model {
+            Text(model)
               .lineLimit(1)
               .truncationMode(.tail)
-            Image(systemName: "chevron.down")
-              .font(.caption2.weight(.semibold))
-              .foregroundStyle(.secondary)
           }
-          .frame(minHeight: Self.statusHeight)
+          if let effort, model == nil || !typeSize.isAccessibilitySize {
+            Text(effort)
+              .lineLimit(1)
+              .foregroundStyle(.secondary)
+              .fixedSize()
+          }
         }
-        .buttonStyle(.glass)
-        .accessibilityLabel(effort == nil ? "Model" : "Model and effort")
-        .accessibilityValue(text)
-        .accessibilityHint("Shows the models and the effort")
-        // The model name truncates last, in the narrowest row.
-        .layoutPriority(-1)
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 12)
+        .frame(height: control)
+        .background(Capsule().fill(Color(.tertiarySystemFill)))
+        .contentShape(.capsule)
       }
-      Spacer(minLength: 0)
-      if let usage {
-        Button {
-          showUsage = true
-        } label: {
-          UsageGauges(view: usage, style: style)
-            .frame(minHeight: Self.statusHeight)
-        }
-        .buttonStyle(.glass)
-        .fixedSize()
-        .accessibilityHint("Shows the context and the usage limits")
-      }
+      .buttonStyle(.plain)
+      .foregroundStyle(.primary)
+      .accessibilityLabel(
+        [model.map { "Model, \($0)" } ?? "Model", effort.map { "effort \($0)" }].compactMap { $0 }.joined(
+          separator: ", "))
+      .accessibilityHint("Shows the models and the effort")
+      .accessibilityIdentifier("model-button")
     }
   }
-
-  /// The height of the content of the status capsules (the glass style
-  /// adds its padding: about 32 pt in all).
-  private static let statusHeight: CGFloat = 18
 
   /// The "+" button: it opens the attach panel. Its own view, compared by
   /// its size, so a streaming change does not build it again.
