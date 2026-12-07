@@ -22,16 +22,15 @@ enum DiffSource: Hashable {
   }
 }
 
-/// The Changes tab: Diffs (the changed files of the agent's folder) and
-/// History (its commits), as the web's Git panel, read only.
+/// The Diffs tab (the changed files of the agent's folder) or the History
+/// tab (its commits), as the web's Git panel, read only.
 struct ChangesView: View {
   let changes: GitChanges
+  let mode: Mode
   /// The tab shows: it loads only then (and each minute, so the server
   /// keeps watching the folder, as the web does).
   let visible: Bool
   let open: (ChangesRoute) -> Void
-  @AppStorage("changesMode") private var mode = Mode.diffs
-  @State private var sideInsets = EdgeInsets()
 
   enum Mode: String { case diffs, history }
 
@@ -73,26 +72,7 @@ struct ChangesView: View {
       if mode == .diffs { diffs } else { history }
     }
     .listStyle(.insetGrouped)
-    // Fixed side margins, as on the Agent tab (the pager moves the page).
-    .contentMargins(.leading, 20 + sideInsets.leading, for: .scrollContent)
-    .contentMargins(.trailing, 20 + sideInsets.trailing, for: .scrollContent)
-    .contentMargins(.top, 24, for: .scrollContent)
-    .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sideInsets = $0 }
     .scrollEdgeEffectStyle(.soft, for: .all)
-    // The picker stays under the switcher (as close as the Agent tab's
-    // first heading), and the list scrolls under it.
-    .safeAreaBar(edge: .top) {
-      Picker("View", selection: $mode) {
-        Text("Diffs").tag(Mode.diffs)
-        Text("History").tag(Mode.history)
-      }
-      .pickerStyle(.segmented)
-      .labelsHidden()
-      .accessibilityIdentifier("changes-mode")
-      .padding(.leading, 20 + sideInsets.leading)
-      .padding(.trailing, 20 + sideInsets.trailing)
-      .padding(.top, 14)
-    }
     .refreshable { await changes.refresh() }
   }
 

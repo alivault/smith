@@ -98,13 +98,14 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   In a conversation, a subagent shows a link to its parent above the title,
   and a parent lists its subagents first on the Agent tab.
 - **Header**: Back (and the parent link) and one More button (…) with
-  Rename, Pin, Mark as Unread, and Archive or Restore. Under the bar, a
-  glass switcher: Conversation, Changes, and Agent. Swipe sideways between
-  them. The Agent segment has a count badge when jobs, timers, or
-  subagents run; Changes a gray count of the changed files.
-- **Changes tab** (the web's Git panel, read only): the Git state of the
-  agent's folder (its worktree), with a segmented control for Diffs and
-  History. Diffs has the branch line (name, ↑ahead ↓behind) and the
+  Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
+- **Tabs**: a system tab bar at the bottom of the conversation:
+  Conversation, Diffs, History, and Agent. Diffs has a badge with the
+  count of changed files; Agent a badge with the jobs, timers, and
+  subagents that run. The tab bar is not on the agent list, and a page
+  that a tab pushes (a diff, a commit, a job's output) covers it.
+- **Diffs and History tabs** (the web's Git panel, read only): the Git
+  state of the agent's folder (its worktree). Diffs has the branch line (name, ↑ahead ↓behind) and the
   changed files: the two status letters (staged green, not staged orange,
   untracked blue, conflict red, as on the web), the name with its folder
   in gray, and `+N −M`. A file opens its unified diff: monospaced, line
@@ -265,8 +266,8 @@ checks and screenshots (they are not saved):
 | `-openSheet new\|archived\|settings` | Open a sheet.                                                                         |
 | `-noNotificationPrompt YES`          | Do not ask for notifications.                                                         |
 | `-openPanel YES`                     | Open the Agent tab.                                                                   |
-| `-openTab changes`                   | Open the Changes tab.                                                                 |
-| `-autoTabs YES`                      | Switch between the tabs six times, 2.5 s apart.                                       |
+| `-openTab diffs\|history\|agent`     | Open that tab (`changes` is Diffs).                                                   |
+| `-autoTabs YES`                      | Go through the four tabs twice, 2.5 s apart.                                          |
 | `-logPager YES`                      | Print the Agent page's frames and the list's margins at each display frame.           |
 | `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                   |
 | `-openAttach YES`                    | After 2 s, open the attach panel of the opened agent's composer.                      |
@@ -441,9 +442,31 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
-- **Changes is a third tab, between Conversation and Agent** (the order
-  of the web's panels: the work, then what it changed, then the agent).
-  The pager moves three pages by their index. Changes loads the branch
+- **The tabs are a system `TabView` at the bottom** (the iOS 26 glass tab
+  bar), not the glass switcher under the navigation bar and the pager.
+  The `TabView` is inside the conversation's navigation stack (the detail
+  column's), not a stack in each tab:
+  - The title, Back, the parent link, and More stay in the one
+    navigation bar on every tab, and Back goes to the list (a stack in
+    each tab had no way back to the list in the collapsed split view).
+  - A diff, a commit, or a job's output goes on that stack, so it covers
+    the tab bar, as a push from a tab of a system app does. Back returns
+    to the same tab, with its scroll position.
+  - No swipe between the tabs: a tab-bar `TabView` has none (a swipe
+    right on the conversation is Back again).
+  - The composer is in the conversation's bottom bar, as before: the tab
+    content's safe area ends at the tab bar, so it sits right above it,
+    and with the keyboard up it sits on the keyboard (the tab bar is
+    under the keyboard). Not in `tabViewBottomAccessory`: that is one
+    short capsule, and the composer has several lines, images, the model
+    and context controls, and the jump row. No `tabBarMinimizeBehavior`:
+    a smaller tab bar does not give its room to the content, so the
+    composer would float above a gap.
+  - The shown tab is kept for each open of an agent (it starts on
+    Conversation), and the Diffs and History pages are now tabs, so
+    there is no picker and no stored choice.
+- **Diffs and History come after Conversation** (the order of the web's
+  panels: the work, then what it changed, then the agent). Diffs loads the branch
   line when the conversation opens (for the count on the tab), and the
   files or the history only when the tab shows. While it shows, it asks
   for the branch line each minute, as the web does: the server watches a
@@ -459,10 +482,6 @@ scripts/                 fake Smith, simulator run, screenshots
     (`CollectionDifference` by line), so each fold opens with its lines. A
     file over 1 MB, and a commit's file, use the patch; there a fold shows
     "N unchanged lines" and does not open.
-  - **The Diffs and History picker is pinned in a top bar** under the
-    switcher, at about the gap of the Agent tab's first heading, and the
-    list scrolls under it. In the list's first section it sat twice as
-    far down (a grouped list's top spacing).
   - **One lazy stack that scrolls both ways**, not a `List`: every row has
     the width of the longest line (measured in the monospaced font), so
     the backgrounds go to the same edge and a long line scrolls sideways
@@ -1420,7 +1439,7 @@ scripts/                 fake Smith, simulator run, screenshots
 
 - Terminals, files, pull requests, and settings beyond the server address
   (by design for this version).
-- In the Changes tab: stage, discard, commit, branches, the side-by-side
+- In the Diffs and History tabs: stage, discard, commit, branches, the side-by-side
   diff, syntax colors in a diff, comments on diff lines, and commit
   search. A fold of a commit's diff shows its count but does not open
   (the patch has no text for it).

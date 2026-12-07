@@ -32,9 +32,8 @@ struct ConversationView: View {
   @State private var reserve: CGFloat = 0
   @State private var renaming = false
   @State private var newName = ""
-  /// The shown tab: the conversation, or the Agent panel.
+  /// The shown tab of the tab bar (for this open of the agent).
   @State private var tab = ConversationTab.conversation
-  @State private var switcherHeight: CGFloat = 52
   /// The job whose output is pushed from the Agent tab (iPhone).
   @State private var pushedJob: AgentPanelView.JobRef?
   /// The Git state of the agent's folder (the Changes tab), and its page.
@@ -127,16 +126,21 @@ struct ConversationView: View {
       reserve = 0
       // For screenshots and checks: `-openPanel YES` opens the Agent tab.
       if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
-      // `-openTab changes` opens the Changes tab.
-      if UserDefaults.standard.string(forKey: "openTab") == "changes" { tab = .changes }
+      // `-openTab diffs|history|agent` (`changes` is Diffs) opens that tab.
+      switch UserDefaults.standard.string(forKey: "openTab") {
+      case "changes", "diffs": tab = .diffs
+      case "history": tab = .history
+      case "agent": tab = .agent
+      default: break
+      }
       #if DEBUG
-        // Checks of the tab switch on a device: `-autoTabs YES` switches
-        // six times, 2.5 s apart (see `PagerProbe`).
+        // Checks of the tab switch on a device: `-autoTabs YES` goes
+        // through the tabs twice, 2.5 s apart (see `PagerProbe`).
         if UserDefaults.standard.bool(forKey: "autoTabs") {
-          for step in 0..<6 {
+          for step in 1...8 {
             try? await Task.sleep(for: .seconds(2.5))
-            print("[pager] switch to \(step % 2 == 0 ? "agent" : "conversation")")
-            withAnimation(.spring(duration: 0.35, bounce: 0.2)) { tab = step % 2 == 0 ? .agent : .conversation }
+            tab = ConversationTab(rawValue: step % 4) ?? .conversation
+            print("[pager] switch to \(tab)")
           }
         }
         // Checks of the jump to a job: `-revealJob <id>` does what a tap
@@ -152,24 +156,30 @@ struct ConversationView: View {
     }
   }
 
-  /// The two tabs, side by side: swipe between them, or use the
-  /// switcher above them. Each page keeps its scroll position. Not a
-  /// `TabView` with `.page` style: its own scroll view stopped the pages at
-  /// the navigation bar, and their scroll views drew no soft edge.
+  /// The tabs, in a system tab bar at the bottom: Conversation, Diffs,
+  /// History, and Agent. The tab view is in the conversation's navigation
+  /// stack: the title, Back, and More stay in its bar on every tab, and a
+  /// page that a tab pushes (a diff, a commit, a job's output) covers the
+  /// tab bar, as a push from a tab of a system app does.
   private func pages(_ store: ConversationStore) -> some View {
-    Pager(
-      tab: $tab,
-      first: page(content(store)),
-      second: page(changesPage(store)),
-      third: page(AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) }))
-    )
-    // Over the pages, so that it stays in place while they move.
-    .overlay(alignment: .top) {
-      TabSwitcher(tab: $tab, running: runningCount(store), changed: changes?.status?.changedFiles ?? 0)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { switcherHeight = $0 }
+    TabView(selection: $tab) {
+      Tab("Conversation", systemImage: "bubble.left.and.bubble.right", value: ConversationTab.conversation) {
+        content(store)
+      }
+      Tab("Diffs", systemImage: "plus.forwardslash.minus", value: ConversationTab.diffs) {
+        changesPage(.diffs)
+      }
+      .badge(changes?.status?.changedFiles ?? 0)
+      Tab("History", systemImage: "clock.arrow.circlepath", value: ConversationTab.history) {
+        changesPage(.history)
+      }
+      Tab("Agent", systemImage: "person.crop.circle", value: ConversationTab.agent) {
+        AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) })
+      }
+      .badge(runningCount(store))
     }
     // The Git state of the agent's folder: its branch line at once (the
-    // count on Changes), again on each `git_changed` of the folder.
+    // count on Diffs), again on each `git_changed` of the folder.
     .task(id: store.state.cwd) {
       guard let cwd = store.state.cwd, changes?.cwd != cwd else { return }
       let value = GitChanges(api: store.api, cwd: cwd)
@@ -187,7 +197,7 @@ struct ConversationView: View {
       if let changes { ChangesDestination(changes: changes, route: route) }
     }
     .onChange(of: tab) {
-      // The composer is on the Conversation page only.
+      // The composer is on the Conversation tab only.
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
     .navigationDestination(item: $pushedJob) { job in
@@ -196,24 +206,15 @@ struct ConversationView: View {
     }
   }
 
-  @ViewBuilder private func changesPage(_ store: ConversationStore) -> some View {
+  @ViewBuilder private func changesPage(_ mode: ChangesView.Mode) -> some View {
     if let changes {
-      ChangesView(changes: changes, visible: tab == .changes) { changesRoute = $0 }
+      ChangesView(
+        changes: changes, mode: mode, visible: tab == (mode == .diffs ? .diffs : .history)
+      ) { changesRoute = $0 }
     } else {
       ProgressView()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-  }
-
-  /// A page: room at the top for the switcher, as a bar, so that the
-  /// page's own scroll view goes under it with the soft edge.
-  private func page(_ content: some View) -> some View {
-    content
-      .safeAreaBar(edge: .top, spacing: 0) {
-        Color.clear
-          .frame(height: switcherHeight)
-          .accessibilityHidden(true)
-      }
   }
 
   /// What runs for the Agent tab's label: jobs, timers and watches, and
@@ -1422,245 +1423,9 @@ private struct SpinnerRing: View {
   }
 }
 
-/// The tabs of a conversation.
+/// The tabs of a conversation, in the tab bar's order.
 enum ConversationTab: Int, Hashable, CaseIterable {
-  case conversation, changes, agent
-}
-
-/// The pages of a conversation (Conversation, Changes, Agent), side by
-/// side, moved with an offset. Its own state (the drag), so that a drag
-/// does not build the conversation again.
-private struct Pager<First: View, Second: View, Third: View>: View {
-  @Binding var tab: ConversationTab
-  let first: First
-  let second: Second
-  let third: Third
-  @State private var drag: CGFloat = 0
-  @State private var width: CGFloat = 0
-
-  var body: some View {
-    let index = CGFloat(tab.rawValue)
-    // Each page: the pager's width from the first frame, and only the
-    // offsets move. The tab's offset has its own animation; the drag's
-    // follows the finger, and its end comes in the caller's animation.
-    let pageWidth = width > 0 ? width : nil
-    ZStack(alignment: .top) {
-      page(first, at: 0, index: index, width: pageWidth)
-      page(second, at: 1, index: index, width: pageWidth)
-      page(third, at: 2, index: index, width: pageWidth)
-    }
-    // The offered size, not the pages' (they take the width measured here:
-    // measured from them, it kept the portrait width after a rotation).
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    // Only sideways: the pages go on under the bars.
-    .mask { Rectangle().ignoresSafeArea() }
-    .gesture(
-      PagePan(
-        canPage: { direction in
-          // To the left: the next page; to the right: the one before. On
-          // the conversation, a swipe to the right is Back.
-          direction < 0 ? tab != .agent : tab != .conversation
-        },
-        onChange: { translation in
-          let left: CGFloat = tab == .agent ? 0 : -width
-          let right: CGFloat = tab == .conversation ? 0 : width
-          drag = min(right, max(left, translation))
-        },
-        onEnd: { translation, velocity in
-          let far = abs(translation) > width * 0.35 || abs(velocity) > 500
-          withAnimation(.spring(duration: 0.35, bounce: 0)) {
-            if far, let next = ConversationTab(rawValue: tab.rawValue + (translation < 0 ? 1 : -1)) {
-              tab = next
-            }
-            drag = 0
-          }
-        }
-      ))
-  }
-
-  private func page(_ content: some View, at position: CGFloat, index: CGFloat, width pageWidth: CGFloat?) -> some View {
-    content
-      .frame(width: pageWidth)
-      .animation(.spring(duration: 0.35, bounce: 0)) { $0.offset(x: (position - index) * width) }
-      .offset(x: drag)
-      .accessibilityHidden(tab.rawValue != Int(position))
-  }
-}
-
-/// The swipe between the pages, as a UIKit pan: it begins only for a
-/// sideways drag toward the other page, not in a sideways scroll view (a
-/// code block) that can still scroll that way, and Back waits for it.
-private struct PagePan: UIGestureRecognizerRepresentable {
-  var canPage: (CGFloat) -> Bool
-  var onChange: (CGFloat) -> Void
-  var onEnd: (CGFloat, CGFloat) -> Void
-
-  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-    let pan = UIPanGestureRecognizer()
-    pan.delegate = context.coordinator
-    context.coordinator.canPage = canPage
-    return pan
-  }
-
-  func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-    context.coordinator.canPage = canPage
-  }
-
-  func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-    let translation = recognizer.translation(in: recognizer.view).x
-    switch recognizer.state {
-    case .changed: onChange(translation)
-    case .ended: onEnd(translation, recognizer.velocity(in: recognizer.view).x)
-    case .cancelled, .failed: onEnd(0, 0)
-    default: break
-    }
-  }
-
-  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    var canPage: (CGFloat) -> Bool = { _ in false }
-
-    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-      guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view else { return false }
-      let velocity = pan.velocity(in: view)
-      guard abs(velocity.x) > abs(velocity.y) * 1.2 else { return false }
-      let direction: CGFloat = velocity.x < 0 ? -1 : 1
-      guard canPage(direction) else { return false }
-      // A sideways scroll view under the finger that can still scroll that
-      // way takes the drag; at its end, the page moves.
-      var current = view.hitTest(pan.location(in: view), with: nil)
-      while let candidate = current, candidate !== view {
-        if let scroll = candidate as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 {
-          let inset = scroll.adjustedContentInset
-          let offset = scroll.contentOffset.x + inset.left
-          let end = scroll.contentSize.width + inset.left + inset.right - scroll.bounds.width
-          if direction < 0 && offset < end - 1 { return false }
-          if direction > 0 && offset > 1 { return false }
-        }
-        current = candidate.superview
-      }
-      return true
-    }
-
-    /// Back (the edge swipe and iOS 26's swipe from anywhere) waits for a
-    /// page swipe; when this one does not begin, Back goes on.
-    func gestureRecognizer(
-      _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
-    ) -> Bool {
-      other is UIPanGestureRecognizer && !(other.view is UIScrollView)
-    }
-  }
-}
-
-/// The Conversation and Agent switcher: a Liquid Glass capsule, full width
-/// under the navigation bar (as in Photos → Memories), with a tinted glass
-/// pill for the shown tab. As in a system segmented control, the pill
-/// follows a drag along the bar and lands on the nearest segment; a tap
-/// selects. The Agent segment counts what runs.
-private struct TabSwitcher: View {
-  @Binding var tab: ConversationTab
-  let running: Int
-  /// The changed files of the agent's folder (a count on Changes).
-  var changed = 0
-  @Environment(\.colorScheme) private var colorScheme
-  @State private var width: CGFloat = 0
-  /// The pill's center while it is dragged.
-  @State private var dragX: CGFloat?
-  /// The segment under the dragged pill.
-  @State private var hover: ConversationTab?
-  @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 36
-  private let inset: CGFloat = 4
-
-  private static let tabs = ConversationTab.allCases
-
-  private func nearest(_ x: CGFloat) -> ConversationTab {
-    let segment = max(1, (width - inset * 2) / CGFloat(Self.tabs.count))
-    let index = min(max(Int((x - inset) / segment), 0), Self.tabs.count - 1)
-    return Self.tabs[index]
-  }
-
-  var body: some View {
-    let segment = max(0, (width - inset * 2) / CGFloat(Self.tabs.count))
-    let index = CGFloat(Self.tabs.firstIndex(of: tab) ?? 0)
-    let pillX =
-      dragX.map { min(max($0 - segment / 2, inset), width - inset - segment) } ?? (inset + index * segment)
-    let shown = hover ?? tab
-    HStack(spacing: 0) {
-      segmentLabel(.conversation, "Conversation", shown: shown)
-      segmentLabel(.changes, "Changes", count: changed, shown: shown, quiet: true)
-      segmentLabel(.agent, "Agent", count: running, shown: shown)
-    }
-    .padding(inset)
-    .background(alignment: .leading) {
-      Capsule()
-        .fill(.clear)
-        .frame(width: segment, height: height)
-        .glassEffect(
-          .regular.tint(Color.primary.opacity(colorScheme == .dark ? 0.22 : 0.1)).interactive(), in: .capsule
-        )
-        .offset(x: pillX)
-    }
-    .glassEffect(.regular, in: .capsule)
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    .contentShape(.capsule)
-    .highPriorityGesture(
-      DragGesture(minimumDistance: 0)
-        .onChanged { value in
-          guard dragX != nil || abs(value.translation.width) > 6 else { return }
-          withAnimation(.interactiveSpring) { dragX = value.location.x }
-          hover = nearest(value.location.x)
-        }
-        .onEnded { value in
-          let target = dragX == nil ? nearest(value.location.x) : (hover ?? tab)
-          withAnimation(.spring(duration: 0.35, bounce: 0.2)) {
-            tab = target
-            dragX = nil
-          }
-          hover = nil
-        }
-    )
-    .sensoryFeedback(.selection, trigger: hover) { old, new in old != nil && new != nil && old != new }
-    .frame(maxWidth: 760)
-    .padding(.horizontal, 16)
-    .padding(.top, 4)
-    .padding(.bottom, 8)
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("conversation-tabs")
-  }
-
-  private func segmentLabel(
-    _ value: ConversationTab, _ title: LocalizedStringKey, count: Int = 0, shown: ConversationTab,
-    quiet: Bool = false
-  ) -> some View {
-    let selected = shown == value
-    return HStack(spacing: 6) {
-      Text(title)
-      if count > 0 {
-        // Quiet (gray) for changed files; the accent for what runs.
-        Text("\(count)")
-          .font(.caption2.weight(.bold))
-          .monospacedDigit()
-          .foregroundStyle(quiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
-          .padding(.horizontal, 6)
-          .padding(.vertical, 1)
-          .background(quiet ? AnyShapeStyle(.quaternary) : AnyShapeStyle(Color.accentColor), in: .capsule)
-      }
-    }
-    .font(.subheadline.weight(selected ? .semibold : .medium))
-    .foregroundStyle(selected ? .primary : .secondary)
-    .lineLimit(1)
-    .minimumScaleFactor(0.75)
-    .frame(maxWidth: .infinity, minHeight: height)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(
-      value == .agent && count > 0
-        ? Text("Agent, \(count) running")
-        : value == .changes && count > 0 ? Text("Changes, \(count) changed \(count == 1 ? "file" : "files")") : Text(title))
-    .accessibilityAddTraits(tab == value ? [.isButton, .isSelected] : .isButton)
-    .accessibilityAction { withAnimation(.snappy) { tab = value } }
-  }
+  case conversation, diffs, history, agent
 }
 
 /// Tells when a SwiftUI view goes into a window and out of it (an empty
