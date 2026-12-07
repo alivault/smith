@@ -1311,6 +1311,7 @@ export function createAgentsExtension(host: HostBridge) {
     message?: string | undefined
     mode?: "followUp" | "steer" | undefined
     wait?: boolean | undefined
+    noReply?: boolean | undefined
     add?: string[] | undefined
     remove?: string[] | undefined
     machine?: string | undefined
@@ -1330,6 +1331,10 @@ export function createAgentsExtension(host: HostBridge) {
     if (!args.id || args.message === undefined)
       return errorResult("send needs id and message.")
     const message = args.message
+    if (args.noReply && args.wait)
+      return errorResult("noReply and wait do not go together.")
+    // A notice: the other agent's answer stays in its own conversation.
+    const noticeNote = args.noReply ? ", a notice: no reply expected" : ""
     const remote = resolveRemote(services, args.machine, args.id)
     if ((args.add?.length || args.remove?.length) && remote.target)
       return errorResult(
@@ -1345,7 +1350,7 @@ export function createAgentsExtension(host: HostBridge) {
         sent = (await connection.request("POST", "/api/machine/agent/prompt", {
           body: {
             id,
-            message: `[Message from agent ${from} on the hub] ${message}`,
+            message: `[Message from agent ${from} on the hub${noticeNote}] ${message}`,
             mode: args.mode ?? "followUp",
             requestId: callRequestId(api),
           },
@@ -1355,6 +1360,17 @@ export function createAgentsExtension(host: HostBridge) {
           error instanceof Error ? error.message : String(error)
         )
       }
+      if (args.noReply)
+        return textResult(
+          `Delivered to agent ${name}. Its answer stays in its own conversation.`,
+          {
+            details: {
+              agentId: id,
+              machine: connection.profile.id,
+              title: sent.title,
+            },
+          }
+        )
       if (!args.wait) {
         await scheduleRemoteReport(
           api,
@@ -1464,7 +1480,7 @@ export function createAgentsExtension(host: HostBridge) {
       )
     } else {
       await services.agents.prompt(target, {
-        message: `[Message from agent ${from}] ${granted ? `${granted} ` : ""}${message}`,
+        message: `[Message from agent ${from}${noticeNote}] ${granted ? `${granted} ` : ""}${message}`,
         images: [],
         streamingBehavior: args.mode ?? "followUp",
         requestId: `send:${api.callId}`,
@@ -1474,6 +1490,11 @@ export function createAgentsExtension(host: HostBridge) {
     const title =
       services.agents.list({}).find((item) => item.id === target)?.title ??
       target
+    if (args.noReply)
+      return textResult(
+        `Delivered to agent ${target}. Its answer stays in its own conversation.`,
+        { details: { agentId: target, title } }
+      )
     if (!args.wait) {
       await scheduleReport(
         api,
@@ -2419,7 +2440,7 @@ export function createAgentsExtension(host: HostBridge) {
       "search (the messages of all agents, also archived, that match query; scope project: this project only; use it before work that may be done already);",
       "read (the last messages of id; last (default 6), include_tools; entry: the messages around a search hit);",
       "wait (until no agent of ids works, or with any: until one has an answer you have not seen; returns their answers);",
-      "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. With wait, the result is its answer; else its answer comes to you as a message. add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. A message to your parent always goes into its follow-up queue);",
+      "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. With wait, the result is its answer; else its answer comes to you as a message. noReply: a notice: its answer stays in its own conversation and does not come to you (for agents that are not yours, when you only tell them something; not with wait). add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. A message to your parent always goes into its follow-up queue);",
       "queue (the messages that wait in the follow-up queue of id, with item IDs: all for your subagents, else only yours);",
       "unsend (take item out of the queue of id before the agent gets it: any item of your subagents, else only yours);",
       "edit (change the message or mode of item in the queue of id; same rule as unsend); move (put item at position in the queue of your subagent id). Edit and move give the items new IDs;",
@@ -2467,6 +2488,12 @@ export function createAgentsExtension(host: HostBridge) {
         Type.String({ description: "send: the text; edit: the new text" })
       ),
       mode: Type.Optional(StringEnum(["followUp", "steer"])),
+      noReply: Type.Optional(
+        Type.Boolean({
+          description:
+            "send: a notice; the other agent's answer does not come to you",
+        })
+      ),
       wait: Type.Optional(
         Type.Boolean({ description: "send: wait for the answer" })
       ),
