@@ -125,6 +125,19 @@ nonisolated struct ConversationState: Sendable, Equatable {
     return .applied
   }
 
+  /// The state of a new agent's draft (the New Agent composer): its
+  /// folder, model, and effort, and the models to choose from.
+  mutating func applyDraft(_ sync: StateSync) {
+    guard sync.draft == true else { return }
+    loaded = true
+    if let value = sync.cwd { cwd = value }
+    if let value = sync.model { model = value }
+    if let value = sync.thinkingLevel { thinkingLevel = value }
+    if let value = sync.availableThinkingLevels { availableThinkingLevels = value }
+    if let value = sync.availableModels { availableModels = value }
+    if let value = sync.hideThinkingBlock { hideThinkingBlock = value }
+  }
+
   mutating func apply(_ delta: ConversationDelta) -> Outcome {
     if let id = delta.agentId, let current = agentId, id != current { return .applied }
     guard let next = Self.applyDelta(items, delta.operations) else { return .resync }

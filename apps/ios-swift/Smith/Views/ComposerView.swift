@@ -25,6 +25,15 @@ struct ComposerView: View {
   @State private var showModels = false
   @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
   @Environment(\.dynamicTypeSize) private var typeSize
+  /// The New Agent composer's text ("What should the agent do?").
+  private let placeholderText: String?
+  /// Show the keyboard when it appears (New Agent).
+  private let focusOnAppear: Bool
+
+  init(placeholder: String? = nil, focusOnAppear: Bool = false) {
+    placeholderText = placeholder
+    self.focusOnAppear = focusOnAppear
+  }
 
   private var hasContent: Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty
@@ -127,11 +136,17 @@ struct ComposerView: View {
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
     .sensoryFeedback(.impact(weight: .medium), trigger: stopped)
+    .task {
+      guard focusOnAppear else { return }
+      try? await Task.sleep(for: .milliseconds(400))
+      focused = true
+    }
   }
 
   // MARK: - Container
 
   private func placeholder(_ state: ConversationState) -> String {
+    if let placeholderText { return placeholderText }
     if state.waitsForAnswer { return "Type your answer…" }
     if state.streaming { return "Queue a message…" }
     return "Reply to Smith…"

@@ -220,8 +220,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   done, as on the web: the chosen ones checked, the others dimmed, and a
   typed answer as one more checked row. Other answers show in a "Your
   answer" box.
-- **New agent**: pick a project (or type a folder on the Mac) and write the
-  first message.
+- **New agent**: pick a machine and a project (or type a folder on it),
+  and write the first message in the conversation's composer: "+" for
+  images, the model and effort button, and Send, which starts the agent
+  with that model and effort.
 - **Push notifications** from the hub (APNs), also when the app is
   closed: an agent finished its turn or asks a question. A tap opens the
   agent (also at a cold launch). While the app is open, a banner shows
@@ -442,6 +444,25 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **New Agent uses the conversation's composer, on the server's draft.**
+  The sheet makes the draft of the chosen folder (`POST /api/agent/new`
+  in its own viewer context) and runs a `ConversationStore` on it
+  (`agentPath` is the draft key `draft:<folder>`): its requests go by
+  `agentKey`, and its stream (`/events?agentKey=`) gives the draft's
+  `state_sync` with the model, the effort, its levels, and the models. So
+  `ComposerView` is the same, with "+", the model button, and the model
+  sheet. A model or an effort goes to the draft (`POST /api/model` and
+  `/api/thinking` with no agent, as the web's draft does), and Send posts
+  `/api/prompt` with `draftCwd` and `thinkingLevel`, as the web's first
+  prompt; the server makes the agent with the draft's model. The answer
+  names the new agent, and the sheet opens it.
+  - **Defaults as on the web:** a new draft has the server's default model
+    and effort (the settings default). The server keeps no "last used"
+    model for drafts, and neither does the web. A new folder makes a new
+    draft, and the app sets the model and effort chosen in the one before
+    on it, so a choice stays while the sheet is open. The typed message
+    stays too.
 
 - **The tabs are a system `TabView` at the bottom** (the iOS 26 glass tab
   bar), not the glass switcher under the navigation bar and the pager.
@@ -1463,8 +1484,6 @@ scripts/                 fake Smith, simulator run, screenshots
   Smith on the web. Moving an agent between machines. Hiding machines in the list and their order (the web's
   sidebar preferences).
 - Project collapse and project reorder.
-- Model and thinking choice for a new agent (it uses the server default;
-  change them in the conversation after the first message).
 - Editing the images of a queued message, adding a new row inside the
   queue (as the web's queue editor does), slash commands, fork, and the
   tree view (Edit of a message goes back in the tree, as on the web).

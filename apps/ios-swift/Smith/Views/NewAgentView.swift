@@ -1,8 +1,11 @@
 import SwiftUI
 
 /// Start an agent: pick a machine (with several) and a project (or type a
-/// folder on it), then send the first prompt. The server keeps the choice
-/// in a draft of this screen's viewer context (`/api/agent/new`).
+/// folder on it), then send the first prompt from the conversation's
+/// composer ("+", the model and effort, Send). The server keeps the choice
+/// in a draft of this screen's viewer context (`/api/agent/new`): the
+/// composer works on that draft, so its model and effort go to the draft,
+/// and its first prompt starts the agent with them, as on the web.
 struct NewAgentView: View {
   @Environment(AppModel.self) private var app
   @Environment(MachinesStore.self) private var machines
@@ -15,11 +18,10 @@ struct NewAgentView: View {
   @State private var machine: String?
   @State private var project: String?
   @State private var otherPath = ""
-  @State private var prompt = ""
-  @State private var sending = false
+  /// The draft of the chosen folder, which the composer uses.
+  @State private var draft: ConversationStore?
   @State private var error: String?
   @State private var started = 0
-  @FocusState private var promptFocused: Bool
 
   private static let other = "\u{0}other"
 
@@ -31,8 +33,9 @@ struct NewAgentView: View {
   private var machineId: String { machine ?? initial?.machine ?? SmithClient.localMachine }
   private var agents: AgentsStore { machines.store(machineId) }
 
-  private var canStart: Bool {
-    machines.machine(machineId)?.reachable != false && !cwd.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
+  private struct DraftKey: Equatable {
+    var machine: String
+    var cwd: String
   }
 
   var body: some View {
@@ -75,11 +78,6 @@ struct NewAgentView: View {
               .foregroundStyle(.secondary)
           }
         }
-        Section("First Message") {
-          TextField("What should the agent do?", text: $prompt, axis: .vertical)
-            .lineLimit(5...12)
-            .focused($promptFocused)
-        }
         if let error {
           Section {
             Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
@@ -93,20 +91,32 @@ struct NewAgentView: View {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", role: .cancel) { dismiss() }
         }
-        ToolbarItem(placement: .confirmationAction) {
-          if sending {
-            ProgressView()
-          } else {
-            Button("Start", systemImage: "arrow.up") { start() }
-              .disabled(!canStart)
-          }
+      }
+      // The conversation's composer, on the draft: Send starts the agent.
+      .safeAreaBar(edge: .bottom, spacing: 0) {
+        if let draft {
+          ComposerView(placeholder: "What should the agent do?", focusOnAppear: true)
+            .environment(draft)
         }
       }
       .sensoryFeedback(.success, trigger: started)
       .onAppear {
         if machine == nil { machine = initial?.machine ?? SmithClient.localMachine }
         if project == nil { project = initial?.project ?? agents.projects.first ?? Self.other }
-        promptFocused = true
+      }
+      // A draft for each machine and folder (a typed folder after a pause).
+      .task(id: DraftKey(machine: machineId, cwd: cwd)) {
+        await makeDraft()
+      }
+      .onChange(of: draft?.startedAgentPath) { _, path in
+        guard let path, let draft else { return }
+        started += 1
+        let agents = agents
+        let folder = draft.state.cwd ?? cwd
+        draft.stop()
+        Task { await agents.ensureProject(folder) }
+        dismiss()
+        onStarted(AgentRef(draft.client.machine, path.isEmpty ? draft.api.agentPath : path))
       }
       .onChange(of: agents.projects) { _, projects in
         // The list loaded after the sheet opened.
@@ -126,35 +136,45 @@ struct NewAgentView: View {
       })
   }
 
-  private func start() {
-    guard canStart else { return }
-    let agents = agents
-    let client = agents.client
-    sending = true
-    error = nil
-    let context = app.newAgentContext
+  /// The draft of the chosen folder (`/api/agent/new`), with the model
+  /// and effort chosen in the one before. A new draft starts at the
+  /// server's default model and effort (the settings default), as on the
+  /// web.
+  private func makeDraft() async {
     let folder = cwd
-    let message = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-    Task {
-      do {
-        struct Draft: Decodable {
-          var cwd: String
-          var agentKey: String
-        }
-        struct Started: Decodable { var agentPath: String }
-        let draft = try await client.post(
-          "/api/agent/new", ["cwd": .string(folder)], query: [("context", context)], as: Draft.self)
-        let result = try await client.post(
-          "/api/prompt", ["message": .string(message), "draftCwd": .string(draft.cwd)],
-          query: [("context", context), ("agentKey", draft.agentKey)], as: Started.self)
-        started += 1
-        await agents.ensureProject(draft.cwd)
-        dismiss()
-        onStarted(AgentRef(client.machine, result.agentPath))
-      } catch {
-        self.error = error.localizedDescription
-        sending = false
-      }
+    guard !folder.isEmpty, machines.machine(machineId)?.reachable != false else {
+      draft?.stop()
+      draft = nil
+      return
+    }
+    if project == Self.other || agents.projects.isEmpty {
+      // A typed folder: after a pause.
+      try? await Task.sleep(for: .milliseconds(600))
+      guard !Task.isCancelled else { return }
+    }
+    let client = agents.client
+    let context = app.newAgentContext
+    struct Draft: Decodable {
+      var cwd: String
+      var agentKey: String
+    }
+    do {
+      let made = try await client.post(
+        "/api/agent/new", ["cwd": .string(folder)], query: [("context", context)], as: Draft.self)
+      guard !Task.isCancelled else { return }
+      let next = ConversationStore(client: client, context: context, agentPath: made.agentKey)
+      if let model = draft?.chosenModel { await next.setModel(model) }
+      if let level = draft?.chosenThinking { await next.setThinking(level) }
+      guard !Task.isCancelled else { return }
+      draft?.stop()
+      next.start()
+      draft = next
+      error = nil
+    } catch is CancellationError {
+    } catch {
+      draft?.stop()
+      draft = nil
+      self.error = error.localizedDescription
     }
   }
 }

@@ -207,7 +207,8 @@ nonisolated struct SmithClient: Sendable, Hashable {
 
   func eventsURL(context: String, agent: String? = nil) -> URL {
     var query = [("context", context)]
-    if let agent { query.append(("agent", agent)) }
+    // A new agent's draft (`draft:<folder>`) goes by its key.
+    if let agent { query.append((agent.hasPrefix("draft:") ? "agentKey" : "agent", agent)) }
     return url("/events", query)
   }
 
@@ -230,17 +231,28 @@ nonisolated struct PromptImage: Sendable, Hashable, Identifiable {
 }
 
 /// The calls of one conversation. Each names the viewer context and the
-/// agent in the query, as the web client does.
+/// agent in the query, as the web client does. A new agent's draft
+/// (`agentPath` is `draft:<folder>`, the New Agent composer) goes by its
+/// key: its model and effort go to the draft, and its first prompt starts
+/// the agent with them.
 nonisolated struct AgentAPI: Sendable {
   let client: SmithClient
   let context: String
   let agentPath: String
 
-  private var query: [(String, String)] { [("context", context), ("agent", agentPath)] }
+  var isDraft: Bool { agentPath.hasPrefix("draft:") }
+
+  private var query: [(String, String)] {
+    [("context", context), (isDraft ? "agentKey" : "agent", agentPath)]
+  }
 
   enum StreamingBehavior: String, Sendable { case steer, followUp }
 
-  func prompt(_ message: String, images: [PromptImage] = [], behavior: StreamingBehavior? = nil) async throws {
+  /// Returns the agent that got the prompt (for a draft: the new agent).
+  @discardableResult
+  func prompt(
+    _ message: String, images: [PromptImage] = [], behavior: StreamingBehavior? = nil, thinkingLevel: String? = nil
+  ) async throws -> String? {
     var body: [String: JSONValue] = [
       "message": .string(message),
       "images": .array(
@@ -250,7 +262,11 @@ nonisolated struct AgentAPI: Sendable {
       "clientRequestId": .string(UUID().uuidString.lowercased()),
     ]
     if let behavior { body["streamingBehavior"] = .string(behavior.rawValue) }
-    try await client.post("/api/prompt", body, query: query)
+    if isDraft { body["draftCwd"] = .string(String(agentPath.dropFirst("draft:".count))) }
+    // As the web's first prompt: the effort with it (the model is the draft's).
+    if let thinkingLevel { body["thinkingLevel"] = .string(thinkingLevel) }
+    struct Result: Decodable { var agentPath: String? }
+    return try await client.post("/api/prompt", body, query: query, as: Result.self).agentPath
   }
 
   func abort() async throws { try await client.post("/api/abort", query: query) }
@@ -265,9 +281,17 @@ nonisolated struct AgentAPI: Sendable {
     ).editorText
   }
 
-  func setModel(_ model: ModelOption) async throws {
-    try await client.post(
-      "/api/model", ["provider": .string(model.provider ?? ""), "modelId": .string(model.id)], query: query)
+  /// Returns the effort levels of the model (and, for a draft, its effort).
+  @discardableResult
+  func setModel(_ model: ModelOption) async throws -> (level: String?, levels: [String]?) {
+    struct Result: Decodable {
+      var thinkingLevel: String?
+      var availableThinkingLevels: [String]?
+    }
+    let result = try await client.post(
+      "/api/model", ["provider": .string(model.provider ?? ""), "modelId": .string(model.id)], query: query,
+      as: Result.self)
+    return (result.thinkingLevel, result.availableThinkingLevels)
   }
 
   func setThinking(_ level: String) async throws {

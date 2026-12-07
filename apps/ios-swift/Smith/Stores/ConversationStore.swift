@@ -31,6 +31,12 @@ final class ConversationStore {
 
   let api: AgentAPI
   @ObservationIgnored private var streamTask: Task<Void, Never>?
+  /// A draft (the New Agent composer): the agent its first prompt started.
+  private(set) var startedAgentPath: String?
+  /// A draft: the model and the effort chosen in it (they go to the next
+  /// draft when the folder changes).
+  private(set) var chosenModel: ModelOption?
+  private(set) var chosenThinking: String?
 
   init(client: SmithClient, context: String, agentPath: String) {
     api = AgentAPI(client: client, context: context, agentPath: agentPath)
@@ -75,7 +81,9 @@ final class ConversationStore {
         switch message {
         case .open:
           self.connected = true
-          self.refreshPanel()
+          if !self.api.isDraft { self.refreshPanel() }
+        case .event(.stateSync(let sync)) where self.api.isDraft:
+          self.state.applyDraft(sync)
         case .closed: self.connected = false
         case .connecting: break
         case .event(.stateSync(let sync)):
@@ -312,7 +320,10 @@ final class ConversationStore {
 
   func send(_ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?) async throws {
     lastSendAt = .now
-    try await api.prompt(text, images: images, behavior: state.streaming ? (behavior ?? .followUp) : nil)
+    let agent = try await api.prompt(
+      text, images: images, behavior: state.streaming ? (behavior ?? .followUp) : nil,
+      thinkingLevel: api.isDraft ? state.thinkingLevel : nil)
+    if api.isDraft { startedAgentPath = agent ?? "" }
   }
 
   /// Edit a message of yours, as on the web: the conversation goes back
@@ -333,8 +344,19 @@ final class ConversationStore {
 
   func setModel(_ model: ModelOption) async {
     do {
-      try await api.setModel(model)
+      let result = try await api.setModel(model)
       state.model = model
+      if api.isDraft {
+        chosenModel = model
+        // A draft gets no new state from the server: the answer has the
+        // model's levels, and an effort that the model has not goes to
+        // Medium (as the server does for an agent).
+        let levels = result.levels ?? state.availableThinkingLevels
+        state.availableThinkingLevels = levels
+        if let level = state.thinkingLevel, !levels.isEmpty, !levels.contains(level) {
+          await setThinking(levels.contains("medium") ? "medium" : levels.last ?? "off")
+        }
+      }
     } catch { self.error = error.localizedDescription }
   }
 
@@ -342,6 +364,7 @@ final class ConversationStore {
     do {
       try await api.setThinking(level)
       state.thinkingLevel = level
+      if api.isDraft { chosenThinking = level }
     } catch { self.error = error.localizedDescription }
   }
 
