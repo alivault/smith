@@ -66,10 +66,11 @@ struct AgentPanelView: View {
 
   var body: some View {
     content
-    .onAppear {
-      store.refreshPanel()
-      store.refreshProviderUsage()
-    }
+    .onAppear { store.refreshPanel() }
+    // The 5h and weekly usage of the model's provider: again when the
+    // provider is known (on open, the panel can show before the agent's
+    // state, and a refresh without a provider clears the windows).
+    .task(id: store.state.model?.provider) { store.refreshProviderUsage() }
     .sheet(isPresented: $showUsage) {
       UsageSheet()
         .environment(store)
