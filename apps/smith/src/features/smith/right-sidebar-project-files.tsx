@@ -23,9 +23,13 @@ import {
   useSortable,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { toast } from "@/lib/smith/toast"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeftIcon,
+  CheckIcon,
+  CopyIcon,
   FileDiffIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -966,18 +970,21 @@ export function ProjectFileContent({
               </TitleTooltip>
             </>
           ) : image ? null : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!canEdit || editing.starting}
-              onClick={() => {
-                void editing.startEdit()
-              }}
-            >
-              {editing.starting ? <Spinner /> : <PencilIcon />}
-              Edit
-            </Button>
+            <>
+              <CopyFileButton text={content} disabled={!canEdit} />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canEdit || editing.starting}
+                onClick={() => {
+                  void editing.startEdit()
+                }}
+              >
+                {editing.starting ? <Spinner /> : <PencilIcon />}
+                Edit
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -2010,5 +2017,43 @@ export function FilePathBreadcrumb({
         </Breadcrumb>
       </div>
     </div>
+  )
+}
+
+/** Copy the whole file as text (the Markdown source of a Markdown file). */
+function CopyFileButton({
+  text,
+  disabled,
+}: {
+  text: string
+  disabled?: boolean
+}) {
+  const [copied, setCopied] = React.useState(false)
+  React.useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1500)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  return (
+    <TitleTooltip title={copied ? "Copied" : "Copy file"}>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-sm"
+        aria-label={copied ? "Copied" : "Copy file"}
+        disabled={disabled}
+        onClick={() => {
+          void copyTextToClipboard(text).then(
+            () => setCopied(true),
+            (error: unknown) =>
+              toast.error(
+                error instanceof Error ? error.message : "Could not copy"
+              )
+          )
+        }}
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />}
+      </Button>
+    </TitleTooltip>
   )
 }
