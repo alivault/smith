@@ -1,6 +1,8 @@
 import * as React from "react"
 
 import type { AgentJob } from "@/lib/smith/api"
+import { emitSmithEvent } from "@/features/smith/agent/events"
+import { firstUiShow, parseUiShowEvent } from "@/features/smith/ui-show"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
   hubUrl,
@@ -141,6 +143,14 @@ function connect() {
     }
     if (data.type === SERVER_RESTARTING_EVENT) {
       markServerRestarting()
+      return
+    }
+    if (data.type === "ui_show") {
+      const show = parseUiShowEvent(data)
+      if (show && firstUiShow(show.id)) {
+        const { type: _type, ...detail } = show
+        emitSmithEvent("smith:ui-show", detail)
+      }
       return
     }
     if (data.type !== "machines" || !Array.isArray(data.machines)) return

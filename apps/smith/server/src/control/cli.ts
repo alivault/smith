@@ -82,9 +82,12 @@ export const EXIT_CODES: Record<RunState, number> = {
   waiting: 3,
 }
 
-class UsageError extends Error {}
+export class UsageError extends Error {}
 
-export function parseCommandArgs(argv: string[]) {
+export function parseCommandArgs(
+  argv: string[],
+  booleans: ReadonlySet<string> = BOOLEAN_FLAGS
+) {
   const positional: string[] = []
   const options = new Map<string, string | true>()
   for (let index = 0; index < argv.length; index += 1) {
@@ -102,7 +105,7 @@ export function parseCommandArgs(argv: string[]) {
       string | undefined,
     ]
     if (inline !== undefined) options.set(key, inline)
-    else if (BOOLEAN_FLAGS.has(key)) options.set(key, true)
+    else if (booleans.has(key)) options.set(key, true)
     else {
       const value = argv[index + 1]
       if (value === undefined) throw new UsageError(`--${key} needs a value`)
@@ -113,7 +116,7 @@ export function parseCommandArgs(argv: string[]) {
   return { positional, options }
 }
 
-function readServerUrl(dataDir: string) {
+export function readServerUrl(dataDir: string) {
   const fromEnv = process.env.SMITH_URL?.trim()
   if (fromEnv) return fromEnv.replace(/\/+$/, "")
   let state: { host?: string; port?: number }
@@ -140,7 +143,7 @@ async function readStdin() {
 }
 
 /** A JSON request to the Smith server at `base`. */
-function requester(base: string) {
+export function requester(base: string) {
   return async (
     method: "GET" | "POST",
     path: string,
@@ -234,7 +237,7 @@ function seconds(options: Map<string, string | true>, key: string) {
   return number
 }
 
-function stringOption(options: Map<string, string | true>, key: string) {
+export function stringOption(options: Map<string, string | true>, key: string) {
   const value = options.get(key)
   return typeof value === "string" && value.trim() ? value.trim() : undefined
 }

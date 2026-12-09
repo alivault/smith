@@ -81,6 +81,8 @@ const WRITE_TOOLS = [
   "spawn_subagent",
   "agents.send",
   "agents.stop",
+  // Every sidebar action but list: they change the user's sidebar or view.
+  "sidebar.change",
 ]
 
 /** What a profile's bash sandbox lets a command do, for its instructions. */

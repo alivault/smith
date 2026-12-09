@@ -660,6 +660,11 @@ function setMachinesCollapsed(ids: Array<string>, collapsed: boolean) {
   for (const listener of collapsedListeners) listener()
 }
 
+/** Open the group of a machine in the sidebar, for `ui_show`. */
+export function expandMachineGroup(id: string) {
+  if (getCollapsedSnapshot()[id]) setMachinesCollapsed([id], false)
+}
+
 function useMachineCollapsed(id: string) {
   return React.useSyncExternalStore(
     subscribeCollapsed,

@@ -16,6 +16,10 @@
  *   smith-server channel [show | set stable|preview]
  *   smith-server machine add|list|status|reconnect|rename|enable|disable|remove|update …
  *   smith-server agent list|start|send|show|wait|stop …   (see control/cli.ts)
+ *   smith-server project list|add|remove|move|collapse|expand|pin|unpin …
+ *   smith-server open <agent|path>   the sidebar projects of a running
+ *     Smith, and show an agent or a project in the open pages (see
+ *     control/project-cli.ts)
  *   smith-server mcp      the MCP URL (see control/mcp.ts)
  *   smith-server forward --hub <url> …   dev servers of a hub at localhost
  *     on this computer (see forward/cli.ts)
@@ -63,6 +67,7 @@ import {
   type ServerPaths,
 } from "./config.ts"
 import { agentCommand, mcpCommand } from "./control/cli.ts"
+import { projectCommand } from "./control/project-cli.ts"
 import { forwardCommand } from "./forward/cli.ts"
 import { machineCommand } from "./machines/cli.ts"
 import { installApnsKey, readApnsConfig } from "./services/apns.ts"
@@ -918,6 +923,14 @@ async function main() {
     process.exitCode = await agentCommand(argv.slice(1), dataDirOption(options))
     return
   }
+  if (command === "project" || command === "open") {
+    process.exitCode = await projectCommand(
+      argv.slice(1),
+      dataDirOption(options),
+      command
+    )
+    return
+  }
   if (command === "mcp") {
     process.exitCode = mcpCommand(argv.slice(1), dataDirOption(options))
     return
@@ -959,7 +972,7 @@ async function main() {
     default:
       console.error(`Unknown command: ${command}`)
       console.error(
-        "Usage: smith-server serve|status|stop|restart|update|channel|import-pi|move-project|push|machine|agent|mcp|forward [--port N] [--host H] [--data-dir D] [--web-dir D] [--source-dir D] [--detach] [--json]"
+        "Usage: smith-server serve|status|stop|restart|update|channel|import-pi|move-project|push|machine|agent|project|open|mcp|forward [--port N] [--host H] [--data-dir D] [--web-dir D] [--source-dir D] [--detach] [--json]"
       )
       process.exitCode = 2
   }

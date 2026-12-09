@@ -9,8 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const args = process.argv.slice(2)
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 // `agent` and `mcp` have their own help, and take any text as a message.
-// `forward` has its own help too.
-const ownArgs = ["agent", "mcp", "forward"].includes(args[0])
+// `forward`, `project`, and `open` have their own help too.
+const ownArgs = ["agent", "mcp", "forward", "project", "open"].includes(args[0])
 if (!ownArgs && args.includes("--help")) {
   console.log(`Smith — durable Pi sessions in your browser
 Usage: smith [serve|status|stop|restart|import-pi] [--port N] [--host H]
@@ -23,6 +23,14 @@ Usage: smith [serve|status|stop|restart|import-pi] [--port N] [--host H]
        smith machine add|list|status|reconnect|rename|enable|disable|remove|
              update
        smith agent list|start|send|show|wait|stop
+       smith project list [--json]
+       smith project add <path> [--top|--to N|--before P|--after P]
+       smith project remove <path>
+       smith project move <path> (--to N|--top|--bottom|--before P|
+             --after P)
+       smith project collapse|expand <path>
+       smith project pin|unpin <agent-id>
+       smith open <agent-id|path> [--open]
        smith mcp
        smith move-project <old-path> <new-path>
        smith push apns [--key-id <id> --key <AuthKey_<id>.p8>]
@@ -50,6 +58,12 @@ Run smith machine help for details.
 Control agents from a shell or a script with smith agent; run
 smith agent help for details. smith mcp prints the address of Smith's
 MCP server, for Claude Code, Codex, and other MCP clients.
+smith project manages the projects of the sidebar on all devices: add a
+folder, remove one (like Remove from List: it deletes nothing), move,
+collapse, and expand. A path is a folder or the name of a listed project.
+smith open shows an agent or a project in the open Smith pages; --open
+also opens the project's most recent agent. Both take --machine <label>
+for another machine of the hub; run smith project help for details.
 After you move a project folder, run smith move-project <old-path>
 <new-path>: it rewrites the paths that Smith stored and repairs the
 project's worktrees.
@@ -97,7 +111,7 @@ const dataDir = resolve(
 // `agent` takes text after `--`, so its data option goes first. `forward`
 // runs on the user's computer and has no data directory.
 if (dataIndex < 0 && !inlineData && command !== "forward") {
-  if (command === "agent" || command === "mcp")
+  if (["agent", "mcp", "project", "open"].includes(command))
     forwarded.unshift(dataFlag, dataDir)
   else forwarded.push(dataFlag, dataDir)
 }

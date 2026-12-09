@@ -12,6 +12,7 @@ import { createJobsExtension, type JobsExtension } from "./jobs.ts"
 import { createOpenFileExtension } from "./open-file.ts"
 import { createScheduleExtension } from "./schedule.ts"
 import { createScratchpadExtension, type Scratchpad } from "./scratchpad.ts"
+import { createSidebarExtension } from "./sidebar.ts"
 import { createAgentsExtension } from "./agents.ts"
 import { createTodoExtension } from "./todo.ts"
 import { createWatchExtension } from "./watch.ts"
@@ -45,6 +46,7 @@ export function createSmithExtensions(options: SmithExtensionOptions): {
       createBrowserExtension(host),
       createOpenFileExtension(host),
       createTodoExtension(),
+      createSidebarExtension(host),
     ],
     services: {
       jobs: jobs.runner,
