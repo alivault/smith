@@ -9,6 +9,8 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowUpIcon,
+  ChevronDownIcon,
+  FolderIcon,
   HouseIcon,
 } from "lucide-react"
 
@@ -227,7 +229,7 @@ export function FileTreePathBar({
   const shown = [...head, ...(hidden.length > 0 ? [null] : []), ...tail]
 
   return (
-    <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border/70 px-1.5">
+    <div className="@container/pathbar flex h-9 shrink-0 items-center gap-0.5 border-b border-border/70 px-1.5">
       {compact ? (
         <DropdownMenu>
           <TitleTooltip title="Back and Forward">
@@ -276,7 +278,17 @@ export function FileTreePathBar({
           </PathBarButton>
         </>
       )}
-      <Breadcrumb title={root} className="min-w-0 flex-1 overflow-hidden px-1">
+      {/* Narrow: the folder's name, with its path in a menu (as the title
+          of a Finder window). Wide: the breadcrumbs. */}
+      <FolderPathMenu
+        crumbs={crumbs}
+        className="flex @[22rem]/pathbar:hidden"
+        onNavigate={onNavigate}
+      />
+      <Breadcrumb
+        title={root}
+        className="hidden min-w-0 flex-1 overflow-hidden px-1 @[22rem]/pathbar:block"
+      >
         <BreadcrumbList className="flex-nowrap gap-0.5 font-mono text-xs whitespace-nowrap sm:gap-0.5">
           {shown.map((crumb, index) => {
             const separator =
@@ -361,6 +373,58 @@ export function FileTreePathBar({
       >
         <HouseIcon />
       </PathBarButton>
+    </div>
+  )
+}
+
+/**
+ * The folder's name as a button; its menu lists the folders above it, the
+ * nearest first. For a narrow path bar, where the breadcrumbs do not fit.
+ */
+function FolderPathMenu({
+  crumbs,
+  className,
+  onNavigate,
+}: {
+  crumbs: ReturnType<typeof treeBreadcrumbs>
+  className?: string
+  onNavigate: (folder: string) => void
+}) {
+  const current = crumbs.at(-1)
+  if (!current) return <div className="min-w-0 flex-1" />
+  const above = crumbs.slice(0, -1).reverse()
+  return (
+    <div className={`min-w-0 flex-1 px-0.5 ${className ?? ""}`}>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <button
+              type="button"
+              title={current.path}
+              aria-label={`Folder ${current.label}: show the folders above it`}
+              disabled={above.length === 0}
+              className="flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 font-mono text-xs font-medium hover:bg-muted disabled:hover:bg-transparent"
+            />
+          }
+        >
+          <span className="truncate">{current.label}</span>
+          {above.length > 0 ? (
+            <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
+          ) : null}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-w-72 min-w-40">
+          {above.map((item) => (
+            <DropdownMenuItem
+              key={item.path}
+              title={item.path}
+              onClick={() => onNavigate(item.path)}
+            >
+              {item.label === "~" ? <HouseIcon /> : <FolderIcon />}
+              <span className="truncate font-mono text-xs">{item.label}</span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }
