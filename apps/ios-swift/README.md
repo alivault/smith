@@ -287,9 +287,15 @@ checks and screenshots (they are not saved):
 | `-seedRecents <url,url>`             | Remember these servers.                                                               |
 | `-fakeDevices YES`                   | Sample tailnet devices (`empty`: only the hub has Smith).                             |
 | `-openChangeServer YES`              | With `-openSheet settings`: open Change Server.                                       |
-| `-logPlacement YES`                  | Write the scroll geometry at each open to `Documents/placement.log`.                  |
+| `-logPlacement YES`                  | Log the scroll geometry at opens and checks after them to `Documents/placement.log`.  |
 | `-openCycle <path,path>`             | Open the agents in turn, with a step in each (Agent tab, keyboard, send, scroll up) . |
+| `-openCycle list:<n>`                | The same with the first n agents of the list (checks on a real hub).                  |
 | `-openRounds <n>`                    | The rounds of `-openCycle` (default 4).                                               |
+| `-openSteps none\|<step,step>`       | The steps of `-openCycle` (`none`: only opens; leave out `send` on a real hub).       |
+| `-debugShrink <pt>`                  | Extra height above the end, taken away after the open (a late shrink).                |
+| `-debugBarGrow <pt>`                 | The bottom bar grows by this after the open.                                          |
+| `-debugKick YES`                     | Put the view 1500 pt below the end after the open.                                    |
+| `-oldPlacement YES`                  | The placement before the row guard, to compare.                                       |
 | `-autoSend <text>`                   | Send this text after 6 s.                                                             |
 | `-noTopEdge YES`                     | No soft edge under the top bar.                                                       |
 | `-openUsage YES`                     | Open the usage sheet (with `-openTab agent`).                                         |
@@ -444,6 +450,36 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **The view never stays off its rows** (the "blank until I scroll up"
+  bug, again after `ef1b784`).
+  - **Cause:** after the open was placed, a scroll by ID still ran when
+    the bottom bar grew. The jump row comes in just after the open, and a
+    queue line, an error, or a longer message also grow the bar. That
+    `scrollTo(endID)` goes to the lazy stack's _estimated_ end, which can
+    be far from the rows. The careful placement had already ended, so
+    nothing put the view back. A shrink of the bar or of a row after the
+    open could also leave the view below the end.
+  - **Evidence** (Release timing on the iPhone, `-openCycle list:25` on
+    the real hub, GETs only): in 19 opens of 17 agents, a subagent ended
+    at the top of its rows after the jump row came in (UIKit offset 408 at
+    placement, then -97), and one agent ended 264 pt below its end after
+    the bottom inset went from 499 to 235 pt. The fake Smith did not show
+    it in 140 opens (warm, cold, mid-turn, after the end of a turn, after
+    the background, tab switches, the keyboard).
+  - **Fix:** a growing bar goes to the end by the end marker's frame
+    (`settleAtEnd`), as the open does, not by ID. And a guard runs at each
+    change of the scroll geometry: when the view shows no row, or is more
+    than 40 pt below the end of the rows, for half a second, with no
+    scroll of yours, no jump, no held page, and no sent message at the
+    top, it goes back to the end (or only back to the rows, if you had
+    scrolled away from the end).
+  - **Checked:** `-debugKick` (the view 1500 pt below the end): before,
+    blank at 0.3, 1, and 2 s in 4 of 4 opens; after, blank only at 0.3 s
+    and on the rows from 1 s, 4 of 4. The full `-openCycle` (Agent tab,
+    keyboard, send with the message at the top, scroll up) and the jump
+    buttons: no guard and no blank in 60 opens. On the iPhone, 11 opens
+    before and 11 after, all on the rows.
 
 - **New Agent uses the conversation's composer, on the server's draft.**
   The sheet makes the draft of the chosen folder (`POST /api/agent/new`

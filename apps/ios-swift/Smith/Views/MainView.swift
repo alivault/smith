@@ -168,16 +168,28 @@ struct MainView: View {
       // a step in each before Back: none, the Agent tab, the keyboard, a
       // send, a scroll up.
       if let cycle = defaults.string(forKey: "openCycle") {
-        let paths = cycle.split(separator: ",").map(String.init)
+        var paths = cycle.split(separator: ",").map(String.init)
         let rounds = max(1, defaults.integer(forKey: "openRounds"))
         Task {
           try? await Task.sleep(for: .seconds(2))
+          // `-openCycle list:20`: the first 20 agents of the list (once it
+          // has loaded), for checks on a real hub.
+          if cycle.hasPrefix("list:") {
+            for _ in 0..<40 where agents.allAgents.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            paths = Array(agents.allAgents.prefix(Int(cycle.dropFirst(5)) ?? 20).map(\.path))
+          }
           var step = 0
           for _ in 0..<(defaults.object(forKey: "openRounds") == nil ? 4 : rounds) {
             for path in paths {
               selection = AgentRef(SmithClient.localMachine, path)
               try? await Task.sleep(for: .seconds(3))
-              let action = ["", "agentTab", "keyboard", "send", "scrollUp"][step % 5]
+              // `-openSteps none` (only opens) or a list of steps, as
+              // `agentTab,keyboard,scrollUp` (no send: for a real hub).
+              let steps =
+                defaults.string(forKey: "openSteps").map {
+                  $0 == "none" ? [""] : $0.split(separator: ",").map(String.init)
+                } ?? ["", "agentTab", "keyboard", "send", "scrollUp"]
+              let action = steps[step % steps.count]
               if !action.isEmpty { NotificationCenter.default.post(name: .debugCycleStep, object: action) }
               try? await Task.sleep(for: .seconds(action == "send" ? 0.6 : 1.5))
               selection = nil

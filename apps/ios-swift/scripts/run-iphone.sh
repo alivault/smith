@@ -9,6 +9,9 @@
 # SMITH_IOS_DEVICE: the iPhone's UDID (default: the first paired iPhone that
 # is connected, from `xcrun devicectl list devices`).
 # SMITH_IOS_TEAM: the signing team (default ZJDZ622NMU).
+# SMITH_IOS_SETTINGS: more build settings, for example
+#   SMITH_IOS_SETTINGS="SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG" for a
+#   Release build with the debug checks (the placement log, -openCycle).
 set -eu
 cd "$(dirname "$0")/.."
 config=Debug
@@ -50,7 +53,7 @@ log=build/run-iphone.log
 mkdir -p build
 xcodebuild -project Smith.xcodeproj -scheme Smith -configuration "$config" \
   -destination "id=$device" -derivedDataPath build \
-  DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates $auth \
+  DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates $auth ${SMITH_IOS_SETTINGS:-} \
   build >"$log" 2>&1 || true
 grep -E " error:|warning: " "$log" | grep -v appintents | sort -u || true
 grep -q "BUILD SUCCEEDED" "$log" || { echo "Build failed (see $log)"; exit 1; }

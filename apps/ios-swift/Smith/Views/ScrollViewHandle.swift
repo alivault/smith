@@ -125,6 +125,18 @@ final class ScrollViewHandle {
     return true
   }
 
+  #if DEBUG
+    /// UIKit's geometry, for the placement log.
+    var debugGeometry: String {
+      guard let view = scrollView else { return "uikit=nil" }
+      let inset = view.adjustedContentInset
+      let maxOffset = max(-inset.top, view.contentSize.height + inset.bottom - view.bounds.height)
+      return String(
+        format: "uikit offset=%.0f max=%.0f size=%.0f bounds=%.0f inset=%.0f/%.0f", view.contentOffset.y, maxOffset,
+        view.contentSize.height, view.bounds.height, inset.top, inset.bottom)
+    }
+  #endif
+
   struct Probe: UIViewRepresentable {
     let handle: ScrollViewHandle
 

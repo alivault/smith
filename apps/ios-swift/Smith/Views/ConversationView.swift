@@ -37,6 +37,14 @@ struct ConversationView: View {
   /// while the reply is short (as on the web). It shrinks as the reply
   /// grows.
   @State private var reserve: CGFloat = 0
+  #if DEBUG
+    /// `-debugShrink <pt>`: extra height above the end, taken away 3 s
+    /// after the open (a late shrink, as a row that measures smaller).
+    @State private var debugExtra = CGFloat(UserDefaults.standard.double(forKey: "debugShrink"))
+    /// `-debugBarGrow <pt>`: the bottom bar grows by this 3 s after the
+    /// open (as a jump row, a queue line, or a longer message does).
+    @State private var debugBar: CGFloat = 0
+  #endif
   @State private var renaming = false
   @State private var newName = ""
   /// The shown tab of the tab bar (for this open of the agent).
@@ -162,7 +170,10 @@ struct ConversationView: View {
       #endif
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active { store?.restart() }
+      if phase == .active {
+        store?.restart()
+        Task { await debugChecks("resume") }
+      }
     }
     // Opened again while it shows (a notification, a link): Conversation,
     // with no page pushed over the tabs.
@@ -213,7 +224,11 @@ struct ConversationView: View {
     .navigationDestination(item: $changesRoute) { route in
       if let changes { ChangesDestination(changes: changes, route: route) }
     }
-    .onChange(of: tab) {
+    .onChange(of: store.state.streaming) { was, now in
+      if was && !now { Task { await debugChecks("turnEnd") } }
+    }
+    .onChange(of: tab) { _, now in
+      if now == .conversation { Task { await debugChecks("tab") } }
       // The composer is on the Conversation tab only.
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
@@ -369,7 +384,40 @@ struct ConversationView: View {
         jumpToRealEnd()
       }
       logPlacement("settled")
+      await debugChecks("check")
+      #if DEBUG
+        if debugExtra > 0 {
+          debugExtra = 0
+          await debugChecks("shrink")
+        }
+        // `-debugKick YES`: put the view 1500 pt below the end (as a scroll
+        // by ID to the lazy stack's estimate did).
+        if UserDefaults.standard.bool(forKey: "debugKick"), let view = scrollHandle.scrollView {
+          view.contentOffset.y = view.contentSize.height + view.adjustedContentInset.bottom - view.bounds.height + 1500
+          await debugChecks("kick")
+        }
+        let grow = CGFloat(UserDefaults.standard.double(forKey: "debugBarGrow"))
+        if grow > 0 {
+          debugBar = grow
+          await debugChecks("grow")
+        }
+      #endif
     }
+  }
+
+  /// Checks of the placement (`-logPlacement YES`): is there a row on
+  /// screen 0.3, 1, 2, and 4 s after an open or a return to the app?
+  private func debugChecks(_ tag: String) async {
+    #if DEBUG
+      guard UserDefaults.standard.bool(forKey: "logPlacement") else { return }
+      var waited = 0.0
+      for delay in [0.3, 1.0, 2.0, 4.0] {
+        try? await Task.sleep(for: .seconds(delay - waited))
+        waited = delay
+        if tracker.userScrolling { break }
+        logPlacement(String(format: "\(tag)+%.1f", delay))
+      }
+    #endif
   }
 
   /// Checks of the place at open: `-logPlacement YES` writes the geometry
@@ -379,7 +427,12 @@ struct ConversationView: View {
       guard UserDefaults.standard.bool(forKey: "logPlacement") else { return }
       let last = tracker.lastRowID.flatMap { tracker.rows[$0] }
       let state = store?.state
-      let line = String(
+      // Only while the conversation shows (in a window, on its tab).
+      if tag.contains("+"), !positioned || scrollHandle.scrollView?.window == nil || tab != .conversation { return }
+      let blank = !tracker.rows.isEmpty && store?.state.shown.isEmpty == false && !tracker.anyRowInView()
+      // Kept to the end, but the last row is not on screen.
+      let notEnd = !blank && tag.contains("+") && tracker.stickToEnd && tracker.anchorID == nil && !lastRowInView()
+      let line = (blank ? "BLANK " : notEnd ? "NOTEND " : "") + scrollHandle.debugGeometry + " " + String(
         format:
           "%@ %@ %@ offset=%.0f content=%.0f topInset=%.0f bottomInset=%.0f visible=%.0f reserve=%.0f endTop=%.0f lastRow=%@ inStack=%@ gap=%@ head=%d items=%d streaming=%@ overshoot=%.0f atBottom=%@ endShows=%@\n",
         ISO8601DateFormatter().string(from: .now), agentPath, tag, tracker.offset, tracker.height, tracker.topInset,
@@ -570,6 +623,9 @@ struct ConversationView: View {
   }
 
   static let endID = "conversation-end"
+  #if DEBUG
+    static let oldPlacement = UserDefaults.standard.bool(forKey: "oldPlacement")
+  #endif
 
   /// One step toward the end; true when the view is there.
   ///
@@ -595,6 +651,48 @@ struct ConversationView: View {
       scrollHandle.jump(to: tracker.offset - tracker.topInset + step, animated: false)
     }
     return false
+  }
+
+  /// The view shows no row, or it is below the end of the rows, and
+  /// nothing of yours or of the app moves it: a row measured smaller, the
+  /// bar or the keyboard changed, or a scroll by ID landed on the lazy
+  /// stack's estimate. Never right; `guardTheRows` puts it back.
+  private func offTheRows() -> Bool {
+    #if DEBUG
+      if Self.oldPlacement { return false }
+    #endif
+    guard positioned, tab == .conversation, !tracker.userScrolling, tracker.anchorID == nil, !tracker.anchoring,
+      tracker.lock == nil, !tracker.holding, !loadingFirst, !tracker.rows.isEmpty
+    else { return false }
+    if !tracker.anyRowInView() { return true }
+    // Below the end, when the rows are taller than the view (a short
+    // conversation leaves room below its rows, which is right). More than
+    // 40 pt: at the end, the marker's measure differs by up to 13 pt from
+    // UIKit's (with the keyboard up).
+    let rowsHeight = tracker.endTop + 31
+    return tracker.endShows && tracker.overshoot > 40 && rowsHeight > tracker.visible
+  }
+
+  /// Back to the end of the rows, when the view stays off them for half a
+  /// second (a scroll in its animation passes through).
+  private func guardTheRows() {
+    tracker.guardTask = Task { @MainActor in
+      defer { tracker.guardTask = nil }
+      for _ in 0..<2 {
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled, offTheRows() else { return }
+      }
+      logPlacement(tracker.anyRowInView() ? "guard-past-end" : "guard-no-rows")
+      // A view that you scrolled away from the end only gets rows back;
+      // one kept to the end goes to the end.
+      let toEnd = tracker.stickToEnd || tracker.anyRowInView()
+      for _ in 0..<12 {
+        if tracker.userScrolling || settleAtEnd() { break }
+        if !toEnd && tracker.anyRowInView() { break }
+        try? await Task.sleep(for: .milliseconds(50))
+      }
+      logPlacement("guarded")
+    }
   }
 
   /// To the end of the rows, from the end marker's frame (not UIKit's
@@ -859,6 +957,11 @@ struct ConversationView: View {
               message: state.compacting ? "Compacting…" : state.workingMessage,
               startedAt: state.compacting ? state.compactionStartedAt : nil)
           }
+          #if DEBUG
+            if debugExtra > 0 {
+              Color.red.opacity(0.15).frame(height: debugExtra)
+            }
+          #endif
           // The room below the end (see `reserve`).
           Color.clear
             .frame(height: reserve)
@@ -923,6 +1026,9 @@ struct ConversationView: View {
               .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
           }
           ComposerView()
+          #if DEBUG
+            Color.clear.frame(height: debugBar)
+          #endif
         }
         .animation(.easeInOut(duration: 0.2), value: showsRow)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -932,7 +1038,25 @@ struct ConversationView: View {
           let grew = height > barHeight + 0.5
           barHeight = height
           tracker.barHeight = height
-          if grew && tracker.stickToEnd && positioned && tracker.anchorID == nil { scrollToBottom() }
+          // Not `scrollTo(endID)`: in the lazy stack it goes to the end of
+          // the estimated content size, which can be far below the rows or
+          // (seen on a device) at the top. The end marker's frame says
+          // where the end is; the inset grows in the next layout pass.
+          #if DEBUG
+            // `-oldPlacement YES`: the behavior before the fix, to compare.
+            if Self.oldPlacement {
+              if grew && tracker.stickToEnd && positioned && tracker.anchorID == nil { scrollToBottom() }
+              return
+            }
+          #endif
+          if grew && tracker.stickToEnd && positioned && tracker.anchorID == nil {
+            Task { @MainActor in
+              for _ in 0..<12 {
+                try? await Task.sleep(for: .milliseconds(50))
+                if tracker.userScrolling || settleAtEnd() { break }
+              }
+            }
+          }
         }
       }
       .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -976,6 +1100,7 @@ struct ConversationView: View {
           _ = settleAtEnd()
         }
         if bottom != atBottom { atBottom = bottom }
+        if positioned && tracker.guardTask == nil && offTheRows() { guardTheRows() }
         #if DEBUG
           if positioned && !tracker.userScrolling && tracker.overshoot > 60 && !tracker.loggedOvershoot {
             tracker.loggedOvershoot = true
@@ -1203,6 +1328,10 @@ private final class ScrollTracker {
   static let currentStop: CGFloat = 6
   /// The latest jump; a newer jump or a scroll ends its settling.
   var jumpToken: UUID?
+
+  /// The check that brings the view back to the rows (see
+  /// `ConversationView.guardTheRows`).
+  var guardTask: Task<Void, Never>?
 
   /// A row held in place while a page goes in above it.
   struct Lock {
