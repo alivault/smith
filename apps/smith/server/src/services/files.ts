@@ -28,7 +28,7 @@ import {
   sep,
 } from "node:path"
 
-import { badRequest, conflict } from "../http.ts"
+import { badRequest, conflict, forbidden, notFound } from "../http.ts"
 
 const TREE_LIMIT = 20_000
 const READ_LIMIT = 1_000_000
@@ -375,6 +375,121 @@ export async function projectTree(cwd: string) {
     .filter((entry) => !entry.isDirectory)
     .map((entry) => display(relative(root, entry.path)))
     .sort()
+}
+
+/** The most entries that one `listDirectory` call returns. */
+export const LIST_LIMIT = 2000
+
+export type DirectoryEntry = {
+  name: string
+  /** The kind of the entry, after symbolic links. */
+  kind: "file" | "directory" | "other"
+  /** The size in bytes, for files. */
+  size?: number
+  /** The time of the last change, in milliseconds. */
+  mtime?: number
+  /** The entry is a symbolic link. */
+  symlink?: true
+  /** A symbolic link whose target does not exist. */
+  broken?: true
+}
+
+export type DirectoryListing = {
+  /** The absolute path of the folder, as asked (links not resolved). */
+  dir: string
+  entries: DirectoryEntry[]
+  /** The number of entries in the folder. */
+  total: number
+  /** The number of entries that are not in `entries` (over the limit). */
+  truncated: number
+}
+
+/** A short message for a file system error, for one folder of the tree. */
+function listError(error: unknown, shown: string) {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code
+  if (code === "EACCES" || code === "EPERM")
+    return forbidden(`Permission denied: ${shown}`)
+  if (code === "ENOENT") return notFound(`Directory not found: ${shown}`)
+  if (code === "ENOTDIR") return badRequest(`Not a directory: ${shown}`)
+  return badRequest(
+    `Cannot read ${shown}: ${error instanceof Error ? error.message : String(error)}`
+  )
+}
+
+const isHidden = (name: string) => name.startsWith(".")
+
+/**
+ * The entries of one folder, for the file viewer's tree outside the agent's
+ * folder. `dir` is an absolute path or a path from `~`; relative paths are
+ * refused, as files are. It reads one level only: the tree asks for each
+ * folder when the user opens it. Hidden entries come after the others, and
+ * at most `limit` entries return.
+ */
+export async function listDirectory(
+  dir: string,
+  limit = LIST_LIMIT
+): Promise<DirectoryListing> {
+  const trimmed = dir.trim()
+  if (!trimmed) throw badRequest("dir is required")
+  if (trimmed.includes("\0")) throw badRequest("Invalid directory path")
+  const expanded = expandHome(trimmed)
+  if (!isAbsolute(expanded))
+    throw badRequest("dir must be an absolute path or start with ~")
+  const absolute = resolve(expanded)
+  let info: Stats
+  try {
+    info = await stat(absolute)
+  } catch (error) {
+    throw listError(error, trimmed)
+  }
+  if (!info.isDirectory()) throw badRequest(`Not a directory: ${trimmed}`)
+  let dirents: Dirent[]
+  try {
+    dirents = await readdir(absolute, { withFileTypes: true })
+  } catch (error) {
+    throw listError(error, trimmed)
+  }
+  const sorted = dirents.toSorted(
+    (left, right) =>
+      Number(isHidden(left.name)) - Number(isHidden(right.name)) ||
+      left.name.localeCompare(right.name, undefined, { numeric: true })
+  )
+  const kept = sorted.slice(0, Math.max(0, limit))
+  const entries: DirectoryEntry[] = []
+  const BATCH = 64
+  for (let start = 0; start < kept.length; start += BATCH) {
+    const batch = await Promise.all(
+      kept.slice(start, start + BATCH).map(async (dirent) => {
+        const path = join(absolute, dirent.name)
+        const symlink = dirent.isSymbolicLink()
+        const target = await stat(path).catch(() => undefined)
+        const entry: DirectoryEntry = {
+          name: dirent.name,
+          kind: target?.isDirectory()
+            ? "directory"
+            : target?.isFile()
+              ? "file"
+              : !target && dirent.isDirectory()
+                ? "directory"
+                : !target && dirent.isFile()
+                  ? "file"
+                  : "other",
+        }
+        if (target?.isFile()) entry.size = target.size
+        if (target) entry.mtime = Math.floor(target.mtimeMs)
+        if (symlink) entry.symlink = true
+        if (symlink && !target) entry.broken = true
+        return entry
+      })
+    )
+    entries.push(...batch)
+  }
+  return {
+    dir: display(absolute),
+    entries,
+    total: sorted.length,
+    truncated: sorted.length - kept.length,
+  }
 }
 
 /** A version of the file content, so a save can see changes from others. */

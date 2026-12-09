@@ -5,6 +5,10 @@
  * change; the layout of the sidebar (open, shown tab, width) is the same for
  * all agents.
  *
+ * The folder that the file tree shows and its Back and Forward history
+ * are saved with the tabs. When a file opens that is not in the tree's
+ * folder, the tree moves to the file's folder.
+ *
  * The tabs are saved in local storage, one key for each machine, with the
  * newest `PROJECT_LIMIT` folders.
  */
@@ -20,12 +24,17 @@ import {
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
 } from "@/lib/smith/storage"
+import { cleanFileTreeHistory, followFile } from "@/lib/smith/file-tree-nav"
 
 const PROJECT_LIMIT = 30
 
 export type FileTabsSnapshot = Pick<
   AppShellRightSidebarState,
-  "fileTabs" | "fileActivePath" | "filePreviewPath" | "fileTreeCollapsed"
+  | "fileTabs"
+  | "fileActivePath"
+  | "filePreviewPath"
+  | "fileTreeCollapsed"
+  | "fileTreeHistory"
 >
 
 type StoredFileTabs = Record<string, FileTabsSnapshot & { at: number }>
@@ -35,6 +44,7 @@ const EMPTY_FILE_TABS: FileTabsSnapshot = {
   fileActivePath: "",
   filePreviewPath: "",
   fileTreeCollapsed: true,
+  fileTreeHistory: null,
 }
 
 function fileTabsKey(machineId: string) {
@@ -70,6 +80,7 @@ function cleanSnapshot(value: unknown): FileTabsSnapshot {
     filePreviewPath,
     fileActivePath: visible.includes(active) ? active : (visible[0] ?? ""),
     fileTreeCollapsed: entry.fileTreeCollapsed !== false,
+    fileTreeHistory: cleanFileTreeHistory(entry.fileTreeHistory),
   }
 }
 
@@ -88,7 +99,8 @@ export function saveFileTabs(
   const empty =
     snapshot.fileTabs.length === 0 &&
     !snapshot.filePreviewPath &&
-    snapshot.fileTreeCollapsed
+    snapshot.fileTreeCollapsed &&
+    !snapshot.fileTreeHistory
   if (empty) delete stored[cwd]
   else stored[cwd] = { ...snapshot, at: Date.now() }
   const kept = Object.entries(stored)
@@ -106,6 +118,7 @@ function pickFileTabs(state: AppShellRightSidebarState): FileTabsSnapshot {
     fileActivePath: state.fileActivePath,
     filePreviewPath: state.filePreviewPath,
     fileTreeCollapsed: state.fileTreeCollapsed,
+    fileTreeHistory: state.fileTreeHistory,
   }
 }
 
@@ -155,9 +168,24 @@ export function useRememberedFileTabs({
 
   React.useEffect(() => {
     let lastSaved = ""
+    // The open file that the tree followed last, and its folder.
+    let followed = { cwd: cwdRef.current, path: store.state.fileActivePath }
     const subscription = store.subscribe(() => {
       const folder = cwdRef.current
       if (!folder) return
+      const active = store.state.fileActivePath
+      if (followed.cwd !== folder) {
+        // Tabs of another folder came back: keep their tree.
+        followed = { cwd: folder, path: active }
+      } else if (followed.path !== active) {
+        followed = { cwd: folder, path: active }
+        const history = followFile(store.state.fileTreeHistory, folder, active)
+        if (history !== store.state.fileTreeHistory)
+          setStoreState(store, (state) => ({
+            ...state,
+            fileTreeHistory: history,
+          }))
+      }
       const snapshot = pickFileTabs(store.state)
       const text = JSON.stringify(snapshot)
       if (text === lastSaved) return

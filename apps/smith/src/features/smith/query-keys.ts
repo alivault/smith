@@ -150,6 +150,8 @@ export const smithQueryKeys = {
   ) => ["smith", "git-action", viewerContextId, cwd, action] as const,
   projectFileTree: (viewerContextId: string, cwd: string) =>
     ["smith", "project-file-tree", viewerContextId, cwd] as const,
+  projectFileList: (viewerContextId: string, dir: string) =>
+    ["smith", "project-file-list", viewerContextId, dir] as const,
   projectFileRead: (viewerContextId: string, cwd: string, path: string) =>
     ["smith", "project-file-read", viewerContextId, cwd, path] as const,
   agentTree: (viewerContextId: string, agentScopeKey: string) =>

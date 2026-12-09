@@ -170,6 +170,29 @@ export type ProjectFileTreeResponse =
     }
   | ApiErrorResponse
 
+/** One entry of a folder, from `GET /api/files/list`. */
+export type ProjectFileListEntry = {
+  name: string
+  /** The kind of the entry, after symbolic links. */
+  kind: "file" | "directory" | "other"
+  size?: number
+  mtime?: number
+  symlink?: true
+  broken?: true
+}
+
+/** One folder of the file tree outside the agent's folder. */
+export type ProjectFileListResponse =
+  | {
+      ok: true
+      dir: string
+      entries: Array<ProjectFileListEntry>
+      total: number
+      /** Entries over the limit, not in `entries`. */
+      truncated: number
+    }
+  | ApiErrorResponse
+
 export type ProjectFileReadResponse =
   | {
       ok: true

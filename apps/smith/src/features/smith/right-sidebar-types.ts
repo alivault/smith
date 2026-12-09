@@ -1,5 +1,6 @@
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import type { GitCommitDiffMode, GitStatusSummary } from "@/lib/smith/api"
+import type { FileTreeHistory } from "@/lib/smith/file-tree-nav"
 
 export type GitStatusValue = GitStatusSummary | null
 export type GitRemoteAction = "push" | "force-push" | "pull"
@@ -51,6 +52,10 @@ export type RightSidebarProps = {
   fileTabs?: Array<string>
   filePreviewPath?: string
   fileTreeCollapsed?: boolean
+  /** The folders of the file tree; null shows the agent's folder. */
+  fileTreeHistory?: FileTreeHistory | null
+  /** Goes up by one to scroll the file tree to the open file. */
+  fileTreeReveal?: number
   onActiveFileChange?: (path: string) => void
   onActiveTabChange?: (tab: RightSidebarTabValue) => void
   onAddDiffLineComment?: (
@@ -61,6 +66,9 @@ export type RightSidebarProps = {
   onCloseFilesToRight?: (path: string) => void
   onCloseOtherFiles?: (path: string) => void
   onFileTreeCollapsedChange?: (collapsed: boolean) => void
+  onFileTreeHistoryChange?: (history: FileTreeHistory | null) => void
+  /** Show a file in the file tree (Reveal in Tree). */
+  onRevealFileInTree?: (path: string) => void
   onOpenFile?: (path: string, options?: OpenProjectFileOptions) => void
   onReorderFiles?: (paths: Array<string>) => void
   showToolbar?: boolean

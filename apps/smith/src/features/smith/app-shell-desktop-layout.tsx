@@ -17,11 +17,14 @@ import { GitTabStatusText } from "@/features/smith/right-sidebar-git-header-acti
 import {
   selectRightSidebarHasVisibleFiles,
   selectRightSidebarVisibleFileTabs,
+  revealRightSidebarFileInTree,
   setRightSidebarActiveTab,
+  setRightSidebarFileTreeHistory,
   type AppShellRightSidebarState,
   type OpenFileViewTabOptions,
 } from "@/features/smith/app-shell-right-sidebar-state"
 import { MachineConnectionBanner } from "@/features/smith/machines"
+import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import { JobFocusWatcher } from "@/features/smith/agent/job-state"
 import {
   applyStoreAction,
@@ -194,6 +197,14 @@ const AppShellGitPanelController = React.memo(
       rightSidebarStore,
       (state) => state.fileTreeCollapsed
     )
+    const fileTreeHistory = useSelector(
+      rightSidebarStore,
+      (state) => state.fileTreeHistory
+    )
+    const fileTreeReveal = useSelector(
+      rightSidebarStore,
+      (state) => state.fileTreeReveal
+    )
 
     return (
       <React.Suspense
@@ -211,6 +222,8 @@ const AppShellGitPanelController = React.memo(
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
           fileTreeCollapsed={fileTreeCollapsed}
+          fileTreeHistory={fileTreeHistory}
+          fileTreeReveal={fileTreeReveal}
           onActiveFileChange={(path) => {
             setStoreField(rightSidebarStore, "fileActivePath", path)
           }}
@@ -224,6 +237,16 @@ const AppShellGitPanelController = React.memo(
           onCloseOtherFiles={onCloseOtherFiles}
           onFileTreeCollapsedChange={(collapsed) => {
             setStoreField(rightSidebarStore, "fileTreeCollapsed", collapsed)
+          }}
+          onFileTreeHistoryChange={(history) => {
+            setRightSidebarFileTreeHistory(rightSidebarStore, history)
+          }}
+          onRevealFileInTree={(path) => {
+            revealRightSidebarFileInTree(
+              rightSidebarStore,
+              normalizeCwd(cwd),
+              path
+            )
           }}
           onOpenFile={onOpenFile}
           onReorderFiles={onReorderFiles}
@@ -285,6 +308,14 @@ function AppShellDesktopGitPanel({
     rightSidebarStore,
     (state) => state.fileTreeCollapsed
   )
+  const fileTreeHistory = useSelector(
+    rightSidebarStore,
+    (state) => state.fileTreeHistory
+  )
+  const fileTreeReveal = useSelector(
+    rightSidebarStore,
+    (state) => state.fileTreeReveal
+  )
 
   return (
     <aside
@@ -308,6 +339,8 @@ function AppShellDesktopGitPanel({
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
           fileTreeCollapsed={fileTreeCollapsed}
+          fileTreeHistory={fileTreeHistory}
+          fileTreeReveal={fileTreeReveal}
           onActiveFileChange={(path) => {
             setStoreField(rightSidebarStore, "fileActivePath", path)
           }}
@@ -321,6 +354,16 @@ function AppShellDesktopGitPanel({
           onCloseOtherFiles={onCloseOtherFiles}
           onFileTreeCollapsedChange={(collapsed) => {
             setStoreField(rightSidebarStore, "fileTreeCollapsed", collapsed)
+          }}
+          onFileTreeHistoryChange={(history) => {
+            setRightSidebarFileTreeHistory(rightSidebarStore, history)
+          }}
+          onRevealFileInTree={(path) => {
+            revealRightSidebarFileInTree(
+              rightSidebarStore,
+              normalizeCwd(cwd),
+              path
+            )
           }}
           onOpenFile={onOpenFile}
           onReorderFiles={onReorderFiles}

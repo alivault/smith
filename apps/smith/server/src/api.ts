@@ -894,6 +894,15 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd, totalCount: paths.length, paths }
   })
 
+  // One folder of the file viewer's tree, outside the agent's folder: an
+  // absolute or `~` path. One level only; the tree asks for each folder
+  // when it opens.
+  router.get("/api/files/list", async (request) => {
+    const dir = stringField(request.query.get("dir"))
+    if (!dir) throw badRequest("dir is required")
+    return { ok: true, ...(await files.listDirectory(dir)) }
+  })
+
   router.get("/api/files/read", async (request) => {
     const path = stringField(request.query.get("path"))
     if (!path) throw badRequest("path is required")

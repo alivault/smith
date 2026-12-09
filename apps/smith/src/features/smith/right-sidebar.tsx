@@ -1023,6 +1023,8 @@ export function RightSidebar({
   filePreviewPath = "",
   fileTabs = EMPTY_RIGHT_SIDEBAR_FILE_TABS,
   fileTreeCollapsed = false,
+  fileTreeHistory = null,
+  fileTreeReveal = 0,
   onActiveFileChange,
   onActiveTabChange,
   onAddDiffLineComment,
@@ -1031,8 +1033,10 @@ export function RightSidebar({
   onCloseFilesToRight,
   onCloseOtherFiles,
   onFileTreeCollapsedChange,
+  onFileTreeHistoryChange,
   onOpenFile,
   onReorderFiles,
+  onRevealFileInTree,
   showToolbar = true,
 }: RightSidebarProps) {
   const machineId = useMachineId()
@@ -1209,6 +1213,15 @@ export function RightSidebar({
             dispatchLocal({ type: "set-open-file-dialog-open", open: true })
           }}
           onPinFile={(path) => openFile(path, { pin: true })}
+          onRevealFile={
+            !isMobile && onRevealFileInTree
+              ? (path) => {
+                  setActiveTab("files")
+                  onActiveFileChange?.(path)
+                  onRevealFileInTree(path)
+                }
+              : undefined
+          }
           onReorderCommitDiffs={reorderCommitDiffs}
           onReorderFiles={onReorderFiles}
           agentBusy={agentBusy}
@@ -1356,7 +1369,10 @@ export function RightSidebar({
                 active={active && activeTab === "files"}
                 activeFilePath={currentFilePath}
                 onOpenFile={openFile}
+                onTreeHistoryChange={onFileTreeHistoryChange}
                 previewMode={previewMode}
+                revealNonce={fileTreeReveal}
+                treeHistory={fileTreeHistory}
               />
             )
           ) : hasOpenFileTabs ? (
@@ -1366,6 +1382,7 @@ export function RightSidebar({
                   path={currentFilePath}
                   fileTreeCollapsed={fileTreeCollapsed}
                   onFileTreeCollapsedChange={onFileTreeCollapsedChange}
+                  onRevealInTree={onRevealFileInTree}
                 />
               ) : null}
               <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -1376,7 +1393,10 @@ export function RightSidebar({
                     active={active && activeTab === "files"}
                     activeFilePath={currentFilePath}
                     onOpenFile={openFile}
+                    onTreeHistoryChange={onFileTreeHistoryChange}
                     previewMode={previewMode}
+                    revealNonce={fileTreeReveal}
+                    treeHistory={fileTreeHistory}
                   />
                 )}
                 {currentFilePath ? (
@@ -1398,7 +1418,10 @@ export function RightSidebar({
               active={active && activeTab === "files"}
               activeFilePath={currentFilePath}
               onOpenFile={openFile}
+              onTreeHistoryChange={onFileTreeHistoryChange}
               previewMode={previewMode}
+              revealNonce={fileTreeReveal}
+              treeHistory={fileTreeHistory}
             />
           )}
         </div>
