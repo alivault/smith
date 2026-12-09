@@ -451,6 +451,18 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **The app follows `ui_show`** (`smith open`, the `sidebar` tool's
+  `show`; `docs/sidebar-protocol.md`). The event comes on the hub's
+  window stream, `/api/machines/events`, which `MachinesStore` already
+  reads, and each `id` is followed once.
+  - With `agentId`, the app opens `smith:<agentId>` on `machineId` as a
+    tap in the list does (`MainView.open`), so it starts on Conversation.
+  - With only `project`, it goes back to the list. The list unfolds that
+    machine and project, scrolls the project's header to the top, and
+    tints it for 1.6 s, as the web's sidebar does.
+  - Test it with the fake hub: `POST /fake/show?machine=local&agent=s2`
+    (or `&project=<folder>`, `&id=` to send an ID again).
+
 - **The view never stays off its rows** (the "blank until I scroll up"
   bug, again after `ef1b784`).
   - **Cause:** after the open was placed, a scroll by ID still ran when

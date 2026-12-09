@@ -10,6 +10,10 @@
  *   `local` (the Smith on --local), `m_fake01` "asahi" (online: the Smith
  *   on --remote), and `m_fake02` "server" (Smith stopped, on 3.2.3: it
  *   can be repaired and updated).
+ * - `POST /fake/show?machine=local&agent=s2` (or `&project=<folder>`, and
+ *   `&id=` to send an ID again) sends a `ui_show` event on the window
+ *   streams, as `smith open` makes the hub do. `POST /api/sidebar/action`
+ *   with `{action: "show", machine?, agent?, path?}` does the same.
  * - `/m/m_fake01/...` goes to the --remote Smith without the prefix, as the
  *   hub's proxy does. Other paths go to the --local Smith.
  * - `POST /fake/machine?id=m_fake01&state=offline` changes a state (also
@@ -42,6 +46,7 @@
  *   makes the hub have no key; `--no-apns` drops the feature (an older hub).
  */
 import { execFile } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { createServer, request as httpRequest } from "node:http"
 import { tmpdir } from "node:os"
@@ -879,6 +884,47 @@ createServer((request, response) => {
     response.on("close", () => {
       clearInterval(keepalive)
       streams.delete(response)
+    })
+    return
+  }
+  if (url.pathname === "/fake/show" && request.method === "POST") {
+    const show = {
+      type: "ui_show",
+      id: url.searchParams.get("id") ?? randomUUID(),
+      machineId: url.searchParams.get("machine") ?? "local",
+      ...(url.searchParams.get("project")
+        ? { project: url.searchParams.get("project") }
+        : {}),
+      ...(url.searchParams.get("agent")
+        ? { agentId: url.searchParams.get("agent") }
+        : {}),
+    }
+    for (const stream of streams)
+      stream.write(`data: ${JSON.stringify(show)}\n\n`)
+    send(response, 200, { ok: true, clients: streams.size, show })
+    return
+  }
+  if (url.pathname === "/api/sidebar/action" && request.method === "POST") {
+    let raw = ""
+    request.on("data", (chunk) => (raw += chunk))
+    request.on("end", () => {
+      const body = JSON.parse(raw || "{}")
+      if (body.action !== "show") {
+        send(response, 400, { ok: false, error: "The fake hub only shows." })
+        return
+      }
+      const show = {
+        type: "ui_show",
+        id: randomUUID(),
+        machineId: body.machine ?? "local",
+        ...(body.path ? { project: body.path } : {}),
+        ...(body.agent
+          ? { agentId: String(body.agent).replace(/^smith:/, "") }
+          : {}),
+      }
+      for (const stream of streams)
+        stream.write(`data: ${JSON.stringify(show)}\n\n`)
+      send(response, 200, { ok: true, clients: streams.size })
     })
     return
   }

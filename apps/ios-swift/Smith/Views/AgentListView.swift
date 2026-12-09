@@ -14,6 +14,9 @@ struct AgentListView: View {
   @Binding var showSettings: Bool
   @Binding var showArchived: Bool
   @State private var search = ""
+  /// The project that a `ui_show` asked for: highlighted for a moment
+  /// (`machine|folder`).
+  @State private var highlighted: String?
   @State private var renaming: AgentRefSummary?
   @State private var newName = ""
   @State private var actionError: String?
@@ -52,6 +55,7 @@ struct AgentListView: View {
   var body: some View {
     let groups = groups
     let headings = machines.multiple && project == nil
+    ScrollViewReader { proxy in
     List(selection: $selection) {
       ForEach(groups) { group in
         let machine = group.machine
@@ -85,7 +89,7 @@ struct AgentListView: View {
           }
           MachineSections(
             sections: group.sections, search: search, projectPage: project?.project, selection: $selection,
-            feedback: $feedback,
+            feedback: $feedback, highlighted: highlighted,
             actions: .init(
               newAgent: { newAgent(machine.id, $0) },
               showAll: { projectPage = ProjectRef(machine.id, $0) },
@@ -109,6 +113,28 @@ struct AgentListView: View {
       if !search.isEmpty && groups.allSatisfy({ $0.sections.allSatisfy(\.rows.isEmpty) }) {
         ContentUnavailableView.search(text: search)
       }
+    }
+    // `ui_show` with only a project (`smith open <project>`): unfold its
+    // machine and section, scroll to it, and highlight it for a moment, as
+    // the web's sidebar does.
+    .onChange(of: machines.showRequest) { _, show in
+      guard project == nil, let show, show.agentId == nil, let folder = show.project else { return }
+      let key = "\(show.machineId)|\(folder)"
+      search = ""
+      withAnimation(.snappy(duration: 0.25)) {
+        machines.setCollapsed(show.machineId, false)
+        machines.store(show.machineId).setCollapsed(folder, false)
+      }
+      Task { @MainActor in
+        // After the list has the unfolded rows (and the conversation went
+        // back to the list on iPhone).
+        try? await Task.sleep(for: .milliseconds(450))
+        withAnimation { proxy.scrollTo(key, anchor: .top) }
+        withAnimation(.easeIn(duration: 0.2)) { highlighted = key }
+        try? await Task.sleep(for: .seconds(1.6))
+        withAnimation(.easeOut(duration: 0.4)) { if highlighted == key { highlighted = nil } }
+      }
+    }
     }
     .listStyle(.sidebar)
     .scrollEdgeEffectStyle(.soft, for: .all)
@@ -356,6 +382,8 @@ private struct MachineSections: View {
   let projectPage: String?
   @Binding var selection: AgentRef?
   @Binding var feedback: Int
+  /// The project that a `ui_show` highlights (`machine|folder`).
+  var highlighted: String? = nil
   let actions: Actions
   @AppStorage("showMessagePreviews") private var showPreviews = false
   /// The header's plus and chevron, and the gap between them: they grow
@@ -384,10 +412,19 @@ private struct MachineSections: View {
         // own header, not `Section(isExpanded:)`: the system header took
         // a long press as a tap, so it had no context menu.
         let folded = search.isEmpty && agents.collapsed.contains(section.id)
+        let key = "\(agents.machine)|\(section.id)"
         Section {
           if !folded { sectionRows(section) }
         } header: {
           header(section, folded: folded)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 8)
+            .background(
+              Color.accentColor.opacity(highlighted == key ? 0.18 : 0), in: .rect(cornerRadius: 8)
+            )
+            .padding(.vertical, -4)
+            .padding(.horizontal, -8)
+            .id(key)
         }
       } else {
         Section {

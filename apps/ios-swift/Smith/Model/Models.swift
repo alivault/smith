@@ -493,6 +493,9 @@ nonisolated enum ServerEvent: Sendable {
   case machines(MachinesSnapshot)
   /// A setup job after a change (`/api/machines/setup/<job>/events`).
   case machineSetup(SetupJob)
+  /// Show an agent or a project (`ui_show`, from `smith open` or the
+  /// `sidebar` tool's `show`; `/api/machines/events`).
+  case uiShow(UIShow)
   case other(String)
 
   private struct Head: Decodable {
@@ -522,6 +525,7 @@ nonisolated enum ServerEvent: Sendable {
         let changed = try decoder.decode(Changed.self, from: data)
         return .gitChanged(cwd: changed.cwd, root: changed.repositoryRoot)
       case "machines": return .machines(try decoder.decode(MachinesSnapshot.self, from: data))
+      case "ui_show": return .uiShow(try decoder.decode(UIShow.self, from: data))
       case "machine_setup":
         struct Wrapper: Decodable { var job: SetupJob }
         return .machineSetup(try decoder.decode(Wrapper.self, from: data).job)
@@ -531,6 +535,15 @@ nonisolated enum ServerEvent: Sendable {
       return .other(type)
     }
   }
+}
+
+/// A `ui_show` event (`docs/sidebar-protocol.md`): open the agent, or
+/// with only `project`, show that project's section in the list.
+nonisolated struct UIShow: Decodable, Sendable, Equatable {
+  var id: String
+  var machineId: String
+  var project: String?
+  var agentId: String?
 }
 
 // MARK: - Dates

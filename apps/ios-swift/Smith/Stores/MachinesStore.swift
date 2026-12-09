@@ -142,6 +142,13 @@ final class MachinesStore {
     }
   }
 
+  // MARK: - ui_show
+
+  /// The latest `ui_show` to follow (the list and the main view follow it).
+  var showRequest: UIShow?
+  /// The IDs already followed: each one only once.
+  @ObservationIgnored private var followedShows = Set<String>()
+
   // MARK: - Folded machines
 
   /// Folded machine headings, per server, on this device (as the
@@ -175,6 +182,9 @@ final class MachinesStore {
         guard let self else { return }
         if case .event(.machines(let snapshot)) = message {
           self.apply(snapshot.machines, fileError: snapshot.fileError)
+        }
+        if case .event(.uiShow(let show)) = message, self.followedShows.insert(show.id).inserted {
+          self.showRequest = show
         }
       }
     }

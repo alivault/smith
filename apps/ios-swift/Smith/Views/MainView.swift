@@ -140,6 +140,17 @@ struct MainView: View {
       await app.refreshHealth()
       applyLaunchArguments()
     }
+    // `ui_show` (`smith open`, the `sidebar` tool): open the agent as a tap
+    // in the list does; with only a project, back to the list, which shows
+    // the project (`AgentListView`).
+    .onChange(of: machines.showRequest) { _, show in
+      guard let show else { return }
+      if let agent = show.agentId {
+        open(AgentRef(show.machineId, "smith:\(agent)"))
+      } else if show.project != nil {
+        selection = nil
+      }
+    }
     .onChange(of: selection) { _, ref in
       Notifier.shared.visibleAgent = ref
       // An agent you open brings its removed project back, as on the web.
