@@ -25,6 +25,7 @@ import {
   type Router,
 } from "../http.ts"
 import type { LocalhostForwardSetting } from "../services/preview-reverse.ts"
+import type { SidebarService } from "../services/sidebar.ts"
 import type { UserTabs } from "../services/user-tab.ts"
 import { LOCAL_MACHINE_ID } from "./profiles.ts"
 import type { SetupJobs } from "./setup-jobs.ts"
@@ -492,6 +493,11 @@ export function addHubRoutes(
      * (services/preview-reverse.ts).
      */
     localhostForward?: LocalhostForwardSetting
+    /**
+     * The `ui_show` events of the sidebar tool and `smith open`: the open
+     * pages and apps follow them (see `services/sidebar.ts`).
+     */
+    sidebar?: Pick<SidebarService, "onShow">
   }
 ) {
   const { agents, runtime, hub, viewers, machines, localhostForward } = context
@@ -531,7 +537,9 @@ export function addHubRoutes(
       if (event.payload.type === SERVER_RESTARTING_EVENT)
         stream.send(event.payload)
     })
+    const stopShow = context.sidebar?.onShow((event) => stream.send(event))
     void stream.closed.then(() => {
+      stopShow?.()
       stopLocal()
       stopRemote()
       stopUpdates()

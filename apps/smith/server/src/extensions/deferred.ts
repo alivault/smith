@@ -45,6 +45,7 @@ export const DEFERRED_TOOLS: readonly string[] = [
   "codemode",
   "fetch_content",
   "schedule",
+  "sidebar",
   "watch",
   "web_search",
 ]
@@ -57,6 +58,8 @@ const SUMMARIES: Record<string, string> = {
   codemode: "run JavaScript that calls tools: many calls, loops",
   fetch_content: "fetch URLs, GitHub repositories, PDFs; read stored results",
   schedule: "a timer that sends you a message later (in, at, every, cron)",
+  sidebar:
+    "the user's sidebar projects: list, add, remove, move, collapse, pin, show",
   watch: "wait in the background for a command, URL, file, or PR checks",
   web_search: "search the web",
 }

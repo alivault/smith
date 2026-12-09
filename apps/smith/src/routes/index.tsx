@@ -10,6 +10,7 @@ import { SmithAppShell } from "@/features/smith/app-shell"
 import { BrowserColorSchemeSync } from "@/features/smith/browser-color-scheme-sync"
 import { MachinesDialogController } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
+import { UiShowFollower } from "@/features/smith/ui-show-follower"
 import { WindowSidebar } from "@/features/smith/window-sidebar"
 import type { SelectAgentNavigationOptions } from "@/features/smith/app-shell-types"
 import {
@@ -159,6 +160,13 @@ function App() {
         </div>
       </div>
       <MachinesDialogController />
+      <UiShowFollower
+        shownMachineId={shownMachine}
+        shownAgentId={agent}
+        onNavigate={(machineId, agentId) => {
+          void navigate({ search: machineSearch(machineId, agentId) })
+        }}
+      />
       <BrowserColorSchemeSync />
       <ServerConnectionPill />
     </SidebarProvider>

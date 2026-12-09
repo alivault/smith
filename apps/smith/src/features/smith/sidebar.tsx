@@ -1929,6 +1929,9 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
   return (
     <Collapsible
       data-sidebar-agent-group={overlay ? undefined : ""}
+      // `ui_show` finds, scrolls to, and highlights the section.
+      data-sidebar-project={overlay ? undefined : project}
+      data-sidebar-machine={overlay ? undefined : machineId}
       open={!collapsed}
       onOpenChange={(open, details) => {
         if (searchActive || overlay) return
@@ -1939,7 +1942,7 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
         collapsedProjectStore.setCollapsed(project, !open)
       }}
       className={cn(
-        "rounded-lg py-1",
+        "rounded-lg py-1 transition-colors duration-500 data-ui-show-highlight:bg-sidebar-accent",
         overlay && "bg-sidebar shadow-lg ring-1 ring-sidebar-border/70",
         isAgentDropTarget &&
           !overlay &&
@@ -3478,6 +3481,7 @@ function SplitProjectRow({
   attributes,
   listeners,
 }: SplitProjectRowProps) {
+  const machineId = useMachineId()
   const active = useProjectHasActiveAgent(store, activeAgentStore, project)
   const hasUnreadAgents = useSelector(
     store,
@@ -3539,8 +3543,11 @@ function SplitProjectRow({
 
   const row = (
     <div
+      // `ui_show` finds, scrolls to, and highlights the row.
+      data-sidebar-project={overlay ? undefined : project}
+      data-sidebar-machine={overlay ? undefined : machineId}
       className={cn(
-        "group/project-row relative flex items-center",
+        "group/project-row relative flex items-center rounded-md transition-colors duration-500 data-ui-show-highlight:bg-sidebar-accent",
         overlay &&
           "rounded-md bg-sidebar shadow-lg ring-1 ring-sidebar-border/70",
         isDragging && !overlay && "opacity-0"

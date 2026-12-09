@@ -134,6 +134,29 @@ export class SidebarState {
     })
   }
 
+  /**
+   * Change the current state in one step: `change` gets a copy of the
+   * current data and returns the next data, or undefined for no change. It
+   * runs synchronously, so no other change comes between the read and the
+   * save. Returns the snapshot after the change, and whether it changed.
+   */
+  apply(change: (current: SidebarStateData) => SidebarStateData | undefined) {
+    const next = change({
+      projects: [...this.#data.projects],
+      pinnedAgentKeys: [...this.#data.pinnedAgentKeys],
+      collapsedProjects: { ...this.#data.collapsedProjects },
+    })
+    if (!next) return { state: this.snapshot(), changed: false }
+    return {
+      state: this.#save({
+        projects: normalizeStringList(next.projects),
+        pinnedAgentKeys: normalizeStringList(next.pinnedAgentKeys),
+        collapsedProjects: normalizeCollapsed(next.collapsedProjects),
+      }),
+      changed: true,
+    }
+  }
+
   #save(next: SidebarStateData) {
     this.#data = next
     this.#revision += 1

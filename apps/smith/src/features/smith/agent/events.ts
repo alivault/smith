@@ -66,6 +66,16 @@ export type SmithEventMap = {
     machineId: string
     changed: Array<"projects" | "pinnedAgentKeys" | "collapsedProjects">
   }
+  /**
+   * An agent or `smith open` asked the open pages to show an agent or a
+   * project (server event `ui_show`, see `features/smith/ui-show.ts`).
+   */
+  "smith:ui-show": {
+    id: string
+    machineId: string
+    project?: string
+    agentId?: string
+  }
   /** Open a page of agent settings in the settings dialog. */
   "smith:open-agent-settings": { page?: string }
   /** Collapse or expand all project groups of a machine in the sidebar. */
