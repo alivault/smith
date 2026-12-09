@@ -95,6 +95,11 @@ import { AgentSearch } from "./core/agent-search.ts"
 import { SearchIndex } from "./services/search-index.ts"
 import { addMcpRoutes } from "./control/mcp.ts"
 import { isUpdateChannel, isVersion, Updater } from "./services/self-update.ts"
+import {
+  addSidebarRoutes,
+  SidebarService,
+  type SidebarAgentInfo,
+} from "./services/sidebar.ts"
 
 export type SmithServer = {
   readonly server: Server
@@ -325,7 +330,30 @@ export async function startServer(options: {
     options.paths.database
   )
   const search = new AgentSearch(searchIndex, agents)
+  // The sidebar operations of the `sidebar` tool and `smith project`.
+  const sidebarAgents = (): SidebarAgentInfo[] =>
+    agents.list({}).map((agent) => ({
+      id: agent.id,
+      title: agent.title,
+      project: agents.projectOf(agent.id),
+      busy: agent.busy,
+      needsInput: agent.needsInput,
+    }))
+  const sidebar = new SidebarService({
+    state: runtime.sidebar,
+    events: hub,
+    machines: () => machines,
+    agents: {
+      list: sidebarAgents,
+      find: (id) => {
+        const current = agents.current(id)
+        if (!current || !agents.isVisible(current)) return undefined
+        return sidebarAgents().find((agent) => agent.id === current)
+      },
+    },
+  })
   host.bind({
+    sidebar,
     search,
     agents,
     events: hub,
@@ -412,6 +440,7 @@ export async function startServer(options: {
     userTabs,
   })
   addMcpRoutes(router, { ops, machines })
+  addSidebarRoutes(router, sidebar)
   // "Open dev servers at localhost on this computer", per machine.
   const localhostForward = new LocalhostForwardSetting(
     join(options.paths.dataDir, "localhost-forward.json")
@@ -425,6 +454,7 @@ export async function startServer(options: {
     startedAt: Date.now(),
     setups,
     localhostForward,
+    sidebar,
   })
   const proxy = new MachineProxy(machines)
   // Previews of dev servers in the Browser tab (services/preview-proxy.ts).

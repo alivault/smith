@@ -2,25 +2,27 @@
  * The `open-file` extension: the `open_file` tool shows a file, or lines of
  * it, in the user's file viewer (the Files tab of the right sidebar).
  *
- * The tool only reads: it checks that the file is inside the agent's folder,
- * as the file viewer does, and sends an `open_file` event. A client that
+ * The tool only reads: it checks that the file exists, and sends an
+ * `open_file` event. A file inside the agent's folder goes as a path from
+ * it; any other file of this machine goes as its absolute path. A client that
  * shows the agent opens the file, or shows a notice with a button; the tool
  * card in the conversation keeps an Open button for later.
  */
 import { readFile, stat } from "node:fs/promises"
-import { isAbsolute, join } from "node:path"
+import { homedir } from "node:os"
+import { isAbsolute, join, resolve } from "node:path"
 
 import Type from "typebox"
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 
-import { projectFileInside } from "../services/files.ts"
+import { projectFileTarget } from "../services/files.ts"
 import { agentIdOf, type HostBridge } from "./host.ts"
 import { cwdOf, errorResult, textResult } from "./util.ts"
 
 export type OpenFileEvent = {
   type: "open_file"
   agentId: string
-  /** The agent's folder; `path` is relative to it. */
+  /** The agent's folder; a relative `path` is from it. */
   cwd: string
   path: string
   line?: number
@@ -41,6 +43,12 @@ export type OpenFileTarget = {
 const COUNT_LIMIT = 5_000_000
 const NOTE_LIMIT = 200
 
+function expandHome(path: string) {
+  if (path === "~") return homedir()
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2))
+  return path
+}
+
 function lineNumber(value: unknown, name: string) {
   if (value === undefined || value === null) return undefined
   const number = Number(value)
@@ -51,7 +59,8 @@ function lineNumber(value: unknown, name: string) {
 
 /**
  * Check the arguments of `open_file` for an agent in `cwd`. Returns the file
- * as a path from `cwd` with its line range, or throws with a message for
+ * as a path from `cwd` (inside it) or an absolute path (outside it) with its
+ * line range, or throws with a message for
  * the model.
  */
 export async function resolveOpenFile(
@@ -68,21 +77,24 @@ export async function resolveOpenFile(
     throw new Error("end_line must not be before line")
   if (endLine === line) endLine = undefined
 
-  const path = await projectFileInside(cwd, requested)
+  // A relative path is from the agent's folder. With `..` it can leave the
+  // folder: then the file goes as its absolute path.
+  const absolute = resolve(cwd, expandHome(requested))
+  const path =
+    (await projectFileTarget(cwd, requested)) ??
+    (await projectFileTarget(cwd, absolute))
   if (!path) {
-    const absolute = isAbsolute(requested)
-      ? requested
-      : join(cwd, requested.replace(/^\.\//, ""))
     const info = await stat(absolute).catch(() => undefined)
     if (!info) throw new Error(`File not found: ${requested}`)
-    if (!info.isFile()) throw new Error(`Not a file: ${requested}`)
-    throw new Error(
-      `${requested} is outside this agent's folder (${cwd}). The file viewer shows only files inside it.`
-    )
+    if (info.isDirectory())
+      throw new Error(`Not a file: ${requested} is a folder`)
+    if (!info.isFile())
+      throw new Error(`Not a file: ${requested} is a device, socket, or pipe`)
+    throw new Error(`Cannot open ${requested}`)
   }
 
   if (line !== undefined) {
-    const absolute = join(cwd, path)
+    const absolute = isAbsolute(path) ? path : join(cwd, path)
     const info = await stat(absolute)
     if (info.size <= COUNT_LIMIT) {
       const text = await readFile(absolute, "utf8")
@@ -122,11 +134,12 @@ export function createOpenFileExtension(host: HostBridge) {
     name: "open_file",
     description: [
       "Show the user a file in Smith's file viewer, at a line or a highlighted range: the change you made, a log line, the code you talk about.",
-      "It returns no content. The file must be inside your working directory.",
+      "It returns no content. The file can be any file on this machine; a relative path is from your working directory.",
     ].join(" "),
     parameters: Type.Object({
       path: Type.String({
-        description: "Relative to the working directory, or absolute",
+        description:
+          "Relative to the working directory, absolute, or from ~ (any file on this machine)",
       }),
       line: Type.Optional(
         Type.Integer({

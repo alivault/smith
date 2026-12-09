@@ -14,6 +14,7 @@ import {
   toolDetails,
   type ToolRendererProps,
 } from "@/features/smith/tool-renderers/registry"
+import { displayFilePath, isOutsideFilePath } from "@/lib/smith/file-paths"
 import { formatFileReference } from "@/lib/smith/file-references"
 
 type OpenFileDetails = {
@@ -29,16 +30,23 @@ function OpenFileCard({ block, fallback }: ToolRendererProps) {
   const details = toolDetails<OpenFileDetails>(block)
   if (block.isError || !details.path) return <>{fallback}</>
   const reference = {
-    // The path is relative to the folder of the call. When the agent's
-    // folder changed after it, the viewer opens the absolute path.
+    // A relative path is from the folder of the call. When the agent's
+    // folder changed after it, the viewer opens the absolute path. A file
+    // outside the folder has its absolute path already.
     path:
-      details.cwd && scope && details.cwd !== scope.cwd
+      details.cwd &&
+      scope &&
+      details.cwd !== scope.cwd &&
+      !isOutsideFilePath(details.path)
         ? `${details.cwd.replace(/\/+$/, "")}/${details.path}`
         : details.path,
     ...(details.line ? { line: details.line } : {}),
     ...(details.endLine ? { endLine: details.endLine } : {}),
   }
-  const label = formatFileReference({ ...reference, path: details.path })
+  const label = formatFileReference({
+    ...reference,
+    path: displayFilePath(details.path),
+  })
   const note = details.note ?? toolArgs(block).note
   return (
     <TraceLine data-conversation-row="true" className="gap-1.5">

@@ -183,6 +183,10 @@ export type ProjectFileReadResponse =
        * viewer loads the bytes from /api/files/raw.
        */
       image?: { mimeType: string; size: number }
+      /** The real absolute path of the file. */
+      resolved?: string
+      /** The file is outside `cwd` (an absolute or `~` path). */
+      outside?: true
     }
   | ApiErrorResponse
 
@@ -192,6 +196,8 @@ export type ProjectFileWriteResponse =
       cwd: string
       path: string
       version: string
+      resolved?: string
+      outside?: true
     }
   | ApiErrorResponse
 
@@ -1363,7 +1369,7 @@ export type OpenFileEvent = {
   type: "open_file"
   agentId: string
   cwd: string
-  /** Relative to `cwd`. */
+  /** Relative to `cwd`, or absolute for a file outside it. */
   path: string
   line?: number
   endLine?: number

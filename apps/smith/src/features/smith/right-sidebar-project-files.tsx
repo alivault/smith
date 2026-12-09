@@ -31,6 +31,7 @@ import {
   CheckIcon,
   CopyIcon,
   FileDiffIcon,
+  FolderOutputIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PencilIcon,
@@ -116,6 +117,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { installGlobalResizeCursor } from "@/hooks/use-sidebar-resize"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { displayFilePath, isOutsideFilePath } from "@/lib/smith/file-paths"
 
 type ProjectFileTreeData = Extract<ProjectFileTreeResponse, { ok: true }>
 type ProjectFileReadData = Extract<ProjectFileReadResponse, { ok: true }>
@@ -711,9 +713,15 @@ export function ProjectFilesWorkspace({
               <ArrowLeftIcon className="size-4" />
               <span>Files</span>
             </button>
-            <span className="min-w-0 flex-1 truncate" title={activeFilePath}>
-              {activeFilePath}
+            <span
+              className="min-w-0 flex-1 truncate"
+              title={displayFilePath(activeFilePath)}
+            >
+              {displayFilePath(activeFilePath)}
             </span>
+            {isOutsideFilePath(activeFilePath) ? (
+              <OutsideProjectMarker />
+            ) : null}
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
             <ProjectFileContent
@@ -1143,7 +1151,7 @@ function FileViewerTabContent({
     >
       <button
         type="button"
-        title={path}
+        title={displayFilePath(path)}
         className="flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left"
         onClick={() => {
           onActiveTabChange("files")
@@ -1958,7 +1966,11 @@ export function FilePathBreadcrumb({
   onFileTreeCollapsedChange?: (collapsed: boolean) => void
   path: string
 }) {
-  const parts = path.split("/").filter(Boolean)
+  // A file outside the project shows its full path, with `~` for home.
+  const outside = isOutsideFilePath(path)
+  const shown = displayFilePath(path)
+  const parts = shown.split("/").filter(Boolean)
+  if (outside && shown.startsWith("/")) parts.unshift("/")
 
   if (parts.length === 0) return null
 
@@ -1988,7 +2000,7 @@ export function FilePathBreadcrumb({
         </TitleTooltip>
       ) : null}
       <div className="min-w-0 flex-1 overflow-x-auto">
-        <Breadcrumb title={path}>
+        <Breadcrumb title={shown}>
           <BreadcrumbList className="flex-nowrap gap-1 font-mono text-xs whitespace-nowrap">
             {parts.map((part, index) => {
               const isLast = index === parts.length - 1
@@ -1996,7 +2008,7 @@ export function FilePathBreadcrumb({
 
               return (
                 <React.Fragment key={key}>
-                  {index > 0 ? (
+                  {index > 0 && parts[index - 1] !== "/" ? (
                     <BreadcrumbSeparator className="text-muted-foreground/60" />
                   ) : null}
                   <BreadcrumbItem className="min-w-0 shrink-0">
@@ -2016,7 +2028,20 @@ export function FilePathBreadcrumb({
           </BreadcrumbList>
         </Breadcrumb>
       </div>
+      {outside ? <OutsideProjectMarker /> : null}
     </div>
+  )
+}
+
+/** Tells that the open file is not in the agent's folder. */
+function OutsideProjectMarker() {
+  return (
+    <TitleTooltip title="This file is not in the agent's folder">
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-border/70 px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground">
+        <FolderOutputIcon aria-hidden="true" className="size-3" />
+        Outside project
+      </span>
+    </TitleTooltip>
   )
 }
 

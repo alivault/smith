@@ -16,6 +16,7 @@ import type { SmithSettingsData } from "../core/settings.ts"
 import type { MachineManager } from "../machines/manager.ts"
 import type { BrowserManager } from "../services/browser.ts"
 import type { Notifier } from "../services/notify.ts"
+import type { SidebarService } from "../services/sidebar.ts"
 import type { Terminals } from "../services/terminal.ts"
 import type { UserTabs } from "../services/user-tab.ts"
 import type { AgentJob } from "./waiting.ts"
@@ -191,6 +192,8 @@ export type HostServices = {
   machines?: Pick<MachineManager, "find" | "list">
   /** Search across agents. */
   search?: Pick<AgentSearch, "search" | "around">
+  /** The sidebar operations of the `sidebar` tool. */
+  sidebar?: Pick<SidebarService, "run">
 }
 
 export class HostBridge {

@@ -3,13 +3,13 @@
  * and search, path and `@file` completions, the file tree, and file preview.
  */
 import { createHash, randomBytes } from "node:crypto"
-import type { Dirent } from "node:fs"
+import { constants as fsConstants, type Dirent, type Stats } from "node:fs"
 import {
   chmod,
   lstat,
   mkdir,
+  open,
   readdir,
-  readFile,
   realpath,
   rename,
   stat,
@@ -381,78 +381,101 @@ export async function projectTree(cwd: string) {
 const fileVersion = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex")
 
+/** Why `info` is not a file that the viewer can open, or undefined. */
+function notRegularFile(info: Stats, path: string) {
+  if (info.isFile()) return undefined
+  if (info.isDirectory()) return `${path} is a folder, not a file`
+  return `${path} is not a regular file (a device, socket, or pipe)`
+}
+
 /**
- * A file of the project, from its path in `cwd`. An absolute path (or a
- * path from `~`) names a file outside the project, for example the global
- * AGENTS.md that an agent loads.
+ * Read a regular file. It opens without blocking and checks the open file,
+ * so a pipe (FIFO) that takes the place of the file cannot stop the read.
  */
-async function resolveProjectFile(cwd: string, path: string) {
+async function readRegularFile(resolved: string) {
+  const handle = await open(
+    resolved,
+    fsConstants.O_RDONLY | fsConstants.O_NONBLOCK
+  )
+  try {
+    const reason = notRegularFile(await handle.stat(), display(resolved))
+    if (reason) throw badRequest(reason)
+    return await handle.readFile()
+  } finally {
+    await handle.close()
+  }
+}
+
+export type ProjectFile = {
+  /** The path as the client sent it, with `./` removed. */
+  normalized: string
+  /** The real path of the file. */
+  resolved: string
+  info: Stats
+  /** The file is not inside `cwd`. */
+  outside: boolean
+}
+
+/**
+ * A file from its path. A relative path is from `cwd` and must stay inside
+ * it (also after symbolic links). An absolute path (or a path from `~`) can
+ * name any file of this machine, for example the global AGENTS.md that an
+ * agent loads. Folders, devices, sockets, and pipes are refused.
+ */
+async function resolveProjectFile(
+  cwd: string,
+  path: string
+): Promise<ProjectFile> {
   const normalized = path.trim().replace(/^\.\//, "")
   if (!normalized) throw badRequest("file path is required")
+  if (normalized.includes("\0")) throw badRequest("Invalid file path")
   const expanded = expandHome(normalized)
-  if (isAbsolute(expanded)) {
-    let resolved: string
-    try {
-      resolved = await realpath(expanded)
-    } catch {
-      throw badRequest("File not found")
-    }
-    const info = await stat(resolved)
-    if (!info.isFile()) throw badRequest("Not a file")
-    return { normalized, resolved, info }
-  }
-  if (normalized.split(/[/\\]/).includes("..")) {
+  const root = await realpath(cwd)
+  const absolute = isAbsolute(expanded)
+  if (!absolute && normalized.split(/[/\\]/).includes("..")) {
     throw badRequest("file path must stay inside the directory")
   }
-  const root = await realpath(cwd)
   let resolved: string
   try {
-    resolved = await realpath(join(root, normalized))
+    resolved = await realpath(absolute ? expanded : join(root, normalized))
   } catch {
     throw badRequest("File not found")
   }
-  if (resolved === root || !resolved.startsWith(`${root}${sep}`))
+  const inside = resolved !== root && resolved.startsWith(`${root}${sep}`)
+  if (!absolute && !inside)
     throw badRequest("file path must stay inside the directory")
   const info = await stat(resolved)
-  if (!info.isFile()) throw badRequest("Not a file")
-  return { normalized, resolved, info }
+  const reason = notRegularFile(info, display(normalized))
+  if (reason) throw badRequest(reason)
+  return { normalized, resolved, info, outside: !inside }
 }
 
 /** The most paths that one `projectFilesExist` call checks. */
 export const EXISTS_LIMIT = 200
 
 /**
- * The file of the project that `path` names, as a path from `cwd`, or
- * undefined when it is not a file inside `cwd`. A relative path cannot leave
- * `cwd`; an absolute path (or one from `~`) must point into it. Symbolic
- * links resolve first, so a link out of the project does not count.
+ * The file that `path` names, for links and `open_file`: its path from
+ * `cwd` when it is inside `cwd`, else its absolute path. Undefined when it
+ * is not a regular file. A relative path cannot leave `cwd`; an absolute
+ * path (or one from `~`) can name any file of this machine. Symbolic links
+ * resolve first, so a link out of the project counts as outside.
  */
-export async function projectFileInside(cwd: string, path: string) {
-  const normalized = path.trim().replace(/^\.\//, "")
-  if (!normalized || normalized.includes("\0")) return undefined
-  const expanded = expandHome(normalized)
-  if (!isAbsolute(expanded) && normalized.split(/[/\\]/).includes(".."))
-    return undefined
-  let root: string
-  let resolved: string
+export async function projectFileTarget(cwd: string, path: string) {
   try {
-    root = await realpath(cwd)
-    resolved = await realpath(
-      isAbsolute(expanded) ? expanded : join(root, expanded)
-    )
-    if (resolved === root || !resolved.startsWith(`${root}${sep}`))
-      return undefined
-    if (!(await stat(resolved)).isFile()) return undefined
+    const file = await resolveProjectFile(cwd, path)
+    if (!file.outside)
+      return display(relative(await realpath(cwd), file.resolved))
+    // The path as written (without `~`), not the target of its links.
+    return display(resolve(expandHome(file.normalized)))
   } catch {
     return undefined
   }
-  return display(relative(root, resolved))
 }
 
 /**
- * Which of `paths` are files inside `cwd`, for links in the conversation:
- * each path maps to its path from `cwd`, or null. At most `EXISTS_LIMIT`
- * paths.
+ * Which of `paths` are files, for links in the conversation: each path maps
+ * to its path from `cwd` (inside), its absolute path (outside), or null. At
+ * most `EXISTS_LIMIT` paths.
  */
 export async function projectFilesExist(cwd: string, paths: string[]) {
   if (paths.length > EXISTS_LIMIT)
@@ -460,15 +483,38 @@ export async function projectFilesExist(cwd: string, paths: string[]) {
   const root = await realpath(cwd)
   const unique = [...new Set(paths)]
   const results = await Promise.all(
-    unique.map(async (path) => [path, await projectFileInside(root, path)])
+    unique.map(async (path) => [path, await projectFileTarget(root, path)])
   )
   const files: Record<string, string | null> = {}
   for (const [path, file] of results) files[path!] = file ?? null
   return files
 }
 
-export async function readProjectFile(cwd: string, path: string) {
-  const { normalized, resolved, info } = await resolveProjectFile(cwd, path)
+/** The fields that tell where a file is, for the answers of the file API. */
+function placeOf(file: ProjectFile) {
+  return {
+    resolved: display(file.resolved),
+    ...(file.outside ? { outside: true as const } : {}),
+  }
+}
+
+export type ProjectFileRead = {
+  path: string
+  /** The real absolute path of the file. */
+  resolved: string
+  /** The file is outside `cwd`. */
+  outside?: true
+  content: string
+  version: string
+  image?: { mimeType: string; size: number }
+}
+
+export async function readProjectFile(
+  cwd: string,
+  path: string
+): Promise<ProjectFileRead> {
+  const file = await resolveProjectFile(cwd, path)
+  const { normalized, resolved, info } = file
   const mimeType = imageType(normalized)
   if (mimeType && mimeType !== "image/svg+xml") {
     // The viewer loads the bytes from /api/files/raw; the version (from
@@ -477,18 +523,22 @@ export async function readProjectFile(cwd: string, path: string) {
       throw badRequest("Image is too large to preview")
     return {
       path: display(normalized),
+      ...placeOf(file),
       content: "",
       version: `${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}`,
       image: { mimeType, size: info.size },
     }
   }
   if (info.size > READ_LIMIT) throw badRequest("File is too large to preview")
-  const bytes = await readFile(resolved)
+  const bytes = await readRegularFile(resolved)
+  if (bytes.length > READ_LIMIT)
+    throw badRequest("File is too large to preview")
   if (bytes.includes(0)) throw badRequest("Binary files cannot be previewed")
   const content = new TextDecoder("utf-8", { fatal: true })
   try {
     return {
       path: display(normalized),
+      ...placeOf(file),
       content: content.decode(bytes),
       version: fileVersion(bytes),
     }
@@ -615,11 +665,12 @@ export async function writeProjectFile(
   content: string,
   version: string | undefined
 ) {
-  const { normalized, resolved, info } = await resolveProjectFile(cwd, path)
+  const file = await resolveProjectFile(cwd, path)
+  const { normalized, resolved, info } = file
   const bytes = Buffer.from(content, "utf8")
   if (bytes.length > READ_LIMIT) throw badRequest("File is too large to save")
   if (version !== undefined) {
-    const current = await readFile(resolved)
+    const current = await readRegularFile(resolved)
     if (fileVersion(current) !== version)
       throw conflict("The file changed on disk after you opened it")
   }
@@ -635,7 +686,11 @@ export async function writeProjectFile(
     await unlink(temporary).catch(() => {})
     throw error
   }
-  return { path: display(normalized), version: fileVersion(bytes) }
+  return {
+    path: display(normalized),
+    ...placeOf(file),
+    version: fileVersion(bytes),
+  }
 }
 
 /** Lower case, and each run of other characters as one space. */

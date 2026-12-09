@@ -39,6 +39,12 @@ void test("workspace files reject traversal, escaped symlinks, and binary data",
   const outside = await readProjectFile(workspace, join(root, "secret"))
   assert.equal(outside.content, "outside")
   assert.equal(outside.path, join(root, "secret"))
+  assert.equal(outside.outside, true)
+  assert.equal(outside.resolved, await realpath(join(root, "secret")))
+  assert.equal(
+    (await readProjectFile(workspace, "readme.md")).outside,
+    undefined
+  )
 })
 
 void test("image files have a version for the viewer, and only images are served raw", async () => {
