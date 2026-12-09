@@ -31,6 +31,7 @@ import { setBrowserMode } from "@/features/smith/agent/browser-preview"
 import { requestFileReveal } from "@/features/smith/file-reveal"
 import { useRememberedFileTabs } from "@/features/smith/app-shell-file-tabs-memory"
 import { formatFileReference } from "@/lib/smith/file-references"
+import { fileTabPath } from "@/lib/smith/file-paths"
 import type { AppShellAddProjectDialogHandle } from "@/features/smith/app-shell-add-project-dialog"
 import type { AppShellAuthDialogHandle } from "@/features/smith/app-shell-auth-dialog"
 import {
@@ -1301,12 +1302,17 @@ function useAppShellAgentWorkspaceView({
   })
 
   // Open a file of the shown agent in the file viewer and show its lines.
-  const showAgentFile = (file: {
+  // A file outside the agent's folder has its absolute path as its tab.
+  const showAgentFile = (target: {
     path: string
     line?: number
     endLine?: number
     pin?: boolean
   }) => {
+    const file = {
+      ...target,
+      path: fileTabPath(target.path, normalizeCwd(agentStateRef.current.cwd)),
+    }
     if (file.line)
       requestFileReveal(
         machineId,

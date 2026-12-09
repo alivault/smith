@@ -915,8 +915,9 @@ export function createApi(api: ApiContext) {
     return { ok: true, cwd, ...file }
   })
 
-  // Which paths are files inside cwd, for links to files in the
-  // conversation. One request checks a batch of paths.
+  // Which paths are files, for links to files in the conversation: a file
+  // inside cwd maps to its path from cwd, a file outside it (an absolute or
+  // `~` path) to its absolute path. One request checks a batch of paths.
   router.post("/api/files/exists", async (request) => {
     const body = await request.body<{ cwd?: unknown; paths?: unknown }>()
     const requested = stringField(body.cwd)

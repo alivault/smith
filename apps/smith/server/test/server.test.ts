@@ -101,7 +101,8 @@ void test("server needs no token, refuses a second owner, and stops cleanly", as
       "s1",
     ])
     assert.ok(JSON.parse(await readFile(join(data, "sidebar.json"), "utf8")))
-    // Which paths are files inside a folder: a batch, with a limit.
+    // Which paths are files: a batch, with a limit. A file outside the
+    // folder counts only from an absolute path.
     const workspace = join(data, "workspace")
     await mkdir(join(workspace, "src"), { recursive: true })
     await writeFile(join(workspace, "src", "a.ts"), "a")
@@ -130,7 +131,7 @@ void test("server needs no token, refuses a second owner, and stops cleanly", as
       src: null,
       "missing.ts": null,
       "../secret.txt": null,
-      [join(data, "secret.txt")]: null,
+      [join(data, "secret.txt")]: join(data, "secret.txt"),
     })
     assert.equal(
       (await exists(Array.from({ length: 201 }, (_, i) => `f${i}`))).status,

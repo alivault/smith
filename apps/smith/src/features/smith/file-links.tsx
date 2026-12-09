@@ -1,7 +1,8 @@
 /**
  * Links from the conversation to the file viewer. Paths in inline code, in
- * markdown links, and in tool cards become links when the file exists in
- * the agent's folder. The checks go to the server in batches
+ * markdown links, and in tool cards become links when the file exists: a
+ * path from the agent's folder, or an absolute or `~` path to any file of
+ * the machine. The checks go to the server in batches
  * (`/api/files/exists`), and the query cache keeps the answers, so a long
  * conversation sends few requests.
  */
@@ -16,6 +17,7 @@ import {
   splitOutputReferences,
   type FileReference,
 } from "@/lib/smith/file-references"
+import { displayFilePath } from "@/lib/smith/file-paths"
 import { useOptionalMachineId } from "@/lib/smith/machine-context"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import { cn } from "@/lib/utils"
@@ -119,8 +121,9 @@ function checkFile(scope: FileLinkScope, path: string) {
 }
 
 /**
- * The file that `path` names, as a path from the agent's folder, once the
- * server says it exists. Undefined before that, and for no file.
+ * The file that `path` names, as a path from the agent's folder (or its
+ * absolute path when it is outside the folder), once the server says it
+ * exists. Undefined before that, and for no file.
  */
 export function useExistingFile(
   scope: FileLinkScope | undefined,
@@ -193,7 +196,7 @@ export function useFileLinkProps(
   return {
     role: "link",
     tabIndex: 0,
-    title: `Open ${formatFileReference(target)} (⌘-click: new tab)`,
+    title: `Open ${formatFileReference({ ...target, path: displayFilePath(target.path) })} (⌘-click: new tab)`,
     "data-file-link": "true",
     onClick: open,
     onKeyDown: (event: React.KeyboardEvent) => {

@@ -124,10 +124,13 @@ export function withoutFiles(
   })
 }
 
-/** Paths of the folder that the exists check can answer (not absolute). */
-function relativePaths(snapshot: FileTabsSnapshot) {
+/**
+ * The paths of the tabs, for the exists check: paths from the folder, and
+ * absolute paths of files outside it.
+ */
+function tabPaths(snapshot: FileTabsSnapshot) {
   return [...new Set([...snapshot.fileTabs, snapshot.filePreviewPath])].filter(
-    (path) => path && !path.startsWith("/") && !path.startsWith("~")
+    Boolean
   )
 }
 
@@ -169,7 +172,7 @@ export function useRememberedFileTabs({
     // Set the folder first, so the save after this change goes to it.
     cwdRef.current = cwd
     setStoreState(store, (state) => ({ ...state, ...restored }))
-    const paths = cwd ? relativePaths(restored) : []
+    const paths = cwd ? tabPaths(restored) : []
     if (paths.length === 0 || !viewerContextId) return
     let cancelled = false
     void fetchJson<{ files: Record<string, string | null> }>(

@@ -55,15 +55,27 @@ void test("open_file checks the path and the lines", async () => {
     resolveOpenFile(cwd, { path: "src/missing.ts" }),
     /File not found: src\/missing\.ts/
   )
-  await assert.rejects(resolveOpenFile(cwd, { path: "src" }), /Not a file/)
   await assert.rejects(
-    resolveOpenFile(cwd, { path: "../outside.txt" }),
-    /outside this agent's folder/
+    resolveOpenFile(cwd, { path: "src" }),
+    /Not a file: src is a folder/
+  )
+  // A file outside the folder goes as its absolute path.
+  assert.deepEqual(
+    await resolveOpenFile(cwd, { path: join(root, "outside.txt"), line: 1 }),
+    { path: join(root, "outside.txt"), line: 1 }
+  )
+  assert.deepEqual(await resolveOpenFile(cwd, { path: "../outside.txt" }), {
+    path: join(root, "outside.txt"),
+  })
+  await assert.rejects(
+    resolveOpenFile(cwd, { path: join(root, "outside.txt"), line: 2 }),
+    /has 1 line; line 2 is after its end/
   )
   await assert.rejects(
-    resolveOpenFile(cwd, { path: join(root, "outside.txt") }),
-    /outside this agent's folder/
+    resolveOpenFile(cwd, { path: join(root, "missing.txt") }),
+    /File not found/
   )
+
   await assert.rejects(
     resolveOpenFile(cwd, { path: "src/app.ts", line: 31 }),
     /has 30 lines; line 31 is after its end/
@@ -130,7 +142,7 @@ void test("open_file sends an open_file event to the viewers", async () => {
       await conversation.submit({ type: "input", content: "show me" }, ctx)
     ).wait(ctx)
     const agentId = `s${conversation.id}`
-    assert.equal(pushed.length, 1)
+    assert.equal(pushed.length, 2)
     const { callId, ...payload } = pushed[0]!.payload
     assert.equal(typeof callId, "string")
     assert.deepEqual(payload, {
@@ -144,7 +156,8 @@ void test("open_file sends an open_file event to the viewers", async () => {
     })
     assert.deepEqual(pushed[0]!.target, { agentId })
     assert.match(results[0]!, /Sent src\/app\.ts:3-4 to the user's file viewer/)
-    assert.match(results[1]!, /outside this agent's folder/)
+    assert.equal(pushed[1]!.payload.path, join(cwd, "..", "outside.txt"))
+    assert.match(results[1]!, /Sent .*outside\.txt to the user's file viewer/)
   } finally {
     await harness.close(ctx)
   }
