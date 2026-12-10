@@ -498,9 +498,12 @@ class JobRunner {
         job.command,
         job.cwd,
         handlers,
-        (await jobScopesAvailable())
-          ? { scope: scopeLimits(services.settings()) }
-          : {}
+        {
+          agentId: agentIdOf(conversationId),
+          ...((await jobScopesAvailable())
+            ? { scope: scopeLimits(services.settings()) }
+            : {}),
+        }
       )
     } catch (error) {
       this.#live.delete(job.id)

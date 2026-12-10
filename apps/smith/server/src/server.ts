@@ -92,6 +92,7 @@ import { ApnsSender } from "./services/apns.ts"
 import { LOCAL_MACHINE_ID, type MachineProfile } from "./machines/profiles.ts"
 import { LocalAgentOps } from "./control/agent-ops.ts"
 import { AgentSearch } from "./core/agent-search.ts"
+import { loginPath } from "./services/child-env.ts"
 import { SearchIndex } from "./services/search-index.ts"
 import { addMcpRoutes } from "./control/mcp.ts"
 import { isUpdateChannel, isVersion, Updater } from "./services/self-update.ts"
@@ -155,8 +156,12 @@ export async function startServer(options: {
     viewers,
     new PartTimesStore(join(options.paths.dataDir, "part-times"))
   )
+  // Find the login shell's PATH for the user's commands now, not at the
+  // first command (see child-env.ts).
+  void loginPath()
   const terminals = new Terminals({
     dataDir: options.paths.dataDir,
+    commandPrefix: () => runtime.piSettings().getShellCommandPrefix(),
     ...(options.ptyHost
       ? {
           backend: new HostPtyBackend({
