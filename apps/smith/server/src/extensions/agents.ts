@@ -394,6 +394,11 @@ export function reportMessage(input: {
   answer: string
   needsInput: boolean
   subagent: boolean
+  /**
+   * The end of an agent that the parent started: a done report reminds the
+   * parent to archive it.
+   */
+  archiveHint?: boolean
 }) {
   const who = `${input.subagent ? "Subagent" : "Agent"} ${input.name}`
   const question = isQuestion(input.answer, input.needsInput)
@@ -407,7 +412,9 @@ export function reportMessage(input: {
       ? input.needsInput
         ? `It waits for the user in its ask_user question. You can also answer with agents send (id ${input.name}).`
         : `Answer it with agents send (id ${input.name}). To give it a tool, use agents send with add.`
-      : "",
+      : input.archiveHint
+        ? `(When its work is merged or you no longer need it, archive it: agents archive ${input.name}.)`
+        : "",
   ]
     .filter(Boolean)
     .join("\n")
@@ -552,6 +559,9 @@ function createReportTask(host: HostBridge) {
                 answer: task.state.checkpoint.answer,
                 needsInput,
                 subagent:
+                  services.agents.has(input.child) &&
+                  services.agents.meta(input.child).parent === parent,
+                archiveHint:
                   services.agents.has(input.child) &&
                   services.agents.meta(input.child).parent === parent,
               }),
@@ -840,6 +850,7 @@ function createRemoteReportTask(host: HostBridge) {
                 answer: checkpoint.answer,
                 needsInput: checkpoint.needsInput,
                 subagent: false,
+                archiveHint: input.key.startsWith("spawn"),
               }),
           },
           context

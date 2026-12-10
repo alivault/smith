@@ -92,6 +92,29 @@ void test("subagent messages are marked as questions or finished work", () => {
     subagent: true,
   })
   assert.match(done, /^\[Subagent s5: done\] Helper/)
+  assert.doesNotMatch(done, /agents archive/)
+  // The end of the parent's own subagent: a hint to archive it.
+  const finished = reportMessage({
+    name: "s5",
+    title: "Helper",
+    answer: "Changed two files.",
+    needsInput: false,
+    subagent: true,
+    archiveHint: true,
+  })
+  assert.match(finished, /archive it: agents archive s5\.\)$/)
+  // A question never has the hint.
+  assert.doesNotMatch(
+    reportMessage({
+      name: "s5",
+      title: "Helper",
+      answer: "Question: may I push?",
+      needsInput: false,
+      subagent: true,
+      archiveHint: true,
+    }),
+    /agents archive/
+  )
 })
 
 void test("the tool list has spawn_subagent and agents, and no old session tools", async () => {
