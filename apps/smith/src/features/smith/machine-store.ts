@@ -2,6 +2,7 @@ import * as React from "react"
 
 import type { AgentJob } from "@/lib/smith/api"
 import { emitSmithEvent } from "@/features/smith/agent/events"
+import { notifyForwardsChanged } from "@/features/smith/forwarded-ports"
 import { firstUiShow, parseUiShowEvent } from "@/features/smith/ui-show"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
@@ -151,6 +152,10 @@ function connect() {
         const { type: _type, ...detail } = show
         emitSmithEvent("smith:ui-show", detail)
       }
+      return
+    }
+    if (data.type === "preview_forwards") {
+      notifyForwardsChanged()
       return
     }
     if (data.type !== "machines" || !Array.isArray(data.machines)) return

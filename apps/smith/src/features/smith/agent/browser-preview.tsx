@@ -10,6 +10,7 @@
 import * as React from "react"
 import {
   ArrowLeftIcon,
+  ArrowLeftRightIcon,
   ArrowRightIcon,
   ChevronDownIcon,
   CopyIcon,
@@ -20,8 +21,10 @@ import {
   RotateCwIcon,
   RotateCwSquareIcon,
   RulerDimensionLineIcon,
+  ServerIcon,
   SmartphoneIcon,
   TabletIcon,
+  UnplugIcon,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -74,19 +77,24 @@ import {
 } from "@/features/smith/agent/forward-helper"
 import {
   acceptsFrameMessage,
+  clearHubListenerChoice,
   clientIsMachine,
   clientTabUrl,
   fetchPreviewClient,
   forwardsToClient,
   framesFromClient,
   forwardToClient,
+  preferHubListener,
+  prefersHubListener,
   previewClientAnswer,
   tabRoute,
   type PreviewClient,
 } from "@/features/smith/agent/preview-client"
+import { previewTunnelChip } from "@/features/smith/agent/preview-tunnel-chip"
+import { stopForward } from "@/features/smith/forwarded-ports"
 import { openAddMachine } from "@/features/smith/machine-setup-dialog"
 import { errorText } from "@/features/smith/agent/shared"
-import { useMachineReadOnly } from "@/features/smith/machine-store"
+import { useMachineReadOnly, useMachines } from "@/features/smith/machine-store"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/smith/toast"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -1038,10 +1046,12 @@ export function PreviewPanel({
       setError("")
       setNote("")
       try {
+        // The user stopped the forward of this port: the hub's listener.
+        const hubOnly = prefersHubListener(machineId, parsed.port)
         // "This computer": the dev server itself through `smith forward`,
         // without the hub's listener. The helper puts the page script into
         // iframe documents, so Back and Forward work.
-        const wantsHelper = readLoadFrom(machineId) === "forward"
+        const wantsHelper = !hubOnly && readLoadFrom(machineId) === "forward"
         const viaHelper = wantsHelper
           ? forwardedUrl(await checkForwardHelper(true), machineId, parsed)
           : undefined
@@ -1049,10 +1059,11 @@ export function PreviewPanel({
         // is a machine of the hub: the hub forwards the dev server to
         // localhost on this computer. The forward puts the page script into
         // iframe documents.
-        const wantsClient = readLoadFrom(machineId) === "client"
+        const wantsClient = !hubOnly && readLoadFrom(machineId) === "client"
         let viaClient: string | undefined
         let clientNote = ""
         const autoClient =
+          !hubOnly &&
           !wantsClient &&
           framesFromClient({
             targetMachineId: machineId,
@@ -1151,8 +1162,9 @@ export function PreviewPanel({
   React.useEffect(() => {
     if (loadFromRef.current === loadFrom) return
     loadFromRef.current = loadFrom
+    clearHubListenerChoice(machineId)
     if (loadedAddressRef.current) void open(loadedAddressRef.current)
-  }, [loadFrom, open])
+  }, [loadFrom, machineId, open])
 
   // A blocked frame does not fire `load`. When the frame from localhost does
   // not load in time and the browser cannot reach localhost, use Tailscale.
@@ -1219,6 +1231,37 @@ export function PreviewPanel({
   )
   const candidate = clientIsMachine(client) ? undefined : client?.candidate
   const helperCommand = forwardCommand(window.location.origin)
+  const { machines } = useMachines()
+  const tunnel = previewTunnelChip({
+    opened,
+    clientLabel: client?.machineLabel,
+    targetLabel:
+      machines.find((machine) => machine.id === machineId)?.label ?? machineId,
+    cwd,
+  })
+  /**
+   * Stop the tunnel of the frame and load the page from the hub's
+   * listener. A forward to this computer closes on its machine; the
+   * user runs `smith forward`, so the Preview only stops using it.
+   */
+  const stopTunnel = async () => {
+    if (!opened || !tunnel) return
+    if (tunnel.kind === "client" && client?.machineId)
+      try {
+        await stopForward(client.machineId, opened.port)
+      } catch (caught) {
+        toast.error(`Could not stop forwarding: ${errorText(caught)}`)
+        return
+      }
+    preferHubListener(machineId, opened.port)
+    const current = loadedAddressRef.current
+    if (current)
+      void open(current).then(() =>
+        setNote(
+          `Port ${opened.port} loads from ${remoteLabel} now. Choose Load from to forward it again.`
+        )
+      )
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1263,7 +1306,7 @@ export function PreviewPanel({
           </Button>
         </TitleTooltip>
         <form
-          className={BROWSER_ADDRESS_CLASS}
+          className={cn(BROWSER_ADDRESS_CLASS, "flex items-center gap-1")}
           onSubmit={(event) => {
             event.preventDefault()
             void open(address, true)
@@ -1282,7 +1325,7 @@ export function PreviewPanel({
               aria-label="Dev server address"
               name="address"
               placeholder="Port of a dev server, as 5173"
-              className="h-7 text-xs"
+              className="h-7 min-w-0 flex-1 text-xs"
               disabled={readOnly}
               value={shownAddress}
               onFocus={(event) => {
@@ -1297,6 +1340,51 @@ export function PreviewPanel({
               }}
             />
           </TitleTooltip>
+          {tunnel ? (
+            <DropdownMenu>
+              <TitleTooltip title={tunnel.title}>
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={`Tunnel: ${tunnel.title}`}
+                      className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[popup-open]:bg-muted"
+                    />
+                  }
+                >
+                  <ArrowLeftRightIcon className="size-3.5" />
+                  {tunnel.label}
+                </DropdownMenuTrigger>
+              </TitleTooltip>
+              <DropdownMenuContent align="end" className="w-64">
+                <div className="px-2 py-1.5 text-xs break-words text-muted-foreground">
+                  {tunnel.title}
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={readOnly}
+                  onClick={() => void stopTunnel()}
+                >
+                  {tunnel.kind === "client" ? <UnplugIcon /> : <ServerIcon />}
+                  {tunnel.kind === "client"
+                    ? "Stop forwarding"
+                    : "Load from the hub instead"}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    const url = shownSrc ?? opened?.src ?? ""
+                    void copyTextToClipboard(url).then(
+                      () => toast.success("Copied the localhost URL"),
+                      () => toast.error("Could not copy the URL")
+                    )
+                  }}
+                >
+                  <CopyIcon />
+                  Copy localhost URL
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </form>
         {showsLoadFrom ? (
           <DropdownMenu

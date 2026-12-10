@@ -203,3 +203,25 @@ export async function forwardToClient(targetMachineId: string, port: number) {
   if (!response.ok) throw new Error(response.error)
   return response.url
 }
+
+/**
+ * Ports that the user stopped forwarding in the Preview ("Stop
+ * forwarding", "Load from the hub instead"), by `<machine>:<port>`. The
+ * Preview loads them from the hub's listener until the page reloads or the
+ * user picks a "Load from" choice of the machine.
+ */
+const loadsFromHub = new Set<string>()
+
+export function preferHubListener(targetMachineId: string, port: number) {
+  loadsFromHub.add(`${targetMachineId}:${port}`)
+}
+
+export function prefersHubListener(targetMachineId: string, port: number) {
+  return loadsFromHub.has(`${targetMachineId}:${port}`)
+}
+
+/** Forward the ports of a machine again, as the "Load from" choice says. */
+export function clearHubListenerChoice(targetMachineId: string) {
+  for (const key of loadsFromHub)
+    if (key.startsWith(`${targetMachineId}:`)) loadsFromHub.delete(key)
+}
