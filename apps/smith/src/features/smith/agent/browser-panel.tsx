@@ -12,9 +12,13 @@ import {
   AppWindowIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
+  BotIcon,
   ChevronDownIcon,
+  CopyIcon,
+  EllipsisIcon,
   GlobeIcon,
   KeyboardIcon,
+  MonitorIcon,
   RotateCwIcon,
   XIcon,
 } from "lucide-react"
@@ -24,6 +28,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
@@ -37,6 +45,16 @@ import { buildRequestUrl } from "@/features/smith/app-shell-utils"
 import {
   BROWSER_ADDRESS_CLASS,
   BROWSER_TOOLBAR_CLASS,
+  compactUrl,
+  MEDIUM_UP_CLASS,
+  NARROW_ONLY_CLASS,
+  NARROW_UP_CLASS,
+  tierBelow,
+  useFittedAddress,
+  useToolbarTier,
+  WIDE_ONLY_CLASS,
+} from "@/features/smith/agent/browser-toolbar"
+import {
   PreviewPanel,
   setBrowserMode,
   useBrowserMode,
@@ -47,6 +65,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useMachineReadOnly } from "@/features/smith/machine-store"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
@@ -273,7 +292,14 @@ function AgentBrowserView({
   const activeTab = state?.tabs.find((tab) => tab.id === state.active)
   const [address, setAddress] = React.useState("")
   const [editingAddress, setEditingAddress] = React.useState(false)
-  const shownAddress = editingAddress ? address : (activeTab?.url ?? "")
+  // While the user does not edit it, the field shows the address without
+  // its scheme, cut in the middle, so the host stays visible.
+  const [addressRef, fittedAddress] = useFittedAddress(
+    compactUrl(activeTab?.url ?? "")
+  )
+  const shownAddress = editingAddress ? address : fittedAddress
+  // The controls that do not fit go into the More menu.
+  const [toolbarRef, tier] = useToolbarTier()
   const imageRef = React.useRef<HTMLImageElement | null>(null)
   const keysRef = React.useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
@@ -475,6 +501,29 @@ function AgentBrowserView({
     if (text) send({ type: "text", text })
   }
 
+  // The tabs of the agent's browser, in the tabs menu or in More.
+  const tabItems = (state?.tabs ?? []).map((tab) => (
+    <DropdownMenuItem
+      key={tab.id}
+      className={cn(tab.id === state?.active && "font-medium")}
+      onClick={() => send({ type: "switch_tab", id: tab.id })}
+    >
+      <GlobeIcon className="text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">{tab.title || tab.url}</span>
+      <button
+        type="button"
+        aria-label={`Close ${tab.title || tab.url}`}
+        className="rounded-sm p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+        onClick={(event) => {
+          event.stopPropagation()
+          send({ type: "close_tab", id: tab.id })
+        }}
+      >
+        <XIcon className="size-3.5" />
+      </button>
+    </DropdownMenuItem>
+  ))
+
   if (!agentId)
     return (
       <div className="flex h-full min-h-0 flex-col">
@@ -525,7 +574,7 @@ function AgentBrowserView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={BROWSER_TOOLBAR_CLASS}>
+      <div ref={toolbarRef} className={BROWSER_TOOLBAR_CLASS}>
         {modeSwitch}
         <TitleTooltip title="Back">
           <Button
@@ -542,6 +591,7 @@ function AgentBrowserView({
           <Button
             size="icon-sm"
             variant="ghost"
+            className={MEDIUM_UP_CLASS}
             aria-label="Forward"
             disabled={!activeTab || readOnly}
             onClick={() => send({ type: "forward" })}
@@ -553,6 +603,7 @@ function AgentBrowserView({
           <Button
             size="icon-sm"
             variant="ghost"
+            className={NARROW_UP_CLASS}
             aria-label="Reload"
             disabled={!activeTab || readOnly}
             onClick={() => send({ type: "reload" })}
@@ -574,7 +625,8 @@ function AgentBrowserView({
             aria-label="Address"
             name="address"
             placeholder="Go to an address"
-            className="h-7 text-xs"
+            ref={addressRef}
+            className="h-7 w-full text-xs text-ellipsis md:text-xs"
             disabled={readOnly}
             value={shownAddress}
             onFocus={(event) => {
@@ -594,7 +646,6 @@ function AgentBrowserView({
             <Button
               size="icon-sm"
               variant="ghost"
-              className="ml-auto"
               aria-label="Show the keyboard"
               disabled={readOnly}
               onClick={() => keysRef.current?.focus()}
@@ -610,43 +661,83 @@ function AgentBrowserView({
                 <Button
                   size="sm"
                   variant="ghost"
-                  className={cn(
-                    "gap-1 px-1.5",
-                    !(isMobile && state.open) && "ml-auto"
-                  )}
+                  className={cn("gap-1 px-1.5", NARROW_UP_CLASS)}
+                  aria-label={`${state.tabs.length} tabs`}
                 />
               }
             >
-              {state.tabs.length} tabs
+              {state.tabs.length}
+              <span className={WIDE_ONLY_CLASS}>{" tabs"}</span>
               <ChevronDownIcon className="size-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-72">
-              {state.tabs.map((tab) => (
-                <DropdownMenuItem
-                  key={tab.id}
-                  className={cn(tab.id === state.active && "font-medium")}
-                  onClick={() => send({ type: "switch_tab", id: tab.id })}
-                >
-                  <GlobeIcon className="text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {tab.title || tab.url}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Close ${tab.title || tab.url}`}
-                    className="rounded-sm p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      send({ type: "close_tab", id: tab.id })
-                    }}
-                  >
-                    <XIcon className="size-3.5" />
-                  </button>
-                </DropdownMenuItem>
-              ))}
+              {tabItems}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
+        <DropdownMenu>
+          <TitleTooltip title="More">
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="More"
+                />
+              }
+            >
+              <EllipsisIcon />
+            </DropdownMenuTrigger>
+          </TitleTooltip>
+          <DropdownMenuContent align="end" className="w-52">
+            {tierBelow(tier, "medium") ? (
+              <DropdownMenuItem
+                disabled={!activeTab || readOnly}
+                onClick={() => send({ type: "forward" })}
+              >
+                <ArrowRightIcon />
+                Forward
+              </DropdownMenuItem>
+            ) : null}
+            {tier === "tiny" ? (
+              <DropdownMenuItem
+                disabled={!activeTab || readOnly}
+                onClick={() => send({ type: "reload" })}
+              >
+                <RotateCwIcon />
+                Reload
+              </DropdownMenuItem>
+            ) : null}
+            {tier === "tiny" && state && state.tabs.length > 1 ? (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <AppWindowIcon />
+                  <span className="flex-1">Tabs</span>
+                  <span className="text-xs text-muted-foreground">
+                    {state.tabs.length}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-72">
+                  {tabItems}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : null}
+            {tierBelow(tier, "medium") ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuItem
+              disabled={!activeTab?.url}
+              onClick={() => {
+                void copyTextToClipboard(activeTab?.url ?? "").then(
+                  () => toast.success("Copied the URL"),
+                  () => toast.error("Could not copy the URL")
+                )
+              }}
+            >
+              <CopyIcon />
+              Copy URL
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {state?.handoff ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-primary/30 bg-primary/5 px-3 py-2 text-sm">
@@ -804,6 +895,15 @@ function AgentBrowserView({
 }
 
 /**
+ * Whether a button of the mode switch shows only its icon (a narrow panel):
+ * its tooltip opens then.
+ */
+function showsIconOnly(trigger: HTMLElement) {
+  const icon = trigger.querySelector("svg")
+  return icon ? getComputedStyle(icon).display !== "none" : false
+}
+
+/**
  * The Browser tab: the Preview of a dev server, or the agent's browser. A
  * handoff shows the agent's browser, because the agent waits for the user
  * there.
@@ -841,20 +941,30 @@ export function BrowserPanel({
           setBrowserMode(machineId, value)
       }}
     >
-      <ToggleGroupItem value="preview" className="h-7 px-2 text-xs">
-        Preview
-      </ToggleGroupItem>
-      <ToggleGroupItem
-        value="agent"
-        aria-label="Agent's browser"
-        className="h-7 px-2 text-xs"
-      >
-        Agent
-      </ToggleGroupItem>
+      <TitleTooltip title="Preview" openWhen={showsIconOnly}>
+        <ToggleGroupItem
+          value="preview"
+          aria-label="Preview"
+          className="h-7 px-2 text-xs"
+        >
+          <MonitorIcon className={NARROW_ONLY_CLASS} />
+          <span className={MEDIUM_UP_CLASS}>Preview</span>
+        </ToggleGroupItem>
+      </TitleTooltip>
+      <TitleTooltip title="Agent's browser" openWhen={showsIconOnly}>
+        <ToggleGroupItem
+          value="agent"
+          aria-label="Agent's browser"
+          className="h-7 px-2 text-xs"
+        >
+          <BotIcon className={NARROW_ONLY_CLASS} />
+          <span className={MEDIUM_UP_CLASS}>Agent</span>
+        </ToggleGroupItem>
+      </TitleTooltip>
     </ToggleGroup>
   )
   return (
-    // The container of the toolbar rows (BROWSER_ADDRESS_CLASS).
+    // The container of the toolbar rows (`browser-toolbar.ts`).
     <div className="@container/browser flex h-full min-h-0 flex-col">
       {mode === "preview" ? (
         <PreviewPanel cwd={cwd} modeSwitch={modeSwitch} />

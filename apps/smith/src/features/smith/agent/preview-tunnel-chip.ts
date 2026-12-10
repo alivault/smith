@@ -1,16 +1,15 @@
 /**
- * The chip by the Preview's address field when the frame shows its page
- * through a tunnel: a forward of the hub to localhost on this computer
- * (`preview-client.ts`), or `smith forward` (`forward-helper.ts`). No chip
- * when the page comes from this device or from the hub's listener.
+ * The tunnel icon at the start of the Preview's address field (as a
+ * browser's lock icon) when the frame shows its page through a tunnel: a
+ * forward of the hub to localhost on this computer (`preview-client.ts`),
+ * or `smith forward` (`forward-helper.ts`). No icon when the page comes
+ * from this device or from the hub's listener.
  */
 
 export type PreviewTunnelKind = "client" | "helper"
 
 export type PreviewTunnelChip = {
   kind: PreviewTunnelKind
-  /** The text of the chip. */
-  label: string
   /** The path of the bytes, for the tooltip. */
   title: string
   /** The port on this computer. */
@@ -68,5 +67,5 @@ export function previewTunnelChip(options: {
     kind === "client"
       ? `localhost:${localPort} on ${options.clientLabel ?? "this computer"} → ${target}`
       : `localhost:${localPort} on this computer → ${target} via smith forward`
-  return { kind, label: "localhost", title, localPort }
+  return { kind, title, localPort }
 }
