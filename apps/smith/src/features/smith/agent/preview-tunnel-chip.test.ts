@@ -29,7 +29,6 @@ describe("previewTunnelChip", () => {
       })
     ).toEqual({
       kind: "client",
-      label: "localhost",
       title: "localhost:3000 on macbook-air → MacBook-Pro:3000 (tiny-next)",
       localPort: 3000,
     })
@@ -43,7 +42,6 @@ describe("previewTunnelChip", () => {
       })
     ).toEqual({
       kind: "helper",
-      label: "localhost",
       title:
         "localhost:3001 on this computer → MacBook-Pro:3000 via smith forward",
       localPort: 3001,
