@@ -95,6 +95,7 @@ import {
   GIT_COMMITS_PAGE_SIZE,
   copyGitCommitValue,
   formatGitCommitDetailTime,
+  formatGitRelativeDateCompact,
   formatGitCommitFullDate,
   gitChangesQueryOptions,
   gitCommitsSearchQueryOptions,
@@ -1372,6 +1373,8 @@ function useGitCommitRowView({
   } = useScrollGradients<HTMLDivElement>()
   const title = parsed.subject.trim()
   const time = formatGitCommitDetailTime(parsed.relativeDate)
+  // The row's own short age ("2h"), before the chevron.
+  const compactTime = formatGitRelativeDateCompact(parsed.relativeDate)
   const fullTime = formatGitCommitFullDate(parsed.fullDate)
   const shortHash = parsed.hash || parsed.fullHash.slice(0, 7)
   const canRunCommitAction = Boolean(viewerContextId && cwd && parsed.fullHash)
@@ -1601,6 +1604,14 @@ function useGitCommitRowView({
           parsed.hash || "Commit"
         )}
       </span>
+      {compactTime ? (
+        <span
+          className="shrink-0 text-[11px] text-muted-foreground tabular-nums"
+          title={fullTime || undefined}
+        >
+          {compactTime}
+        </span>
+      ) : null}
     </AccordionTrigger>
   )
 
