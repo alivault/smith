@@ -16,6 +16,9 @@ struct QuestionCard: View {
         Image(systemName: "questionmark.bubble.fill")
         Text(waiting ? "The agent waits for your answer" : "Question")
         Spacer()
+      }
+      // An overlay, so the header keeps its height while it sends.
+      .overlay(alignment: .trailing) {
         if sending { ProgressView().controlSize(.small) }
       }
       .font(.subheadline.weight(.semibold))
@@ -61,6 +64,8 @@ struct QuestionCard: View {
       }
     }
     .sensoryFeedback(.success, trigger: sent)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("question-card")
   }
 
   private func answer(_ value: JSONValue, question: Question) {
@@ -102,28 +107,51 @@ private struct AnsweredChoices: View {
   }
 
   private func row(_ label: String, description: String?, checked: Bool) -> some View {
-    let multi = question.kind == .multi
-    let symbol = checked ? (multi ? "checkmark.circle.fill" : "largecircle.fill.circle") : "circle"
-    return HStack(alignment: .firstTextBaseline, spacing: 10) {
+    ChoiceRow(
+      label: label, description: description, multi: question.kind == .multi, checked: checked, dimmed: !checked
+    )
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(description.map { "\(label), \($0)" } ?? label)
+    .accessibilityValue(checked ? "selected" : "not selected")
+  }
+}
+
+/// One option of a choice question: the same row while it waits (a button,
+/// empty until you tap it) and after the answer (the chosen ones filled,
+/// the others dimmed), so the card keeps its size. A radio for one choice,
+/// a checkbox for several, as the web's Questionnaire and `AnsweredChoices`.
+private struct ChoiceRow: View {
+  let label: String
+  let description: String?
+  let multi: Bool
+  let checked: Bool
+  let dimmed: Bool
+
+  var body: some View {
+    let symbol =
+      multi
+      ? (checked ? "checkmark.square.fill" : "square")
+      : (checked ? "largecircle.fill.circle" : "circle")
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
       Image(systemName: symbol)
         .foregroundStyle(checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+        .contentTransition(.symbolEffect(.replace))
       VStack(alignment: .leading, spacing: 2) {
-        Text(label).foregroundStyle(checked ? .primary : .secondary)
+        Text(label).foregroundStyle(dimmed ? .secondary : .primary)
         if let description {
-          Text(description).font(.footnote).foregroundStyle(checked ? .secondary : .tertiary)
+          Text(description).font(.footnote).foregroundStyle(dimmed ? .tertiary : .secondary)
         }
       }
       Spacer(minLength: 0)
     }
     .padding(12)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(.tertiarySystemBackground).opacity(checked ? 1 : 0.5), in: .rect(cornerRadius: 12))
+    .background(Color(.tertiarySystemBackground).opacity(dimmed ? 0.5 : 1), in: .rect(cornerRadius: 12))
+    // A stroke on top: it does not change the size.
     .overlay {
-      if checked { RoundedRectangle(cornerRadius: 12).stroke(.tint.opacity(0.4), lineWidth: 1) }
+      RoundedRectangle(cornerRadius: 12).stroke(.tint.opacity(checked ? 0.4 : 0), lineWidth: 1)
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(description.map { "\(label), \($0)" } ?? label)
-    .accessibilityValue(checked ? "selected" : "not selected")
+    .contentShape(.rect)
   }
 }
 
@@ -173,32 +201,16 @@ private struct QuestionForm: View {
           if multi {
             if on { selected.removeAll { $0 == option.label } } else { selected.append(option.label) }
           } else {
+            // One choice answers at once; its radio fills first.
+            selected = [option.label]
             onAnswer(.string(option.label))
           }
         } label: {
-          HStack(alignment: .firstTextBaseline, spacing: 10) {
-            if multi {
-              Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-              Text(option.label).foregroundStyle(.primary)
-              if let description = option.description {
-                Text(description).font(.footnote).foregroundStyle(.secondary)
-              }
-            }
-            Spacer(minLength: 0)
-            if !multi {
-              Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
-            }
-          }
-          .padding(12)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(Color(.tertiarySystemBackground), in: .rect(cornerRadius: 12))
-          .contentShape(.rect)
+          ChoiceRow(label: option.label, description: option.description, multi: multi, checked: on, dimmed: false)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(multi && on ? .isSelected : [])
+        .accessibilityLabel(option.description.map { "\(option.label), \($0)" } ?? option.label)
+        .accessibilityValue(on ? "selected" : "not selected")
         .sensoryFeedback(.selection, trigger: on)
       }
       if question.allowOther {

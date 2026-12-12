@@ -451,6 +451,15 @@ scripts/                 fake Smith, simulator run, screenshots
 
 ## Decisions
 
+- **A choice question keeps its rows when you answer.** The waiting and
+  the answered state draw the same `ChoiceRow`: a radio for one choice, a
+  checkbox for several, as the web's Questionnaire and `AnsweredChoices`.
+  While it waits, the rows are buttons with empty indicators; a tap fills
+  one (one choice sends at once, several send with Send). After the
+  answer, the chosen rows stay filled and the others dim. Only the "Other
+  answer" field and Send go, so the rows do not move. VoiceOver reads
+  "selected" or "not selected" in both states.
+
 - **The app follows `ui_show`** (`smith open`, the `sidebar` tool's
   `show`; `docs/sidebar-protocol.md`). The event comes on the hub's
   window stream, `/api/machines/events`, which `MachinesStore` already
