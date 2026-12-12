@@ -278,7 +278,7 @@ private struct LightboxPage: View {
 /// pinch with pan and rubber-banding. Pinch up to 4×; a double tap zooms to
 /// the tapped point and back; one tap (after the double tap fails) calls
 /// `onTap`.
-private struct ZoomingImage: UIViewRepresentable {
+struct ZoomingImage: UIViewRepresentable {
   let image: UIImage
   let onTap: () -> Void
 

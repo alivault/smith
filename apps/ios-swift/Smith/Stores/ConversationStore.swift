@@ -111,6 +111,8 @@ final class ConversationStore {
           {
             self.refreshPanel()
           }
+        case .event(.openFile(let event)):
+          self.agentOpened(event)
         case .event(.other("preview_available")):
           // A job or the agent's browser announced a dev server.
           self.previewChange += 1
@@ -209,6 +211,26 @@ final class ConversationStore {
   /// Counts the `git_changed` events of this agent's folder (the Changes
   /// tab loads again on each).
   var gitChange = 0
+
+  /// A file that the agent opened (`open_file`): the conversation shows a
+  /// banner with Open; it does not switch tabs by itself.
+  var agentOpenedFile: OpenedFile?
+  /// A file to show in the Files tab now (the banner's or a tool card's
+  /// Open). The conversation takes it and sets it back to nil.
+  var fileToShow: FileTarget?
+  @ObservationIgnored private var openedCalls = Set<String>()
+
+  struct OpenedFile: Equatable {
+    var target: FileTarget
+    var note: String?
+  }
+
+  private func agentOpened(_ event: OpenFileEvent) {
+    if let agent = event.agentId, agent != state.agentId, "smith:\(agent)" != api.agentPath { return }
+    if let call = event.callId, !openedCalls.insert(call).inserted { return }
+    let path = FilePaths.target(path: event.path, eventCwd: event.cwd, agentCwd: state.cwd)
+    agentOpenedFile = OpenedFile(target: FileTarget(path: path, line: event.line, endLine: event.endLine), note: event.note)
+  }
 
   /// Counts the `preview_available` events of this agent (the Agent tab's
   /// dev servers load again on each).

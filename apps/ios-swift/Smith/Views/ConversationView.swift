@@ -53,6 +53,8 @@ struct ConversationView: View {
   @State private var pushedJob: AgentPanelView.JobRef?
   /// The Git state of the agent's folder (the Changes tab), and its page.
   @State private var changes: GitChanges?
+  /// The Files tab: the agent's folder and the pushed file pages.
+  @State private var files: ProjectFiles?
   @State private var changesRoute: ChangesRoute?
   /// `-openTab history`: the Changes tab starts at History.
   @State private var startAtHistory = false
@@ -152,6 +154,7 @@ struct ConversationView: View {
         case "history":
           tab = .changes
           startAtHistory = true
+        case "files": tab = .files
         case "agent": tab = .agent
         default: break
         }
@@ -185,6 +188,7 @@ struct ConversationView: View {
     .onChange(of: openRequest) {
       changesRoute = nil
       pushedJob = nil
+      files?.path = []
       tab = .conversation
     }
   }
@@ -210,6 +214,11 @@ struct ConversationView: View {
         tabLabel("Changes", icon: .changes)
       }
       .badge(changes?.status?.changedFiles ?? 0)
+      Tab(value: ConversationTab.files) {
+        filesPage
+      } label: {
+        tabLabel("Files", icon: .filesTab)
+      }
       Tab(value: ConversationTab.agent) {
         AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) })
       } label: {
@@ -223,17 +232,50 @@ struct ConversationView: View {
       guard let cwd = store.state.cwd, changes?.cwd != cwd else { return }
       let value = GitChanges(api: store.api, cwd: cwd)
       changes = value
+      files = ProjectFiles(client: store.client, cwd: cwd)
       await value.loadStatus()
     }
+    // The Git status colors of the Files tab come from the changed files.
+    .task(id: tab == .files) {
+      guard tab == .files else { return }
+      await changes?.loadFiles()
+    }
+    // The banner's Open, or a tool card's Open: the file in the Files tab.
+    .onChange(of: store.fileToShow) { _, target in
+      guard let target else { return }
+      store.fileToShow = nil
+      changesRoute = nil
+      pushedJob = nil
+      tab = .files
+      files?.show(target)
+    }
+    .overlay(alignment: .top) {
+      if let opened = store.agentOpenedFile {
+        OpenedFileBanner(opened: opened) {
+          store.agentOpenedFile = nil
+          store.fileToShow = opened.target
+        } close: {
+          store.agentOpenedFile = nil
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .transition(.move(edge: .top).combined(with: .opacity))
+      }
+    }
+    .animation(.snappy(duration: 0.3), value: store.agentOpenedFile)
     .task(id: store.gitChange) {
       guard store.gitChange > 0 else { return }
       // A burst of changes loads once.
       try? await Task.sleep(for: .milliseconds(300))
       guard !Task.isCancelled else { return }
       await changes?.refresh()
+      await files?.load()
     }
     .navigationDestination(item: $changesRoute) { route in
       if let changes { ChangesDestination(changes: changes, route: route) }
+    }
+    .navigationDestination(item: files?.binding(0) ?? .constant(nil)) { route in
+      if let files { FilesDestination(files: files, route: route, index: 0, status: gitStatus) }
     }
     .onChange(of: store.state.streaming) { was, now in
       if was && !now { Task { await debugChecks("turnEnd") } }
@@ -246,6 +288,20 @@ struct ConversationView: View {
     .navigationDestination(item: $pushedJob) { job in
       JobOutputView(jobId: job.id)
         .environment(store)
+    }
+  }
+
+  /// The Git status of each changed file, by its path from the folder.
+  private var gitStatus: [String: String] {
+    Dictionary((changes?.files ?? []).map { ($0.path, $0.status) }, uniquingKeysWith: { a, _ in a })
+  }
+
+  @ViewBuilder private var filesPage: some View {
+    if let files {
+      FilesTab(files: files, status: gitStatus, visible: tab == .files)
+    } else {
+      ProgressView()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 
@@ -1575,7 +1631,7 @@ private struct SpinnerRing: View {
 
 /// The tabs of a conversation, in the tab bar's order.
 enum ConversationTab: Int, Hashable, CaseIterable {
-  case conversation, changes, agent
+  case conversation, changes, files, agent
 }
 
 /// Tells when a SwiftUI view goes into a window and out of it (an empty
@@ -1614,4 +1670,46 @@ struct WindowProbe: UIViewRepresentable {
   }
 
   func updateUIView(_ view: Probe, context: Context) { view.changed = changed }
+}
+
+/// "Agent opened greet.ts:3-5", with Open: an `open_file` of the agent
+/// that shows the conversation does not switch tabs by itself.
+private struct OpenedFileBanner: View {
+  let opened: ConversationStore.OpenedFile
+  let open: () -> Void
+  let close: () -> Void
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Image(icon: .openedFile)
+        .foregroundStyle(.tint)
+      VStack(alignment: .leading, spacing: 1) {
+        Text("Agent opened \(opened.target.label)")
+          .font(.subheadline.weight(.medium))
+          .lineLimit(1)
+          .truncationMode(.middle)
+        if let note = opened.note, !note.isEmpty {
+          Text(note)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+      }
+      .accessibilityElement(children: .combine)
+      Spacer(minLength: 8)
+      Button("Open", action: open)
+        .buttonStyle(.borderedProminent)
+        .controlSize(.small)
+        .accessibilityIdentifier("opened-file-open")
+      Button("Dismiss", icon: .close, action: close)
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
+    .glassEffect(.regular, in: .capsule)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("opened-file-banner")
+  }
 }

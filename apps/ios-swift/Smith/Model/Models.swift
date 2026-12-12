@@ -496,6 +496,8 @@ nonisolated enum ServerEvent: Sendable {
   /// Show an agent or a project (`ui_show`, from `smith open` or the
   /// `sidebar` tool's `show`; `/api/machines/events`).
   case uiShow(UIShow)
+  /// An agent called `open_file` (its own event stream).
+  case openFile(OpenFileEvent)
   case other(String)
 
   private struct Head: Decodable {
@@ -526,6 +528,7 @@ nonisolated enum ServerEvent: Sendable {
         return .gitChanged(cwd: changed.cwd, root: changed.repositoryRoot)
       case "machines": return .machines(try decoder.decode(MachinesSnapshot.self, from: data))
       case "ui_show": return .uiShow(try decoder.decode(UIShow.self, from: data))
+      case "open_file": return .openFile(try decoder.decode(OpenFileEvent.self, from: data))
       case "machine_setup":
         struct Wrapper: Decodable { var job: SetupJob }
         return .machineSetup(try decoder.decode(Wrapper.self, from: data).job)

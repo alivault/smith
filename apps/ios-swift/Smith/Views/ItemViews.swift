@@ -390,6 +390,8 @@ private struct BlockView: View {
     case .tool(let tool):
       if tool.name == "ask_user" {
         QuestionCard(block: tool)
+      } else if tool.name == "open_file", !tool.isError, !tool.running, OpenFileCard.target(tool) != nil {
+        OpenFileCard(block: tool)
       } else {
         ToolRow(block: tool, key: "tool:\(entry.id)")
       }
@@ -507,4 +509,60 @@ struct NoticeView: View {
     // Not a prompt of yours: Copy only.
     .contextMenu { CopyButton(text: text) }
   }
+}
+
+/// The card of an `open_file` call (server `extensions/open-file.ts`), as
+/// the web's: "Opened", the file and its lines, the agent's note, and Open,
+/// which shows the file in the Files tab again, also long after the call.
+struct OpenFileCard: View {
+  @Environment(ConversationStore.self) private var store
+  let block: ToolBlock
+
+  /// The file of the call: a relative path from the folder of the call,
+  /// absolute when the agent's folder changed since.
+  static func target(_ block: ToolBlock, agentCwd: String? = nil) -> FileTarget? {
+    let details = block.details?.asObject
+    let args = block.args?.asObject
+    guard let path = details?["path"]?.string ?? args?["path"]?.string, !path.isEmpty else { return nil }
+    let line = (details?["line"] ?? args?["line"])?.number.map { Int($0) }
+    let endLine = (details?["endLine"] ?? args?["end_line"])?.number.map { Int($0) }
+    let full = FilePaths.target(path: path, eventCwd: details?["cwd"]?.string, agentCwd: agentCwd)
+    return FileTarget(path: full, line: line, endLine: endLine)
+  }
+
+  var body: some View {
+    let target = Self.target(block, agentCwd: store.state.cwd)
+    let note = block.details?.asObject?["note"]?.string ?? block.args?.asObject?["note"]?.string
+    HStack(spacing: 8) {
+      HStack(spacing: 8) {
+      Image(icon: .openedFile)
+        .foregroundStyle(.secondary)
+      Text("Opened")
+        .fontWeight(.medium)
+      Text(target.map { Self.label($0) } ?? "")
+        .font(.system(.subheadline, design: .monospaced))
+        .lineLimit(1)
+        .truncationMode(.middle)
+      if let note, !note.isEmpty {
+        Text("· \(note)")
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+      }
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Opened \(target.map { Self.label($0) } ?? "")\(note.map { ", \($0)" } ?? "")")
+      Spacer(minLength: 6)
+      Button("Open") {
+        if let target { store.fileToShow = FileTarget(path: target.path, line: target.line, endLine: target.endLine) }
+      }
+      .buttonStyle(.bordered)
+      .controlSize(.mini)
+      .accessibilityIdentifier("open-file-card-open")
+    }
+    .font(.subheadline)
+    .foregroundStyle(.secondary)
+  }
+
+  /// The file's name from the agent's folder, or its short absolute path.
+  static func label(_ target: FileTarget) -> String { target.label }
 }

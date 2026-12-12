@@ -18,6 +18,7 @@ struct Icon: Hashable, Sendable {
   // Tabs of an agent.
   static let conversation = Icon("lucide.messages-square")
   static let changes = Icon("lucide.git-compare")
+  static let filesTab = Icon("lucide.folder")
   static let history = Icon("lucide.history")
   static let agent = Icon("lucide.bot")
 
@@ -100,6 +101,13 @@ struct Icon: Hashable, Sendable {
   static let markNotDone = Icon("lucide.undo-2")
   static let emptyPanel = Icon("lucide.panel-right")
   static let usage = Icon("lucide.gauge")
+
+  // The Files tab.
+  static let agentFolder = Icon("lucide.house")
+  static let up = Icon("lucide.corner-left-up")
+  static let codeFile = Icon("lucide.file-code")
+  static let openedFile = Icon("lucide.file-symlink")
+  static let search = Icon("lucide.search")
 
   // Dev servers and their Preview.
   static let devServer = Icon("lucide.app-window")

@@ -100,10 +100,24 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Header**: Back (and the parent link) and one More button (…) with
   Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
 - **Tabs**: a system tab bar at the bottom of the conversation, with
-  icons only: Conversation, Changes, and Agent. Changes has a badge with the
+  icons only: Conversation, Changes, Files, and Agent. Changes has a badge with the
   count of changed files; Agent a badge with the jobs, timers, and
   subagents that run. The tab bar is not on the agent list, and a page
   that a tab pushes (a diff, a commit, a job's output) covers it.
+- **Files tab** (the web's Files tab): the agent's folder on its machine.
+  Folders first, then files, with Lucide icons and the Git status colors
+  and letters of changed files; a folder or a file pushes its page. Search
+  Files finds files of the project by name and path. A folder's title menu
+  lists the folders above it and Agent's Folder; Up goes past the agent's
+  folder to the folders outside it. A file shows its text (line numbers,
+  monospaced, selectable, sideways scroll), Markdown rendered (with
+  Source), or an image (pinch to zoom); a binary or too large file says
+  so. Its menu has Copy File, Copy Path, Share, and Edit (a plain editor;
+  Save checks the version: on a conflict, Overwrite or Reload). An open
+  file reloads when it changes on disk (a check every 3 s with its
+  version). When the agent calls `open_file`, a banner says "Agent opened
+  <file>" with Open, which shows the file with its lines marked; the tool
+  card has Open too.
 - **Changes tab** (the web's Changes panel, read only): the Git state of
   the agent's folder (its worktree), in one list. First the branch line
   (name, ↑ahead ↓behind), then the changed files ("No Changes" is one
@@ -277,48 +291,48 @@ scripts/run-sim.sh "iPhone 17 Pro" -server http://127.0.0.1:3263
 The script builds, installs, and starts the app. Launch arguments for
 checks and screenshots (they are not saved):
 
-| Argument                             | Effect                                                                                |
-| ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `-server <url>`                      | Use this server (skips Connect).                                                      |
-| `-openAgent smith:s18`               | Open this agent.                                                                      |
-| `-openSheet new\|archived\|settings` | Open a sheet.                                                                         |
-| `-noNotificationPrompt YES`          | Do not ask for notifications.                                                         |
-| `-openPanel YES`                     | Open the Agent tab.                                                                   |
-| `-openTab changes\|history\|agent`   | Open that tab (`history` scrolls Changes to History).                                 |
-| `-autoTabs YES`                      | Go through the tabs twice, 2.5 s apart.                                               |
-| `-logPager YES`                      | Print the Agent page's frames and the list's margins at each display frame.           |
-| `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                   |
-| `-openAttach YES`                    | After 2 s, open the attach panel of the opened agent's composer.                      |
-| `-openDevServer <port>`              | With `-openTab agent`, open the Preview of that dev server.                           |
-| `-logCamera YES`                     | Print the camera tile's steps (access, session, first frame) to the console.          |
-| `-historyDelay <seconds>`            | Hold back each earlier page.                                                          |
-| `-openRows all\|work`                | Open all rows, or "Worked for".                                                       |
-| `-keyboardCycle YES\|fast`           | Show and hide the keyboard.                                                           |
-| `-editLast YES`                      | Edit your last message.                                                               |
-| `-openQueue YES`                     | Open the queue drawer.                                                                |
-| `-autoJump first,next,latest`        | Tap the jump buttons in turn.                                                         |
-| `-fakeUsage YES`                     | Show 5h and weekly usage.                                                             |
-| `-prefill <text>`                    | Put this text in the composer.                                                        |
-| `-openImage <n>`                     | Open the n-th image full screen.                                                      |
-| `-seedRecents <url,url>`             | Remember these servers.                                                               |
-| `-fakeDevices YES`                   | Sample tailnet devices (`empty`: only the hub has Smith).                             |
-| `-openChangeServer YES`              | With `-openSheet settings`: open Change Server.                                       |
-| `-logPlacement YES`                  | Log the scroll geometry at opens and checks after them to `Documents/placement.log`.  |
-| `-openCycle <path,path>`             | Open the agents in turn, with a step in each (Agent tab, keyboard, send, scroll up) . |
-| `-openCycle list:<n>`                | The same with the first n agents of the list (checks on a real hub).                  |
-| `-openRounds <n>`                    | The rounds of `-openCycle` (default 4).                                               |
-| `-openSteps none\|<step,step>`       | The steps of `-openCycle` (`none`: only opens; leave out `send` on a real hub).       |
-| `-debugShrink <pt>`                  | Extra height above the end, taken away after the open (a late shrink).                |
-| `-debugBarGrow <pt>`                 | The bottom bar grows by this after the open.                                          |
-| `-debugKick YES`                     | Put the view 1500 pt below the end after the open.                                    |
-| `-oldPlacement YES`                  | The placement before the row guard, to compare.                                       |
-| `-autoSend <text>`                   | Send this text after 6 s.                                                             |
-| `-noTopEdge YES`                     | No soft edge under the top bar.                                                       |
-| `-openUsage YES`                     | Open the usage sheet (with `-openTab agent`).                                         |
-| `-openModels YES`                    | Open the model sheet.                                                                 |
-| `-openProject <folder>`              | Open a project's Show All page.                                                       |
-| `-openMachine m_…`                   | The machine of `-openAgent` and `-openProject` (default: the local one).              |
-| `-settingsPath machines,machine:m_…` | With `-openSheet settings`: open these pages of Settings (also `notifications`).      |
+| Argument                                  | Effect                                                                                |
+| ----------------------------------------- | ------------------------------------------------------------------------------------- |
+| `-server <url>`                           | Use this server (skips Connect).                                                      |
+| `-openAgent smith:s18`                    | Open this agent.                                                                      |
+| `-openSheet new\|archived\|settings`      | Open a sheet.                                                                         |
+| `-noNotificationPrompt YES`               | Do not ask for notifications.                                                         |
+| `-openPanel YES`                          | Open the Agent tab.                                                                   |
+| `-openTab changes\|history\|files\|agent` | Open that tab (`history` scrolls Changes to History).                                 |
+| `-autoTabs YES`                           | Go through the tabs twice, 2.5 s apart.                                               |
+| `-logPager YES`                           | Print the Agent page's frames and the list's margins at each display frame.           |
+| `-revealJob <id>`                         | After 3 s, do what a tap on the job's name in a terminal line does.                   |
+| `-openAttach YES`                         | After 2 s, open the attach panel of the opened agent's composer.                      |
+| `-openDevServer <port>`                   | With `-openTab agent`, open the Preview of that dev server.                           |
+| `-logCamera YES`                          | Print the camera tile's steps (access, session, first frame) to the console.          |
+| `-historyDelay <seconds>`                 | Hold back each earlier page.                                                          |
+| `-openRows all\|work`                     | Open all rows, or "Worked for".                                                       |
+| `-keyboardCycle YES\|fast`                | Show and hide the keyboard.                                                           |
+| `-editLast YES`                           | Edit your last message.                                                               |
+| `-openQueue YES`                          | Open the queue drawer.                                                                |
+| `-autoJump first,next,latest`             | Tap the jump buttons in turn.                                                         |
+| `-fakeUsage YES`                          | Show 5h and weekly usage.                                                             |
+| `-prefill <text>`                         | Put this text in the composer.                                                        |
+| `-openImage <n>`                          | Open the n-th image full screen.                                                      |
+| `-seedRecents <url,url>`                  | Remember these servers.                                                               |
+| `-fakeDevices YES`                        | Sample tailnet devices (`empty`: only the hub has Smith).                             |
+| `-openChangeServer YES`                   | With `-openSheet settings`: open Change Server.                                       |
+| `-logPlacement YES`                       | Log the scroll geometry at opens and checks after them to `Documents/placement.log`.  |
+| `-openCycle <path,path>`                  | Open the agents in turn, with a step in each (Agent tab, keyboard, send, scroll up) . |
+| `-openCycle list:<n>`                     | The same with the first n agents of the list (checks on a real hub).                  |
+| `-openRounds <n>`                         | The rounds of `-openCycle` (default 4).                                               |
+| `-openSteps none\|<step,step>`            | The steps of `-openCycle` (`none`: only opens; leave out `send` on a real hub).       |
+| `-debugShrink <pt>`                       | Extra height above the end, taken away after the open (a late shrink).                |
+| `-debugBarGrow <pt>`                      | The bottom bar grows by this after the open.                                          |
+| `-debugKick YES`                          | Put the view 1500 pt below the end after the open.                                    |
+| `-oldPlacement YES`                       | The placement before the row guard, to compare.                                       |
+| `-autoSend <text>`                        | Send this text after 6 s.                                                             |
+| `-noTopEdge YES`                          | No soft edge under the top bar.                                                       |
+| `-openUsage YES`                          | Open the usage sheet (with `-openTab agent`).                                         |
+| `-openModels YES`                         | Open the model sheet.                                                                 |
+| `-openProject <folder>`                   | Open a project's Show All page.                                                       |
+| `-openMachine m_…`                        | The machine of `-openAgent` and `-openProject` (default: the local one).              |
+| `-settingsPath machines,machine:m_…`      | With `-openSheet settings`: open these pages of Settings (also `notifications`).      |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -469,6 +483,23 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **The Files tab pushes over the tab bar**, as the Changes pages: the
+  conversation has one navigation stack. `ProjectFiles.path` is a list of
+  routes (a page at index i pushes the route at i + 1), so the title menu,
+  Up, and `open_file` can show any folder or file at once.
+  - The project's folders come from the file paths of `/api/files/tree`
+    (Git aware); the folders outside it from `/api/files/list`, one at a
+    time. A folder outside that is the agent's folder, or in it, shows as
+    the project's.
+  - Search is a pushed page with `.searchable`: in a tab of the
+    conversation, `.searchable` does not show (the navigation bar is the
+    conversation's).
+  - `open_file` does not switch tabs: a banner offers Open. A relative
+    path from a folder that is not the agent's folder now opens as an
+    absolute path, as on the web. Each call opens once (`callId`).
+  - The Git colors come from the Changes data (`/api/git-changes`), which
+    the Files tab loads too.
 
 - **One Changes tab, not Diffs and History**, as the web's Changes panel:
   the files on top and History below, in one list. "No Changes" is a quiet
@@ -1617,6 +1648,8 @@ NOTICE                   third-party licenses (Lucide)
 
 - Terminals, files, pull requests, and settings beyond the server address
   (by design for this version).
+- In the Files tab: syntax colors, new files and folders, rename and
+  delete, and more than one open file.
 - In the Changes tab: stage, discard, commit, branches, the side-by-side
   diff, syntax colors in a diff, comments on diff lines, and commit
   search. A fold of a commit's diff shows its count but does not open
