@@ -25,10 +25,13 @@ function mtime(path: string) {
 }
 
 /**
- * The bundle of this program (`server/dist/smith-server.mjs`) and the package
+ * The entry of this program (`server/dist/smith-server.mjs`) and the package
  * root above it: `apps/smith` in the repository, the package in an install.
+ * This module is in a chunk next to the entry (see build.mjs). Each build
+ * writes the entry again, but gives a changed chunk a new name and deletes
+ * the old one, so the entry tells when a newer build is on disk.
  */
-const script = fileURLToPath(import.meta.url)
+const script = join(dirname(fileURLToPath(import.meta.url)), "smith-server.mjs")
 const packageFile = resolve(dirname(script), "..", "..", "package.json")
 const startedWith = mtime(script)
 
