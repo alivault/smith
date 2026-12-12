@@ -301,6 +301,7 @@ struct SettingsView: View {
   @State private var confirmDisconnect = false
   @State private var path: [String] = []
   @AppStorage("showMessagePreviews") private var showPreviews = false
+  @AppStorage(AutoScroll.key) private var autoScroll = false
 
   /// New Agent on a machine (Settings closes first).
   var onNewAgent: (String) -> Void = { _ in }
@@ -384,6 +385,16 @@ struct SettingsView: View {
           Text("Agents")
         } footer: {
           Text("Show the last message under each agent in the list.")
+        }
+        Section {
+          Toggle("Auto-Scroll to Latest", isOn: $autoScroll)
+            .accessibilityIdentifier("auto-scroll")
+        } header: {
+          Text("Conversation")
+        } footer: {
+          Text(
+            "Follow new messages and streaming output automatically. Scroll up to stop; Scroll to Bottom follows again."
+          )
         }
         if let client = app.client {
           CompactAtSection(client: client)

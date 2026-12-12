@@ -113,6 +113,26 @@ final class ScrollViewHandle {
     return true
   }
 
+  /// Auto-Scroll to Latest: down to `offset` (as `scroll(to:)`) in a short
+  /// glide that starts from where the last one is now, so new lines in
+  /// quick succession make one smooth movement; or at once.
+  func follow(to offset: CGFloat, animated: Bool) {
+    guard let scrollView, !scrollView.isTracking, !scrollView.isDecelerating else { return }
+    let inset = scrollView.adjustedContentInset
+    let end = max(-inset.top, scrollView.contentSize.height + inset.bottom - scrollView.bounds.height)
+    let target = min(max(offset, -inset.top), end)
+    guard target > scrollView.contentOffset.y + 0.5 else { return }
+    guard animated else {
+      scrollView.contentOffset.y = target
+      return
+    }
+    UIView.animate(
+      withDuration: 0.18, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
+    ) {
+      scrollView.contentOffset.y = target
+    }
+  }
+
   func scroll(to offset: CGFloat) -> Bool {
     guard let scrollView else { return false }
     let inset = scrollView.adjustedContentInset

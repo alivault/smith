@@ -26,6 +26,9 @@ struct ConversationView: View {
   /// The UIKit scroll view, to stop a fling before Scroll to Bottom.
   @State private var scrollHandle = ScrollViewHandle()
   @State private var atBottom = true
+  /// Auto-Scroll to Latest (Settings; off by default, as on the web).
+  @AppStorage(AutoScroll.key) private var autoScroll = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   /// What the jump buttons can do now (see `JumpState`).
   @State private var jump = JumpState()
   /// True while Jump to First Message loads the earlier pages.
@@ -594,6 +597,7 @@ struct ConversationView: View {
   /// it, in a short animation.
   private func anchor(_ id: String) {
     tracker.stickToEnd = false
+    tracker.followAfterPin = autoScroll
     tracker.anchorID = id
     updateReserve()
     tracker.anchoring = true
@@ -621,6 +625,29 @@ struct ConversationView: View {
       }
       tracker.anchoring = false
     }
+  }
+
+  /// Auto-Scroll to Latest: while you are at the end, keep the end in
+  /// view as the reply streams and new messages come. A message you sent
+  /// stays at the top until the reply fills the room below it (as on the
+  /// web); then the view follows. A scroll of yours away from the end stops
+  /// it (`stickToEnd`); back at the end, or Scroll to Bottom, it follows
+  /// again. Off: the view stays where it is.
+  private func follow() {
+    guard autoScroll, positioned, tab == .conversation, !tracker.userScrolling, !tracker.anchoring,
+      tracker.lock == nil, !tracker.holding, !loadingFirst, store?.state.hasGap != true
+    else { return }
+    if tracker.anchorID != nil {
+      guard tracker.followAfterPin || tracker.stickToEnd, reserve <= 1, tracker.overshoot < -4 else { return }
+      tracker.anchorID = nil
+      tracker.followAfterPin = false
+      tracker.stickToEnd = true
+    }
+    // The end is below the view (the reply grew); up to it.
+    guard tracker.stickToEnd, tracker.endShows, tracker.overshoot < -1 else { return }
+    let target = tracker.offset - tracker.overshoot - tracker.topInset
+    // A short glide per new line; at once with Reduce Motion.
+    scrollHandle.follow(to: target, animated: !reduceMotion)
   }
 
   private func updateReserve() {
@@ -1030,6 +1057,7 @@ struct ConversationView: View {
             } action: { top in
               tracker.endTop = top
               updateReserve()
+              follow()
             }
           Color.clear.frame(height: 1).id(Self.endID)
             // Its frame (and `endTop`) is current only while it is in the
@@ -1132,6 +1160,7 @@ struct ConversationView: View {
         if phase == .interacting {
           tracker.lock = nil
           tracker.anchoring = false
+          tracker.followAfterPin = false
         }
       }
       .onScrollGeometryChange(for: ScrollTracker.Geometry.self) { geometry in
@@ -1330,6 +1359,9 @@ private final class ScrollTracker {
   /// or you scrolled there (set only by your scrolls and the app's own
   /// moves, never by a change of the room).
   var stickToEnd = false
+  /// Auto-Scroll to Latest was on when you sent the message at the top:
+  /// follow the reply once it fills the room below (see `follow()`).
+  var followAfterPin = false
   /// You scroll (a drag or its fling).
   var userScrolling = false
 
@@ -1712,4 +1744,10 @@ private struct OpenedFileBanner: View {
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("opened-file-banner")
   }
+}
+
+/// The Auto-Scroll to Latest setting (Settings, Conversation). A launch
+/// argument sets it too: `-smith.autoScroll YES`.
+enum AutoScroll {
+  static let key = "smith.autoScroll"
 }

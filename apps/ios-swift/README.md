@@ -152,7 +152,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   streams live. As on the
   web, a message you send moves to the top of the view (the keyboard goes
   away), and the reply grows below it into reserved room; the view does not
-  follow the reply, and your own scroll stays where you put it. As on the
+  follow the reply, and your own scroll stays where you put it. With
+  Settings, Auto-Scroll to Latest (off by default, as on the web), the view
+  follows streaming output and new messages while you are at the end (a
+  sent message stays at the top until the reply fills the room below it);
+  a scroll up stops it, and the end or Scroll to Bottom starts it again. As on the
   web, round buttons in one row above the composer (and the queue) jump to the first message (in one tap: it loads the first page, with a
   ring), to the previous and next message of yours or notice of another
   agent, job, or timer (they stop where a sent message does; only your
@@ -299,6 +303,7 @@ checks and screenshots (they are not saved):
 | `-noNotificationPrompt YES`               | Do not ask for notifications.                                                         |
 | `-openPanel YES`                          | Open the Agent tab.                                                                   |
 | `-openTab changes\|history\|files\|agent` | Open that tab (`history` scrolls Changes to History).                                 |
+| `-smith.autoScroll YES`                   | Turn on Auto-Scroll to Latest.                                                        |
 | `-autoTabs YES`                           | Go through the tabs twice, 2.5 s apart.                                               |
 | `-logPager YES`                           | Print the Agent page's frames and the list's margins at each display frame.           |
 | `-revealJob <id>`                         | After 3 s, do what a tap on the job's name in a terminal line does.                   |
@@ -483,6 +488,16 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **Auto-Scroll to Latest follows by the end marker**, not by a bottom
+  scroll anchor: the size-change anchor stays `.top` (a changing anchor
+  made the lazy stack lay out again and again). When the end marker moves
+  down and you are at the end (`stickToEnd`, no scroll of yours, no held
+  row), `follow()` moves the UIKit scroll view to the end in a short
+  ease-out glide that starts from the current place (at once with Reduce
+  Motion), so lines in quick succession make one movement. A sent message
+  stays at the top as with the setting off (as the web's scroller does);
+  once the reply fills the room below it, the view follows.
 
 - **The Files tab pushes over the tab bar**, as the Changes pages: the
   conversation has one navigation stack. `ProjectFiles.path` is a list of
