@@ -22,7 +22,8 @@
  *   this process (no TCP port): `/` counts visits in a cookie, `/page2` is
  *   a second page. Each tunnel logs "tunnel open" and "tunnel closed".
  *   `POST /fake/devserver?listening=0` stops listing it as running, and
- *   `?refuse=1` makes the tunnel answer 403.
+ *   `?refuse=1` makes the tunnel answer 403, and `?stopped=3` adds three
+ *   dev servers that do not run.
  * - `/m/m_fake01/...` goes to the --remote Smith without the prefix, as the
  *   hub's proxy does. Other paths go to the --local Smith.
  * - `POST /fake/machine?id=m_fake01&state=offline` changes a state (also
@@ -73,6 +74,7 @@ const remotePort = Number(option("remote", "3271"))
 const devPort = Number(option("dev-port", "3271"))
 let devListening = true
 let devRefuse = false
+let extraStopped = 0
 // The server's `ws` package (a dependency of apps/smith/server).
 const { WebSocketServer, createWebSocketStream } = createRequire(
   new URL("../../smith/server/package.json", import.meta.url)
@@ -987,6 +989,17 @@ createServer((request, response) => {
           machineLabel: "studio-mac",
           project: "smith-demo",
         },
+        ...Array.from({ length: extraStopped }, (_, index) => ({
+          port: 4000 + index,
+          path: "/",
+          cwd: "/Users/me/code/website",
+          label: `old job ${index + 1}`,
+          seenAt: Date.now() - (index + 1) * 3_600_000,
+          listening: false,
+          machineId: "local",
+          machineLabel: "studio-mac",
+          project: "website",
+        })),
       ],
     })
     return
@@ -1003,9 +1016,11 @@ createServer((request, response) => {
   if (url.pathname === "/fake/devserver") {
     if (url.searchParams.has("listening"))
       devListening = url.searchParams.get("listening") !== "0"
+    if (url.searchParams.has("stopped"))
+      extraStopped = Number(url.searchParams.get("stopped")) || 0
     if (url.searchParams.has("refuse"))
       devRefuse = url.searchParams.get("refuse") === "1"
-    send(response, 200, { ok: true, devListening, devRefuse })
+    send(response, 200, { ok: true, devListening, devRefuse, extraStopped })
     return
   }
   if (url.pathname === "/fake/apns") {

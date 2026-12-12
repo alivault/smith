@@ -155,7 +155,9 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   sideways scroll. A diff has green and red lines.
 - **Dev servers** (in the Agent tab): the dev servers that agents
   announced on the hub's machines (`GET /api/preview/forward`), this
-  agent's first, with the port, the project and machine, and the job. A
+  agent's first, with the port, the project and machine, and the job.
+  The stopped ones fold under one row, "N not running" (closed at first;
+  VoiceOver: "3 servers not running, collapsed"). A
   tap opens the Preview: a web view on `http://localhost:<port>` of the
   iPhone, which the app forwards through the hub to the server, so
   cookies and OAuth callbacks bound to localhost work. Its toolbar has

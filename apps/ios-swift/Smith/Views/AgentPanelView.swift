@@ -31,6 +31,8 @@ struct AgentPanelView: View {
   /// The dev servers of the hub's machines, and the one in the Preview.
   @State private var devServers = DevServersModel()
   @State private var previewing: DevServer?
+  /// The stopped dev servers are open (folded at first).
+  @State private var showStoppedServers = false
   /// Which sections are open: one choice for each section, for all agents.
   private var sections = AgentSections.shared
   struct JobRef: Identifiable, Hashable {
@@ -197,30 +199,60 @@ struct AgentPanelView: View {
       let running = sorted.filter(\.listening).count
       Section {
         if sections.isOpen(AgentSections.devServers) {
-          ForEach(sorted) { server in
+          ForEach(sorted.filter(\.listening)) { server in devServerRow(server) }
+          let stopped = sorted.filter { !$0.listening }
+          if !stopped.isEmpty {
+            // The stopped servers: folded under one row. A row of our own,
+            // not a DisclosureGroup, so VoiceOver hears "collapsed".
             Button {
-              previewing = server
+              withAnimation(.snappy(duration: 0.25)) { showStoppedServers.toggle() }
             } label: {
-              DevServerRow(server: server)
+              HStack {
+                Text("\(stopped.count) not running")
+                  .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Image(icon: .chevronRight)
+                  .font(.footnote.weight(.semibold))
+                  .foregroundStyle(.secondary)
+                  .rotationEffect(.degrees(showStoppedServers ? 90 : 0))
+              }
+              .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .disabled(!server.listening)
-            .contextMenu {
-              Button("Open Preview", icon: .devServer) { previewing = server }
-              Button("Open in Safari", icon: .openWeb) {
-                Task { if let url = try? await hub.previewURL(server) { await UIApplication.shared.open(url) } }
-              }
-              Button("Copy URL", icon: .copy) {
-                Task { if let url = try? await hub.previewURL(server) { UIPasteboard.general.string = url.absoluteString } }
-              }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(stopped.count == 1 ? "1 server not running" : "\(stopped.count) servers not running")
+            .accessibilityValue(showStoppedServers ? "expanded" : "collapsed")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("dev-servers-stopped")
+            if showStoppedServers {
+              ForEach(stopped) { server in devServerRow(server) }
             }
-            .accessibilityIdentifier("dev-server-\(server.port)")
           }
         }
       } header: {
         header(AgentSections.devServers, "Dev Servers", running == 0 ? "None running" : "\(running) running")
       }
     }
+  }
+
+  private func devServerRow(_ server: DevServer) -> some View {
+    Button {
+      previewing = server
+    } label: {
+      DevServerRow(server: server)
+    }
+    .buttonStyle(.plain)
+    .disabled(!server.listening)
+    .contextMenu {
+      Button("Open Preview", icon: .devServer) { previewing = server }
+      Button("Open in Safari", icon: .openWeb) {
+        Task { if let url = try? await hub.previewURL(server) { await UIApplication.shared.open(url) } }
+      }
+      Button("Copy URL", icon: .copy) {
+        Task { if let url = try? await hub.previewURL(server) { UIPasteboard.general.string = url.absoluteString } }
+      }
+    }
+    .accessibilityIdentifier("dev-server-\(server.port)")
   }
 
   @ViewBuilder private var usageSection: some View {
