@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import {
+  lutimes,
   mkdir,
   readdir,
   readFile,
@@ -142,6 +143,43 @@ void test("the sweep removes orphans and keeps everything else", async () => {
   const unsure = await scratch.sweep(undefined, now)
   assert.equal(unsure.removedFolders, 0)
   assert.deepEqual(await ids(data, 8), ["xorphan02"])
+})
+
+void test("the sweep deletes agent files that did not change for a week", async () => {
+  const data = await tempDir("smith-scratch-test-")
+  const scratch = new Scratchpad(data)
+  const root = join(data, "scratch")
+  const week = SCRATCH_MAX_AGE_MS + MINUTE
+  // An old folder of an agent: everything in it is old.
+  await mkdir(join(root, "old-shots", "nested"), { recursive: true })
+  await writeFile(join(root, "old-shots", "nested", "a.png"), "12345")
+  await age(join(root, "old-shots", "nested", "a.png"), week)
+  await age(join(root, "old-shots", "nested"), week)
+  await age(join(root, "old-shots"), week)
+  // An old folder with one new file inside stays.
+  await mkdir(join(root, "busy"))
+  await writeFile(join(root, "busy", "new.txt"), "new")
+  await age(join(root, "busy"), week)
+  // An old loose file goes; a new one stays.
+  await writeFile(join(root, "old.log"), "old")
+  await age(join(root, "old.log"), week)
+  await writeFile(join(root, "new.log"), "new")
+  // An old link to a folder outside goes, but not what it points to.
+  const outside = join(data, "outside")
+  await mkdir(outside)
+  await writeFile(join(outside, "precious.txt"), "keep")
+  await symlink(outside, join(root, "link"))
+  const old = new Date(Date.now() - week)
+  await lutimes(join(root, "link"), old, old)
+
+  const result = await scratch.sweep(new Set(), Date.now())
+  assert.equal(result.removedOther, 3)
+  assert.ok(result.freedBytes >= 8)
+  assert.ok(!existsSync(join(root, "old-shots")))
+  assert.ok(!existsSync(join(root, "old.log")))
+  assert.ok(existsSync(join(root, "busy", "new.txt")))
+  assert.ok(existsSync(join(root, "new.log")))
+  assert.equal(await readFile(join(outside, "precious.txt"), "utf8"), "keep")
 })
 
 void test("the server sweeps at startup and deletes entries on request", async () => {
