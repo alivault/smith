@@ -1603,7 +1603,7 @@ function CommitDiffViewerTab({
   const tabNode = (
     <div
       className={cn(
-        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground",
         active && "bg-muted text-foreground",
         dragging && "border-transparent shadow-none ring-0"
       )}
@@ -1869,9 +1869,16 @@ export function RightSidebarTabStrip({
   }) => {
     const active = activeOverride ?? activeTab === value
     if (onClose) {
-      return (
+      const closeOthers = (keep: RightSidebarTabValue | null) => {
+        if (keep !== "issues" && showIssues) onCloseIssues?.()
+        if (keep !== "browser" && showBrowser) onCloseBrowser?.()
+        if (keep !== "files" && showFiles && filesClosable) onCloseFiles?.()
+        if (hasOpenFiles) onCloseAllFiles?.()
+        if (hasOpenCommitDiffs) onCloseAllCommitDiffs?.()
+        if (keep) onActiveTabChange(keep)
+      }
+      const tab = (
         <div
-          key={value}
           className={cn(
             "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
             active && "bg-muted text-foreground"
@@ -1905,6 +1912,23 @@ export function RightSidebarTabStrip({
           </button>
         </div>
       )
+      // The same menu as on file tabs. "Others" are the other tabs that
+      // close: GitHub, Browser, Files, and the file and diff tabs.
+      return (
+        <ContextMenu key={value}>
+          <ContextMenuTrigger render={tab} />
+          <ContextMenuContent className="w-44">
+            <ContextMenuItem onClick={onClose}>Close</ContextMenuItem>
+            <ContextMenuItem onClick={() => closeOthers(value)}>
+              Close others
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => closeOthers(null)}>
+              Close all
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      )
     }
     return (
       <button
@@ -1912,7 +1936,7 @@ export function RightSidebarTabStrip({
         type="button"
         aria-pressed={active}
         className={cn(
-          "inline-flex h-8 shrink-0 items-center rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+          "inline-flex h-8 shrink-0 items-center rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground",
           active && "bg-muted text-foreground"
         )}
         onClick={() => {
