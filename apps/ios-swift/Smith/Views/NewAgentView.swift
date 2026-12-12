@@ -48,7 +48,7 @@ struct NewAgentView: View {
                 Label {
                   Text(machine.reachable ? machine.name : "\(machine.name) (\(machine.stateText))")
                 } icon: {
-                  Image(systemName: machine.isLocal ? "laptopcomputer" : "server.rack")
+                  Image(icon: machine.isLocal ? .laptop : .server)
                 }
                 .tag(machine.id)
                 .selectionDisabled(!machine.reachable)
@@ -80,7 +80,7 @@ struct NewAgentView: View {
         }
         if let error {
           Section {
-            Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            Label(error, icon: .warning).foregroundStyle(.red)
           }
         }
       }
@@ -214,12 +214,12 @@ struct ArchivedView: View {
           }
         }
         if let error {
-          Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+          Label(error, icon: .warning).foregroundStyle(.red)
         }
         ForEach(shown) { agent in
           Menu {
-            Button("Restore", systemImage: "arrow.uturn.backward") { restore(agent, open: false) }
-            Button("Restore and Open", systemImage: "arrow.up.forward.app") { restore(agent, open: true) }
+            Button("Restore", icon: .restore) { restore(agent, open: false) }
+            Button("Restore and Open", icon: .restoreAndOpen) { restore(agent, open: true) }
           } label: {
             VStack(alignment: .leading, spacing: 3) {
               HStack {
@@ -236,7 +236,7 @@ struct ArchivedView: View {
           }
           .tint(.primary)
           .swipeActions {
-            Button("Restore", systemImage: "arrow.uturn.backward") { restore(agent, open: false) }
+            Button("Restore", icon: .restore) { restore(agent, open: false) }
               .tint(.blue)
           }
         }
@@ -246,7 +246,7 @@ struct ArchivedView: View {
           ProgressView()
         } else if shown.isEmpty {
           if search.isEmpty {
-            ContentUnavailableView("No Archived Agents", systemImage: "archivebox")
+            ContentUnavailableView("No Archived Agents", icon: .archive)
           } else {
             ContentUnavailableView.search(text: search)
           }

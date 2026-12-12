@@ -69,7 +69,7 @@ struct MainView: View {
         .id(selection)
       } else {
         ContentUnavailableView(
-          "No Agent Selected", systemImage: "bubble.left.and.text.bubble.right",
+          "No Agent Selected", icon: .agent,
           description: Text("Choose an agent, or start a new one."))
       }
     }

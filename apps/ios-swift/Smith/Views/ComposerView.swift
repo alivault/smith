@@ -44,11 +44,11 @@ struct ComposerView: View {
     VStack(spacing: 8) {
       if let error = store.error {
         HStack {
-          Label(error, systemImage: "exclamationmark.triangle.fill")
+          Label(error, icon: .warning)
             .font(.footnote)
             .foregroundStyle(.red)
           Spacer()
-          Button("Dismiss", systemImage: "xmark") { store.error = nil }
+          Button("Dismiss", icon: .close) { store.error = nil }
             .labelStyle(.iconOnly)
             .font(.footnote)
         }
@@ -341,7 +341,7 @@ struct ComposerView: View {
       Button {
         send(.steer)
       } label: {
-        CircleIcon(symbol: "arrow.up", fill: Color.accentColor, foreground: .white, size: size)
+        CircleIcon(symbol: .send, fill: Color.accentColor, foreground: .white, size: size)
       }
       .buttonStyle(.plain)
       .disabled(sending)
@@ -353,7 +353,7 @@ struct ComposerView: View {
         Button {
           send(.followUp)
         } label: {
-          RoundFace(style: .gray, size: size) { ListGlyph(kind: .listEnd, size: size) }
+          RoundFace(style: .gray, size: size) { Image(icon: .followUp).roundGlyph(size: size) }
         }
         .buttonStyle(.plain)
         .disabled(!hasContent || sending)
@@ -363,7 +363,7 @@ struct ComposerView: View {
         Button {
           send(.steer)
         } label: {
-          RoundFace(style: .gray, size: size) { ListGlyph(kind: .listStart, size: size) }
+          RoundFace(style: .gray, size: size) { Image(icon: .steer).roundGlyph(size: size) }
         }
         .buttonStyle(.plain)
         .disabled(!hasContent || sending)
@@ -375,7 +375,7 @@ struct ComposerView: View {
           Task { await store.abort() }
         } label: {
           RoundFace(style: .filled(Color(.systemRed)), size: size) {
-            Image(systemName: "stop.fill").roundGlyph(size: size).foregroundStyle(.white)
+            Image(icon: .stop).roundGlyph(size: size).foregroundStyle(.white)
           }
         }
         .buttonStyle(.plain)
@@ -387,7 +387,7 @@ struct ComposerView: View {
         send(nil)
       } label: {
         CircleIcon(
-          symbol: "arrow.up", fill: enabled ? Color.accentColor : Color(.tertiarySystemFill),
+          symbol: .send, fill: enabled ? Color.accentColor : Color(.tertiarySystemFill),
           foreground: enabled ? .white : Color(.tertiaryLabel), size: size)
       }
       .buttonStyle(.plain)
@@ -415,7 +415,7 @@ struct ComposerView: View {
                 Button {
                   withAnimation(.snappy) { images.removeAll { $0.id == image.id } }
                 } label: {
-                  Image(systemName: "xmark")
+                  Image(icon: .close)
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white)
                     .frame(width: 20, height: 20)
@@ -507,14 +507,14 @@ struct ComposerView: View {
 
 /// A filled circle with a symbol: Send, Stop.
 private struct CircleIcon: View {
-  let symbol: String
+  let symbol: Icon
   let fill: Color
   let foreground: Color
   let size: CGFloat
 
   var body: some View {
     RoundFace(style: .filled(fill), size: size) {
-      Image(systemName: symbol).roundGlyph(size: size).foregroundStyle(foreground)
+      Image(icon: symbol).roundGlyph(size: size).foregroundStyle(foreground)
     }
   }
 }
@@ -548,65 +548,10 @@ private struct RoundFace<Glyph: View>: View {
 }
 
 extension Image {
-  /// The glyph of a round button: 45% of the button, bold.
+  /// The glyph of a round button: 45% of the button (a Lucide icon has one
+  /// stroke width at every weight).
   fileprivate func roundGlyph(size: CGFloat) -> some View {
-    font(.system(size: size * 0.45, weight: .bold))
-  }
-}
-
-/// A Lucide list icon at the size and weight of the SF glyphs beside it.
-private struct ListGlyph: View {
-  let kind: ListIcon.Kind
-  let size: CGFloat
-
-  var body: some View {
-    let box = size * 0.5
-    ListIcon(kind: kind)
-      .stroke(.primary, style: StrokeStyle(lineWidth: box * 0.11, lineCap: .round, lineJoin: .round))
-      .frame(width: box, height: box)
-  }
-}
-
-/// Lucide's `list-end` and `list-start` (24 × 24, drawn with a stroke).
-private struct ListIcon: Shape {
-  enum Kind { case listEnd, listStart }
-  let kind: Kind
-
-  func path(in rect: CGRect) -> Path {
-    let scale = min(rect.width, rect.height) / 24
-    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * scale, y: rect.minY + y * scale) }
-    var path = Path()
-    func line(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
-      path.move(to: p(x1, y1))
-      path.addLine(to: p(x2, y2))
-    }
-    switch kind {
-    case .listEnd:
-      // M16 12H3 M16 6H3 M10 18H3 M21 6v10a2 2 0 0 1-2 2h-5 m4-3-3 3 3 3
-      line(16, 12, 3, 12)
-      line(16, 6, 3, 6)
-      line(10, 18, 3, 18)
-      path.move(to: p(21, 6))
-      path.addLine(to: p(21, 16))
-      path.addQuadCurve(to: p(19, 18), control: p(21, 18))
-      path.addLine(to: p(14, 18))
-      path.move(to: p(18, 15))
-      path.addLine(to: p(15, 18))
-      path.addLine(to: p(18, 21))
-    case .listStart:
-      // M16 12H3 M16 18H3 M10 6H3 M21 18V8a2 2 0 0 0-2-2h-5 m4 3-3-3 3-3
-      line(16, 12, 3, 12)
-      line(16, 18, 3, 18)
-      line(10, 6, 3, 6)
-      path.move(to: p(21, 18))
-      path.addLine(to: p(21, 8))
-      path.addQuadCurve(to: p(19, 6), control: p(21, 6))
-      path.addLine(to: p(14, 6))
-      path.move(to: p(18, 9))
-      path.addLine(to: p(15, 6))
-      path.addLine(to: p(18, 3))
-    }
-    return path
+    font(.system(size: size * 0.45))
   }
 }
 
@@ -663,7 +608,7 @@ private struct AttachButton: View, Equatable {
   var body: some View {
     Button(action: open) {
       RoundFace(style: .gray, size: size) {
-        Image(systemName: "plus").roundGlyph(size: size)
+        Image(icon: .attach).roundGlyph(size: size)
       }
     }
     .buttonStyle(.plain)

@@ -13,7 +13,7 @@ struct QuestionCard: View {
     let waiting = question.status == .waiting
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 6) {
-        Image(systemName: "questionmark.bubble.fill")
+        Image(icon: .question)
         Text(waiting ? "The agent waits for your answer" : "Question")
         Spacer()
       }
@@ -51,7 +51,7 @@ struct QuestionCard: View {
       }
 
       if let error {
-        Label(error, systemImage: "exclamationmark.triangle.fill")
+        Label(error, icon: .warning)
           .font(.footnote)
           .foregroundStyle(.red)
       }
@@ -128,12 +128,12 @@ private struct ChoiceRow: View {
   let dimmed: Bool
 
   var body: some View {
-    let symbol =
+    let symbol: Icon =
       multi
-      ? (checked ? "checkmark.square.fill" : "square")
-      : (checked ? "largecircle.fill.circle" : "circle")
+      ? (checked ? .checkboxOn : .checkbox)
+      : (checked ? .radioOn : .radio)
     HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Image(systemName: symbol)
+      Image(icon: symbol)
         .foregroundStyle(checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
         .contentTransition(.symbolEffect(.replace))
       VStack(alignment: .leading, spacing: 2) {
@@ -291,7 +291,7 @@ private struct QuestionForm: View {
 
   private func sendButton(enabled: Bool, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Image(systemName: "arrow.up.circle.fill").font(.title2)
+      Image(icon: .sendAnswer).font(.title2)
     }
     .disabled(!enabled)
     .accessibilityLabel("Send Answer")

@@ -9,7 +9,7 @@ nonisolated enum QueueLane: String, Sendable, Equatable, CaseIterable {
   case steer, followUp
 
   var title: String { self == .steer ? "Steer" : "Follow-up" }
-  var symbol: String { self == .steer ? "arrow.turn.down.right" : "text.append" }
+  var symbol: Icon { self == .steer ? .steer : .followUp }
 }
 
 nonisolated struct QueueRow: Sendable, Equatable, Identifiable {
@@ -137,12 +137,12 @@ nonisolated struct AgentNotice: Sendable, Equatable, Hashable {
   var kind: Kind
   var title: String
 
-  var symbol: String {
+  var symbol: Icon {
     switch kind {
-    case .agent: "person.2"
-    case .job: "terminal"
-    case .watch: "eye"
-    case .timer: "alarm"
+    case .agent: .subagent
+    case .job: .job
+    case .watch: .watch
+    case .timer: .timer
     }
   }
 

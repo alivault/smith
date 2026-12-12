@@ -67,7 +67,7 @@ private struct MarkdownImage: View {
     let url = lightbox?.resolve(path) ?? URL(string: path)
     RemoteImage(url: url, fill: false) { failed in
       if failed {
-        Label(alt.isEmpty ? "Image" : alt, systemImage: "photo")
+        Label(alt.isEmpty ? "Image" : alt, icon: .image)
           .foregroundStyle(.secondary)
       } else {
         Color(.secondarySystemBackground).frame(height: 160)

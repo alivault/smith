@@ -87,7 +87,7 @@ struct ConversationView: View {
               onOpen(parent.path)
             } label: {
               HStack(spacing: 3) {
-                Image(systemName: "arrow.turn.left.up")
+                Image(icon: .parentLink)
                 Text(parent.displayTitle).lineLimit(1)
               }
               .font(.caption.weight(.medium))
@@ -197,23 +197,23 @@ struct ConversationView: View {
       Tab(value: ConversationTab.conversation) {
         content(store)
       } label: {
-        tabLabel("Conversation", systemImage: "bubble.left.and.bubble.right")
+        tabLabel("Conversation", icon: .conversation)
       }
       Tab(value: ConversationTab.diffs) {
         changesPage(.diffs)
       } label: {
-        tabLabel("Diffs", systemImage: "plus.forwardslash.minus")
+        tabLabel("Diffs", icon: .diffs)
       }
       .badge(changes?.status?.changedFiles ?? 0)
       Tab(value: ConversationTab.history) {
         changesPage(.history)
       } label: {
-        tabLabel("History", systemImage: "clock.arrow.circlepath")
+        tabLabel("History", icon: .history)
       }
       Tab(value: ConversationTab.agent) {
         AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) })
       } label: {
-        tabLabel("Agent", systemImage: "person.crop.circle")
+        tabLabel("Agent", icon: .agent)
       }
       .badge(runningCount(store))
     }
@@ -263,8 +263,8 @@ struct ConversationView: View {
   /// What runs for the Agent tab's label: jobs, timers and watches, and
   /// subagents that work or wait.
   /// A tab's icon, without its name in the bar (the name is its label).
-  private func tabLabel(_ title: String, systemImage: String) -> some View {
-    Label(title, systemImage: systemImage).labelStyle(.iconOnly)
+  private func tabLabel(_ title: String, icon: Icon) -> some View {
+    Label(title, icon: icon).labelStyle(.iconOnly)
   }
 
   private func runningCount(_ store: ConversationStore) -> Int {
@@ -305,16 +305,6 @@ struct ConversationView: View {
       }
     )
     .equatable()
-  }
-
-  static func symbol(for status: AgentStatus) -> String {
-    switch status {
-    case .working: "ellipsis.circle"
-    case .waiting: "questionmark.circle"
-    case .pending: "clock"
-    case .done: "circle.fill"
-    case .idle: "checkmark.circle"
-    }
   }
 
   static func statusText(_ status: AgentStatus) -> String {
@@ -788,18 +778,18 @@ struct ConversationView: View {
     let streaming = store.state.streaming
     return HStack(spacing: 8) {
       jumpButton(
-        "arrow.up", label: loadingFirst ? "Jump to first message, loading" : "Jump to first message",
+        .jumpFirst, label: loadingFirst ? "Jump to first message, loading" : "Jump to first message",
         shown: showsFirst(store), spinning: loadingFirst
       ) { jumpToFirst(store) }
-      jumpButton("arrow.up.to.line", label: "Jump to your previous message", shown: jump.previous != nil) {
+      jumpButton(.jumpPrevious, label: "Jump to your previous message", shown: jump.previous != nil) {
         if let id = jump.previous { jump(to: id) }
       }
       Spacer(minLength: 0)
-      jumpButton("arrow.down.to.line", label: "Jump to your next message", shown: jump.next != nil) {
+      jumpButton(.jumpNext, label: "Jump to your next message", shown: jump.next != nil) {
         if let id = jump.next { jump(to: id) }
       }
       jumpButton(
-        "arrow.down",
+        .jumpEnd,
         label: streaming && !atBottom ? "Jump to latest message, response is streaming" : "Jump to latest message",
         shown: !atBottom, spinning: streaming && !atBottom
       ) { scrollToEnd() }
@@ -809,10 +799,10 @@ struct ConversationView: View {
   }
 
   private func jumpButton(
-    _ symbol: String, label: String, shown: Bool, spinning: Bool = false, action: @escaping () -> Void
+    _ symbol: Icon, label: String, shown: Bool, spinning: Bool = false, action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      Image(systemName: symbol)
+      Image(icon: symbol)
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.primary)
         .frame(width: Self.downButtonSize, height: Self.downButtonSize)
@@ -994,7 +984,7 @@ struct ConversationView: View {
             .onDisappear { tracker.endShows = false }
           if state.items.isEmpty && !state.streaming && state.older.isEmpty && state.head.isEmpty {
             ContentUnavailableView(
-              "No Messages", systemImage: "bubble.left",
+              "No Messages", icon: .noMessages,
               description: Text("Send a message to start."))
           }
         }
@@ -1540,19 +1530,19 @@ private struct MoreMenu: View, Equatable {
 
   var body: some View {
     Menu {
-      Button("Rename", systemImage: "pencil") { action(.rename) }
+      Button("Rename", icon: .rename) { action(.rename) }
       if let pinned {
-        Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") { action(.pin) }
-        Button("Mark as Unread", systemImage: "envelope.badge") { action(.unread) }
+        Button(pinned ? "Unpin" : "Pin", icon: pinned ? .unpin : .pin) { action(.pin) }
+        Button("Mark as Unread", icon: .markUnread) { action(.unread) }
       }
       Divider()
       if archived {
-        Button("Restore", systemImage: "arrow.uturn.backward") { action(.restore) }
+        Button("Restore", icon: .restore) { action(.restore) }
       } else {
-        Button("Archive", systemImage: "archivebox", role: .destructive) { action(.archive) }
+        Button("Archive", icon: .archive, role: .destructive) { action(.archive) }
       }
     } label: {
-      Label("More", systemImage: "ellipsis")
+      Label("More", icon: .more)
     }
     .accessibilityLabel("More")
     .accessibilityIdentifier("more-menu")

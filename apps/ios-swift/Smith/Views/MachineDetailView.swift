@@ -22,7 +22,7 @@ struct MachineDetailView: View {
         page(machine)
       } else {
         ContentUnavailableView(
-          "Machine Removed", systemImage: "server.rack",
+          "Machine Removed", icon: .serverRemoved,
           description: Text("This hub does not show this machine any more."))
       }
     }
@@ -75,7 +75,7 @@ struct MachineDetailView: View {
         }
         .accessibilityElement(children: .combine)
       } else if let update = actions.item(.update) {
-        Button(update.title, systemImage: update.systemImage) { command(.update, machine) }
+        Button(update.title, icon: update.icon) { command(.update, machine) }
       }
       if machine.update?.state == "failed", let message = machine.update?.message {
         Text("The update failed: \(message)")
@@ -99,7 +99,7 @@ struct MachineDetailView: View {
               .font(.body.monospaced())
               .lineLimit(1)
               .truncationMode(.middle)
-            Button("Copy", systemImage: "doc.on.doc") { copy(target) }
+            Button("Copy", icon: .copy) { copy(target) }
               .labelStyle(.iconOnly)
               .buttonStyle(.borderless)
               .accessibilityLabel("Copy SSH Target")
@@ -108,7 +108,7 @@ struct MachineDetailView: View {
           Text("SSH Target")
         }
         .contextMenu {
-          Button("Copy", systemImage: "doc.on.doc") { copy(target) }
+          Button("Copy", icon: .copy) { copy(target) }
         }
         .accessibilityAction(named: "Copy SSH Target") { copy(target) }
       }
@@ -135,7 +135,7 @@ struct MachineDetailView: View {
     if !items.isEmpty {
       Section("Actions") {
         ForEach(items) { item in
-          Button(item.title, systemImage: item.systemImage) { command(item.command, machine) }
+          Button(item.title, icon: item.icon) { command(item.command, machine) }
             .disabled(!item.enabled)
         }
       }
@@ -220,7 +220,7 @@ private struct MachineHeaderSection: View {
             Button {
               command(.approve, machine)
             } label: {
-              Label(approve.title, systemImage: approve.systemImage)
+              Label(approve.title, icon: approve.icon)
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -259,7 +259,7 @@ private struct MachineHeaderSection: View {
   private var info: some View {
     VStack(spacing: 8) {
         // It grows with the text.
-        Image(systemName: symbol)
+        Image(icon: symbol)
           .font(.system(size: symbolSize))
           .foregroundStyle(color)
           .symbolRenderingMode(.hierarchical)
@@ -291,15 +291,15 @@ private struct MachineHeaderSection: View {
     .accessibilityAddTraits(.isHeader)
   }
 
-  private var symbol: String {
-    if !machine.enabled { return "pause.circle.fill" }
-    if machine.approval != nil { return "checkmark.shield.fill" }
+  private var symbol: Icon {
+    if !machine.enabled { return .paused }
+    if machine.approval != nil { return .approved }
     switch machine.state {
-    case .online: return "checkmark.circle.fill"
-    case .connecting: return "arrow.triangle.2.circlepath.circle.fill"
-    case .attention: return "exclamationmark.triangle.fill"
-    case .offline: return "xmark.circle.fill"
-    case .disabled: return "pause.circle.fill"
+    case .online: return .done
+    case .connecting: return .connecting
+    case .attention: return .warning
+    case .offline: return .failed
+    case .disabled: return .paused
     }
   }
 

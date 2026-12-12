@@ -71,7 +71,7 @@ struct TraceRow<Header: View, Content: View>: View {
       } label: {
         HStack(spacing: 4) {
           header()
-          Image(systemName: "chevron.right")
+          Image(icon: .chevronRight)
             .font(.system(size: 11, weight: .semibold))
             .frame(width: 16, height: 16)
             .rotationEffect(.degrees(open ? 90 : 0))

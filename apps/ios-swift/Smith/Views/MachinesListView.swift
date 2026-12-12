@@ -14,7 +14,7 @@ struct MachinesListView: View {
     List {
       if let error = machines.fileError {
         Section {
-          Label(error, systemImage: "exclamationmark.triangle.fill")
+          Label(error, icon: .warning)
             .foregroundStyle(.red)
             .font(.footnote)
         }
@@ -41,7 +41,7 @@ struct MachinesListView: View {
         }
       }
       ToolbarItem(placement: .topBarTrailing) {
-        Button("Add Machine", systemImage: "plus") {
+        Button("Add Machine", icon: .add) {
           if let local = machines.machine(SmithClient.localMachine) { command(.addMachine, local) }
         }
       }
@@ -117,7 +117,7 @@ private struct MachineListEntry: View {
         Button {
           command(item.command, machine)
         } label: {
-          Label(item.shortTitle, systemImage: item.systemImage)
+          Label(item.shortTitle, icon: item.icon)
         }
         .tint(.red)
       }
@@ -127,7 +127,7 @@ private struct MachineListEntry: View {
         Button {
           command(item.command, machine)
         } label: {
-          Label(item.shortTitle, systemImage: item.systemImage)
+          Label(item.shortTitle, icon: item.icon)
         }
         .tint(item.command == .update ? .blue : .orange)
       }

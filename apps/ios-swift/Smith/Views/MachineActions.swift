@@ -17,7 +17,7 @@ struct MachineActions {
   struct Item: Identifiable {
     var command: MachineCommand
     var title: String
-    var systemImage: String
+    var icon: Icon
     var role: ButtonRole?
     var enabled = true
     var id: MachineCommand { command }
@@ -47,47 +47,47 @@ struct MachineActions {
     switch command {
     case .approve:
       guard machine.approval?.url != nil else { return nil }
-      return Item(command: command, title: "Approve in Tailscale", systemImage: "checkmark.shield")
+      return Item(command: command, title: "Approve in Tailscale", icon: .approve)
     case .newAgent:
       return Item(
-        command: command, title: "New Agent on \(name)", systemImage: "square.and.pencil",
+        command: command, title: "New Agent on \(name)", icon: .newAgent,
         enabled: machine.state == .online)
     case .update:
       if machine.updating {
-        return Item(command: command, title: machine.updateStepText, systemImage: "arrow.down.circle", enabled: false)
+        return Item(command: command, title: machine.updateStepText, icon: .update, enabled: false)
       }
       guard let hub, machine.canUpdate(hub: hub) else { return nil }
-      return Item(command: command, title: "Update to \(hub)", systemImage: "arrow.down.circle")
+      return Item(command: command, title: "Update to \(hub)", icon: .update)
     case .retry:
       guard remote else { return nil }
       // Try Again while a Tailscale approval waits: a new attempt at once.
       return Item(
-        command: command, title: machine.approval != nil ? "Try Again" : "Reconnect", systemImage: "arrow.clockwise",
+        command: command, title: machine.approval != nil ? "Try Again" : "Reconnect", icon: .reconnect,
         enabled: machine.enabled && machine.state != .connecting)
     case .repair:
       guard remote else { return nil }
       return Item(
-        command: command, title: "Repair Connection…", systemImage: "wrench.and.screwdriver",
+        command: command, title: "Repair Connection…", icon: .repair,
         enabled: machine.enabled)
     case .copyTarget:
       guard remote, let target = machine.target, !target.isEmpty else { return nil }
-      return Item(command: command, title: "Copy SSH Target", systemImage: "doc.on.doc")
+      return Item(command: command, title: "Copy SSH Target", icon: .copy)
     case .manage:
-      return Item(command: command, title: "Manage Machines…", systemImage: "gearshape")
+      return Item(command: command, title: "Manage Machines…", icon: .manage)
     case .addMachine:
-      return Item(command: command, title: "Add Machine…", systemImage: "plus")
+      return Item(command: command, title: "Add Machine…", icon: .add)
     case .rename:
       guard remote else { return nil }
-      return Item(command: command, title: "Rename…", systemImage: "pencil")
+      return Item(command: command, title: "Rename…", icon: .rename)
     case .enable:
       guard remote, !machine.enabled else { return nil }
-      return Item(command: command, title: "Enable", systemImage: "play.circle")
+      return Item(command: command, title: "Enable", icon: .enable)
     case .disable:
       guard remote, machine.enabled else { return nil }
-      return Item(command: command, title: "Disable", systemImage: "pause.circle")
+      return Item(command: command, title: "Disable", icon: .disable)
     case .remove:
       guard remote else { return nil }
-      return Item(command: command, title: "Remove \(name)…", systemImage: "trash", role: .destructive)
+      return Item(command: command, title: "Remove \(name)…", icon: .delete, role: .destructive)
     }
   }
 
@@ -137,7 +137,7 @@ struct MachineMenuContent: View {
       items([.newAgent, .update])
     }
     if !machine.isLocal {
-      Menu("Connection", systemImage: "network") {
+      Menu("Connection", icon: .connection) {
         // No Repair while a Tailscale approval waits (as the web).
         items(machine.approval?.url != nil ? [.retry, .copyTarget] : [.retry, .repair, .copyTarget])
       }
@@ -154,7 +154,7 @@ struct MachineMenuContent: View {
   }
 
   private func button(_ item: MachineActions.Item) -> some View {
-    Button(item.title, systemImage: item.systemImage, role: item.role) { perform(item.command) }
+    Button(item.title, icon: item.icon, role: item.role) { perform(item.command) }
       .disabled(!item.enabled)
   }
 }
@@ -319,7 +319,7 @@ struct MachineApprovalButtons: View {
   @ViewBuilder
   private func buttons(_ actions: MachineActions) -> some View {
     if let approve = actions.item(.approve) {
-      Button(approve.title, systemImage: approve.systemImage) { command(.approve, machine) }
+      Button(approve.title, icon: approve.icon) { command(.approve, machine) }
         .buttonStyle(.borderedProminent)
     }
     if let retry = actions.item(.retry) {

@@ -75,12 +75,12 @@ nonisolated struct TodoItem: Decodable, Sendable, Equatable, Identifiable {
       }
     }
 
-    var symbol: String {
+    var symbol: Icon {
       switch self {
-      case .pending: "circle"
-      case .active: "circle.dotted.circle"
-      case .done: "checkmark.circle.fill"
-      case .blocked: "exclamationmark.circle.fill"
+      case .pending: .notStarted
+      case .active: .active
+      case .done: .done
+      case .blocked: .blocked
       }
     }
   }

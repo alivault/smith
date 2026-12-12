@@ -167,7 +167,7 @@ private struct ModelRow: View {
         }
         Spacer(minLength: 8)
         if selected {
-          Image(systemName: "checkmark")
+          Image(icon: .check)
             .font(.body.weight(.semibold))
             .foregroundStyle(.tint)
         }

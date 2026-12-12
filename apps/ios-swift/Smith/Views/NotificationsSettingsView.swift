@@ -205,10 +205,10 @@ struct NotificationsSettingsView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("push-device")
         .swipeActions {
-          Button("Remove", systemImage: "trash", role: .destructive) { removing = device }
+          Button("Remove", icon: .delete, role: .destructive) { removing = device }
         }
         .contextMenu {
-          Button("Remove Device", systemImage: "trash", role: .destructive) { removing = device }
+          Button("Remove Device", icon: .delete, role: .destructive) { removing = device }
         }
       }
     } header: {
@@ -280,7 +280,7 @@ private struct SoundPicker: View {
                 .foregroundStyle(Color.primary)
               Spacer()
               if push.sound == sound {
-                Image(systemName: "checkmark")
+                Image(icon: .check)
                   .fontWeight(.semibold)
                   .foregroundStyle(.tint)
               }

@@ -29,7 +29,7 @@ struct ProjectIcon: View {
   }
 
   private var folder: some View {
-    Image(systemName: "folder")
+    Image(icon: .folder)
       .resizable()
       .scaledToFit()
       .fontWeight(.medium)

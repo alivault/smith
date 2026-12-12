@@ -24,7 +24,7 @@ struct CodeBlockView: View {
           UIPasteboard.general.string = code
           copied += 1
         } label: {
-          Image(systemName: copied > 0 ? "checkmark" : "doc.on.doc")
+          Image(icon: copied > 0 ? .check : .copy)
             .font(.caption)
             .contentTransition(.symbolEffect(.replace))
         }

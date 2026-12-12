@@ -19,7 +19,7 @@ struct QueueView: View {
           // No inbox icon: the text says what it is. A held queue keeps
           // its orange pause sign.
           if paused {
-            Image(systemName: "pause.circle.fill")
+            Image(icon: .paused)
               .font(.body)
               .foregroundStyle(.orange)
           }
@@ -35,7 +35,7 @@ struct QueueView: View {
             }
           }
           Spacer(minLength: 0)
-          Image(systemName: "chevron.up")
+          Image(icon: .chevronUp)
             .font(.caption.weight(.semibold))
             .foregroundStyle(.tertiary)
         }
@@ -133,7 +133,7 @@ struct QueueDrawer: View {
               // Notices move too, as on the web: they are inbox items as
               // prompts are, and the server reorders them the same way.
               .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button("Remove", systemImage: "trash", role: .destructive) { remove(row) }
+                Button("Remove", icon: .delete, role: .destructive) { remove(row) }
               }
               .swipeActions(edge: .leading, allowsFullSwipe: true) { laneButton(row) }
               .accessibilityActions { moveActions(row) }
@@ -184,7 +184,7 @@ struct QueueDrawer: View {
     .sensoryFeedback(.impact(weight: .medium), trigger: steered)
     .overlay {
       if rows.isEmpty {
-        ContentUnavailableView("No Queued Messages", systemImage: "tray")
+        ContentUnavailableView("No Queued Messages", icon: .queueEmpty)
       }
     }
     // Close when the queue stays empty (it is empty for a moment while the
@@ -198,14 +198,14 @@ struct QueueDrawer: View {
 
   private var pausedBar: some View {
     HStack(spacing: 10) {
-      Image(systemName: "pause.circle.fill")
+      Image(icon: .paused)
         .foregroundStyle(.orange)
       VStack(alignment: .leading, spacing: 1) {
         Text("Paused").font(.subheadline.weight(.semibold))
         Text("Stop held the queue.").font(.caption).foregroundStyle(.secondary)
       }
       Spacer(minLength: 0)
-      Button("Resume", systemImage: "play.fill") {
+      Button("Resume", icon: .resume) {
         steered += 1
         Task { await store.resumeQueue() }
       }
@@ -223,13 +223,13 @@ struct QueueDrawer: View {
   @ViewBuilder
   private func laneButton(_ row: QueueRow) -> some View {
     if row.lane == .followUp {
-      Button("Steer Now", systemImage: QueueLane.steer.symbol) {
+      Button("Steer Now", icon: QueueLane.steer.symbol) {
         steered += 1
         Task { await store.setLane(id: row.id, lane: .steer) }
       }
       .tint(QueueLane.steer.color)
     } else {
-      Button("Move to Follow-up", systemImage: QueueLane.followUp.symbol) {
+      Button("Move to Follow-up", icon: QueueLane.followUp.symbol) {
         feedback += 1
         Task { await store.setLane(id: row.id, lane: .followUp) }
       }
@@ -273,7 +273,7 @@ private struct LaneHeader: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       HStack(spacing: 6) {
-        Image(systemName: lane.symbol)
+        Image(icon: lane.symbol)
         Text(lane.title)
         if count > 0 {
           Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
@@ -346,7 +346,7 @@ private struct Thumbnail: View {
       if let data = image.data.flatMap({ Data(base64Encoded: $0) }), let picture = UIImage(data: data) {
         Image(uiImage: picture).resizable().scaledToFill()
       } else {
-        Image(systemName: "photo").foregroundStyle(.secondary)
+        Image(icon: .image).foregroundStyle(.secondary)
       }
     }
     .frame(width: 36, height: 36)

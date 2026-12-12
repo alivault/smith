@@ -49,7 +49,7 @@ struct AttachPanel: View, Equatable {
         } label: {
           HStack(spacing: 3) {
             Text("All Photos")
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+            Image(icon: .chevronRight).font(.footnote.weight(.semibold))
           }
         }
         .accessibilityLabel("All Photos")
@@ -72,9 +72,9 @@ struct AttachPanel: View, Equatable {
           .accessibilityIdentifier("attach-add")
         }
         HStack(spacing: 10) {
-          actionButton("Files", systemImage: "folder", .files)
+          actionButton("Files", icon: .files, .files)
           if PastingTextView.pasteboardHasImages {
-            actionButton("Paste Image", systemImage: "doc.on.clipboard", .paste)
+            actionButton("Paste Image", icon: .pasteImage, .paste)
           }
         }
       }
@@ -86,11 +86,11 @@ struct AttachPanel: View, Equatable {
     .task { await library.load() }
   }
 
-  private func actionButton(_ title: String, systemImage: String, _ action: AttachAction) -> some View {
+  private func actionButton(_ title: String, icon: Icon, _ action: AttachAction) -> some View {
     Button {
       onAction(action)
     } label: {
-      Label(title, systemImage: systemImage)
+      Label(title, icon: icon)
         .frame(maxWidth: .infinity, minHeight: 30)
     }
     .buttonStyle(.glass)
@@ -147,7 +147,7 @@ struct AttachPanel: View, Equatable {
       library.manageLimited()
     } label: {
       VStack(spacing: 6) {
-        Image(systemName: "plus.circle")
+        Image(icon: .add)
           .font(.title2)
         Text("Manage")
           .font(.footnote)
@@ -365,7 +365,7 @@ private struct CameraTile: View {
           Color(.tertiarySystemFill)
         }
         VStack(spacing: 4) {
-          Image(systemName: "camera.fill")
+          Image(icon: .camera)
             .font(.title3)
           if let note {
             Text(note)

@@ -42,7 +42,7 @@ struct AgentPanelView: View {
             usageSection
             Section {
               ContentUnavailableView(
-                "Nothing Here Yet", systemImage: "sidebar.right",
+                "Nothing Here Yet", icon: .emptyPanel,
                 description: Text(
                   "The agent's plan, jobs, timers, watches, and subagents show here when it uses them."))
                 .listRowBackground(Color.clear)
@@ -163,7 +163,7 @@ struct AgentPanelView: View {
         } label: {
           HStack(spacing: 12) {
             UsageGauges(view: usage, style: .stacked)
-            Image(systemName: "chevron.right")
+            Image(icon: .chevronRight)
               .font(.footnote.weight(.semibold))
               .foregroundStyle(.tertiary)
               .accessibilityHidden(true)
@@ -267,7 +267,7 @@ struct AgentPanelView: View {
               TimerRow(timer: timer)
                 .swipeActions(edge: .trailing) {
                   if timer.status == .pending {
-                    Button(timer.kind == .watch ? "Stop Watching" : "Cancel Timer", systemImage: "xmark", role: .destructive) {
+                    Button(timer.kind == .watch ? "Stop Watching" : "Cancel Timer", icon: .close, role: .destructive) {
                       cancelling = timer
                     }
                   }
@@ -275,7 +275,7 @@ struct AgentPanelView: View {
                 .contextMenu {
                   if timer.status == .pending {
                     Button(
-                      timer.kind == .watch ? "Stop Watching" : "Cancel Timer", systemImage: "xmark", role: .destructive
+                      timer.kind == .watch ? "Stop Watching" : "Cancel Timer", icon: .close, role: .destructive
                     ) { cancelling = timer }
                   }
                 }
@@ -329,7 +329,7 @@ struct AgentPanelView: View {
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
-        Image(systemName: "chevron.down")
+        Image(icon: .chevronDown)
           .font(.footnote.weight(.semibold))
           .foregroundStyle(Color(.label))
           .rotationEffect(.degrees(open ? 0 : -90))
@@ -375,7 +375,7 @@ struct AgentPanelView: View {
     } label: {
       HStack {
         JobRow(job: job, wait: wait)
-        Image(systemName: "chevron.forward")
+        Image(icon: .chevronRight)
           .font(.footnote.weight(.semibold))
           .foregroundStyle(.tertiary)
       }
@@ -393,13 +393,13 @@ struct AgentPanelView: View {
     )
     .swipeActions(edge: .trailing) {
       if job.isRunning {
-        Button("Stop", systemImage: "stop.fill", role: .destructive) { stopping = job }
+        Button("Stop", icon: .stopJob, role: .destructive) { stopping = job }
       }
     }
     .contextMenu {
-      Button("Copy Command", systemImage: "doc.on.doc") { UIPasteboard.general.string = job.command }
+      Button("Copy Command", icon: .copy) { UIPasteboard.general.string = job.command }
       if job.isRunning {
-        Button("Stop Job", systemImage: "stop.fill", role: .destructive) { stopping = job }
+        Button("Stop Job", icon: .stopJob, role: .destructive) { stopping = job }
       }
     }
   }
@@ -419,7 +419,7 @@ extension AgentPanelView {
   /// stays ready for the next one).
   fileprivate var addItemRow: some View {
     HStack(spacing: 10) {
-      Image(systemName: "plus")
+      Image(icon: .add)
         .foregroundStyle(.secondary)
         .frame(width: 20)
         .accessibilityHidden(true)
@@ -472,20 +472,20 @@ private struct TodoRow: View {
     // Both to the left: on the Agent tab, a swipe to the right shows the
     // conversation.
     .swipeActions(edge: .trailing) {
-      Button("Delete", systemImage: "trash", role: .destructive) { change(.remove(id: item.id)) }
+      Button("Delete", icon: .delete, role: .destructive) { change(.remove(id: item.id)) }
       if item.status == .done {
-        Button("Mark Not Done", systemImage: "arrow.uturn.backward") { change(.update(id: item.id, status: .pending)) }
+        Button("Mark Not Done", icon: .markNotDone) { change(.update(id: item.id, status: .pending)) }
           .tint(.gray)
       } else {
-        Button("Done", systemImage: "checkmark") { change(.update(id: item.id, status: .done)) }
+        Button("Done", icon: .check) { change(.update(id: item.id, status: .done)) }
           .tint(.green)
       }
     }
     .contextMenu {
       statusPicker
       Divider()
-      Button("Edit Text…", systemImage: "pencil", action: edit)
-      Button("Delete", systemImage: "trash", role: .destructive) { change(.remove(id: item.id)) }
+      Button("Edit Text…", icon: .edit, action: edit)
+      Button("Delete", icon: .delete, role: .destructive) { change(.remove(id: item.id)) }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel([item.text, item.note].compactMap { $0 }.joined(separator: ", "))
@@ -503,7 +503,7 @@ private struct TodoRow: View {
   private var statusPicker: some View {
     Picker("Status", selection: Binding(get: { item.status }, set: { change(.update(id: item.id, status: $0)) })) {
       ForEach(TodoItem.Status.allCases, id: \.self) { status in
-        Label(status.label, systemImage: status.symbol).tag(status)
+        Label(status.label, icon: status.symbol).tag(status)
       }
     }
     .pickerStyle(.inline)
@@ -511,11 +511,11 @@ private struct TodoRow: View {
 
   @ViewBuilder private var icon: some View {
     switch item.status {
-    case .done: Image(systemName: item.status.symbol).foregroundStyle(.green)
-    case .active: Image(systemName: item.status.symbol).foregroundStyle(.tint).symbolEffect(.pulse)
-    case .blocked: Image(systemName: item.status.symbol).foregroundStyle(.orange)
+    case .done: Image(icon: item.status.symbol).foregroundStyle(.green)
+    case .active: Image(icon: item.status.symbol).foregroundStyle(.tint).symbolEffect(.pulse)
+    case .blocked: Image(icon: item.status.symbol).foregroundStyle(.orange)
     // Not `.tertiary`: in the menu's button it would be the tint's.
-    case .pending: Image(systemName: item.status.symbol).foregroundStyle(Color(.tertiaryLabel))
+    case .pending: Image(icon: item.status.symbol).foregroundStyle(Color(.tertiaryLabel))
     }
   }
 
@@ -601,11 +601,11 @@ private struct JobRow: View {
     } else if job.isRunning {
       ProgressView().controlSize(.small)
     } else if job.succeeded {
-      Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+      Image(icon: .done).foregroundStyle(.green)
     } else if job.status == .stopped {
-      Image(systemName: "stop.circle.fill").foregroundStyle(.secondary)
+      Image(icon: .stopped).foregroundStyle(.secondary)
     } else {
-      Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+      Image(icon: .failed).foregroundStyle(.red)
     }
   }
 
@@ -623,7 +623,7 @@ private struct TimerRow: View {
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Image(systemName: timer.kind == .watch ? "eye" : "alarm")
+      Image(icon: timer.kind == .watch ? .watch : .timer)
         .foregroundStyle(timer.status == .pending ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
         .frame(width: 20)
       VStack(alignment: .leading, spacing: 3) {
@@ -674,7 +674,7 @@ private struct SubagentRow: View {
           .lineLimit(2)
       }
       Spacer(minLength: 0)
-      Image(systemName: "chevron.right")
+      Image(icon: .chevronRight)
         .font(.caption.weight(.semibold))
         .foregroundStyle(.tertiary)
     }
@@ -762,9 +762,9 @@ struct JobOutputView: View {
     }
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
-        Button("Copy Output", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+        Button("Copy Output", icon: .copy) { UIPasteboard.general.string = text }
         if job?.isRunning == true {
-          Button("Stop Job", systemImage: "stop.fill", role: .destructive) { confirmStop = true }
+          Button("Stop Job", icon: .stopJob, role: .destructive) { confirmStop = true }
         }
       }
     }

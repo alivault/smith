@@ -176,7 +176,7 @@ struct UsageSheet: View {
           }
         } else {
           ContentUnavailableView(
-            "No Usage Yet", systemImage: "gauge.with.dots.needle.0percent",
+            "No Usage Yet", icon: .usage,
             description: Text("The usage shows after the agent's first turn."))
         }
       }

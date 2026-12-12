@@ -83,7 +83,7 @@ struct AgentListView: View {
         }
         if !folded && (machine.reachable || !headings) {
           if let error = group.store.error {
-            Label(error, systemImage: "exclamationmark.triangle.fill")
+            Label(error, icon: .warning)
               .foregroundStyle(.orange)
               .font(.footnote)
           }
@@ -180,7 +180,7 @@ struct AgentListView: View {
         ProgressView("Loading agents…")
       } else if !machines.multiple && groups.allSatisfy(\.sections.isEmpty) && search.isEmpty && project == nil {
         ContentUnavailableView {
-          Label("No Agents", systemImage: "person.crop.circle.badge.questionmark")
+          Label("No Agents", icon: .agent)
         } description: {
           Text("Start an agent in a project folder on your Mac.")
         } actions: {
@@ -194,20 +194,20 @@ struct AgentListView: View {
         ToolbarItem(placement: .topBarLeading) {
           Menu {
             if !reorderableMachines.isEmpty {
-              Button("Reorder Projects", systemImage: "arrow.up.arrow.down") {
+              Button("Reorder Projects", icon: .reorder) {
                 reordering = ReorderTarget(machines: reorderableMachines)
               }
             }
-            Button("Archived Agents", systemImage: "archivebox") { showArchived = true }
-            Button("Settings", systemImage: "gear") { showSettings = true }
+            Button("Archived Agents", icon: .archive) { showArchived = true }
+            Button("Settings", icon: .settings) { showSettings = true }
           } label: {
-            Label("More", systemImage: "ellipsis")
+            Label("More", icon: .more)
           }
         }
       }
       ToolbarItem(placement: .primaryAction) {
         // On a project's page, in that project.
-        Button("New Agent", systemImage: "square.and.pencil") {
+        Button("New Agent", icon: .newAgent) {
           newAgent(project?.machine ?? SmithClient.localMachine, project?.project)
         }
         .accessibilityLabel(project?.project.map { "New agent in \(Format.projectName($0))" } ?? "New Agent")
@@ -293,7 +293,7 @@ private struct MachineHeader: View {
       MachineMenuContent(actions: actions) { command($0, machine) }
     } label: {
       HStack(spacing: 8) {
-        Image(systemName: machine.isLocal ? "laptopcomputer" : "server.rack")
+        Image(icon: machine.isLocal ? .laptop : .server)
           .font(.headline)
           .foregroundStyle(.secondary)
         Text(machine.name)
@@ -313,7 +313,7 @@ private struct MachineHeader: View {
           FoldedActivity(working: working, waiting: waiting)
         }
         Spacer(minLength: 8)
-        Image(systemName: "chevron.down")
+        Image(icon: .chevronDown)
           .font(.footnote.weight(.semibold))
           .foregroundStyle(Color(.label))
           .rotationEffect(.degrees(folded ? -90 : 0))
@@ -460,7 +460,7 @@ private struct MachineSections: View {
           Button(role: .destructive) {
             archive(agent)
           } label: {
-            Label("Archive", systemImage: "archivebox")
+            Label("Archive", icon: .archive)
           }
           pinButton(agent).tint(.orange)
         }
@@ -481,7 +481,7 @@ private struct MachineSections: View {
           Text("\(section.total)")
             .foregroundStyle(.secondary)
             .monospacedDigit()
-          Image(systemName: "chevron.right")
+          Image(icon: .chevronRight)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.tertiary)
         }
@@ -508,7 +508,7 @@ private struct MachineSections: View {
     let title = section.id == "pinned" ? "Pinned" : section.title
     return HStack(spacing: 6) {
       if section.id == "pinned" {
-        Image(systemName: "pin.fill")
+        Image(icon: .pin)
           .foregroundStyle(.secondary)
         Text("Pinned")
       } else {
@@ -561,7 +561,7 @@ private struct MachineSections: View {
             } label: {
               // A circled plus in the header's font (it scales with the
               // text), as in other apps' section headers.
-              Image(systemName: "plus.circle")
+              Image(icon: .addInProject)
                 .fontWeight(.regular)
                 // Not the accent tint of a borderless button.
                 .foregroundStyle(Color(.secondaryLabel))
@@ -573,7 +573,7 @@ private struct MachineSections: View {
             .accessibilityIdentifier("project-new-agent")
           }
           // The folding chevron, as the system's.
-          Image(systemName: "chevron.down")
+          Image(icon: .chevronDown)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Color(.label))
             .rotationEffect(.degrees(folded ? -90 : 0))
@@ -595,16 +595,16 @@ private struct MachineSections: View {
 
   @ViewBuilder
   private func menu(_ agent: AgentSummary) -> some View {
-    Button("Rename", systemImage: "pencil") { actions.rename(agent) }
+    Button("Rename", icon: .rename) { actions.rename(agent) }
     pinButton(agent)
     readButton(agent)
     Divider()
-    Button("Archive", systemImage: "archivebox", role: .destructive) { archive(agent) }
+    Button("Archive", icon: .archive, role: .destructive) { archive(agent) }
   }
 
   private func pinButton(_ agent: AgentSummary) -> some View {
     let pinned = agents.isPinned(agent)
-    return Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") {
+    return Button(pinned ? "Unpin" : "Pin", icon: pinned ? .unpin : .pin) {
       feedback += 1
       Task { await agents.togglePin(agent) }
     }
@@ -614,7 +614,7 @@ private struct MachineSections: View {
     let unread = agent.isUnread
     return Button(
       unread ? "Mark as Read" : "Mark as Unread",
-      systemImage: unread ? "envelope.open" : "envelope.badge"
+      icon: unread ? .markRead : .markUnread
     ) {
       feedback += 1
       Task { await agents.setUnread(agent, !unread) }
@@ -656,7 +656,7 @@ struct AgentRow: View {
       HStack(alignment: .firstTextBaseline, spacing: 4) {
         if nested {
           TitleLineIcon(font: titleFont, width: arrowWidth) {
-            Image(systemName: "arrow.turn.down.right")
+            Image(icon: .subagentArrow)
               .font(.caption2.weight(.semibold))
               .foregroundStyle(.tertiary)
           }
@@ -759,7 +759,7 @@ private struct Disclosure: View {
         }
         Text("\(row.descendantCount)")
           .monospacedDigit()
-        Image(systemName: "chevron.right")
+        Image(icon: .chevronRight)
           .font(.caption.weight(.bold))
           .rotationEffect(.degrees(row.expanded ? 90 : 0))
       }
@@ -808,11 +808,11 @@ struct StatusIndicator: View {
       ProgressView()
         .controlSize(.mini)
     case .waiting:
-      Image(systemName: "questionmark.circle.fill")
+      Image(icon: .waitingForYou)
         .foregroundStyle(.orange)
         .font(.footnote)
     case .pending:
-      Image(systemName: "clock")
+      Image(icon: .pending)
         .foregroundStyle(.secondary)
         .font(.footnote)
     case .done:
@@ -995,18 +995,18 @@ private struct HeaderActions: ViewModifier {
         .accessibilityAction { toggle() }
     case .foldAndMenu:
       Menu {
-        Button("New Agent", systemImage: "square.and.pencil", action: newAgent)
+        Button("New Agent", icon: .newAgent, action: newAgent)
         if moveToTop != nil || reorder != nil {
           Section {
             if let moveToTop {
-              Button("Move to Top", systemImage: "arrow.up.to.line", action: moveToTop)
+              Button("Move to Top", icon: .moveToTop, action: moveToTop)
             }
             if let reorder {
-              Button("Reorder Projects…", systemImage: "arrow.up.arrow.down", action: reorder)
+              Button("Reorder Projects…", icon: .reorder, action: reorder)
             }
           }
         }
-        Button("Remove from List", systemImage: "minus.circle", role: .destructive) { confirmRemove = true }
+        Button("Remove from List", icon: .removeFromList, role: .destructive) { confirmRemove = true }
       } label: {
         content
       } primaryAction: {

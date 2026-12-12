@@ -51,7 +51,7 @@ struct UserMessageView: View {
           .contextMenu {
             CopyButton(text: item.text)
             if item.forkEntryId != nil {
-              Button("Edit", systemImage: "pencil") {
+              Button("Edit", icon: .edit) {
                 Task { await store.edit(item) }
               }
               .disabled(store.state.streaming)
@@ -153,7 +153,7 @@ struct CopyButton: View {
   let text: String
 
   var body: some View {
-    Button("Copy", systemImage: "doc.on.doc") {
+    Button("Copy", icon: .copy) {
       UIPasteboard.general.string = text
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -173,11 +173,14 @@ struct CopyAnswerButton: View {
       copied += 1
       showsCheck = true
     } label: {
-      Image(systemName: showsCheck ? "checkmark" : "doc.on.doc")
+      Image(icon: showsCheck ? .check : .copy)
         .font(.footnote)
         .contentTransition(.symbolEffect(.replace))
         .foregroundStyle(.secondary)
-        .frame(width: 32, height: 32)
+        // Room around a large icon (Dynamic Type): the footer pulls the
+        // button 4 pt toward its text.
+        .padding(4)
+        .frame(minWidth: 32, minHeight: 32)
         .contentShape(.rect)
     }
     .buttonStyle(.plain)
@@ -481,7 +484,7 @@ struct NoticeView: View {
     let parts = parts
     TraceRow(key: key, rail: false) {
       HStack(spacing: 4) {
-        Image(systemName: notice.symbol)
+        Image(icon: notice.symbol)
           .font(.system(size: 13))
           .foregroundStyle(tone == Color.primary.opacity(0.8) ? Color.green : tone)
           .frame(width: 16, height: 16)

@@ -43,7 +43,7 @@ struct ChangesView: View {
     Group {
       if changes.notRepository {
         ContentUnavailableView(
-          "Not a Git Repository", systemImage: "folder.badge.questionmark",
+          "Not a Git Repository", icon: .notARepository,
           description: Text("\(Format.shortPath(changes.cwd)) is not in a Git repository."))
       } else {
         list
@@ -64,7 +64,7 @@ struct ChangesView: View {
     List {
       if let error = changes.error {
         Section {
-          Label(error, systemImage: "exclamationmark.triangle.fill")
+          Label(error, icon: .warning)
             .font(.footnote)
             .foregroundStyle(.orange)
         }
@@ -89,7 +89,7 @@ struct ChangesView: View {
     } else if changes.files.isEmpty {
       Section {
         ContentUnavailableView(
-          "No Changes", systemImage: "checkmark.circle",
+          "No Changes", icon: .noChanges,
           description: Text("The files match the last commit."))
           .listRowBackground(Color.clear)
       }
@@ -117,7 +117,7 @@ struct ChangesView: View {
       Section { loadingRow }
     } else if changes.commits.isEmpty {
       Section {
-        ContentUnavailableView("No Commits", systemImage: "clock", description: Text("This branch has no commits yet."))
+        ContentUnavailableView("No Commits", icon: .history, description: Text("This branch has no commits yet."))
           .listRowBackground(Color.clear)
       }
     } else {
@@ -130,7 +130,7 @@ struct ChangesView: View {
           }
           .foregroundStyle(.primary)
           .contextMenu {
-            Button("Copy Hash", systemImage: "doc.on.doc") {
+            Button("Copy Hash", icon: .copy) {
               UIPasteboard.general.string = commit.fullHash.isEmpty ? commit.hash : commit.fullHash
             }
           }
@@ -157,7 +157,7 @@ private struct BranchLine: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      Image(systemName: "arrow.triangle.branch")
+      Image(icon: .branch)
         .foregroundStyle(.secondary)
       Text(status.name)
         .lineLimit(1)
@@ -397,7 +397,7 @@ struct CommitPage: View {
       }
       if let error {
         Section {
-          Label(error, systemImage: "exclamationmark.triangle.fill")
+          Label(error, icon: .warning)
             .font(.footnote)
             .foregroundStyle(.orange)
         }
@@ -427,7 +427,7 @@ struct CommitPage: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
-        Button("Copy Hash", systemImage: "doc.on.doc") {
+        Button("Copy Hash", icon: .copy) {
           UIPasteboard.general.string = commit.fullHash.isEmpty ? commit.hash : commit.fullHash
         }
       }
@@ -465,12 +465,12 @@ struct DiffPage: View {
     let file = files[min(index, files.count - 1)]
     Group {
       if binary {
-        ContentUnavailableView("Binary File", systemImage: "doc", description: Text("This file has no text diff."))
+        ContentUnavailableView("Binary File", icon: .file, description: Text("This file has no text diff."))
       } else if let error {
-        ContentUnavailableView("Could Not Load the Diff", systemImage: "exclamationmark.triangle", description: Text(error))
+        ContentUnavailableView("Could Not Load the Diff", icon: .warning, description: Text(error))
       } else if let rows {
         if rows.isEmpty {
-          ContentUnavailableView("No Text Changes", systemImage: "doc.text")
+          ContentUnavailableView("No Text Changes", icon: .textFile)
         } else {
           DiffView(rows: rows)
             .id(file.path)
@@ -484,9 +484,9 @@ struct DiffPage: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
-        Button("Previous File", systemImage: "chevron.up") { index -= 1 }
+        Button("Previous File", icon: .chevronUp) { index -= 1 }
           .disabled(index == 0)
-        Button("Next File", systemImage: "chevron.down") { index += 1 }
+        Button("Next File", icon: .chevronDown) { index += 1 }
           .disabled(index >= files.count - 1)
       }
     }
@@ -657,7 +657,7 @@ private struct FoldRow: View {
     Group {
       if canOpen {
         Button(action: open) {
-          Label(count == 1 ? "Show 1 line" : "Show \(count) lines", systemImage: "arrow.up.and.down")
+          Label(count == 1 ? "Show 1 line" : "Show \(count) lines", icon: .showLines)
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderless)

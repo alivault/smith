@@ -411,8 +411,11 @@ Smith/
   Stores/                @Observable stores: AppModel (server), AgentsStore
                          (list), ConversationStore (one agent), Notifier
   Support/Format.swift   relative times, paths, agent order
+  Support/Icons.swift    the icons: each use and its Lucide symbol
+  Assets.xcassets/Lucide the Lucide symbols (scripts/lucide-symbols.mjs)
   Views/                 SwiftUI views
-scripts/                 fake Smith, simulator run, screenshots
+scripts/                 fake Smith, simulator run, screenshots, Lucide symbols
+NOTICE                   third-party licenses (Lucide)
 ```
 
 ## How it talks to Smith
@@ -450,6 +453,31 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **Lucide icons, not SF Symbols**, so the app matches the web
+  (`lucide-react`). Each icon is a custom symbol in
+  `Assets.xcassets/Lucide`, so it works as an SF Symbol does: tint,
+  Dynamic Type, the text baseline, menus, swipe actions, and the tab bar.
+  - `Support/Icons.swift` is the one table: each use has a name
+    (`Icon.diffs`, `Icon.waitingForYou`) and the Lucide icon that the web
+    shows for the same thing. Call sites use `Image(icon:)`,
+    `Label(_:icon:)`, `Button(_:icon:role:action:)`, `Menu(_:icon:)`, and
+    `ContentUnavailableView(_:icon:description:)`.
+  - `scripts/lucide-symbols.mjs` makes the symbol sets from the names in
+    that table (run it again after you add one). It reads the icon font of
+    `lucide-static` (pinned; ISC, see `NOTICE`): the font has each icon as
+    filled outlines, which a symbol needs, so no stroke-to-fill tool is
+    needed. A symbol template was practical, so there is no PDF fallback.
+  - Size and weight: the 24 px box is as tall as a symbol at the text
+    size, centered on the cap height, and the margins are at the ink, as an
+    SF Symbol's. Lucide's 2 px stroke is close to an SF Symbol at the
+    regular weight; there is one design for all weights. `<name>.fill`
+    fills an icon (the composer's Stop square, as the web's `fill-current`).
+  - System glyphs stay native: the navigation bar's Back chevron, list
+    disclosure chevrons, the close and confirm glyphs that iOS 26 draws for
+    `role: .cancel` toolbar buttons, the search field, the share sheet, the
+    photo picker, text-selection menus, and the keyboard. Progress stays a
+    `ProgressView`.
 
 - **The tab bar shows icons only.** Each tab's label is
   `Label(name, systemImage:).labelStyle(.iconOnly)`, so the system bar
@@ -1089,7 +1117,7 @@ scripts/                 fake Smith, simulator run, screenshots
     drawn one time for each appearance and cached; the other appearance
     draws from the kept SVG without a new fetch, at once when the
     appearance changes.
-  - **Fallback:** on any error the icon is the `folder` symbol.
+  - **Fallback:** on any error the icon is the Lucide `folder` symbol.
   - **Folding:** a header of our own with the system's chevron (first
     `Section(isExpanded:)`, see "Project header menu"). The folded sections are kept per server in UserDefaults
     (`smith.collapsedSections.<server>`), not in the server's
@@ -1364,8 +1392,7 @@ scripts/                 fake Smith, simulator run, screenshots
   to the last row.
 - **Follow-up, Steer, and Stop buttons while the agent works**, as on the
   web (`composer-panel.tsx`), instead of a Send with a touch-and-hold menu.
-  The list icons are Lucide's `ListEnd` and `ListStart`, drawn as paths:
-  SF Symbols has no close match.
+  The list icons are Lucide's `list-end` and `list-start`, as on the web.
 - **A message while a question waits answers it**, as on the web: the
   composer says "Type your answer…", and Send (labeled Send Answer) sends a
   steer, which the server takes as the answer of `ask_user`, with its
@@ -1440,7 +1467,7 @@ scripts/                 fake Smith, simulator run, screenshots
   Reasoning tag, not a context size. It replaced a menu with Model and
   Effort submenus.
 - **Native look.** `NavigationSplitView` (sidebar on iPad, stack on iPhone),
-  large titles, inset lists, system colors, SF Symbols, Liquid Glass for the
+  large titles, inset lists, system colors, Lucide icons as custom symbols, Liquid Glass for the
   composer and its buttons, `sensoryFeedback` haptics. The accent color is
   orange; the app icon is the Smith icon of the React Native app.
 - **Server address in `UserDefaults`**, not the Keychain: it is not a

@@ -102,7 +102,7 @@ struct LightboxView: View {
       Button {
         dismiss()
       } label: {
-        Image(systemName: "xmark")
+        Image(icon: .close)
           .font(.body.weight(.semibold))
           .frame(width: 44, height: 44)
       }
@@ -120,7 +120,7 @@ struct LightboxView: View {
       if let image = loaded[current] {
         let picture = Image(uiImage: image)
         ShareLink(item: picture, preview: SharePreview("Image", image: picture)) {
-          Image(systemName: "square.and.arrow.up")
+          Image(icon: .share)
             .font(.body.weight(.semibold))
             .frame(width: 44, height: 44)
         }
@@ -254,7 +254,7 @@ private struct LightboxPage: View {
       if let image {
         ZoomingImage(image: image, onTap: onTap)
       } else if failed {
-        ContentUnavailableView("Could Not Load the Image", systemImage: "photo")
+        ContentUnavailableView("Could Not Load the Image", icon: .imageError)
       } else {
         ProgressView().tint(.white)
       }

@@ -81,7 +81,7 @@ struct ServerForm: View {
         Text(app.recents.isEmpty ? "Server" : "Other Server")
       } footer: {
         if let error {
-          Label(error, systemImage: "exclamationmark.triangle.fill")
+          Label(error, icon: .warning)
             .foregroundStyle(.red)
         } else if let status {
           Text(verbatim: status)
@@ -232,7 +232,7 @@ struct ServerForm: View {
         }
         Spacer(minLength: 8)
         if current {
-          Image(systemName: "checkmark")
+          Image(icon: .check)
             .font(.body.weight(.semibold))
             .foregroundStyle(.tint)
         }
@@ -242,7 +242,7 @@ struct ServerForm: View {
     .buttonStyle(.plain)
     .disabled(checking)
     .swipeActions {
-      Button("Remove", systemImage: "trash", role: .destructive) { app.forget(server) }
+      Button("Remove", icon: .delete, role: .destructive) { app.forget(server) }
     }
     .accessibilityElement(children: .combine)
     .accessibilityLabel(server.name)
@@ -346,7 +346,7 @@ struct SettingsView: View {
           }
           LabeledContent("Status") {
             HStack(spacing: 6) {
-              Image(systemName: agents.connected ? "checkmark.circle.fill" : "wifi.slash")
+              Image(icon: agents.connected ? .done : .offline)
                 .foregroundStyle(agents.connected ? .green : .secondary)
               Text(agents.connected ? "Connected" : "Offline")
             }
@@ -361,7 +361,7 @@ struct SettingsView: View {
               LabeledContent {
                 Text(machinesSummary)
               } label: {
-                Label("Machines", systemImage: "server.rack")
+                Label("Machines", icon: .machines)
               }
             }
           }
@@ -373,7 +373,7 @@ struct SettingsView: View {
               LabeledContent {
                 Text(notificationsSummary)
               } label: {
-                Label("Notifications", systemImage: "bell.badge")
+                Label("Notifications", icon: .notifications)
               }
             }
           }

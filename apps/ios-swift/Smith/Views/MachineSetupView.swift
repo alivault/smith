@@ -77,7 +77,7 @@ struct MachineSetupView: View {
           progress(job)
         } else if let startError {
           Section {
-            Label(startError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            Label(startError, icon: .warning).foregroundStyle(.red)
           }
         } else {
           Section {
@@ -148,7 +148,7 @@ struct MachineSetupView: View {
     }
     if let startError {
       Section {
-        Label(startError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+        Label(startError, icon: .warning).foregroundStyle(.red)
       }
     }
     Section {
@@ -182,7 +182,7 @@ struct MachineSetupView: View {
               } label: {
                 HStack(spacing: 12) {
                   // The label color, not the button's tint.
-                  Image(systemName: "desktopcomputer")
+                  Image(icon: .computer)
                     .foregroundStyle(Color(.secondaryLabel))
                     .frame(width: 24)
                   VStack(alignment: .leading, spacing: 2) {
@@ -235,7 +235,7 @@ struct MachineSetupView: View {
       Section {
         Label(
           job.kind == "add" ? "Added \(job.label)" : "\(job.label) is connected",
-          systemImage: "checkmark.circle.fill"
+          icon: .done
         )
         .foregroundStyle(.green)
         .font(.headline)
@@ -294,7 +294,7 @@ struct MachineSetupView: View {
         Button {
           openURL(url)
         } label: {
-          Label("Approve in Tailscale", systemImage: "checkmark.shield")
+          Label("Approve in Tailscale", icon: .approve)
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
@@ -325,14 +325,14 @@ struct MachineSetupView: View {
       Section { Text(error.message).foregroundStyle(.secondary) }
     } else {
       Section {
-        Label(error.message, systemImage: "exclamationmark.triangle.fill")
+        Label(error.message, icon: .warning)
           .foregroundStyle(.red)
         if error.needsTerminal == true {
           Text("This step needs a terminal. Finish it in Smith on the web.")
-          Button("Open Smith on the Web", systemImage: "safari") { openURL(hub.base) }
+          Button("Open Smith on the Web", icon: .openWeb) { openURL(hub.base) }
         }
         if let url = error.url.flatMap(URL.init(string:)) {
-          Link(destination: url) { Label("Approve the connection", systemImage: "arrow.up.right.square") }
+          Link(destination: url) { Label("Approve the connection", icon: .externalLink) }
         }
         if let detail = error.detail, !detail.isEmpty {
           DisclosureGroup("Details", isExpanded: $showDetail) {
@@ -347,10 +347,10 @@ struct MachineSetupView: View {
     Section {
       let approval = TailscaleCheck.approval(
         reason: job.error?.reason, message: job.error?.message, detail: job.error?.detail, url: job.error?.url)
-      Button(approval != nil ? "Try Again" : "Retry", systemImage: "arrow.clockwise") { Task { await retry(job) } }
+      Button(approval != nil ? "Try Again" : "Retry", icon: .reconnect) { Task { await retry(job) } }
         .disabled(starting)
       if case .add = mode, job.added != true {
-        Button("Back", systemImage: "chevron.backward") {
+        Button("Back", icon: .back) {
           streamTask?.cancel()
           self.job = nil
           startError = nil
@@ -512,10 +512,10 @@ private struct StepRowView: View {
   private var icon: some View {
     switch row.state {
     case "running": ProgressView().controlSize(.small)
-    case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-    case "failed": Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-    case "skipped": Image(systemName: "minus.circle").foregroundStyle(.secondary)
-    default: Image(systemName: "circle").foregroundStyle(.tertiary)
+    case "done": Image(icon: .done).foregroundStyle(.green)
+    case "failed": Image(icon: .failed).foregroundStyle(.red)
+    case "skipped": Image(icon: .skipped).foregroundStyle(.secondary)
+    default: Image(icon: .notStarted).foregroundStyle(.tertiary)
     }
   }
 
