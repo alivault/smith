@@ -1,4 +1,7 @@
-import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
+import type {
+  GitCommitDiffTab,
+  RightSidebarTabValue,
+} from "@/features/smith/right-sidebar-types"
 import {
   setStoreField,
   setStoreState,
@@ -11,10 +14,25 @@ import {
 } from "@/lib/smith"
 import { followFile, type FileTreeHistory } from "@/lib/smith/file-tree-nav"
 
-export type OpenFileViewTabOptions = { pin?: boolean }
+export type OpenFileViewTabOptions = {
+  pin?: boolean
+  /**
+   * Do not change the tab of the right sidebar: the file shows in the file
+   * column, not in the sidebar.
+   */
+  keepTab?: boolean
+}
+
+/** The kind of tab that the file viewer shows: a file or a commit diff. */
+export type FileViewerKind = "file" | "commit-diff"
 
 export type AppShellRightSidebarState = {
   activeTab: RightSidebarTabValue
+  /** The open commit diffs. They share the tab strip with the file tabs. */
+  commitDiffTabs: Array<GitCommitDiffTab>
+  activeCommitDiffKey: string
+  /** What the file column shows: the active file or the active commit diff. */
+  viewerKind: FileViewerKind
   fileActivePath: string
   filePreviewPath: string
   fileTabs: Array<string>
@@ -52,6 +70,9 @@ export function setRightSidebarActiveTab(
 export function createInitialRightSidebarState(): AppShellRightSidebarState {
   return {
     activeTab: readStoredRightSidebarActiveTab(),
+    commitDiffTabs: [],
+    activeCommitDiffKey: "",
+    viewerKind: "file",
     fileActivePath: "",
     filePreviewPath: "",
     fileTabs: [],
@@ -79,7 +100,7 @@ export function revealRightSidebarFileInTree(
   path: string
 ) {
   if (!path) return
-  setStoreState(store, (state) => ({
+  setStoreState(store, (state): AppShellRightSidebarState => ({
     ...state,
     fileTreeHistory: followFile(state.fileTreeHistory, cwd, path),
     fileTreeCollapsed: false,
@@ -102,6 +123,132 @@ export function selectRightSidebarHasVisibleFiles(
   return selectRightSidebarVisibleFileTabs(state).length > 0
 }
 
+/** Whether a file tab or a commit diff tab is open. */
+export function selectRightSidebarHasViewerTabs(
+  state: AppShellRightSidebarState
+) {
+  return (
+    selectRightSidebarHasVisibleFiles(state) || state.commitDiffTabs.length > 0
+  )
+}
+
+/**
+ * What the file viewer shows. The chosen kind when it has a tab, else the
+ * other kind.
+ */
+export function selectRightSidebarViewerKind(
+  state: AppShellRightSidebarState
+): FileViewerKind {
+  const hasFiles = selectRightSidebarHasVisibleFiles(state)
+  const hasDiffs = state.commitDiffTabs.length > 0
+  if (state.viewerKind === "commit-diff")
+    return hasDiffs || !hasFiles ? "commit-diff" : "file"
+  return hasFiles || !hasDiffs ? "file" : "commit-diff"
+}
+
+/** Show a file tab or a commit diff tab in the file viewer. */
+export function setRightSidebarViewerKind(
+  store: SmithStore<AppShellRightSidebarState>,
+  kind: FileViewerKind
+) {
+  setStoreField(store, "viewerKind", kind)
+}
+
+/** Open a commit diff tab, or show it again when it is open. */
+export function openRightSidebarCommitDiff(
+  store: SmithStore<AppShellRightSidebarState>,
+  tab: GitCommitDiffTab,
+  options?: { keepTab?: boolean }
+) {
+  setStoreState(store, (state): AppShellRightSidebarState => ({
+    ...state,
+    commitDiffTabs: state.commitDiffTabs.some(
+      (existing) => existing.key === tab.key
+    )
+      ? state.commitDiffTabs.map((existing) =>
+          existing.key === tab.key ? tab : existing
+        )
+      : [...state.commitDiffTabs, tab],
+    activeCommitDiffKey: tab.key,
+    viewerKind: "commit-diff",
+    activeTab: options?.keepTab ? state.activeTab : "commit-diff",
+  }))
+}
+
+/** Show an open commit diff tab. */
+export function setRightSidebarActiveCommitDiff(
+  store: SmithStore<AppShellRightSidebarState>,
+  key: string
+) {
+  setStoreState(store, (state): AppShellRightSidebarState => ({
+    ...state,
+    activeCommitDiffKey: key,
+    viewerKind: "commit-diff",
+  }))
+}
+
+export function closeRightSidebarCommitDiffs(
+  store: SmithStore<AppShellRightSidebarState>,
+  keys: Array<string>
+) {
+  const keySet = new Set(keys)
+  setStoreState(store, (state) => {
+    const firstClosedIndex = state.commitDiffTabs.findIndex((tab) =>
+      keySet.has(tab.key)
+    )
+    if (firstClosedIndex < 0) return state
+    const commitDiffTabs = state.commitDiffTabs.filter(
+      (tab) => !keySet.has(tab.key)
+    )
+    const closingActive = keySet.has(state.activeCommitDiffKey)
+    const nextActive = closingActive
+      ? commitDiffTabs[Math.max(0, firstClosedIndex - 1)] || commitDiffTabs[0]
+      : undefined
+    return {
+      ...state,
+      commitDiffTabs,
+      activeCommitDiffKey: closingActive
+        ? nextActive?.key || ""
+        : state.activeCommitDiffKey,
+      // A closed commit diff cannot stay the active tab.
+      activeTab:
+        commitDiffTabs.length === 0 && state.activeTab === "commit-diff"
+          ? "review"
+          : state.activeTab,
+    }
+  })
+}
+
+export function closeOtherRightSidebarCommitDiffs(
+  store: SmithStore<AppShellRightSidebarState>,
+  key: string,
+  options?: { keepTab?: boolean }
+) {
+  setStoreState(store, (state): AppShellRightSidebarState => ({
+    ...state,
+    commitDiffTabs: state.commitDiffTabs.filter((tab) => tab.key === key),
+    activeCommitDiffKey: key,
+    viewerKind: "commit-diff",
+    activeTab: options?.keepTab ? state.activeTab : "commit-diff",
+  }))
+}
+
+export function reorderRightSidebarCommitDiffs(
+  store: SmithStore<AppShellRightSidebarState>,
+  keys: Array<string>
+) {
+  setStoreState(store, (state) => {
+    const byKey = new Map(state.commitDiffTabs.map((tab) => [tab.key, tab]))
+    const ordered = keys.flatMap((key) => {
+      const tab = byKey.get(key)
+      return tab ? [tab] : []
+    })
+    const keySet = new Set(keys)
+    const missing = state.commitDiffTabs.filter((tab) => !keySet.has(tab.key))
+    return { ...state, commitDiffTabs: [...ordered, ...missing] }
+  })
+}
+
 export function openRightSidebarFile(
   store: SmithStore<AppShellRightSidebarState>,
   path: string,
@@ -109,7 +256,7 @@ export function openRightSidebarFile(
 ) {
   if (!path) return
 
-  storeRightSidebarActiveTab("files")
+  if (!options?.keepTab) storeRightSidebarActiveTab("files")
   setStoreState(store, (state) => {
     // Only an explicit pin (a double-click, as in VS Code) keeps a
     // preview tab. Opening the preview file again does not pin it.
@@ -127,7 +274,10 @@ export function openRightSidebarFile(
 
     return {
       ...state,
-      activeTab: "files" as RightSidebarTabValue,
+      activeTab: options?.keepTab
+        ? state.activeTab
+        : ("files" as RightSidebarTabValue),
+      viewerKind: "file" as FileViewerKind,
       fileActivePath: path,
       filePreviewPath,
       fileTabs,
@@ -234,7 +384,7 @@ export function closeRightSidebarFilesToRight(
 export function closeAllRightSidebarFiles(
   store: SmithStore<AppShellRightSidebarState>
 ) {
-  setStoreState(store, (state) => ({
+  setStoreState(store, (state): AppShellRightSidebarState => ({
     ...state,
     fileActivePath: "",
     filePreviewPath: "",
@@ -251,7 +401,7 @@ export function reorderRightSidebarFiles(
   )
   if (uniquePaths.length === 0) return
 
-  setStoreState(store, (state) => ({
+  setStoreState(store, (state): AppShellRightSidebarState => ({
     ...state,
     fileActivePath: uniquePaths.includes(state.fileActivePath)
       ? state.fileActivePath

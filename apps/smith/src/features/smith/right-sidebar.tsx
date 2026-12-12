@@ -8,7 +8,12 @@ import {
   type FileDiffOptions,
 } from "@pierre/diffs"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react"
+import {
+  ArrowLeftToLineIcon,
+  ArrowRightToLineIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+} from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 
 import {
@@ -33,9 +38,28 @@ import {
   projectFileTreeQueryOptions,
   type ProjectFilesPreviewMode,
 } from "@/features/smith/right-sidebar-project-files"
+import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { TitleTooltip } from "@/components/ui/tooltip"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import {
+  closeOtherRightSidebarCommitDiffs,
+  closeRightSidebarCommitDiffs,
+  openRightSidebarCommitDiff,
+  reorderRightSidebarCommitDiffs,
+  selectRightSidebarViewerKind,
+  selectRightSidebarVisibleFileTabs,
+  setRightSidebarActiveCommitDiff,
+  setRightSidebarViewerKind,
+  type AppShellRightSidebarState,
+} from "@/features/smith/app-shell-right-sidebar-state"
+import { sameStringArray } from "@/features/smith/app-shell-common"
+import {
+  setStoreField,
+  useSelector,
+  type SmithStore,
+} from "@/features/smith/tanstack-store-utils"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { GitPanelErrorToasts } from "@/features/smith/right-sidebar-git-toolbar"
@@ -89,6 +113,7 @@ const EMPTY_RIGHT_SIDEBAR_DIFF_LINE_COMMENTS: Array<ComposerDiffLineComment> =
 const EMPTY_RIGHT_SIDEBAR_FILE_TABS: NonNullable<
   RightSidebarProps["fileTabs"]
 > = []
+const EMPTY_COMMIT_DIFF_TABS: Array<GitCommitDiffTab> = []
 
 type CommitDiffCommentTarget = Omit<
   ComposerDiffLineComment,
@@ -171,29 +196,17 @@ function createGitCommitDiffTab(
 
 type RightSidebarLocalState = {
   uncontrolledActiveTab: RightSidebarTabValue
-  inlineActiveFilePath: string
   openFileDialogOpen: boolean
-  commitDiffTabs: Array<GitCommitDiffTab>
-  activeCommitDiffKey: string
 }
 
 type RightSidebarLocalAction =
   | { type: "set-active-tab"; tab: RightSidebarTabValue }
-  | { type: "set-inline-active-file"; path: string }
   | { type: "set-open-file-dialog-open"; open: boolean }
-  | { type: "upsert-commit-diff-tab"; tab: GitCommitDiffTab }
-  | { type: "set-active-commit-diff-key"; key: string }
-  | { type: "close-commit-diff-keys"; keys: Array<string> }
-  | { type: "close-other-commit-diffs"; key: string }
-  | { type: "reorder-commit-diffs"; keys: Array<string> }
   | { type: "reset-navigation"; resetActiveTab: boolean }
 
 const initialRightSidebarLocalState = {
   uncontrolledActiveTab: "review",
-  inlineActiveFilePath: "",
   openFileDialogOpen: false,
-  commitDiffTabs: [],
-  activeCommitDiffKey: "",
 } satisfies RightSidebarLocalState
 
 function rightSidebarLocalReducer(
@@ -203,74 +216,11 @@ function rightSidebarLocalReducer(
   switch (action.type) {
     case "set-active-tab":
       return { ...state, uncontrolledActiveTab: action.tab }
-    case "set-inline-active-file":
-      return { ...state, inlineActiveFilePath: action.path }
     case "set-open-file-dialog-open":
       return { ...state, openFileDialogOpen: action.open }
-    case "upsert-commit-diff-tab":
-      return {
-        ...state,
-        commitDiffTabs: state.commitDiffTabs.some(
-          (existing) => existing.key === action.tab.key
-        )
-          ? state.commitDiffTabs.map((existing) =>
-              existing.key === action.tab.key ? action.tab : existing
-            )
-          : [...state.commitDiffTabs, action.tab],
-        activeCommitDiffKey: action.tab.key,
-        uncontrolledActiveTab: "commit-diff",
-      }
-    case "set-active-commit-diff-key":
-      return { ...state, activeCommitDiffKey: action.key }
-    case "close-commit-diff-keys": {
-      const keySet = new Set(action.keys)
-      const firstClosedIndex = state.commitDiffTabs.findIndex((tab) =>
-        keySet.has(tab.key)
-      )
-      const nextTabs = state.commitDiffTabs.filter(
-        (tab) => !keySet.has(tab.key)
-      )
-      const nextActive = keySet.has(state.activeCommitDiffKey)
-        ? nextTabs[Math.max(0, firstClosedIndex - 1)] || nextTabs[0]
-        : undefined
-      return {
-        ...state,
-        commitDiffTabs: nextTabs,
-        activeCommitDiffKey: keySet.has(state.activeCommitDiffKey)
-          ? nextActive?.key || ""
-          : state.activeCommitDiffKey,
-        uncontrolledActiveTab: nextActive
-          ? state.uncontrolledActiveTab
-          : state.uncontrolledActiveTab === "commit-diff"
-            ? "review"
-            : state.uncontrolledActiveTab,
-      }
-    }
-    case "close-other-commit-diffs":
-      return {
-        ...state,
-        commitDiffTabs: state.commitDiffTabs.filter(
-          (tab) => tab.key === action.key
-        ),
-        activeCommitDiffKey: action.key,
-        uncontrolledActiveTab: "commit-diff",
-      }
-    case "reorder-commit-diffs": {
-      const byKey = new Map(state.commitDiffTabs.map((tab) => [tab.key, tab]))
-      const ordered = action.keys.flatMap((key) => {
-        const tab = byKey.get(key)
-        return tab ? [tab] : []
-      })
-      const keySet = new Set(action.keys)
-      const missing = state.commitDiffTabs.filter((tab) => !keySet.has(tab.key))
-      return { ...state, commitDiffTabs: [...ordered, ...missing] }
-    }
     case "reset-navigation":
       return {
         ...state,
-        inlineActiveFilePath: "",
-        commitDiffTabs: [],
-        activeCommitDiffKey: "",
         uncontrolledActiveTab: action.resetActiveTab
           ? "review"
           : state.uncontrolledActiveTab,
@@ -1011,6 +961,120 @@ function CommitDiffContent({
   )
 }
 
+/**
+ * The open file with its path bar and the collapsible file tree: the file
+ * view of the right sidebar and of the file column.
+ */
+function OpenFileView({
+  viewerContextId,
+  cwd,
+  active,
+  activeFilePath,
+  fileTreeCollapsed,
+  fileTreeHistory,
+  fileTreeReveal,
+  moveFiles,
+  onFileTreeCollapsedChange,
+  onFileTreeHistoryChange,
+  onOpenFile,
+  onRevealFileInTree,
+}: {
+  viewerContextId: string
+  cwd: string
+  active: boolean
+  activeFilePath: string
+  fileTreeCollapsed: boolean
+  fileTreeHistory: RightSidebarProps["fileTreeHistory"]
+  fileTreeReveal: number
+  moveFiles?: React.ReactNode
+  onFileTreeCollapsedChange?: (collapsed: boolean) => void
+  onFileTreeHistoryChange?: RightSidebarProps["onFileTreeHistoryChange"]
+  onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
+  onRevealFileInTree?: (path: string) => void
+}) {
+  const previewMode: ProjectFilesPreviewMode = "external"
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+      {activeFilePath ? (
+        <FilePathBreadcrumb
+          path={activeFilePath}
+          fileTreeCollapsed={fileTreeCollapsed}
+          onFileTreeCollapsedChange={onFileTreeCollapsedChange}
+          onRevealInTree={onRevealFileInTree}
+          trailing={moveFiles}
+        />
+      ) : null}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {fileTreeCollapsed ? null : (
+          <ProjectFileTreePane
+            viewerContextId={viewerContextId}
+            cwd={cwd}
+            active={active}
+            activeFilePath={activeFilePath}
+            onOpenFile={onOpenFile}
+            onTreeHistoryChange={onFileTreeHistoryChange}
+            previewMode={previewMode}
+            revealNonce={fileTreeReveal}
+            treeHistory={fileTreeHistory}
+          />
+        )}
+        {activeFilePath ? (
+          <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+            <ProjectFileContent
+              viewerContextId={viewerContextId}
+              cwd={cwd}
+              active={active}
+              path={activeFilePath}
+            />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+/** The button that moves the open files to the file column or the sidebar. */
+export function MoveFilesButton({
+  to,
+  onMove,
+}: {
+  to: "column" | "sidebar"
+  onMove: () => void
+}) {
+  const label = to === "column" ? "Move to column" : "Move to sidebar"
+  return (
+    <TitleTooltip title={label}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        className="shrink-0"
+        onClick={onMove}
+      >
+        {to === "column" ? <ArrowLeftToLineIcon /> : <ArrowRightToLineIcon />}
+      </Button>
+    </TitleTooltip>
+  )
+}
+
+function useCommitDiffTabs(
+  rightSidebarStore: SmithStore<AppShellRightSidebarState>
+) {
+  const commitDiffTabs = useSelector(
+    rightSidebarStore,
+    (state) => state.commitDiffTabs
+  )
+  const activeCommitDiffKey = useSelector(
+    rightSidebarStore,
+    (state) => state.activeCommitDiffKey
+  )
+  const activeCommitDiffTab =
+    commitDiffTabs.find((tab) => tab.key === activeCommitDiffKey) ??
+    commitDiffTabs[0]
+  return { commitDiffTabs, activeCommitDiffTab }
+}
+
 export function RightSidebar({
   viewerContextId,
   cwd,
@@ -1021,7 +1085,8 @@ export function RightSidebar({
   activeTab: controlledActiveTab,
   diffLineComments = EMPTY_RIGHT_SIDEBAR_DIFF_LINE_COMMENTS,
   filePreviewPath = "",
-  fileTabs = EMPTY_RIGHT_SIDEBAR_FILE_TABS,
+  fileTabs: allFileTabs = EMPTY_RIGHT_SIDEBAR_FILE_TABS,
+  filesInColumn = false,
   fileTreeCollapsed = false,
   fileTreeHistory = null,
   fileTreeReveal = 0,
@@ -1034,11 +1099,22 @@ export function RightSidebar({
   onCloseOtherFiles,
   onFileTreeCollapsedChange,
   onFileTreeHistoryChange,
+  onMoveFilesToColumn,
   onOpenFile,
   onReorderFiles,
   onRevealFileInTree,
+  rightSidebarStore,
   showToolbar = true,
-}: RightSidebarProps) {
+}: RightSidebarProps & {
+  /**
+   * The open files show in the file column: the sidebar shows no file
+   * tabs, and its Files tab shows the file tree.
+   */
+  filesInColumn?: boolean
+  /** Shows "Move to column" in the path bar of the open file. */
+  onMoveFilesToColumn?: () => void
+  rightSidebarStore: SmithStore<AppShellRightSidebarState>
+}) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const isMobile = useIsMobile()
@@ -1059,12 +1135,21 @@ export function RightSidebar({
   const [historyAsTab, setHistoryAsTabState] = React.useState(
     readStoredHistoryAsTab
   )
+  const { commitDiffTabs: allCommitDiffTabs, activeCommitDiffTab } =
+    useCommitDiffTabs(rightSidebarStore)
+  // With the file column, the sidebar has no file or commit diff tabs.
+  const fileTabs = filesInColumn ? EMPTY_RIGHT_SIDEBAR_FILE_TABS : allFileTabs
+  const commitDiffTabs = filesInColumn
+    ? EMPTY_COMMIT_DIFF_TABS
+    : allCommitDiffTabs
   const hasControlledActiveTab = controlledActiveTab !== undefined
-  const activeTab = controlledActiveTab ?? localState.uncontrolledActiveTab
-  // A closed commit diff cannot stay the active tab.
-  const leaveCommitDiffTabEffectEvent = React.useEffectEvent(() => {
-    if (activeTab === "commit-diff") onActiveTabChange?.("review")
-  })
+  const storedActiveTab =
+    controlledActiveTab ?? localState.uncontrolledActiveTab
+  // A commit diff shows in the file column, so the sidebar shows Changes.
+  const activeTab =
+    filesInColumn && storedActiveTab === "commit-diff"
+      ? "review"
+      : storedActiveTab
   const setActiveTab = (tab: RightSidebarTabValue) => {
     dispatchLocal({ type: "set-active-tab", tab })
     onActiveTabChange?.(tab)
@@ -1077,10 +1162,6 @@ export function RightSidebar({
   const panelHasCardChrome = showToolbar && !isMobile
   const currentFilePath = activeFilePath
   const hasOpenFileTabs = fileTabs.length > 0
-  const activeCommitDiffTab =
-    localState.commitDiffTabs.find(
-      (tab) => tab.key === localState.activeCommitDiffKey
-    ) ?? localState.commitDiffTabs[0]
   const fileDialogTreeQuery = useQuery({
     ...projectFileTreeQueryOptions({
       machineId,
@@ -1097,60 +1178,39 @@ export function RightSidebar({
 
   const openFile = (path: string, options?: OpenProjectFileOptions) => {
     if (!path) return
-    setActiveTab("files")
+    // With the file column, the sidebar keeps its tab (the tree, Changes).
+    if (!filesInColumn) setActiveTab("files")
     onOpenFile?.(path, options)
     onActiveFileChange?.(path)
   }
 
   const openCommitDiff = (request: GitCommitDiffTabRequest) => {
     if (!request.commit) return
-
-    const tab = createGitCommitDiffTab(request)
-    dispatchLocal({ type: "upsert-commit-diff-tab", tab })
-    onActiveTabChange?.("commit-diff")
-  }
-
-  const closeCommitDiffKeys = (keys: Array<string>) => {
-    const keySet = new Set(keys)
-    const closingActiveTab = keySet.has(localState.activeCommitDiffKey)
-    const nextTabs = localState.commitDiffTabs.filter(
-      (tab) => !keySet.has(tab.key)
+    openRightSidebarCommitDiff(
+      rightSidebarStore,
+      createGitCommitDiffTab(request),
+      { keepTab: filesInColumn }
     )
-    dispatchLocal({ type: "close-commit-diff-keys", keys })
-    if (closingActiveTab && nextTabs.length === 0) {
-      onActiveTabChange?.("review")
-    }
-  }
-
-  const closeCommitDiff = (key: string) => {
-    closeCommitDiffKeys([key])
-  }
-
-  const closeOtherCommitDiffs = (key: string) => {
-    dispatchLocal({ type: "close-other-commit-diffs", key })
-    onActiveTabChange?.("commit-diff")
   }
 
   const closeCommitDiffsToRight = (key: string) => {
-    const index = localState.commitDiffTabs.findIndex((tab) => tab.key === key)
+    const index = commitDiffTabs.findIndex((tab) => tab.key === key)
     if (index < 0) return
-    closeCommitDiffKeys(
-      localState.commitDiffTabs.slice(index + 1).map((tab) => tab.key)
+    closeRightSidebarCommitDiffs(
+      rightSidebarStore,
+      commitDiffTabs.slice(index + 1).map((tab) => tab.key)
     )
-  }
-
-  const closeAllCommitDiffs = () => {
-    closeCommitDiffKeys(localState.commitDiffTabs.map((tab) => tab.key))
-  }
-
-  const reorderCommitDiffs = (keys: Array<string>) => {
-    dispatchLocal({ type: "reorder-commit-diffs", keys })
   }
 
   const handleTabStripActiveTabChange = (tab: RightSidebarTabValue) => {
     if (isMobile && tab === "files") {
       onActiveFileChange?.("")
     }
+    if (tab === "files" || tab === "commit-diff")
+      setRightSidebarViewerKind(
+        rightSidebarStore,
+        tab === "files" ? "file" : "commit-diff"
+      )
     setActiveTab(tab)
   }
 
@@ -1170,7 +1230,6 @@ export function RightSidebar({
       type: "reset-navigation",
       resetActiveTab: !hasControlledActiveTab,
     })
-    leaveCommitDiffTabEffectEvent()
   }, [hasControlledActiveTab, isMobile, normalizedCwd])
 
   return (
@@ -1193,21 +1252,30 @@ export function RightSidebar({
           cwd={normalizedCwd}
           activeFilePath={currentFilePath}
           activeTab={activeTab}
-          commitDiffTabs={localState.commitDiffTabs}
+          commitDiffTabs={commitDiffTabs}
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
           onActiveCommitDiffChange={(key) =>
-            dispatchLocal({ type: "set-active-commit-diff-key", key })
+            setRightSidebarActiveCommitDiff(rightSidebarStore, key)
           }
           onActiveFileChange={onActiveFileChange}
           onActiveTabChange={handleTabStripActiveTabChange}
-          onCloseAllCommitDiffs={closeAllCommitDiffs}
+          onCloseAllCommitDiffs={() =>
+            closeRightSidebarCommitDiffs(
+              rightSidebarStore,
+              commitDiffTabs.map((tab) => tab.key)
+            )
+          }
           onCloseAllFiles={onCloseAllFiles}
-          onCloseCommitDiff={closeCommitDiff}
+          onCloseCommitDiff={(key) =>
+            closeRightSidebarCommitDiffs(rightSidebarStore, [key])
+          }
           onCloseCommitDiffsToRight={closeCommitDiffsToRight}
           onCloseFile={onCloseFile}
           onCloseFilesToRight={onCloseFilesToRight}
-          onCloseOtherCommitDiffs={closeOtherCommitDiffs}
+          onCloseOtherCommitDiffs={(key) =>
+            closeOtherRightSidebarCommitDiffs(rightSidebarStore, key)
+          }
           onCloseOtherFiles={onCloseOtherFiles}
           onOpenFileDialog={() => {
             dispatchLocal({ type: "set-open-file-dialog-open", open: true })
@@ -1222,7 +1290,9 @@ export function RightSidebar({
                 }
               : undefined
           }
-          onReorderCommitDiffs={reorderCommitDiffs}
+          onReorderCommitDiffs={(keys) =>
+            reorderRightSidebarCommitDiffs(rightSidebarStore, keys)
+          }
           onReorderFiles={onReorderFiles}
           agentBusy={agentBusy}
           reviewTabExtra={
@@ -1328,22 +1398,24 @@ export function RightSidebar({
             }}
           />
         </div>
-        <div
-          className={
-            activeTab === "commit-diff"
-              ? "min-h-0 flex-1 overflow-hidden"
-              : "hidden"
-          }
-        >
-          <CommitDiffContent
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            active={active && activeTab === "commit-diff"}
-            diffLineComments={diffLineComments}
-            onAddDiffLineComment={onAddDiffLineComment}
-            tab={activeCommitDiffTab}
-          />
-        </div>
+        {filesInColumn ? null : (
+          <div
+            className={
+              activeTab === "commit-diff"
+                ? "min-h-0 flex-1 overflow-hidden"
+                : "hidden"
+            }
+          >
+            <CommitDiffContent
+              viewerContextId={viewerContextId}
+              cwd={normalizedCwd}
+              active={active && activeTab === "commit-diff"}
+              diffLineComments={diffLineComments}
+              onAddDiffLineComment={onAddDiffLineComment}
+              tab={activeCommitDiffTab}
+            />
+          </div>
+        )}
         <div
           className={
             activeTab === "files" ? "min-h-0 flex-1 overflow-hidden" : "hidden"
@@ -1376,41 +1448,24 @@ export function RightSidebar({
               />
             )
           ) : hasOpenFileTabs ? (
-            <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-              {currentFilePath ? (
-                <FilePathBreadcrumb
-                  path={currentFilePath}
-                  fileTreeCollapsed={fileTreeCollapsed}
-                  onFileTreeCollapsedChange={onFileTreeCollapsedChange}
-                  onRevealInTree={onRevealFileInTree}
-                />
-              ) : null}
-              <div className="flex min-h-0 flex-1 overflow-hidden">
-                {fileTreeCollapsed ? null : (
-                  <ProjectFileTreePane
-                    viewerContextId={viewerContextId}
-                    cwd={normalizedCwd}
-                    active={active && activeTab === "files"}
-                    activeFilePath={currentFilePath}
-                    onOpenFile={openFile}
-                    onTreeHistoryChange={onFileTreeHistoryChange}
-                    previewMode={previewMode}
-                    revealNonce={fileTreeReveal}
-                    treeHistory={fileTreeHistory}
-                  />
-                )}
-                {currentFilePath ? (
-                  <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-                    <ProjectFileContent
-                      viewerContextId={viewerContextId}
-                      cwd={normalizedCwd}
-                      active={active && activeTab === "files"}
-                      path={currentFilePath}
-                    />
-                  </div>
-                ) : null}
-              </div>
-            </div>
+            <OpenFileView
+              viewerContextId={viewerContextId}
+              cwd={normalizedCwd}
+              active={active && activeTab === "files"}
+              activeFilePath={currentFilePath}
+              fileTreeCollapsed={fileTreeCollapsed}
+              fileTreeHistory={fileTreeHistory}
+              fileTreeReveal={fileTreeReveal}
+              moveFiles={
+                onMoveFilesToColumn ? (
+                  <MoveFilesButton to="column" onMove={onMoveFilesToColumn} />
+                ) : undefined
+              }
+              onFileTreeCollapsedChange={onFileTreeCollapsedChange}
+              onFileTreeHistoryChange={onFileTreeHistoryChange}
+              onOpenFile={openFile}
+              onRevealFileInTree={onRevealFileInTree}
+            />
           ) : (
             <ProjectFilesWorkspace
               viewerContextId={viewerContextId}
@@ -1436,6 +1491,197 @@ export function RightSidebar({
           }}
         />
       </div>
+    </div>
+  )
+}
+
+/**
+ * The file column: the open file tabs and commit diff tabs, with the file
+ * viewer, between the conversation and the right sidebar.
+ */
+export function FileColumn({
+  viewerContextId,
+  cwd,
+  active,
+  diffLineComments = EMPTY_RIGHT_SIDEBAR_DIFF_LINE_COMMENTS,
+  onAddDiffLineComment,
+  onCloseAllFiles,
+  onCloseFile,
+  onCloseFilesToRight,
+  onCloseOtherFiles,
+  onMoveToSidebar,
+  onOpenFile,
+  onReorderFiles,
+  onRevealFileInTree,
+  rightSidebarStore,
+}: {
+  viewerContextId: string
+  cwd?: string
+  active: boolean
+  diffLineComments?: Array<ComposerDiffLineComment>
+  onAddDiffLineComment?: (
+    comment: Omit<ComposerDiffLineComment, "cwd" | "id">
+  ) => void
+  onCloseAllFiles: () => void
+  onCloseFile: (path: string) => void
+  onCloseFilesToRight: (path: string) => void
+  onCloseOtherFiles: (path: string) => void
+  onMoveToSidebar: () => void
+  onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
+  onReorderFiles: (paths: Array<string>) => void
+  onRevealFileInTree: (path: string) => void
+  rightSidebarStore: SmithStore<AppShellRightSidebarState>
+}) {
+  const machineId = useMachineId()
+  const normalizedCwd = normalizeCwd(cwd)
+  const [openFileDialogOpen, setOpenFileDialogOpen] = React.useState(false)
+  const activeFilePath = useSelector(
+    rightSidebarStore,
+    (state) => state.fileActivePath
+  )
+  const filePreviewPath = useSelector(
+    rightSidebarStore,
+    (state) => state.filePreviewPath
+  )
+  const fileTabs = useSelector(
+    rightSidebarStore,
+    selectRightSidebarVisibleFileTabs,
+    { compare: sameStringArray }
+  )
+  const fileTreeCollapsed = useSelector(
+    rightSidebarStore,
+    (state) => state.fileTreeCollapsed
+  )
+  const fileTreeHistory = useSelector(
+    rightSidebarStore,
+    (state) => state.fileTreeHistory
+  )
+  const fileTreeReveal = useSelector(
+    rightSidebarStore,
+    (state) => state.fileTreeReveal
+  )
+  const viewerKind = useSelector(
+    rightSidebarStore,
+    selectRightSidebarViewerKind
+  )
+  const { commitDiffTabs, activeCommitDiffTab } =
+    useCommitDiffTabs(rightSidebarStore)
+  const fileDialogTreeQuery = useQuery({
+    ...projectFileTreeQueryOptions({
+      machineId,
+      viewerContextId,
+      cwd: normalizedCwd,
+    }),
+    enabled: Boolean(
+      active && fileTabs.length > 0 && viewerContextId && normalizedCwd
+    ),
+    select: (data) => data.paths,
+    notifyOnChangeProps: ["data"],
+  })
+  const openFile = (path: string, options?: OpenProjectFileOptions) => {
+    if (!path) return
+    onOpenFile(path, options)
+  }
+  const setActiveFile = (path: string) => {
+    setStoreField(rightSidebarStore, "fileActivePath", path)
+  }
+  const closeCommitDiffsToRight = (key: string) => {
+    const index = commitDiffTabs.findIndex((tab) => tab.key === key)
+    if (index < 0) return
+    closeRightSidebarCommitDiffs(
+      rightSidebarStore,
+      commitDiffTabs.slice(index + 1).map((tab) => tab.key)
+    )
+  }
+
+  return (
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background">
+      <RightSidebarTabStrip
+        viewerTabsOnly
+        activeCommitDiffKey={activeCommitDiffTab?.key || ""}
+        cwd={normalizedCwd}
+        activeFilePath={activeFilePath}
+        activeTab={viewerKind === "file" ? "files" : "commit-diff"}
+        commitDiffTabs={commitDiffTabs}
+        filePreviewPath={filePreviewPath}
+        fileTabs={fileTabs}
+        onActiveCommitDiffChange={(key) =>
+          setRightSidebarActiveCommitDiff(rightSidebarStore, key)
+        }
+        onActiveFileChange={setActiveFile}
+        onActiveTabChange={(tab) =>
+          setRightSidebarViewerKind(
+            rightSidebarStore,
+            tab === "commit-diff" ? "commit-diff" : "file"
+          )
+        }
+        onCloseAllCommitDiffs={() =>
+          closeRightSidebarCommitDiffs(
+            rightSidebarStore,
+            commitDiffTabs.map((tab) => tab.key)
+          )
+        }
+        onCloseAllFiles={onCloseAllFiles}
+        onCloseCommitDiff={(key) =>
+          closeRightSidebarCommitDiffs(rightSidebarStore, [key])
+        }
+        onCloseCommitDiffsToRight={closeCommitDiffsToRight}
+        onCloseFile={onCloseFile}
+        onCloseFilesToRight={onCloseFilesToRight}
+        onCloseOtherCommitDiffs={(key) =>
+          closeOtherRightSidebarCommitDiffs(rightSidebarStore, key, {
+            keepTab: true,
+          })
+        }
+        onCloseOtherFiles={onCloseOtherFiles}
+        onOpenFileDialog={() => setOpenFileDialogOpen(true)}
+        onPinFile={(path) => openFile(path, { pin: true })}
+        onRevealFile={(path) => {
+          setActiveFile(path)
+          onRevealFileInTree(path)
+        }}
+        onReorderCommitDiffs={(keys) =>
+          reorderRightSidebarCommitDiffs(rightSidebarStore, keys)
+        }
+        onReorderFiles={onReorderFiles}
+        trailing={<MoveFilesButton to="sidebar" onMove={onMoveToSidebar} />}
+      />
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {viewerKind === "commit-diff" ? (
+          <CommitDiffContent
+            viewerContextId={viewerContextId}
+            cwd={normalizedCwd}
+            active={active}
+            diffLineComments={diffLineComments}
+            onAddDiffLineComment={onAddDiffLineComment}
+            tab={activeCommitDiffTab}
+          />
+        ) : (
+          <OpenFileView
+            viewerContextId={viewerContextId}
+            cwd={normalizedCwd}
+            active={active}
+            activeFilePath={activeFilePath}
+            fileTreeCollapsed={fileTreeCollapsed}
+            fileTreeHistory={fileTreeHistory}
+            fileTreeReveal={fileTreeReveal}
+            onFileTreeCollapsedChange={(collapsed) =>
+              setStoreField(rightSidebarStore, "fileTreeCollapsed", collapsed)
+            }
+            onFileTreeHistoryChange={(history) =>
+              setStoreField(rightSidebarStore, "fileTreeHistory", history)
+            }
+            onOpenFile={openFile}
+            onRevealFileInTree={onRevealFileInTree}
+          />
+        )}
+      </div>
+      <ProjectOpenFileDialog
+        open={openFileDialogOpen}
+        onOpenChange={setOpenFileDialogOpen}
+        paths={fileDialogTreeQuery.data ?? []}
+        onOpenFile={(path) => openFile(path, { pin: true })}
+      />
     </div>
   )
 }
