@@ -99,8 +99,12 @@ function QuestionnaireChoices({
 function QuestionnaireChoice({
   children,
   className,
+  hint,
   ...props
-}: React.ComponentProps<typeof QuestionnairePrimitive.Choice>) {
+}: React.ComponentProps<typeof QuestionnairePrimitive.Choice> & {
+  /** A key hint at the end of the row, for example a `Kbd`. */
+  hint?: React.ReactNode
+}) {
   return (
     <QuestionnairePrimitive.Choice
       data-slot="questionnaire-choice"
@@ -135,6 +139,14 @@ function QuestionnaireChoice({
       >
         {children}
       </QuestionnairePrimitive.ChoiceLabel>
+      {hint ? (
+        <span
+          data-slot="questionnaire-choice-hint"
+          className="pointer-events-none ms-auto flex shrink-0 translate-y-[--spacing(0.25)] items-center"
+        >
+          {hint}
+        </span>
+      ) : null}
       <QuestionnairePrimitive.ChoiceShortcut
         data-slot="questionnaire-choice-shortcut"
         className="pointer-events-none ms-auto hidden size-5 shrink-0 translate-y-[--spacing(0.45)] items-center justify-center rounded-md border border-input bg-background font-mono text-[0.625rem] leading-none font-medium text-muted-foreground group-has-data-[slot=questionnaire-choice-description]/questionnaire-choice:translate-y-0.5 group-data-[shortcut]/questionnaire-choice:inline-flex"

@@ -38,6 +38,18 @@ import {
   useTrackWaitingCard,
   waitingCardKey,
 } from "@/features/smith/agent/waiting-cards"
+import {
+  useAskShortcuts,
+  useHasFinePointer,
+  type AskShortcutHandler,
+} from "@/features/smith/agent/ask-shortcuts"
+import {
+  askNoShortcut,
+  askOptionShortcut,
+  askSendShortcut,
+  askYesShortcut,
+  formatShortcutLabel,
+} from "@/features/smith/keyboard-shortcuts"
 import { MarkdownBlock } from "@/features/smith/markdown-renderer"
 import {
   registerToolRenderer,
@@ -257,81 +269,31 @@ function submitOnCommandEnter(event: React.KeyboardEvent, send: () => void) {
   }
 }
 
-/** Questions that had their one chance to take the focus, by card key. */
-const focusedQuestions = new Set<string>()
-
-/** Fields where the user types, which a new question must not take focus from. */
-function isTypingTarget(element: Element) {
+/** A key hint, for example "⌥⇧1" on a Mac and "Alt+Shift+1" elsewhere. */
+function KeyHint({
+  className,
+  shortcut,
+}: {
+  className?: string
+  shortcut: string
+}) {
   return (
-    element instanceof HTMLInputElement ||
-    element instanceof HTMLTextAreaElement ||
-    element instanceof HTMLSelectElement ||
-    (element instanceof HTMLElement && element.isContentEditable) ||
-    element.closest("[role=dialog],[role=alertdialog],.xterm") !== null
+    <Kbd
+      data-slot="ask-key-hint"
+      className={cn("pointer-events-none px-1 py-0 font-normal", className)}
+    >
+      {formatShortcutLabel(shortcut)}
+    </Kbd>
   )
-}
-
-/**
- * Whether a new question in `card` can take the focus: on a desktop, when
- * the composer is empty, and when the user does not type or work elsewhere.
- * The focus can come from the page, the composer, or the conversation.
- */
-function canQuestionTakeFocus(card: HTMLElement) {
-  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches)
-    return false
-  const content = card.closest("[data-smith-agent-content]")
-  const composer = content?.querySelector<HTMLTextAreaElement>(
-    "textarea[name=prompt]"
-  )
-  if (composer && composer.value.trim() !== "") return false
-  const active = document.activeElement
-  if (!active || active === document.body || active === composer) return true
-  const conversation = card.closest("[data-conversation-viewport]")
-  return Boolean(conversation?.contains(active)) && !isTypingTarget(active)
-}
-
-/**
- * Move the focus to the first choice of a question that appears while the
- * user looks at its agent, one time, so that letter keys answer it. A
- * question that comes with a loaded conversation does not take the focus.
- */
-function useFocusNewQuestion(
-  cardRef: React.RefObject<HTMLElement | null>,
-  key: string | undefined
-) {
-  const { agentId, liveAgentRef } = useToolRenderContext()
-  React.useEffect(() => {
-    const card = cardRef.current
-    if (!key || !card || focusedQuestions.has(key)) return
-    const target = card.querySelector<HTMLElement>(
-      "input[type=radio],input[type=checkbox],[data-ask-yes]"
-    )
-    // The choices are not drawn yet: try again on the next render.
-    if (!target) return
-    focusedQuestions.add(key)
-    const isNew = agentId !== undefined && liveAgentRef?.current === agentId
-    if (!isNew) return
-    // The Questionnaire shows its item after its first render: wait for it,
-    // for a few frames. This runs one time for each question, so it does
-    // not stop when the card renders again.
-    let tries = 0
-    const focusWhenShown = () => {
-      if (!target.isConnected) return
-      if (target.closest("[inert],[hidden]")) {
-        if (++tries < 20) requestAnimationFrame(focusWhenShown)
-        return
-      }
-      if (canQuestionTakeFocus(card)) target.focus({ preventScroll: true })
-    }
-    focusWhenShown()
-  })
 }
 
 function ConfirmButtons({
   disabled,
+  hints,
   onAnswer,
 }: {
   disabled?: boolean
+  hints?: boolean
   onAnswer: (value: AnswerValue, images: Array<PromptImage>) => void
 }) {
   return (
@@ -343,6 +305,12 @@ function ConfirmButtons({
         onClick={() => onAnswer("yes", [])}
       >
         <CheckIcon /> Yes
+        {hints ? (
+          <KeyHint
+            shortcut={askYesShortcut}
+            className="border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground"
+          />
+        ) : null}
       </Button>
       <Button
         size="sm"
@@ -351,6 +319,7 @@ function ConfirmButtons({
         variant="outline"
       >
         <XIcon /> No
+        {hints ? <KeyHint shortcut={askNoShortcut} /> : null}
       </Button>
     </>
   )
@@ -360,12 +329,13 @@ function ConfirmButtons({
  * A choice question as a Questionnaire
  * (https://ui.shadcn.com/docs/components/base/questionnaire): one choice
  * answers at once; several choices, or another answer, send with Send.
- * Letters choose with the keyboard while the question has the focus; the
- * letters show only then.
+ * Alt+Shift+1…9 choose and Alt+Shift+Enter sends from the whole page (see
+ * `ask-shortcuts.ts`); with `hints`, each choice shows its key.
  */
 function ChoiceQuestionForm({
   allowOther,
   disabled,
+  hints,
   multi,
   onAnswer,
   options,
@@ -373,6 +343,7 @@ function ChoiceQuestionForm({
 }: {
   allowOther: boolean
   disabled?: boolean
+  hints?: boolean
   multi: boolean
   onAnswer: (value: AnswerValue, images: Array<PromptImage>) => void
   options: Array<QuestionOption>
@@ -381,8 +352,7 @@ function ChoiceQuestionForm({
   const name = "answer"
   return (
     <Questionnaire
-      className="gap-3 [&:not(:focus-within)_[data-slot=questionnaire-choice-shortcut]]:hidden!"
-      shortcuts="letters"
+      className="gap-3"
       onChange={(event) => {
         // One choice answers at once, as a button would.
         const target = event.target
@@ -411,8 +381,16 @@ function ChoiceQuestionForm({
       <QuestionnaireItem name={name} multiple={multi} required>
         <fieldset disabled={disabled} className="contents">
           <QuestionnaireChoices aria-label="Choices">
-            {options.map((option) => (
-              <QuestionnaireChoice key={option.label} value={option.label}>
+            {options.map((option, index) => (
+              <QuestionnaireChoice
+                key={option.label}
+                value={option.label}
+                hint={
+                  hints && index < 9 ? (
+                    <KeyHint shortcut={askOptionShortcut(index + 1)} />
+                  ) : undefined
+                }
+              >
                 <span className="font-medium">{option.label}</span>
                 {option.description ? (
                   <QuestionnaireChoiceDescription>
@@ -436,6 +414,12 @@ function ChoiceQuestionForm({
         <QuestionnaireActions>
           <QuestionnaireSubmit size="sm" disabled={disabled}>
             Send
+            {hints ? (
+              <KeyHint
+                shortcut={askSendShortcut}
+                className="border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground"
+              />
+            ) : null}
           </QuestionnaireSubmit>
         </QuestionnaireActions>
       ) : null}
@@ -445,10 +429,13 @@ function ChoiceQuestionForm({
 
 export function QuestionForm({
   disabled,
+  hints,
   onAnswer,
   question,
 }: {
   disabled?: boolean
+  /** Show the keys of the question shortcuts. */
+  hints?: boolean
   onAnswer: (value: AnswerValue, images: Array<PromptImage>) => void
   question: Question
 }) {
@@ -462,7 +449,7 @@ export function QuestionForm({
   if (question.kind === "confirm") {
     return (
       <div className="flex gap-2">
-        <ConfirmButtons disabled={disabled} onAnswer={onAnswer} />
+        <ConfirmButtons disabled={disabled} hints={hints} onAnswer={onAnswer} />
       </div>
     )
   }
@@ -473,6 +460,7 @@ export function QuestionForm({
       <ChoiceQuestionForm
         allowOther={Boolean(question.allowOther)}
         disabled={disabled}
+        hints={hints}
         multi={multi}
         options={options}
         pasted={pasted}
@@ -710,26 +698,114 @@ export function QuestionCardView({
       ? waitingCardKey(viewerContextId, agentId, questionId)
       : undefined
   const trackRef = useTrackWaitingCard(cardKey, "question")
-  const cardRef = React.useRef<HTMLDivElement | null>(null)
+  const [card, setCard] = React.useState<HTMLDivElement | null>(null)
   const setCardRef = React.useCallback(
     (element: HTMLDivElement | null) => {
-      cardRef.current = element
+      setCard(element)
       trackRef(element)
     },
     [trackRef]
   )
-  useFocusNewQuestion(
-    cardRef,
-    question.kind === "choice" ||
+  // A new question does not take the focus, so the user can also answer in
+  // chat. The keys of `ask-shortcuts.ts` answer it from the composer.
+  const takesShortcuts =
+    cardKey !== undefined &&
+    (question.kind === "choice" ||
       question.kind === "multi" ||
-      question.kind === "confirm"
-      ? cardKey
-      : undefined
-  )
+      question.kind === "confirm")
+  const onShortcut: AskShortcutHandler = (action, { target }) => {
+    if (!card) return false
+    if (action.type === "focus") {
+      const first = card.querySelector<HTMLElement>(
+        "input[type=radio]:not(:disabled),input[type=checkbox]:not(:disabled),[data-ask-yes]:not(:disabled)"
+      )
+      if (!first) return false
+      first.focus({ preventScroll: true })
+      first.scrollIntoView({ block: "nearest" })
+      return true
+    }
+    if (question.kind === "confirm") {
+      const value =
+        action.type === "yes" ||
+        (action.type === "option" && action.index === 0)
+          ? "yes"
+          : action.type === "no" ||
+              (action.type === "option" && action.index === 1)
+            ? "no"
+            : undefined
+      // Alt+Shift+3…9 do nothing here.
+      if (action.type === "send") return false
+      if (value && !sending) answer(questionId, value, [])
+      return true
+    }
+    const multi = question.kind === "multi"
+    if (action.type === "option") {
+      const inputs = card.querySelectorAll<HTMLInputElement>(
+        "input[data-slot=questionnaire-choice-input]"
+      )
+      const input = inputs[action.index]
+      if (input && !input.disabled && !sending) {
+        // A click, as with the mouse: one choice answers at once.
+        if (!multi && input.checked) input.form?.requestSubmit()
+        else input.click()
+      }
+      return true
+    }
+    if (action.type === "send") {
+      if (!multi && !question.allowOther) return false
+      // With text in the composer, Alt+Enter queues it as a follow-up.
+      if (
+        target === "composer" &&
+        document.activeElement instanceof HTMLTextAreaElement &&
+        document.activeElement.value.trim() !== ""
+      )
+        return false
+      const form = card.querySelector<HTMLFormElement>(
+        "form[data-slot=questionnaire]"
+      )
+      const other = card.querySelector<HTMLInputElement>(
+        "input[data-slot=questionnaire-input]"
+      )
+      const hasAnswer =
+        (multi && card.querySelector("input[type=checkbox]:checked")) ||
+        Boolean(other?.value.trim())
+      if (!form || !hasAnswer) return false
+      if (!sending) form.requestSubmit()
+      return true
+    }
+    return false
+  }
+  const isNewest = useAskShortcuts(card, takesShortcuts, onShortcut)
+  const hasFinePointer = useHasFinePointer()
+  // Only the newest waiting question shows its keys, and not on a phone.
+  const hints = isNewest && hasFinePointer
 
   return (
     <div
       ref={setCardRef}
+      data-ask-shortcuts={takesShortcuts ? "true" : undefined}
+      onKeyDown={
+        takesShortcuts
+          ? (event) => {
+              // Esc goes back to the composer.
+              if (
+                event.key !== "Escape" ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey
+              )
+                return
+              const composer = event.currentTarget
+                .closest("[data-smith-agent-content]")
+                ?.querySelector<HTMLTextAreaElement>("textarea[name=prompt]")
+              if (!composer) return
+              event.preventDefault()
+              event.stopPropagation()
+              composer.focus()
+            }
+          : undefined
+      }
       className={cn(
         "space-y-3 rounded-xl border p-3 text-sm",
         waiting ? "border-primary/40 bg-primary/5" : "bg-muted/20"
@@ -751,6 +827,7 @@ export function QuestionCardView({
           actions={
             <ConfirmButtons
               disabled={sending}
+              hints={hints}
               onAnswer={(value, images) => answer(questionId, value, images)}
             />
           }
@@ -762,6 +839,7 @@ export function QuestionCardView({
       {confirming ? null : waiting && questionId ? (
         <QuestionForm
           disabled={sending}
+          hints={hints}
           question={question}
           onAnswer={(value, images) => answer(questionId, value, images)}
         />
