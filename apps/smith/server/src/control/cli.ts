@@ -32,7 +32,7 @@ import {
   RouteAgentBackend,
   waitUntilSettled,
   type RunState,
-} from "./agent-ops.ts"
+} from "./agent-route.ts"
 import {
   aroundText,
   formatSearchResult,

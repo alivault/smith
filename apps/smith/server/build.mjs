@@ -1,12 +1,19 @@
 // Bundles the Smith server into dist/smith-server.mjs, and its pty-host into
 // dist/pty-host.mjs.
 //
+// The code is split into chunks (dist/chunk-<hash>.mjs). The entry is small
+// and loads the code of a command only when it runs (dynamic import() in
+// src/main.ts), so a CLI command such as `smith project list` starts fast and
+// does not load the whole server. The chunks are in dist/ next to the entry,
+// so `import.meta.url` paths (../../package.json) stay the same. After each
+// build, the old chunks that the new build does not use are deleted.
+//
 // Direct dependencies stay external and load from node_modules at run time.
 // pi-web-access ships TypeScript sources only for its host-neutral core, so it
 // and its own dependencies are bundled in.
 import { spawn, spawnSync } from "node:child_process"
-import { readFileSync, realpathSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { readdirSync, readFileSync, realpathSync, unlinkSync } from "node:fs"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import * as esbuild from "esbuild"
@@ -28,6 +35,9 @@ const options = {
   },
   outdir: "dist",
   outExtension: { ".js": ".mjs" },
+  chunkNames: "chunk-[hash]",
+  splitting: true,
+  metafile: true,
   bundle: true,
   platform: "node",
   format: "esm",
@@ -44,9 +54,31 @@ const options = {
   },
 }
 
+/**
+ * Delete the chunks of older builds. A running server loads all of its
+ * chunks when it starts, so it does not need them; a restart loads the new
+ * build.
+ */
+function removeOldChunks(result) {
+  if (!result.metafile) return
+  const outputs = new Set(
+    Object.keys(result.metafile.outputs).map((file) => basename(file))
+  )
+  const dist = join(root, "dist")
+  for (const name of readdirSync(dist)) {
+    if (!/^chunk-.*\.mjs(\.map)?$/.test(name)) continue
+    if (outputs.has(name)) continue
+    try {
+      unlinkSync(join(dist, name))
+    } catch {
+      // Another build removed it.
+    }
+  }
+}
+
 const watch = process.argv.includes("--watch")
 if (!watch) {
-  await esbuild.build(options)
+  removeOldChunks(await esbuild.build(options))
 } else {
   // Rebuild on change and restart the server with the arguments after "--".
   const serverArgs = process.argv.includes("--")
@@ -154,7 +186,9 @@ if (!watch) {
         name: "restart",
         setup(build) {
           build.onEnd((result) => {
-            if (result.errors.length === 0) return restart()
+            if (result.errors.length > 0) return
+            removeOldChunks(result)
+            return restart()
           })
         },
       },
