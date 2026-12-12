@@ -27,6 +27,7 @@
   - Lint and type check: `pnpm exec vp lint <files>`. `apps/smith/vite.config.ts` sets `typeAware` and `typeCheck`, so lint also reports TypeScript errors in the web code. You do not need a separate `tsc` run.
   - `vp check` stops at the first failing step. Format errors stop it before lint and type checks, so keep all files formatted.
   - Full check: `pnpm check` from the repo root (runs `vp check`, the server type check, and the server tests).
+  - Web-only check: `pnpm check:web` from the repo root (about 4 s: `vp check`, the web tests, and the API URL guard). Use it when a change touches only `apps/smith/src` or web config. Run the full `pnpm check` when a change touches `apps/smith/server`, shared code, dependencies, or the extension, and always before a release (`pnpm release` runs it).
 - Format only the files you changed, then look at `git diff` to make sure `vp fmt` did not change unrelated lines.
 - Server: `pnpm --filter @smith/server typecheck` and `pnpm test`. The tests build `apps/smith/server/dist` first.
 - To load a new server build into a running Smith (`pnpm start`, or an installed `smith`), run `smith restart` (or `pnpm start restart`), or use Settings, Server. It restarts at once; turns that it cuts off continue. A launcher (`bin/smith.mjs`, `build.mjs --watch`) starts the server again when it exits with code 75; a server without one starts itself in the background.
