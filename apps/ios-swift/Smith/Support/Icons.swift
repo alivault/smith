@@ -17,7 +17,7 @@ struct Icon: Hashable, Sendable {
 
   // Tabs of an agent.
   static let conversation = Icon("lucide.messages-square")
-  static let diffs = Icon("lucide.file-diff")
+  static let changes = Icon("lucide.git-compare")
   static let history = Icon("lucide.history")
   static let agent = Icon("lucide.bot")
 

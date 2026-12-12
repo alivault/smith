@@ -54,6 +54,8 @@ struct ConversationView: View {
   /// The Git state of the agent's folder (the Changes tab), and its page.
   @State private var changes: GitChanges?
   @State private var changesRoute: ChangesRoute?
+  /// `-openTab history`: the Changes tab starts at History.
+  @State private var startAtHistory = false
   /// The full-screen image viewer, and the namespace of its zoom.
   @State private var lightbox = Lightbox()
   @Namespace private var imageSpace
@@ -143,10 +145,13 @@ struct ConversationView: View {
         Self.launchTabUsed = true
         // For screenshots and checks: `-openPanel YES` opens the Agent tab.
         if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
-        // `-openTab diffs|history|agent` (`changes` is Diffs) opens that tab.
+        // `-openTab changes|agent` opens that tab (`diffs` and `history`
+        // open Changes; `history` scrolls to History).
         switch UserDefaults.standard.string(forKey: "openTab") {
-        case "changes", "diffs": tab = .diffs
-        case "history": tab = .history
+        case "changes", "diffs": tab = .changes
+        case "history":
+          tab = .changes
+          startAtHistory = true
         case "agent": tab = .agent
         default: break
         }
@@ -155,9 +160,9 @@ struct ConversationView: View {
         // Checks of the tab switch on a device: `-autoTabs YES` goes
         // through the tabs twice, 2.5 s apart (see `PagerProbe`).
         if UserDefaults.standard.bool(forKey: "autoTabs") {
-          for step in 1...8 {
+          for step in 1...6 {
             try? await Task.sleep(for: .seconds(2.5))
-            tab = ConversationTab(rawValue: step % 4) ?? .conversation
+            tab = ConversationTab(rawValue: step % ConversationTab.allCases.count) ?? .conversation
             print("[pager] switch to \(tab)")
           }
         }
@@ -184,13 +189,13 @@ struct ConversationView: View {
     }
   }
 
-  /// The tabs, in a system tab bar at the bottom: Conversation, Diffs,
-  /// History, and Agent. The tab view is in the conversation's navigation
+  /// The tabs, in a system tab bar at the bottom: Conversation, Changes
+  /// (the files and History), and Agent. The tab view is in the conversation's navigation
   /// stack: the title, Back, and More stay in its bar on every tab, and a
   /// page that a tab pushes (a diff, a commit, a job's output) covers the
   /// tab bar, as a push from a tab of a system app does.
   ///
-  /// The bar shows icons only; the names stay for VoiceOver ("Diffs, 3
+  /// The bar shows icons only; the names stay for VoiceOver ("Changes, 3
   /// items") and for the long press that shows a tab's name.
   private func pages(_ store: ConversationStore) -> some View {
     TabView(selection: $tab) {
@@ -199,17 +204,12 @@ struct ConversationView: View {
       } label: {
         tabLabel("Conversation", icon: .conversation)
       }
-      Tab(value: ConversationTab.diffs) {
-        changesPage(.diffs)
+      Tab(value: ConversationTab.changes) {
+        changesPage
       } label: {
-        tabLabel("Diffs", icon: .diffs)
+        tabLabel("Changes", icon: .changes)
       }
       .badge(changes?.status?.changedFiles ?? 0)
-      Tab(value: ConversationTab.history) {
-        changesPage(.history)
-      } label: {
-        tabLabel("History", icon: .history)
-      }
       Tab(value: ConversationTab.agent) {
         AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) })
       } label: {
@@ -249,11 +249,9 @@ struct ConversationView: View {
     }
   }
 
-  @ViewBuilder private func changesPage(_ mode: ChangesView.Mode) -> some View {
+  @ViewBuilder private var changesPage: some View {
     if let changes {
-      ChangesView(
-        changes: changes, mode: mode, visible: tab == (mode == .diffs ? .diffs : .history)
-      ) { changesRoute = $0 }
+      ChangesView(changes: changes, visible: tab == .changes, startAtHistory: startAtHistory) { changesRoute = $0 }
     } else {
       ProgressView()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1577,7 +1575,7 @@ private struct SpinnerRing: View {
 
 /// The tabs of a conversation, in the tab bar's order.
 enum ConversationTab: Int, Hashable, CaseIterable {
-  case conversation, diffs, history, agent
+  case conversation, changes, agent
 }
 
 /// Tells when a SwiftUI view goes into a window and out of it (an empty

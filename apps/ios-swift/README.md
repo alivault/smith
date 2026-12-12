@@ -100,19 +100,22 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Header**: Back (and the parent link) and one More button (…) with
   Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
 - **Tabs**: a system tab bar at the bottom of the conversation, with
-  icons only: Conversation, Diffs, History, and Agent. Diffs has a badge with the
+  icons only: Conversation, Changes, and Agent. Changes has a badge with the
   count of changed files; Agent a badge with the jobs, timers, and
   subagents that run. The tab bar is not on the agent list, and a page
   that a tab pushes (a diff, a commit, a job's output) covers it.
-- **Diffs and History tabs** (the web's Git panel, read only): the Git
-  state of the agent's folder (its worktree). Diffs has the branch line (name, ↑ahead ↓behind) and the
-  changed files: the two status letters (staged green, not staged orange,
+- **Changes tab** (the web's Changes panel, read only): the Git state of
+  the agent's folder (its worktree), in one list. First the branch line
+  (name, ↑ahead ↓behind), then the changed files ("No Changes" is one
+  quiet row), then History. The changed files have the two status letters (staged green, not staged orange,
   untracked blue, conflict red, as on the web), the name with its folder
   in gray, and `+N −M`. A file opens its unified diff: monospaced, line
   numbers, green and red lines, runs of unchanged lines folded behind
   "Show N lines", a sideways scroll for long lines, and Previous and Next
-  File in the bar. History lists the commits (50 at a time, more at the
-  end) with the author's avatar (the web's rules: the GitHub avatar of a
+  File in the bar. History shows the latest 20 commits and folds (its
+  header has the count and a chevron; the fold is kept for all agents).
+  "Show All History" pushes all of them (50 at a time, more at the end).
+  A commit row has the author's avatar (the web's rules: the GitHub avatar of a
   noreply email or of the email, else the initials on the author's
   color), the subject, the short hash, the author, and the age. Touch and
   hold for Copy Hash. A commit opens its message and files, and each file
@@ -281,8 +284,8 @@ checks and screenshots (they are not saved):
 | `-openSheet new\|archived\|settings` | Open a sheet.                                                                         |
 | `-noNotificationPrompt YES`          | Do not ask for notifications.                                                         |
 | `-openPanel YES`                     | Open the Agent tab.                                                                   |
-| `-openTab diffs\|history\|agent`     | Open that tab (`changes` is Diffs).                                                   |
-| `-autoTabs YES`                      | Go through the four tabs twice, 2.5 s apart.                                          |
+| `-openTab changes\|history\|agent`   | Open that tab (`history` scrolls Changes to History).                                 |
+| `-autoTabs YES`                      | Go through the tabs twice, 2.5 s apart.                                               |
 | `-logPager YES`                      | Print the Agent page's frames and the list's margins at each display frame.           |
 | `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                   |
 | `-openAttach YES`                    | After 2 s, open the attach panel of the opened agent's composer.                      |
@@ -467,6 +470,16 @@ NOTICE                   third-party licenses (Lucide)
 
 ## Decisions
 
+- **One Changes tab, not Diffs and History**, as the web's Changes panel:
+  the files on top and History below, in one list. "No Changes" is a quiet
+  row, not a full-screen empty state, so History stays in view; "Not a
+  Git Repository" keeps its full empty state. History shows the latest 20
+  commits (of the first page of 50), and "Show All History" pushes the
+  paged list. Its fold is `@AppStorage`, for all agents. The icon is
+  Lucide `git-compare` (the web's tabs have no icons). `-openTab history`
+  opens Changes and scrolls to the last file row, so History's header
+  shows under it (a `List` scrolls to rows, not to section headers).
+
 - **The app forwards dev servers to its own localhost**, as `smith
   forward` (`server/src/forward/cli.ts`). `LocalForwarder` listens on
   `127.0.0.1` and `::1` with `NWListener` while the Preview sheet shows
@@ -520,7 +533,7 @@ NOTICE                   third-party licenses (Lucide)
 
 - **The tab bar shows icons only.** Each tab's label is
   `Label(name, systemImage:).labelStyle(.iconOnly)`, so the system bar
-  drops the names but keeps them for VoiceOver ("Diffs, 3 items"). The
+  drops the names but keeps them for VoiceOver ("Changes, 3 items"). The
   glass bar stays centered, the badges stay, and each tab keeps its full
   hit area (98 × 54 pt).
 
@@ -620,12 +633,11 @@ NOTICE                   third-party licenses (Lucide)
     too, and closes a pushed page (`openRequest`). `-openTab` and
     `-openPanel` apply to the first open after launch only: read at each
     open, a launch with `-openTab history` sent every agent of that
-    process to History. The Diffs and History pages are tabs, so there is
-    no picker and no stored choice.
-- **Diffs and History come after Conversation** (the order of the web's
-  panels: the work, then what it changed, then the agent). Diffs loads the branch
+    process to History.
+- **Changes comes after Conversation** (the order of the web's
+  panels: the work, then what it changed, then the agent). It loads the branch
   line when the conversation opens (for the count on the tab), and the
-  files or the history only when the tab shows. While it shows, it asks
+  files and the history only when the tab shows. While it shows, it asks
   for the branch line each minute, as the web does: the server watches a
   folder only while a client asks about it. A `git_changed` event whose
   `cwd` (or repository root) is the agent's folder loads again what has
@@ -1605,7 +1617,7 @@ NOTICE                   third-party licenses (Lucide)
 
 - Terminals, files, pull requests, and settings beyond the server address
   (by design for this version).
-- In the Diffs and History tabs: stage, discard, commit, branches, the side-by-side
+- In the Changes tab: stage, discard, commit, branches, the side-by-side
   diff, syntax colors in a diff, comments on diff lines, and commit
   search. A fold of a commit's diff shows its count but does not open
   (the patch has no text for it).

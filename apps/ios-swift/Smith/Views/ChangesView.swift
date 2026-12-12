@@ -6,6 +6,8 @@ enum ChangesRoute: Hashable, Identifiable {
   /// Previous and Next for the others.
   case diff(DiffSource, index: Int)
   case commit(GitCommit)
+  /// The whole history, a page at a time.
+  case allHistory
 
   var id: Self { self }
 }
@@ -22,22 +24,24 @@ enum DiffSource: Hashable {
   }
 }
 
-/// The Diffs tab (the changed files of the agent's folder) or the History
-/// tab (its commits), as the web's Git panel, read only.
+/// The Changes tab, as the web's: the branch line, the changed files of
+/// the agent's folder, then its latest commits (History, which folds), read
+/// only. "Show All History" pushes the whole history.
 struct ChangesView: View {
   let changes: GitChanges
-  let mode: Mode
   /// The tab shows: it loads only then (and each minute, so the server
   /// keeps watching the folder, as the web does).
   let visible: Bool
+  /// Scroll to History when it loads (`-openTab history`).
+  var startAtHistory = false
   let open: (ChangesRoute) -> Void
 
-  enum Mode: String { case diffs, history }
+  /// The commits that the tab shows; the rest are in Show All History.
+  static let historyRows = 20
 
-  private struct LoadKey: Equatable {
-    var visible: Bool
-    var mode: Mode
-  }
+  /// History is open (for all agents).
+  @AppStorage("smith.changesHistoryOpen") private var historyOpen = true
+  @State private var scrolledToHistory = false
 
   var body: some View {
     Group {
@@ -49,9 +53,11 @@ struct ChangesView: View {
         list
       }
     }
-    .task(id: LoadKey(visible: visible, mode: mode)) {
+    .task(id: visible) {
       guard visible else { return }
-      if mode == .diffs { await changes.loadFiles() } else { await changes.loadCommits() }
+      async let files: Void = changes.loadFiles()
+      async let commits: Void = changes.loadCommits()
+      _ = await (files, commits)
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(60))
         guard !Task.isCancelled else { return }
@@ -61,41 +67,57 @@ struct ChangesView: View {
   }
 
   private var list: some View {
-    List {
-      if let error = changes.error {
-        Section {
-          Label(error, icon: .warning)
-            .font(.footnote)
-            .foregroundStyle(.orange)
+    ScrollViewReader { proxy in
+      List {
+        if let error = changes.error {
+          Section {
+            Label(error, icon: .warning)
+              .font(.footnote)
+              .foregroundStyle(.orange)
+          }
+        }
+        if let status = changes.status {
+          Section {
+            BranchLine(status: status)
+          }
+        }
+        filesSection
+        historySection
+      }
+      .listStyle(.insetGrouped)
+      .scrollEdgeEffectStyle(.soft, for: .all)
+      .refreshable { await changes.refresh() }
+      .onChange(of: changes.commitsLoaded && changes.filesLoaded, initial: true) { _, loaded in
+        guard startAtHistory, loaded, !scrolledToHistory else { return }
+        scrolledToHistory = true
+        historyOpen = true
+        Task { @MainActor in
+          try? await Task.sleep(for: .milliseconds(200))
+          withAnimation { proxy.scrollTo(Self.historyID, anchor: .top) }
         }
       }
-      if mode == .diffs { diffs } else { history }
     }
-    .listStyle(.insetGrouped)
-    .scrollEdgeEffectStyle(.soft, for: .all)
-    .refreshable { await changes.refresh() }
   }
 
-  // MARK: Diffs
+  /// The last row of Changes: History's header is right under it (a
+  /// List scrolls to rows, not to section headers).
+  private static let historyID = "before-history"
 
-  @ViewBuilder private var diffs: some View {
-    if let status = changes.status {
-      Section {
-        BranchLine(status: status)
-      }
-    }
-    if !changes.filesLoaded {
-      Section { loadingRow }
-    } else if changes.files.isEmpty {
-      Section {
-        ContentUnavailableView(
-          "No Changes", icon: .noChanges,
-          description: Text("The files match the last commit."))
-          .listRowBackground(Color.clear)
-      }
-    } else {
-      let files = changes.files
-      Section {
+  // MARK: Changes
+
+  @ViewBuilder private var filesSection: some View {
+    let files = changes.files
+    Section {
+      if !changes.filesLoaded {
+        loadingRow.id(Self.historyID)
+      } else if files.isEmpty {
+        // One quiet row, so History stays in view.
+        Label("No Changes", icon: .noChanges)
+          .foregroundStyle(.secondary)
+          .accessibilityHint("The files match the last commit.")
+          .accessibilityIdentifier("no-changes")
+          .id(Self.historyID)
+      } else {
         ForEach(Array(files.enumerated()), id: \.element.id) { index, file in
           Button {
             open(.diff(.workTree(files), index: index))
@@ -103,51 +125,143 @@ struct ChangesView: View {
             GitFileRow(file: file, workTree: true)
           }
           .foregroundStyle(.primary)
+          .id(index == files.count - 1 ? Self.historyID : file.id)
         }
-      } header: {
-        FilesHeader(files: files)
       }
+    } header: {
+      FilesHeader(files: changes.filesLoaded ? files : [])
+        .accessibilityAddTraits(.isHeader)
     }
   }
 
   // MARK: History
 
-  @ViewBuilder private var history: some View {
-    if !changes.commitsLoaded {
-      Section { loadingRow }
-    } else if changes.commits.isEmpty {
-      Section {
-        ContentUnavailableView("No Commits", icon: .history, description: Text("This branch has no commits yet."))
-          .listRowBackground(Color.clear)
-      }
-    } else {
-      Section {
-        ForEach(changes.commits) { commit in
-          Button {
-            open(.commit(commit))
-          } label: {
-            CommitRow(commit: commit)
+  @ViewBuilder private var historySection: some View {
+    Section {
+      if historyOpen {
+        if !changes.commitsLoaded {
+          loadingRow
+        } else if changes.commits.isEmpty {
+          Text("This branch has no commits yet.")
+            .foregroundStyle(.secondary)
+        } else {
+          ForEach(changes.commits.prefix(Self.historyRows)) { commit in
+            CommitButton(commit: commit) { open(.commit(commit)) }
           }
-          .foregroundStyle(.primary)
-          .contextMenu {
-            Button("Copy Hash", icon: .copy) {
-              UIPasteboard.general.string = commit.fullHash.isEmpty ? commit.hash : commit.fullHash
+          if changes.commits.count > Self.historyRows || changes.hasMoreCommits {
+            Button {
+              open(.allHistory)
+            } label: {
+              HStack {
+                Text("Show All History")
+                Spacer()
+                Image(icon: .chevronRight)
+                  .font(.footnote.weight(.semibold))
+                  .foregroundStyle(.tertiary)
+                  .accessibilityHidden(true)
+              }
+              .contentShape(.rect)
             }
+            .foregroundStyle(.tint)
+            .accessibilityIdentifier("show-all-history")
           }
         }
-        if changes.hasMoreCommits {
-          ProgressView()
-            .frame(maxWidth: .infinity)
-            .task { await changes.loadMoreCommits() }
-        }
       }
+    } header: {
+      historyHeader
     }
+  }
+
+  /// "History", the count of commits, and the fold chevron.
+  private var historyHeader: some View {
+    let count = changes.commits.count
+    let countText: String? =
+      changes.commitsLoaded ? (changes.hasMoreCommits ? "\(count)+" : "\(count)") : nil
+    return Button {
+      withAnimation(.snappy(duration: 0.25)) { historyOpen.toggle() }
+    } label: {
+      HStack(spacing: 6) {
+        Text("History")
+        Spacer(minLength: 8)
+        if let countText {
+          Text(countText).monospacedDigit().foregroundStyle(.secondary)
+        }
+        Image(icon: .chevronDown)
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(.secondary)
+          .rotationEffect(.degrees(historyOpen ? 0 : -90))
+      }
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("History")
+    .accessibilityValue(
+      [
+        countText.map { _ in count == 1 ? "1 commit" : "\(count)\(changes.hasMoreCommits ? " or more" : "") commits" },
+        historyOpen ? "expanded" : "collapsed",
+      ].compactMap { $0 }.joined(separator: ", "))
+    .accessibilityAddTraits([.isHeader, .isButton])
+    .accessibilityIdentifier("history-header")
   }
 
   private var loadingRow: some View {
     ProgressView()
       .frame(maxWidth: .infinity)
       .listRowBackground(Color.clear)
+  }
+}
+
+/// A commit's row: a tap opens it, a long press copies its hash.
+private struct CommitButton: View {
+  let commit: GitCommit
+  let open: () -> Void
+
+  var body: some View {
+    Button(action: open) {
+      CommitRow(commit: commit)
+    }
+    .foregroundStyle(.primary)
+    .contextMenu {
+      Button("Copy Hash", icon: .copy) {
+        UIPasteboard.general.string = commit.fullHash.isEmpty ? commit.hash : commit.fullHash
+      }
+    }
+  }
+}
+
+/// All the commits of the branch, a page at a time (Show All History).
+struct HistoryPage: View {
+  let changes: GitChanges
+  @State private var route: ChangesRoute?
+
+  var body: some View {
+    List {
+      if !changes.commitsLoaded {
+        ProgressView().frame(maxWidth: .infinity)
+      } else if changes.commits.isEmpty {
+        ContentUnavailableView("No Commits", icon: .history, description: Text("This branch has no commits yet."))
+          .listRowBackground(Color.clear)
+      } else {
+        Section {
+          ForEach(changes.commits) { commit in
+            CommitButton(commit: commit) { route = .commit(commit) }
+          }
+          if changes.hasMoreCommits {
+            ProgressView()
+              .frame(maxWidth: .infinity)
+              .task { await changes.loadMoreCommits() }
+          }
+        }
+      }
+    }
+    .listStyle(.insetGrouped)
+    .navigationTitle("History")
+    .navigationBarTitleDisplayMode(.inline)
+    .refreshable { await changes.refresh() }
+    .navigationDestination(item: $route) { route in
+      ChangesDestination(changes: changes, route: route)
+    }
   }
 }
 
@@ -188,7 +302,7 @@ private struct FilesHeader: View {
     let added = files.reduce(0) { $0 + $1.added }
     let deleted = files.reduce(0) { $0 + $1.deleted }
     HStack {
-      Text(files.count == 1 ? "1 Changed File" : "\(files.count) Changed Files")
+      Text(files.isEmpty ? "Changes" : files.count == 1 ? "1 Changed File" : "\(files.count) Changed Files")
       Spacer()
       if added > 0 { Text("+\(added)").foregroundStyle(.green) }
       if deleted > 0 { Text("−\(deleted)").foregroundStyle(.red) }
@@ -365,6 +479,7 @@ struct ChangesDestination: View {
     switch route {
     case .diff(let source, let index): DiffPage(changes: changes, source: source, index: index)
     case .commit(let commit): CommitPage(changes: changes, commit: commit)
+    case .allHistory: HistoryPage(changes: changes)
     }
   }
 }
