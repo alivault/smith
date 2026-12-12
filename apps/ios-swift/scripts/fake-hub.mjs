@@ -14,6 +14,15 @@
  *   `&id=` to send an ID again) sends a `ui_show` event on the window
  *   streams, as `smith open` makes the hub do. `POST /api/sidebar/action`
  *   with `{action: "show", machine?, agent?, path?}` does the same.
+ * - Dev servers: `GET /api/preview/forward` lists one dev server on
+ *   `local` (port `--dev-port`, default 3271, job "dev", project
+ *   smith-demo). `POST /api/preview/open` answers a Tailscale Serve URL
+ *   (`https://studio-mac.tail9da215.ts.net:8443`). The WebSocket
+ *   `/api/preview/tunnel?machine=local&port=<p>` pipes to a dev server in
+ *   this process (no TCP port): `/` counts visits in a cookie, `/page2` is
+ *   a second page. Each tunnel logs "tunnel open" and "tunnel closed".
+ *   `POST /fake/devserver?listening=0` stops listing it as running, and
+ *   `?refuse=1` makes the tunnel answer 403.
  * - `/m/m_fake01/...` goes to the --remote Smith without the prefix, as the
  *   hub's proxy does. Other paths go to the --local Smith.
  * - `POST /fake/machine?id=m_fake01&state=offline` changes a state (also
@@ -49,6 +58,7 @@ import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { createServer, request as httpRequest } from "node:http"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -60,6 +70,36 @@ const option = (name, fallback) => {
 const port = Number(option("port", "3269"))
 const localPort = Number(option("local", "3270"))
 const remotePort = Number(option("remote", "3271"))
+const devPort = Number(option("dev-port", "3271"))
+let devListening = true
+let devRefuse = false
+// The server's `ws` package (a dependency of apps/smith/server).
+const { WebSocketServer, createWebSocketStream } = createRequire(
+  new URL("../../smith/server/package.json", import.meta.url)
+)("ws")
+const tunnelSockets = new WebSocketServer({ noServer: true })
+
+// The dev server behind the tunnel: in this process, on no port.
+const devServer = createServer((request, response) => {
+  const visits =
+    Number(
+      /(?:^|; )smith_visits=(\d+)/.exec(request.headers.cookie ?? "")?.[1] ?? 0
+    ) + 1
+  const page2 = request.url?.startsWith("/page2")
+  response.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "set-cookie": `smith_visits=${visits}; Path=/; Max-Age=86400`,
+    "cache-control": "no-store",
+  })
+  response.end(`<!doctype html><meta name="viewport" content="width=device-width">
+<title>${page2 ? "Page 2" : "Tiny dev server"}</title>
+<body style="font: 20px -apple-system; padding: 20px; color-scheme: light dark">
+<h1 id="title">${page2 ? "Page 2" : "Tiny dev server"}</h1>
+<p id="visits">Visits: ${visits}</p>
+<p id="origin"></p>
+<p><a id="link" href="${page2 ? "/" : "/page2"}">${page2 ? "Home" : "Page 2"}</a></p>
+<script>document.getElementById("origin").textContent = "Origin: " + location.origin</script>`)
+})
 
 const machines = [
   {
@@ -928,6 +968,46 @@ createServer((request, response) => {
     })
     return
   }
+  if (url.pathname === "/api/preview/forward") {
+    send(response, 200, {
+      ok: true,
+      machines: [
+        { id: "local", label: "studio-mac", state: "online", tunnel: true },
+      ],
+      servers: [
+        {
+          port: devPort,
+          path: "/",
+          cwd: "/Users/me/code/smith-demo",
+          agentId: "s2",
+          label: "dev",
+          seenAt: Date.now(),
+          listening: devListening,
+          machineId: "local",
+          machineLabel: "studio-mac",
+          project: "smith-demo",
+        },
+      ],
+    })
+    return
+  }
+  if (url.pathname === "/api/preview/open" && request.method === "POST") {
+    send(response, 200, {
+      ok: true,
+      port: 8443,
+      url: "https://studio-mac.tail9da215.ts.net:8443",
+      sameDevice: false,
+    })
+    return
+  }
+  if (url.pathname === "/fake/devserver") {
+    if (url.searchParams.has("listening"))
+      devListening = url.searchParams.get("listening") !== "0"
+    if (url.searchParams.has("refuse"))
+      devRefuse = url.searchParams.get("refuse") === "1"
+    send(response, 200, { ok: true, devListening, devRefuse })
+    return
+  }
   if (url.pathname === "/fake/apns") {
     apnsKey = url.searchParams.get("key") !== "0"
     send(response, 200, { ok: true, ...apnsStatus() })
@@ -1033,8 +1113,37 @@ createServer((request, response) => {
     return
   }
   proxy(request, response, localPort, request.url ?? "/")
-}).listen(port, "127.0.0.1", () => {
-  console.log(
-    `Fake hub on http://127.0.0.1:${port}: local ${localPort}, m_fake01 ${remotePort}`
-  )
 })
+  .on("upgrade", (request, socket, head) => {
+    const url = new URL(request.url ?? "/", "http://hub")
+    if (url.pathname !== "/api/preview/tunnel") {
+      socket.destroy()
+      return
+    }
+    const target = Number(url.searchParams.get("port"))
+    if (
+      devRefuse ||
+      target !== devPort ||
+      url.searchParams.get("machine") !== "local"
+    ) {
+      socket.end(
+        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+      )
+      console.log(`tunnel refused port ${target}`)
+      return
+    }
+    tunnelSockets.handleUpgrade(request, socket, head, (websocket) => {
+      console.log(
+        `tunnel open port ${target} origin=${request.headers.origin ?? "-"}`
+      )
+      const stream = createWebSocketStream(websocket)
+      stream.on("error", () => stream.destroy())
+      stream.once("close", () => console.log(`tunnel closed port ${target}`))
+      devServer.emit("connection", stream)
+    })
+  })
+  .listen(port, "127.0.0.1", () => {
+    console.log(
+      `Fake hub on http://127.0.0.1:${port}: local ${localPort}, m_fake01 ${remotePort}`
+    )
+  })

@@ -101,6 +101,11 @@ struct Icon: Hashable, Sendable {
   static let emptyPanel = Icon("lucide.panel-right")
   static let usage = Icon("lucide.gauge")
 
+  // Dev servers and their Preview.
+  static let devServer = Icon("lucide.app-window")
+  static let forwardedPort = Icon("lucide.arrow-left-right")
+  static let reload = Icon("lucide.rotate-cw")
+
   // Git.
   static let branch = Icon("lucide.git-branch")
   static let noChanges = Icon("lucide.circle-check")

@@ -153,6 +153,16 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   TypeScript and JavaScript, Swift, Python, shell, JSON, YAML, HTML, CSS,
   Go, Rust, diff, and Markdown; a language label, a copy button, and a
   sideways scroll. A diff has green and red lines.
+- **Dev servers** (in the Agent tab): the dev servers that agents
+  announced on the hub's machines (`GET /api/preview/forward`), this
+  agent's first, with the port, the project and machine, and the job. A
+  tap opens the Preview: a web view on `http://localhost:<port>` of the
+  iPhone, which the app forwards through the hub to the server, so
+  cookies and OAuth callbacks bound to localhost work. Its toolbar has
+  the address, Back, Forward, Reload, the forwarded port (⇄), and Open in
+  Safari, Copy URL, and Reload from Tailscale (the hub's preview
+  listener). The list loads again on each `preview_available` and every
+  5 s while the tab shows.
 - **Agent tab** (the Agent panel): the second tab of the conversation,
   on iPhone and iPad. It has the
   subagents first (tap to open), then the plan (todo; you can edit it, as
@@ -274,6 +284,7 @@ checks and screenshots (they are not saved):
 | `-logPager YES`                      | Print the Agent page's frames and the list's margins at each display frame.           |
 | `-revealJob <id>`                    | After 3 s, do what a tap on the job's name in a terminal line does.                   |
 | `-openAttach YES`                    | After 2 s, open the attach panel of the opened agent's composer.                      |
+| `-openDevServer <port>`              | With `-openTab agent`, open the Preview of that dev server.                           |
 | `-logCamera YES`                     | Print the camera tile's steps (access, session, first frame) to the console.          |
 | `-historyDelay <seconds>`            | Hold back each earlier page.                                                          |
 | `-openRows all\|work`                | Open all rows, or "Worked for".                                                       |
@@ -453,6 +464,32 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **The app forwards dev servers to its own localhost**, as `smith
+  forward` (`server/src/forward/cli.ts`). `LocalForwarder` listens on
+  `127.0.0.1` and `::1` with `NWListener` while the Preview sheet shows
+  and the app is in the foreground. Each connection opens a WebSocket to
+  the hub (`/api/preview/tunnel?machine=&port=`,
+  `services/preview-tunnel.ts`) and the bytes go both ways unchanged.
+  Each side reads its next chunk only after the other side took the last
+  one (backpressure).
+  - Authentication is the web's: the hub trusts its network. The request
+    has no Origin header and the hub's Host, so `Security.check` passes.
+  - The page loads at `http://localhost:<port>`, so its origin is the
+    same as on the machine. The web view uses the default (persistent)
+    data store, so logins stay. ATS already allows local networking.
+  - A busy port on the iPhone takes the next free one, with a note that
+    a login bound to the first port may fail.
+  - The listener closes when the sheet closes and when the app goes to
+    the background, and opens again on return.
+  - "Open in Safari" and "Copy URL" use the hub's preview listener
+    (`POST /api/preview/open`, as the web's `previewUrl`): its Tailscale
+    Serve HTTPS URL, else the hub's host on that port. When the hub
+    refuses the tunnel, or the page does not load through it, the sheet
+    loads that URL, with a note; "Load from localhost" tries again.
+  - Not done: job rows do not link to their dev server, and the iframe
+    page script of `smith forward` (`preview-frames.ts`) is not needed:
+    the web view has its own Back and Forward.
 
 - **Lucide icons, not SF Symbols**, so the app matches the web
   (`lucide-react`). Each icon is a custom symbol in

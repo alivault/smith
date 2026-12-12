@@ -28,6 +28,9 @@ struct AgentPanelView: View {
   /// two seconds.
   @State private var revealed: String?
   @State private var showUsage = false
+  /// The dev servers of the hub's machines, and the one in the Preview.
+  @State private var devServers = DevServersModel()
+  @State private var previewing: DevServer?
   /// Which sections are open: one choice for each section, for all agents.
   private var sections = AgentSections.shared
   struct JobRef: Identifiable, Hashable {
@@ -40,12 +43,15 @@ struct AgentPanelView: View {
         if panel.isEmpty && store.waits.isEmpty {
           List {
             usageSection
+            devServersSection
+            if devServers.servers.isEmpty {
             Section {
               ContentUnavailableView(
                 "Nothing Here Yet", icon: .emptyPanel,
                 description: Text(
                   "The agent's plan, jobs, timers, watches, and subagents show here when it uses them."))
                 .listRowBackground(Color.clear)
+            }
             }
           }
           .listStyle(.insetGrouped)
@@ -67,6 +73,28 @@ struct AgentPanelView: View {
   var body: some View {
     content
     .onAppear { store.refreshPanel() }
+    // The dev servers: now, every 5 s while the tab shows (whether each
+    // one listens), and on each `preview_available` of this agent.
+    .task(id: store.previewChange) {
+      while !Task.isCancelled {
+        await devServers.load(hub)
+        try? await Task.sleep(for: .seconds(5))
+      }
+    }
+    .sheet(item: $previewing) { server in
+      DevServerPreview(server: server, hub: hub)
+    }
+    #if DEBUG
+      // Checks: `-openDevServer <port>` opens the Preview of that dev server.
+      .task(id: devServers.servers.map(\.port)) {
+        let port = UserDefaults.standard.integer(forKey: "openDevServer")
+        guard port > 0, !devServers.openedForCheck,
+          let server = devServers.servers.first(where: { $0.port == port })
+        else { return }
+        devServers.openedForCheck = true
+        previewing = server
+      }
+    #endif
     // The 5h and weekly usage of the model's provider: again when the
     // provider is known (on open, the panel can show before the agent's
     // state, and a refresh without a provider clears the windows).
@@ -155,6 +183,46 @@ struct AgentPanelView: View {
 
   /// The context and usage meters (they were under the composer): the
   /// first item of the tab. A tap opens the usage sheet.
+  private var hub: SmithClient { store.client.on(SmithClient.localMachine) }
+
+  /// The dev servers that agents announced on the hub's machines: this
+  /// agent's first. A tap opens the Preview on localhost.
+  @ViewBuilder private var devServersSection: some View {
+    if !devServers.servers.isEmpty {
+      let mine = { (server: DevServer) in
+        server.machineId == store.client.machine
+          && (server.agentId == store.state.agentId || (store.state.cwd != nil && server.cwd == store.state.cwd))
+      }
+      let sorted = devServers.servers.filter(mine) + devServers.servers.filter { !mine($0) }
+      let running = sorted.filter(\.listening).count
+      Section {
+        if sections.isOpen(AgentSections.devServers) {
+          ForEach(sorted) { server in
+            Button {
+              previewing = server
+            } label: {
+              DevServerRow(server: server)
+            }
+            .buttonStyle(.plain)
+            .disabled(!server.listening)
+            .contextMenu {
+              Button("Open Preview", icon: .devServer) { previewing = server }
+              Button("Open in Safari", icon: .openWeb) {
+                Task { if let url = try? await hub.previewURL(server) { await UIApplication.shared.open(url) } }
+              }
+              Button("Copy URL", icon: .copy) {
+                Task { if let url = try? await hub.previewURL(server) { UIPasteboard.general.string = url.absoluteString } }
+              }
+            }
+            .accessibilityIdentifier("dev-server-\(server.port)")
+          }
+        }
+      } header: {
+        header(AgentSections.devServers, "Dev Servers", running == 0 ? "None running" : "\(running) running")
+      }
+    }
+  }
+
   @ViewBuilder private var usageSection: some View {
     if let usage = UsageView(store.state.contextUsage, windows: store.providerUsage) {
       Section {
@@ -183,6 +251,7 @@ struct AgentPanelView: View {
   private func listContent(_ panel: AgentPanelState) -> some View {
     List {
       usageSection
+      devServersSection
       if !panel.subagents.isEmpty {
         let open = sections.isOpen(AgentSections.subagents)
         Section {
@@ -801,6 +870,7 @@ struct JobOutputView: View {
   static let plan = "todo"
   static let jobs = "jobs"
   static let timers = "timers"
+  static let devServers = "devServers"
 
   private static let storageKey = "smith.agentSectionsOpen"
   private var stored: [String: Bool]
@@ -879,3 +949,62 @@ struct JobOutputView: View {
     func updateUIView(_ probe: Probe, context: Context) {}
   }
 #endif
+
+/// The dev servers of the hub's machines (`GET /api/preview/forward`).
+@MainActor @Observable
+final class DevServersModel {
+  private(set) var servers: [DevServer] = []
+  @ObservationIgnored var openedForCheck = false
+
+  func load(_ hub: SmithClient) async {
+    // An older hub has no list: no section.
+    guard let list = try? await hub.devServers() else { return }
+    let sorted = list.sorted { ($0.listening ? 0 : 1, -$0.seenAt) < ($1.listening ? 0 : 1, -$1.seenAt) }
+    if sorted != servers { servers = sorted }
+  }
+}
+
+/// A dev server: its port, its project and machine, and the job that runs it.
+private struct DevServerRow: View {
+  let server: DevServer
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Image(icon: .devServer)
+        .foregroundStyle(server.listening ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: "localhost:\(server.port)")
+          .foregroundStyle(server.listening ? .primary : .secondary)
+        Text(place)
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+        if let label = server.label {
+          Text(label)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+      }
+      Spacer(minLength: 8)
+      if !server.listening {
+        Text("Not running")
+          .font(.footnote)
+          .foregroundStyle(.tertiary)
+      } else {
+        Image(icon: .chevronRight)
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(.tertiary)
+          .accessibilityHidden(true)
+      }
+    }
+    .contentShape(.rect)
+    .accessibilityElement(children: .combine)
+    .accessibilityHint(server.listening ? "Opens the Preview" : "")
+  }
+
+  /// "tiny-next · MacBook-Pro".
+  private var place: String {
+    let machine = server.machineLabel.isEmpty ? server.machineId : server.machineLabel
+    return server.project.isEmpty ? machine : "\(server.project) · \(machine)"
+  }
+}

@@ -111,6 +111,9 @@ final class ConversationStore {
           {
             self.refreshPanel()
           }
+        case .event(.other("preview_available")):
+          // A job or the agent's browser announced a dev server.
+          self.previewChange += 1
         case .event: break
         }
       }
@@ -206,6 +209,10 @@ final class ConversationStore {
   /// Counts the `git_changed` events of this agent's folder (the Changes
   /// tab loads again on each).
   var gitChange = 0
+
+  /// Counts the `preview_available` events of this agent (the Agent tab's
+  /// dev servers load again on each).
+  var previewChange = 0
 
   // MARK: - Agent panel
 
