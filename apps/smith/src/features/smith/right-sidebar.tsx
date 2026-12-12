@@ -65,6 +65,8 @@ import type {
 } from "@/features/smith/right-sidebar-types"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
+  RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
+  RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
@@ -104,6 +106,19 @@ type PendingCommitDiffLineComment = CommitDiffCommentTarget & {
 type CommitDiffLineAnnotationMetadata =
   | ComposerDiffLineComment
   | PendingCommitDiffLineComment
+
+// The Files and GitHub tabs are closed until the user adds them with the +
+// button. The choice is for the window, not for one agent.
+function useStoredTabOpen(key: string) {
+  const [open, setOpenState] = React.useState(
+    () => safeLocalStorageGetItem(key) === "1"
+  )
+  const setOpen = (next: boolean) => {
+    setOpenState(next)
+    safeLocalStorageSetItem(key, next ? "1" : "0")
+  }
+  return [open, setOpen] as const
+}
 
 function readStoredHistoryAsTab() {
   return safeLocalStorageGetItem(RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY) === "1"
@@ -1046,6 +1061,18 @@ export function RightSidebar({
   const browserAvailable = useMachineFeature("browser")
   const browserUse = useAgentBrowserUse(viewerContextId, agentId)
   const previewAddress = usePreviewAddress(machineId, normalizedCwd)
+  // Agents whose Browser tab the user closed. The tab comes back from the
+  // + menu, or when the agent needs the user in its browser.
+  const [browserClosedFor, setBrowserClosedFor] = React.useState<
+    ReadonlySet<string>
+  >(() => new Set())
+  const browserClosed = browserClosedFor.has(agentId ?? "")
+  const [filesTabOpen, setFilesTabOpen] = useStoredTabOpen(
+    RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY
+  )
+  const [githubTabOpen, setGithubTabOpen] = useStoredTabOpen(
+    RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY
+  )
   const issuesAvailable = useMachineFeature("github-issues")
   const githubRepo = useGitHubRepo({
     viewerContextId,
@@ -1157,6 +1184,23 @@ export function RightSidebar({
   const agentBusy = useAgentBusy(viewerContextId, agentId)
 
   // On mobile, the Agent panel and the browser have their own top-level tabs.
+  const showBrowser =
+    !isMobile &&
+    browserAvailable &&
+    (activeTab === "browser" ||
+      Boolean(browserUse.handoff) ||
+      (!browserClosed && (browserUse.used || Boolean(previewAddress))))
+
+  // The Files tab (the tree). On desktop it shows after the user adds it,
+  // or while the tree is the shown pane (for example from its shortcut).
+  const showFilesTab = isMobile
+    ? hasOpenFileTabs
+    : !hasOpenFileTabs && (filesTabOpen || activeTab === "files")
+  const githubTabAvailable =
+    issuesAvailable && githubRepo.data?.available === true
+  const showGithubTab =
+    activeTab === "issues" || (githubTabAvailable && githubTabOpen)
+
   const leaveAgentTabEffectEvent = React.useEffectEvent(() => {
     setActiveTab("review")
   })
@@ -1232,24 +1276,57 @@ export function RightSidebar({
             />
           }
           showAgent={!isMobile && agentPanelAvailable}
-          showBrowser={
-            !isMobile &&
-            browserAvailable &&
-            (browserUse.used ||
-              browserUse.handoff ||
-              Boolean(previewAddress) ||
-              activeTab === "browser")
+          showBrowser={showBrowser}
+          onCloseBrowser={() => {
+            setBrowserClosedFor((current) =>
+              new Set(current).add(agentId ?? "")
+            )
+            if (activeTab === "browser") setActiveTab("review")
+          }}
+          onOpenBrowser={
+            !isMobile && browserAvailable && !showBrowser
+              ? () => {
+                  setBrowserClosedFor((current) => {
+                    const next = new Set(current)
+                    next.delete(agentId ?? "")
+                    return next
+                  })
+                  setActiveTab("browser")
+                }
+              : undefined
           }
           browserIndicator={
             browserUse.handoff
               ? "The agent needs you in its browser"
               : undefined
           }
-          showFiles={isMobile && hasOpenFileTabs}
+          showFiles={showFilesTab}
+          filesClosable={!isMobile}
+          onCloseFiles={() => {
+            setFilesTabOpen(false)
+            if (activeTab === "files") setActiveTab("review")
+          }}
+          onOpenFiles={
+            !isMobile && !hasOpenFileTabs && !showFilesTab
+              ? () => {
+                  setFilesTabOpen(true)
+                  setActiveTab("files")
+                }
+              : undefined
+          }
           showHistory={historyAsTab || activeTab === "history"}
-          showIssues={
-            issuesAvailable &&
-            (githubRepo.data?.available === true || activeTab === "issues")
+          showIssues={showGithubTab}
+          onCloseIssues={() => {
+            setGithubTabOpen(false)
+            if (activeTab === "issues") setActiveTab("review")
+          }}
+          onOpenIssues={
+            githubTabAvailable && !showGithubTab
+              ? () => {
+                  setGithubTabOpen(true)
+                  setActiveTab("issues")
+                }
+              : undefined
           }
           showReview
         />

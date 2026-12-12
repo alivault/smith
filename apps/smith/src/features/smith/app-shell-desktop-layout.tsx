@@ -892,7 +892,6 @@ function useAppShellTabsControllerView({
   const desktopSidePanelWidthsRef = useLatestRef(desktopSidePanelWidths)
   const desktopFileViewWidth = desktopSidePanelWidths.fileViewWidth
   const desktopGitPanelWidth = desktopSidePanelWidths.gitPanelWidth
-  const desktopBrowserPanelWidth = desktopSidePanelWidths.browserPanelWidth
   const setDesktopSidePanelWidths = (
     action: React.SetStateAction<DesktopSidePanelWidths>
   ) => {
@@ -923,16 +922,6 @@ function useAppShellTabsControllerView({
       gitPanelWidth: clampStoredDesktopPanelWidth(
         applyStoreAction(current.gitPanelWidth, action),
         DESKTOP_DEFAULT_GIT_PANEL_WIDTH
-      ),
-    }))
-  }
-  const setDesktopBrowserPanelWidth = (width: number) => {
-    setDesktopSidePanelWidths((current) => ({
-      ...current,
-      browserPanelWidth: clampStoredDesktopPanelWidth(
-        width,
-        DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH,
-        DESKTOP_MIN_BROWSER_PANEL_WIDTH
       ),
     }))
   }
@@ -1129,12 +1118,12 @@ function useAppShellTabsControllerView({
     desktopSideWorkspaceOpen || desktopGitPanelMounted || desktopGitPanelOpen
   // Tell the layout solver what the right sidebar wants. With open files, the
   // right sidebar shows the file view and the git panel side by side. The
-  // Browser tab has its own width.
+  // Browser tab keeps the sidebar's width, so opening it does not resize.
   React.useLayoutEffect(() => {
     updateShellLayout({
       rightOpen: desktopGitPanelRequested,
       rightWidth: desktopBrowserRequested
-        ? desktopBrowserPanelWidth
+        ? desktopGitPanelWidth
         : desktopFileViewRequested
           ? desktopFileViewWidth + desktopGitPanelWidth
           : desktopGitPanelWidth,
@@ -1143,7 +1132,6 @@ function useAppShellTabsControllerView({
         : SHELL_RIGHT_MIN_WIDTH,
     })
   }, [
-    desktopBrowserPanelWidth,
     desktopBrowserRequested,
     desktopFileViewRequested,
     desktopFileViewWidth,
@@ -1191,11 +1179,7 @@ function useAppShellTabsControllerView({
   const setDesktopSideWorkspaceWidth = (nextSize: number) => {
     // A sidebar that the user resizes gets priority over the left sidebar.
     focusShellSide("right")
-    if (desktopBrowserRequested) {
-      setDesktopBrowserPanelWidth(nextSize)
-      return
-    }
-    if (!desktopFileViewOpen) {
+    if (desktopBrowserRequested || !desktopFileViewOpen) {
       setDesktopGitPanelWidth(nextSize)
       return
     }

@@ -32,7 +32,11 @@ import {
   CheckIcon,
   CopyIcon,
   FileDiffIcon,
+  FileIcon,
   FolderOutputIcon,
+  FolderTreeIcon,
+  GitPullRequestIcon,
+  GlobeIcon,
   LocateFixedIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
@@ -71,6 +75,12 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -1449,7 +1459,7 @@ function FileViewerTabContent({
       <button
         type="button"
         aria-label={dirty ? `Close ${path} (unsaved changes)` : `Close ${path}`}
-        className="mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        className={cn(TAB_CLOSE_BUTTON_CLASS, dirty && "opacity-100")}
         onClick={() => {
           onCloseFile?.(path)
         }}
@@ -1593,7 +1603,7 @@ function CommitDiffViewerTab({
   const tabNode = (
     <div
       className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
         active && "bg-muted text-foreground",
         dragging && "border-transparent shadow-none ring-0"
       )}
@@ -1619,7 +1629,7 @@ function CommitDiffViewerTab({
       <button
         type="button"
         aria-label={`Close ${tab.title}`}
-        className="mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        className={TAB_CLOSE_BUTTON_CLASS}
         onClick={() => {
           onCloseCommitDiff?.(tab.key)
         }}
@@ -1765,6 +1775,13 @@ export function RightSidebarTabStrip({
   onCloseFilesToRight,
   onCloseOtherCommitDiffs,
   onCloseOtherFiles,
+  onCloseBrowser,
+  onOpenBrowser,
+  filesClosable = false,
+  onCloseIssues,
+  onOpenIssues,
+  onCloseFiles,
+  onOpenFiles,
   onOpenFileDialog,
   onPinFile,
   onRevealFile,
@@ -1799,6 +1816,18 @@ export function RightSidebarTabStrip({
   onCloseFilesToRight?: (path: string) => void
   onCloseOtherCommitDiffs?: (key: string) => void
   onCloseOtherFiles?: (path: string) => void
+  /** Close the Browser tab. The agent's browser keeps running. */
+  onCloseBrowser?: () => void
+  /** Add the Browser tab again; set while it is not shown. */
+  onOpenBrowser?: () => void
+  onCloseIssues?: () => void
+  /** Add the GitHub tab; set while it is not shown. */
+  onOpenIssues?: () => void
+  /** The Files tab has a close button (desktop). */
+  filesClosable?: boolean
+  onCloseFiles?: () => void
+  /** Add the Files tab; set while it is not shown. */
+  onOpenFiles?: () => void
   onOpenFileDialog?: () => void
   /** Make a preview file tab a pinned tab. */
   onPinFile?: (path: string) => void
@@ -1827,15 +1856,56 @@ export function RightSidebarTabStrip({
     extra,
     indicator,
     label,
+    onClose,
     value,
   }: {
     active?: boolean
     extra?: React.ReactNode
     indicator?: string
     label: string
+    /** A close button, as on file tabs. */
+    onClose?: () => void
     value: RightSidebarTabValue
   }) => {
     const active = activeOverride ?? activeTab === value
+    if (onClose) {
+      return (
+        <div
+          key={value}
+          className={cn(
+            "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            active && "bg-muted text-foreground"
+          )}
+        >
+          <button
+            type="button"
+            aria-pressed={active}
+            className="inline-flex items-center pr-1.5 pl-2.5"
+            onClick={() => {
+              onActiveTabChange(value)
+            }}
+          >
+            {label}
+            {extra}
+            {indicator ? (
+              <span
+                role="img"
+                aria-label={indicator}
+                className="ml-1.5 size-1.5 rounded-full bg-primary"
+              />
+            ) : null}
+          </button>
+          <button
+            type="button"
+            aria-label={`Close ${label}`}
+            className={TAB_CLOSE_BUTTON_CLASS}
+            onClick={onClose}
+          >
+            <XIcon className="size-3" />
+          </button>
+        </div>
+      )
+    }
     return (
       <button
         key={value}
@@ -1949,7 +2019,13 @@ export function RightSidebarTabStrip({
           })
         : null}
       {showHistory ? renderTab({ label: "History", value: "history" }) : null}
-      {showIssues ? renderTab({ label: "GitHub", value: "issues" }) : null}
+      {showIssues
+        ? renderTab({
+            label: "GitHub",
+            onClose: onCloseIssues,
+            value: "issues",
+          })
+        : null}
       {showAgent
         ? renderTab({
             indicator: agentBusy ? "The agent has live work" : undefined,
@@ -1961,13 +2037,15 @@ export function RightSidebarTabStrip({
         ? renderTab({
             indicator: browserIndicator,
             label: "Browser",
+            onClose: onCloseBrowser,
             value: "browser",
           })
         : null}
-      {!hasOpenFiles || showFiles
+      {showFiles
         ? renderTab({
             active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
             label: "Files",
+            onClose: filesClosable ? onCloseFiles : undefined,
             value: "files",
           })
         : null}
@@ -2073,12 +2151,54 @@ export function RightSidebarTabStrip({
           </DragOverlay>
         </DndContext>
       ) : null}
-      {hasOpenFiles ? (
-        <TitleTooltip title="Open another file">
+      {onOpenBrowser || onOpenFiles || onOpenIssues ? (
+        <DropdownMenu>
+          <TitleTooltip title="Add a tab">
+            <DropdownMenuTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Add a tab"
+                  className={ADD_TAB_BUTTON_CLASS}
+                />
+              }
+            >
+              +
+            </DropdownMenuTrigger>
+          </TitleTooltip>
+          <DropdownMenuContent align="end" className="w-44">
+            {onOpenIssues ? (
+              <DropdownMenuItem onClick={onOpenIssues}>
+                <GitPullRequestIcon />
+                GitHub
+              </DropdownMenuItem>
+            ) : null}
+            {onOpenBrowser ? (
+              <DropdownMenuItem onClick={onOpenBrowser}>
+                <GlobeIcon />
+                Browser
+              </DropdownMenuItem>
+            ) : null}
+            {onOpenFiles ? (
+              <DropdownMenuItem onClick={onOpenFiles}>
+                <FolderTreeIcon />
+                Files
+              </DropdownMenuItem>
+            ) : null}
+            {onOpenFileDialog ? (
+              <DropdownMenuItem onClick={onOpenFileDialog}>
+                <FileIcon />
+                Open File…
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : onOpenFileDialog ? (
+        <TitleTooltip title="Open a file">
           <button
             type="button"
-            aria-label="Open another file"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="Open a file"
+            className={ADD_TAB_BUTTON_CLASS}
             onClick={onOpenFileDialog}
           >
             +
@@ -2088,6 +2208,15 @@ export function RightSidebarTabStrip({
     </div>
   )
 }
+
+// The close button of a tab shows on hover (and keyboard focus) only. Its
+// space stays, so the tab does not change width.
+const TAB_CLOSE_BUTTON_CLASS =
+  "mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 group-hover/tab:opacity-100 group-hover/file-tab:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
+
+// It sticks to the right edge when the tabs scroll, so it is always there.
+const ADD_TAB_BUTTON_CLASS =
+  "sticky right-0 inline-flex size-7 shrink-0 bg-background items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 
 function clampProjectFileTreeWidth(width: number) {
   if (!Number.isFinite(width)) return PROJECT_FILE_TREE_DEFAULT_WIDTH
