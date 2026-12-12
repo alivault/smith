@@ -189,20 +189,31 @@ struct ConversationView: View {
   /// stack: the title, Back, and More stay in its bar on every tab, and a
   /// page that a tab pushes (a diff, a commit, a job's output) covers the
   /// tab bar, as a push from a tab of a system app does.
+  ///
+  /// The bar shows icons only; the names stay for VoiceOver ("Diffs, 3
+  /// items") and for the long press that shows a tab's name.
   private func pages(_ store: ConversationStore) -> some View {
     TabView(selection: $tab) {
-      Tab("Conversation", systemImage: "bubble.left.and.bubble.right", value: ConversationTab.conversation) {
+      Tab(value: ConversationTab.conversation) {
         content(store)
+      } label: {
+        tabLabel("Conversation", systemImage: "bubble.left.and.bubble.right")
       }
-      Tab("Diffs", systemImage: "plus.forwardslash.minus", value: ConversationTab.diffs) {
+      Tab(value: ConversationTab.diffs) {
         changesPage(.diffs)
+      } label: {
+        tabLabel("Diffs", systemImage: "plus.forwardslash.minus")
       }
       .badge(changes?.status?.changedFiles ?? 0)
-      Tab("History", systemImage: "clock.arrow.circlepath", value: ConversationTab.history) {
+      Tab(value: ConversationTab.history) {
         changesPage(.history)
+      } label: {
+        tabLabel("History", systemImage: "clock.arrow.circlepath")
       }
-      Tab("Agent", systemImage: "person.crop.circle", value: ConversationTab.agent) {
+      Tab(value: ConversationTab.agent) {
         AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) })
+      } label: {
+        tabLabel("Agent", systemImage: "person.crop.circle")
       }
       .badge(runningCount(store))
     }
@@ -251,6 +262,11 @@ struct ConversationView: View {
 
   /// What runs for the Agent tab's label: jobs, timers and watches, and
   /// subagents that work or wait.
+  /// A tab's icon, without its name in the bar (the name is its label).
+  private func tabLabel(_ title: String, systemImage: String) -> some View {
+    Label(title, systemImage: systemImage).labelStyle(.iconOnly)
+  }
+
   private func runningCount(_ store: ConversationStore) -> Int {
     let panel = store.panel
     let jobs = panel?.runningJobs.count ?? 0

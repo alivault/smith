@@ -99,8 +99,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   and a parent lists its subagents first on the Agent tab.
 - **Header**: Back (and the parent link) and one More button (…) with
   Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
-- **Tabs**: a system tab bar at the bottom of the conversation:
-  Conversation, Diffs, History, and Agent. Diffs has a badge with the
+- **Tabs**: a system tab bar at the bottom of the conversation, with
+  icons only: Conversation, Diffs, History, and Agent. Diffs has a badge with the
   count of changed files; Agent a badge with the jobs, timers, and
   subagents that run. The tab bar is not on the agent list, and a page
   that a tab pushes (a diff, a commit, a job's output) covers it.
@@ -450,6 +450,12 @@ scripts/                 fake Smith, simulator run, screenshots
   comes back to the foreground.
 
 ## Decisions
+
+- **The tab bar shows icons only.** Each tab's label is
+  `Label(name, systemImage:).labelStyle(.iconOnly)`, so the system bar
+  drops the names but keeps them for VoiceOver ("Diffs, 3 items"). The
+  glass bar stays centered, the badges stay, and each tab keeps its full
+  hit area (98 × 54 pt).
 
 - **A choice question keeps its rows when you answer.** The waiting and
   the answered state draw the same `ChoiceRow`: a radio for one choice, a
