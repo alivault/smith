@@ -15,7 +15,6 @@ import type { ComposerDiffLineComment } from "@/features/smith/app-shell-compose
 import type { AppShellUiState } from "@/features/smith/app-shell-types"
 import { GitTabStatusText } from "@/features/smith/right-sidebar-git-header-actions"
 import {
-  selectRightSidebarHasViewerTabs,
   selectRightSidebarHasVisibleFiles,
   selectRightSidebarVisibleFileTabs,
   revealRightSidebarFileInTree,
@@ -43,14 +42,10 @@ import {
 } from "@/hooks/use-sidebar-resize"
 import {
   focusShellSide,
-  SHELL_COLUMN_MIN_WIDTH,
   SHELL_RIGHT_MIN_WIDTH,
   updateShellLayout,
   useShellLayout,
-  type FilePlacement,
 } from "@/hooks/use-shell-layout"
-import { useFilePlacement } from "@/features/smith/file-placement"
-import { useMachineId } from "@/lib/smith/machine-context"
 import {
   RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY,
   TERMINAL_PANEL_HEIGHT_STORAGE_KEY,
@@ -64,11 +59,6 @@ import { useMachineFeature } from "@/features/smith/machine-store"
 const RightSidebar = React.lazy(async () => {
   const module = await import("@/features/smith/right-sidebar")
   return { default: module.RightSidebar }
-})
-
-const FileColumn = React.lazy(async () => {
-  const module = await import("@/features/smith/right-sidebar")
-  return { default: module.FileColumn }
 })
 
 const AgentPanel = React.lazy(async () => {
@@ -260,7 +250,6 @@ const AppShellGitPanelController = React.memo(
           }}
           onOpenFile={onOpenFile}
           onReorderFiles={onReorderFiles}
-          rightSidebarStore={rightSidebarStore}
         />
       </React.Suspense>
     )
@@ -270,8 +259,6 @@ const AppShellGitPanelController = React.memo(
 function AppShellDesktopGitPanel({
   active,
   diffLineComments,
-  filesInColumn,
-  onMoveFilesToColumn,
   onAddDiffLineComment,
   onCloseAllFiles,
   onCloseFile,
@@ -285,8 +272,6 @@ function AppShellDesktopGitPanel({
 }: {
   active: boolean
   diffLineComments: Array<ComposerDiffLineComment>
-  filesInColumn: boolean
-  onMoveFilesToColumn?: () => void
   onAddDiffLineComment: (
     comment: Omit<ComposerDiffLineComment, "cwd" | "id">
   ) => void
@@ -382,9 +367,6 @@ function AppShellDesktopGitPanel({
           }}
           onOpenFile={onOpenFile}
           onReorderFiles={onReorderFiles}
-          filesInColumn={filesInColumn}
-          onMoveFilesToColumn={onMoveFilesToColumn}
-          rightSidebarStore={rightSidebarStore}
           showToolbar={false}
         />
       </React.Suspense>
@@ -393,7 +375,6 @@ function AppShellDesktopGitPanel({
 }
 
 const DESKTOP_DEFAULT_FILE_VIEW_WIDTH = 520
-const DESKTOP_DEFAULT_FILE_COLUMN_WIDTH = 480
 const DESKTOP_DEFAULT_GIT_PANEL_WIDTH = 320
 // The Browser tab shows a web page, so it starts as wide as open files.
 const DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH =
@@ -409,7 +390,6 @@ const DESKTOP_MIN_TOP_PANEL_HEIGHT = 220
 const DESKTOP_MAX_STORED_TERMINAL_PANEL_HEIGHT = 1200
 
 type DesktopSidePanelWidths = {
-  fileColumnWidth: number
   fileViewWidth: number
   gitPanelWidth: number
   browserPanelWidth: number
@@ -417,7 +397,6 @@ type DesktopSidePanelWidths = {
 
 function defaultDesktopSidePanelWidths(): DesktopSidePanelWidths {
   return {
-    fileColumnWidth: DESKTOP_DEFAULT_FILE_COLUMN_WIDTH,
     fileViewWidth: DESKTOP_DEFAULT_FILE_VIEW_WIDTH,
     gitPanelWidth: DESKTOP_DEFAULT_GIT_PANEL_WIDTH,
     browserPanelWidth: DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH,
@@ -445,11 +424,6 @@ function normalizeDesktopSidePanelWidths(
 
   const widths = value as Partial<Record<keyof DesktopSidePanelWidths, unknown>>
   return {
-    fileColumnWidth: clampStoredDesktopPanelWidth(
-      widths.fileColumnWidth,
-      DESKTOP_DEFAULT_FILE_COLUMN_WIDTH,
-      SHELL_COLUMN_MIN_WIDTH
-    ),
     fileViewWidth: clampStoredDesktopPanelWidth(
       widths.fileViewWidth,
       DESKTOP_DEFAULT_FILE_VIEW_WIDTH
@@ -489,7 +463,6 @@ function sameDesktopSidePanelWidths(
   right: DesktopSidePanelWidths
 ) {
   return (
-    left.fileColumnWidth === right.fileColumnWidth &&
     left.fileViewWidth === right.fileViewWidth &&
     left.gitPanelWidth === right.gitPanelWidth &&
     left.browserPanelWidth === right.browserPanelWidth
@@ -779,8 +752,6 @@ type AppShellTabsControllerProps = AppShellAgentContentProps & {
   onAddDiffLineComment: (
     comment: Omit<ComposerDiffLineComment, "cwd" | "id">
   ) => void
-  /** Move the open files to the file column or to the right sidebar. */
-  onMoveFiles: (to: FilePlacement) => void
   onOpenFileViewTab: (path: string, options?: OpenFileViewTabOptions) => void
   onReorderFileViewTabs: (paths: Array<string>) => void
   onValueChange: (value: string) => void
@@ -821,7 +792,6 @@ function useAppShellTabsControllerView({
   onCloseOtherFileViewTabs,
   onCloseTerminalPanel,
   onAddDiffLineComment,
-  onMoveFiles,
   onOpenFileViewTab,
   onReorderFileViewTabs,
   onValueChange,
@@ -891,15 +861,11 @@ function useAppShellTabsControllerView({
     rightSidebarStore,
     selectRightSidebarHasVisibleFiles
   )
-  const rightSidebarHasViewerTabs = useSelector(
-    rightSidebarStore,
-    selectRightSidebarHasViewerTabs
-  )
-  const machineId = useMachineId()
-  const filePlacement = useFilePlacement(machineId)
   // The user wants the right sidebar open. It can still be hidden when the
   // window is too narrow (see use-shell-layout.ts).
   const desktopGitPanelRequested = !isMobile && gitPanelOpen
+  const desktopFileViewRequested =
+    desktopGitPanelRequested && rightSidebarHasVisibleFiles
   const rightSidebarTab = useSelector(
     rightSidebarStore,
     (state) => state.activeTab
@@ -913,25 +879,8 @@ function useAppShellTabsControllerView({
   const desktopSideWorkspaceMaxWidth = useShellLayout(
     (layout) => layout.rightMaxWidth
   )
-  // Where the open files show (see use-shell-layout.ts): in the file column,
-  // or in the right sidebar when the user chose it or the column does not fit.
-  const filesShownIn = useShellLayout((layout) => layout.files)
-  const columnFits = useShellLayout((layout) => layout.columnFits)
-  const desktopFileColumnFittedWidth = useShellLayout(
-    (layout) => layout.columnWidth
-  )
-  const desktopFileColumnMaxWidth = useShellLayout(
-    (layout) => layout.columnMaxWidth
-  )
-  // The sidebar leaves files to the column: also before the first file
-  // opens, so that a file opened from the sidebar goes to the column.
-  const filesInColumn = !isMobile && columnFits && filePlacement === "column"
-  const desktopFileColumnOpen = !isMobile && filesShownIn === "column"
   const desktopGitPanelOpen = desktopGitPanelRequested && rightShown
-  const desktopFileViewOpen =
-    desktopGitPanelOpen &&
-    filesShownIn === "sidebar" &&
-    rightSidebarHasVisibleFiles
+  const desktopFileViewOpen = desktopFileViewRequested && rightShown
   const desktopSideWorkspaceOpen = desktopGitPanelOpen
   const desktopLayoutRef = React.useRef<HTMLDivElement | null>(null)
   const [desktopLayoutHeight, setDesktopLayoutHeight] = React.useState(0)
@@ -942,7 +891,6 @@ function useAppShellTabsControllerView({
   const desktopSidePanelWidthsLoadedRef = React.useRef(false)
   const desktopSidePanelWidthsRef = useLatestRef(desktopSidePanelWidths)
   const desktopFileViewWidth = desktopSidePanelWidths.fileViewWidth
-  const desktopFileColumnWidth = desktopSidePanelWidths.fileColumnWidth
   const desktopGitPanelWidth = desktopSidePanelWidths.gitPanelWidth
   const desktopBrowserPanelWidth = desktopSidePanelWidths.browserPanelWidth
   const setDesktopSidePanelWidths = (
@@ -969,16 +917,6 @@ function useAppShellTabsControllerView({
       ),
     }))
   }
-  const setDesktopFileColumnWidth = (width: number) => {
-    setDesktopSidePanelWidths((current) => ({
-      ...current,
-      fileColumnWidth: clampStoredDesktopPanelWidth(
-        width,
-        DESKTOP_DEFAULT_FILE_COLUMN_WIDTH,
-        SHELL_COLUMN_MIN_WIDTH
-      ),
-    }))
-  }
   const setDesktopGitPanelWidth = (action: React.SetStateAction<number>) => {
     setDesktopSidePanelWidths((current) => ({
       ...current,
@@ -1000,8 +938,6 @@ function useAppShellTabsControllerView({
   }
   const [desktopGitPanelMounted, setDesktopGitPanelMounted] =
     React.useState(desktopGitPanelOpen)
-  const [desktopFileColumnMounted, setDesktopFileColumnMounted] =
-    React.useState(desktopFileColumnOpen)
   const [desktopTerminalPanelHeight, setDesktopTerminalPanelHeightState] =
     React.useState(() => DESKTOP_DEFAULT_TERMINAL_PANEL_HEIGHT)
   const desktopTerminalPanelHeightLoadedRef = React.useRef(false)
@@ -1152,7 +1088,6 @@ function useAppShellTabsControllerView({
   React.useLayoutEffect(() => {
     if (isMobile) {
       setDesktopGitPanelMounted(false)
-      setDesktopFileColumnMounted(false)
       setDesktopTerminalPanelMounted(false)
       return
     }
@@ -1160,18 +1095,10 @@ function useAppShellTabsControllerView({
     if (desktopSideWorkspaceOpen) {
       setDesktopGitPanelMounted(true)
     }
-    if (desktopFileColumnOpen) {
-      setDesktopFileColumnMounted(true)
-    }
     if (terminalPanelOpen) {
       setDesktopTerminalPanelMounted(true)
     }
-  }, [
-    desktopFileColumnOpen,
-    desktopSideWorkspaceOpen,
-    isMobile,
-    terminalPanelOpen,
-  ])
+  }, [desktopSideWorkspaceOpen, isMobile, terminalPanelOpen])
 
   React.useLayoutEffect(() => {
     if (isMobile) return
@@ -1200,55 +1127,34 @@ function useAppShellTabsControllerView({
     (typeof window === "undefined" ? 800 : window.innerHeight)
   const desktopGitPanelRendered =
     desktopSideWorkspaceOpen || desktopGitPanelMounted || desktopGitPanelOpen
-  // Tell the layout solver what the right sidebar and the file column want.
-  // When the files show in the right sidebar, it shows the file view and the
-  // git panel side by side. The Browser tab has its own width.
+  // Tell the layout solver what the right sidebar wants. With open files, the
+  // right sidebar shows the file view and the git panel side by side. The
+  // Browser tab has its own width.
   React.useLayoutEffect(() => {
-    const plainWidth = desktopBrowserRequested
-      ? desktopBrowserPanelWidth
-      : desktopGitPanelWidth
     updateShellLayout({
       rightOpen: desktopGitPanelRequested,
-      rightWidth: plainWidth,
-      rightMinWidth: SHELL_RIGHT_MIN_WIDTH,
-      filesOpen: !isMobile && rightSidebarHasViewerTabs,
-      filePlacement,
-      rightFilesWidth:
-        rightSidebarHasVisibleFiles && !desktopBrowserRequested
+      rightWidth: desktopBrowserRequested
+        ? desktopBrowserPanelWidth
+        : desktopFileViewRequested
           ? desktopFileViewWidth + desktopGitPanelWidth
-          : plainWidth,
-      rightFilesMinWidth: rightSidebarHasVisibleFiles
+          : desktopGitPanelWidth,
+      rightMinWidth: desktopFileViewRequested
         ? SHELL_RIGHT_MIN_WIDTH * 2
         : SHELL_RIGHT_MIN_WIDTH,
-      columnWidth: desktopFileColumnWidth,
     })
   }, [
     desktopBrowserPanelWidth,
     desktopBrowserRequested,
-    desktopFileColumnWidth,
+    desktopFileViewRequested,
     desktopFileViewWidth,
     desktopGitPanelRequested,
     desktopGitPanelWidth,
-    filePlacement,
-    isMobile,
-    rightSidebarHasViewerTabs,
-    rightSidebarHasVisibleFiles,
   ])
   const desktopSideWorkspaceRendered =
     desktopSideWorkspaceOpen || desktopGitPanelMounted
   const desktopSideWorkspaceWidth = desktopSideWorkspaceOpen
     ? desktopSideWorkspaceFittedWidth
     : 0
-  const desktopFileColumnRendered =
-    desktopFileColumnOpen || desktopFileColumnMounted
-  const desktopFileColumnVisibleWidth = desktopFileColumnOpen
-    ? desktopFileColumnFittedWidth
-    : 0
-  const resizeDesktopFileColumn = (nextSize: number) => {
-    focusShellSide("column")
-    setDesktopFileColumnWidth(nextSize)
-  }
-  const cwd = terminalAgent.cwd
   const desktopTerminalOpen = !isMobile && terminalPanelOpen
   const desktopTerminalRendered =
     desktopTerminalOpen || desktopTerminalPanelMounted
@@ -1346,68 +1252,13 @@ function useAppShellTabsControllerView({
               data-desktop-panel="conversation"
               className={`h-full min-h-0 min-w-0 shrink-0 overflow-hidden max-md:w-full! ${desktopTransitionClassName}`}
               style={{
-                width:
-                  desktopSideWorkspaceOpen || desktopFileColumnOpen
-                    ? `calc(100% - ${
-                        desktopSideWorkspaceWidth +
-                        desktopFileColumnVisibleWidth
-                      }px)`
-                    : "100%",
+                width: desktopSideWorkspaceOpen
+                  ? `calc(100% - ${desktopSideWorkspaceWidth}px)`
+                  : "100%",
               }}
             >
               {agentPane}
             </div>
-
-            {desktopFileColumnRendered ? (
-              <aside
-                aria-label="Open files"
-                aria-hidden={!desktopFileColumnOpen}
-                data-state={desktopFileColumnOpen ? "open" : "closed"}
-                data-desktop-panel="file-column"
-                className={`relative hidden h-full min-h-0 min-w-0 shrink-0 overflow-visible border-l border-border/70 bg-background pt-[env(safe-area-inset-top)] data-[state=closed]:pointer-events-none data-[state=closed]:border-l-0 md:flex ${desktopTransitionClassName}`}
-                style={{ width: `${desktopFileColumnVisibleWidth}px` }}
-              >
-                {desktopFileColumnOpen ? (
-                  <AppShellDesktopResizeHandle
-                    label="Resize file column"
-                    min={SHELL_COLUMN_MIN_WIDTH}
-                    max={desktopFileColumnMaxWidth}
-                    size={desktopFileColumnVisibleWidth}
-                    onResize={resizeDesktopFileColumn}
-                    onResizeStart={desktopResizeStart}
-                    onResizeEnd={desktopResizeEnd}
-                  />
-                ) : null}
-                <div className="h-full min-h-0 w-full min-w-0 overflow-hidden">
-                  <React.Suspense
-                    fallback={<PanelLoadingFallback label="Loading files…" />}
-                  >
-                    <FileColumn
-                      viewerContextId={viewerContextId}
-                      cwd={cwd}
-                      active={desktopFileColumnOpen}
-                      diffLineComments={diffLineComments}
-                      onAddDiffLineComment={onAddDiffLineComment}
-                      onCloseAllFiles={onCloseAllFileViewTabs}
-                      onCloseFile={onCloseFileViewTab}
-                      onCloseFilesToRight={onCloseFileViewTabsToRight}
-                      onCloseOtherFiles={onCloseOtherFileViewTabs}
-                      onMoveToSidebar={() => onMoveFiles("sidebar")}
-                      onOpenFile={onOpenFileViewTab}
-                      onReorderFiles={onReorderFileViewTabs}
-                      onRevealFileInTree={(path) => {
-                        revealRightSidebarFileInTree(
-                          rightSidebarStore,
-                          normalizeCwd(cwd),
-                          path
-                        )
-                      }}
-                      rightSidebarStore={rightSidebarStore}
-                    />
-                  </React.Suspense>
-                </div>
-              </aside>
-            ) : null}
 
             {desktopSideWorkspaceRendered ? (
               <aside
@@ -1447,12 +1298,6 @@ function useAppShellTabsControllerView({
                           agentStore={agentStore}
                           active={desktopGitPanelOpen}
                           diffLineComments={diffLineComments}
-                          filesInColumn={filesInColumn}
-                          onMoveFilesToColumn={
-                            filePlacement === "sidebar" && columnFits
-                              ? () => onMoveFiles("column")
-                              : undefined
-                          }
                           rightSidebarStore={rightSidebarStore}
                           onAddDiffLineComment={onAddDiffLineComment}
                           onCloseAllFiles={onCloseAllFileViewTabs}

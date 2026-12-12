@@ -1779,8 +1779,6 @@ export function RightSidebarTabStrip({
   showHistory = false,
   showIssues = false,
   showReview = false,
-  trailing,
-  viewerTabsOnly = false,
 }: {
   activeCommitDiffKey?: string
   activeFilePath?: string
@@ -1823,10 +1821,6 @@ export function RightSidebarTabStrip({
   /** The GitHub tab: the issues and pull requests of the project. */
   showIssues?: boolean
   showReview?: boolean
-  /** Shown at the end of the strip, for example the Move button. */
-  trailing?: React.ReactNode
-  /** Show only the file tabs and the commit diff tabs (the file column). */
-  viewerTabsOnly?: boolean
 }) {
   const renderTab = ({
     active: activeOverride,
@@ -1947,51 +1941,41 @@ export function RightSidebarTabStrip({
   return (
     <div className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2">
       {hasFileTypeIconTabs ? <ProjectFileIconSprite /> : null}
-      {viewerTabsOnly ? null : (
-        <>
-          {showReview
-            ? renderTab({
-                extra: reviewTabExtra,
-                label: "Changes",
-                value: "review",
-              })
-            : null}
-          {showHistory
-            ? renderTab({ label: "History", value: "history" })
-            : null}
-          {showIssues ? renderTab({ label: "GitHub", value: "issues" }) : null}
-          {showAgent
-            ? renderTab({
-                indicator: agentBusy ? "The agent has live work" : undefined,
-                label: "Agent",
-                value: "agent",
-              })
-            : null}
-          {!hasOpenFiles || showFiles
-            ? renderTab({
-                active:
-                  activeTab === "files" && (!hasOpenFiles || !activeFilePath),
-                label: "Files",
-                value: "files",
-              })
-            : null}
-          {showBrowser
-            ? renderTab({
-                indicator: browserIndicator,
-                label: "Browser",
-                value: "browser",
-              })
-            : null}
-          {hasOpenFiles || hasOpenCommitDiffs ? (
-            <span
-              className="mx-1 shrink-0 text-xs text-border"
-              aria-hidden="true"
-            >
-              |
-            </span>
-          ) : null}
-        </>
-      )}
+      {showReview
+        ? renderTab({
+            extra: reviewTabExtra,
+            label: "Changes",
+            value: "review",
+          })
+        : null}
+      {showHistory ? renderTab({ label: "History", value: "history" }) : null}
+      {showIssues ? renderTab({ label: "GitHub", value: "issues" }) : null}
+      {showAgent
+        ? renderTab({
+            indicator: agentBusy ? "The agent has live work" : undefined,
+            label: "Agent",
+            value: "agent",
+          })
+        : null}
+      {!hasOpenFiles || showFiles
+        ? renderTab({
+            active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
+            label: "Files",
+            value: "files",
+          })
+        : null}
+      {showBrowser
+        ? renderTab({
+            indicator: browserIndicator,
+            label: "Browser",
+            value: "browser",
+          })
+        : null}
+      {hasOpenFiles || hasOpenCommitDiffs ? (
+        <span className="mx-1 shrink-0 text-xs text-border" aria-hidden="true">
+          |
+        </span>
+      ) : null}
       {hasMixedTabs ? (
         <DndContext
           sensors={sensors}
@@ -2100,9 +2084,6 @@ export function RightSidebarTabStrip({
             +
           </button>
         </TitleTooltip>
-      ) : null}
-      {trailing ? (
-        <div className="ml-auto flex shrink-0 items-center">{trailing}</div>
       ) : null}
     </div>
   )
@@ -2281,15 +2262,12 @@ export function FilePathBreadcrumb({
   onFileTreeCollapsedChange,
   onRevealInTree,
   path,
-  trailing,
 }: {
   fileTreeCollapsed?: boolean
   onFileTreeCollapsedChange?: (collapsed: boolean) => void
   /** Show the file in the tree: its folder, opened, and scrolled to. */
   onRevealInTree?: (path: string) => void
   path: string
-  /** Shown at the end of the bar, for example the Move button. */
-  trailing?: React.ReactNode
 }) {
   // A file outside the project shows its full path, with `~` for home.
   const outside = isOutsideFilePath(path)
@@ -2369,7 +2347,6 @@ export function FilePathBreadcrumb({
           </Button>
         </TitleTooltip>
       ) : null}
-      {trailing}
     </div>
   )
 }

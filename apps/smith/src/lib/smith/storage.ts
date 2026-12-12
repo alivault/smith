@@ -34,8 +34,6 @@ export const RIGHT_SIDEBAR_OPEN_STORAGE_KEY = "smith-right-sidebar-open"
 export const RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY =
   "smith-right-sidebar-active-tab"
 export const RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY = "smith-right-sidebar-widths"
-// A value of each machine: where open files show ("column" or "sidebar").
-export const FILE_PLACEMENT_STORAGE_KEY = "smith-file-placement"
 export const RIGHT_SIDEBAR_FILE_TREE_WIDTH_STORAGE_KEY =
   "smith-right-sidebar-file-tree-width"
 export const RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY =

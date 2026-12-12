@@ -199,14 +199,7 @@ export function useRememberedFileTabs({
     const restored = cwd ? readFileTabs(machineId, cwd) : EMPTY_FILE_TABS
     // Set the folder first, so the save after this change goes to it.
     cwdRef.current = cwd
-    // Commit diffs are not saved: they close when the folder changes.
-    setStoreState(store, (state) => ({
-      ...state,
-      ...restored,
-      commitDiffTabs: [],
-      activeCommitDiffKey: "",
-      activeTab: state.activeTab === "commit-diff" ? "review" : state.activeTab,
-    }))
+    setStoreState(store, (state) => ({ ...state, ...restored }))
     const paths = cwd ? tabPaths(restored) : []
     if (paths.length === 0 || !viewerContextId) return
     let cancelled = false
