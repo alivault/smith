@@ -139,6 +139,11 @@ void test(
   async () => {
     const dir = await tempDir()
     const site = createServer((request, response) => {
+      if (request.url === "/icon.svg") {
+        response.writeHead(200, { "content-type": "image/svg+xml" })
+        response.end('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        return
+      }
       if (request.url?.startsWith("/login")) {
         response.writeHead(302, {
           "set-cookie": "session=abc; Path=/; Max-Age=3600",
@@ -150,7 +155,7 @@ void test(
       const cookie = request.headers.cookie ?? "none"
       response.writeHead(200, { "content-type": "text/html" })
       response.end(
-        `<title>Demo</title><h1>Welcome</h1><p>cookie=${cookie}</p><form action="/login"><input name="user" placeholder="User name"><button>Sign in</button></form>`
+        `<title>Demo</title><link rel="icon" href="/icon.svg"><h1>Welcome</h1><p>cookie=${cookie}</p><form action="/login"><input name="user" placeholder="User name"><button>Sign in</button></form>`
       )
     })
     const port = await listen(site)
@@ -170,6 +175,8 @@ void test(
       await page.waitForLoadState("domcontentloaded")
       assert.match((await browser.snapshot(page)).text, /cookie=session=abc/)
       const tabs = (await browser.tabs(7)).tabs
+      // The tab carries the page's icon, read inside the page.
+      assert.match(tabs[0]?.favicon ?? "", /^data:image\/svg\+xml/)
       await browser.shutdown()
 
       browser = new BrowserManager(dir, () => true)

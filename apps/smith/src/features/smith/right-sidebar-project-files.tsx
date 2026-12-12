@@ -1793,6 +1793,7 @@ export function RightSidebarTabStrip({
   reviewTabExtra,
   showAgent = false,
   showBrowser = false,
+  browserFavicon,
   browserIndicator,
   showFiles = false,
   showHistory = false,
@@ -1845,6 +1846,8 @@ export function RightSidebarTabStrip({
   showAgent?: boolean
   /** The Browser tab: the live view of the agent's browser. */
   showBrowser?: boolean
+  /** The icon of the page in the agent's browser, as a data URL. */
+  browserFavicon?: string
   /** A dot on the Browser tab, for example while the agent needs the user. */
   browserIndicator?: string
   showFiles?: boolean
@@ -2038,7 +2041,15 @@ export function RightSidebarTabStrip({
       : null,
     browser: showBrowser
       ? renderTab({
-          icon: <GlobeIcon />,
+          icon: browserFavicon ? (
+            <img
+              src={browserFavicon}
+              alt=""
+              className="size-4 shrink-0 rounded-[3px] object-contain"
+            />
+          ) : (
+            <GlobeIcon />
+          ),
           indicator: browserIndicator,
           label: "Browser",
           onClose: onCloseBrowser,

@@ -1295,6 +1295,7 @@ export function RightSidebar({
                 }
               : undefined
           }
+          browserFavicon={browserUse.favicon}
           browserIndicator={
             browserUse.handoff
               ? "The agent needs you in its browser"

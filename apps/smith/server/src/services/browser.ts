@@ -98,7 +98,67 @@ const IDLE_MS = 10 * 60 * 1000
 /** The idle time when Chrome is visible. */
 const HEADED_IDLE_MS = 60 * 60 * 1000
 
-export type BrowserTab = { id: string; url: string; title: string }
+export type BrowserTab = {
+  id: string
+  url: string
+  title: string
+  /** The page's icon as a data URL, when it has a small one. */
+  favicon?: string
+}
+
+/** A favicon larger than this is not kept (it goes into the agent's state). */
+const FAVICON_MAX_CHARS = 48_000
+
+/**
+ * Runs in the page (a string, because the server code has no DOM types):
+ * the page's icon as a data URL, or "".
+ */
+const FAVICON_SCRIPT = `async (maxChars) => {
+  const links = [...document.querySelectorAll("link[rel~='icon']")]
+  const href =
+    links.find((link) => link.href.endsWith(".svg"))?.href ||
+    links[0]?.href ||
+    new URL("/favicon.ico", location.href).href
+  if (href.startsWith("data:")) return href.length <= maxChars ? href : ""
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 1500)
+  try {
+    const response = await fetch(href, { signal: controller.signal })
+    if (!response.ok) return ""
+    const blob = await response.blob()
+    if (!blob.type.startsWith("image/") || blob.size > maxChars * 0.7) return ""
+    return await new Promise((done) => {
+      const reader = new FileReader()
+      reader.onload = () => done(String(reader.result ?? ""))
+      reader.onerror = () => done("")
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return ""
+  } finally {
+    clearTimeout(timer)
+  }
+}`
+
+/** The favicon of each page, found again only when its address changes. */
+const pageFavicons = new WeakMap<Page, { url: string; icon: string }>()
+
+/**
+ * The favicon of a page as a data URL, read inside the page, so it also
+ * works for localhost and pages behind a login. Empty when there is none.
+ */
+async function pageFavicon(page: Page): Promise<string> {
+  const url = page.url()
+  if (!/^https?:/.test(url)) return ""
+  const cached = pageFavicons.get(page)
+  if (cached?.url === url) return cached.icon
+  const icon = await page
+    .evaluate<string>(`(${FAVICON_SCRIPT})(${FAVICON_MAX_CHARS})`)
+    .catch(() => "")
+  const kept = icon.length <= FAVICON_MAX_CHARS ? icon : ""
+  pageFavicons.set(page, { url, icon: kept })
+  return kept
+}
 
 /** The `prefers-color-scheme` that the pages get. */
 export type BrowserColorScheme = "light" | "dark"
@@ -667,10 +727,12 @@ export class BrowserManager implements AgentBrowser {
         session.pages.delete(id)
         continue
       }
+      const favicon = await pageFavicon(page)
       tabs.push({
         id,
         url: page.url(),
         title: await page.title().catch(() => ""),
+        ...(favicon ? { favicon } : {}),
       })
     }
     return { tabs, ...(session.active ? { active: session.active } : {}) }
