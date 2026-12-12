@@ -2100,6 +2100,7 @@ export function RightSidebarTabStrip({
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
+        modifiers={FILE_TAB_DRAG_OVERLAY_MODIFIERS}
         onDragEnd={handlePaneTabDragEnd}
       >
         <SortableContext
