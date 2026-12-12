@@ -35,7 +35,9 @@ import {
   FileIcon,
   FolderOutputIcon,
   FolderTreeIcon,
-  GitPullRequestIcon,
+  BotIcon,
+  GitCompareIcon,
+  HistoryIcon,
   GlobeIcon,
   LocateFixedIcon,
   PanelRightCloseIcon,
@@ -1854,6 +1856,7 @@ export function RightSidebarTabStrip({
   const renderTab = ({
     active: activeOverride,
     extra,
+    icon,
     indicator,
     label,
     onClose,
@@ -1861,6 +1864,8 @@ export function RightSidebarTabStrip({
   }: {
     active?: boolean
     extra?: React.ReactNode
+    /** A 16 px icon before the label. */
+    icon?: React.ReactNode
     indicator?: string
     label: string
     /** A close button, as on file tabs. */
@@ -1887,11 +1892,12 @@ export function RightSidebarTabStrip({
           <button
             type="button"
             aria-pressed={active}
-            className="inline-flex items-center pr-1.5 pl-2.5"
+            className="inline-flex items-center gap-1.5 pr-1.5 pl-2.5 [&_svg]:size-4 [&_svg]:shrink-0"
             onClick={() => {
               onActiveTabChange(value)
             }}
           >
+            {icon}
             {label}
             {extra}
             {indicator ? (
@@ -1936,13 +1942,14 @@ export function RightSidebarTabStrip({
         type="button"
         aria-pressed={active}
         className={cn(
-          "inline-flex h-8 shrink-0 items-center rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground",
+          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground [&_svg]:size-4 [&_svg]:shrink-0",
           active && "bg-muted text-foreground"
         )}
         onClick={() => {
           onActiveTabChange(value)
         }}
       >
+        {icon}
         {label}
         {extra}
         {indicator ? (
@@ -2000,6 +2007,7 @@ export function RightSidebarTabStrip({
   const paneTabNodes: Partial<Record<PaneTabValue, React.ReactNode>> = {
     agent: showAgent
       ? renderTab({
+          icon: <BotIcon />,
           indicator: agentBusy ? "The agent has live work" : undefined,
           label: "Agent",
           value: "agent",
@@ -2008,15 +2016,21 @@ export function RightSidebarTabStrip({
     review: showReview
       ? renderTab({
           extra: reviewTabExtra,
+          icon: <GitCompareIcon />,
           label: "Changes",
           value: "review",
         })
       : null,
     history: showHistory
-      ? renderTab({ label: "History", value: "history" })
+      ? renderTab({
+          icon: <HistoryIcon />,
+          label: "History",
+          value: "history",
+        })
       : null,
     issues: showIssues
       ? renderTab({
+          icon: <GitHubMarkIcon />,
           label: "GitHub",
           onClose: onCloseIssues,
           value: "issues",
@@ -2024,6 +2038,7 @@ export function RightSidebarTabStrip({
       : null,
     browser: showBrowser
       ? renderTab({
+          icon: <GlobeIcon />,
           indicator: browserIndicator,
           label: "Browser",
           onClose: onCloseBrowser,
@@ -2033,6 +2048,7 @@ export function RightSidebarTabStrip({
     files: showFiles
       ? renderTab({
           active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
+          icon: <FolderTreeIcon />,
           label: "Files",
           onClose: filesClosable ? onCloseFiles : undefined,
           value: "files",
@@ -2234,7 +2250,7 @@ export function RightSidebarTabStrip({
           <DropdownMenuContent align="end" className="w-44">
             {onOpenIssues ? (
               <DropdownMenuItem onClick={onOpenIssues}>
-                <GitPullRequestIcon />
+                <GitHubMarkIcon />
                 GitHub
               </DropdownMenuItem>
             ) : null}
@@ -2271,6 +2287,15 @@ export function RightSidebarTabStrip({
         </TitleTooltip>
       ) : null}
     </div>
+  )
+}
+
+/** The GitHub mark (Lucide has no brand icons). */
+function GitHubMarkIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z" />
+    </svg>
   )
 }
 
