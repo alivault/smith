@@ -7,7 +7,15 @@ import {
 } from "@/features/smith/agent/events"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import { startSidebarSync } from "@/features/smith/sidebar-sync"
-import { focusShellSide, getShellLayout } from "@/hooks/use-shell-layout"
+import {
+  focusShellSide,
+  getShellLayout,
+  type FilePlacement,
+} from "@/hooks/use-shell-layout"
+import {
+  readFilePlacement,
+  setFilePlacement,
+} from "@/features/smith/file-placement"
 import {
   onMachineAction,
   openMachine,
@@ -112,6 +120,7 @@ import {
   openRightSidebarFile,
   pinRightSidebarFile,
   reorderRightSidebarFiles,
+  selectRightSidebarViewerKind,
   selectRightSidebarVisibleFileTabs,
   setRightSidebarActiveTab,
   type AppShellRightSidebarState,
@@ -1085,18 +1094,48 @@ function useAppShellAgentWorkspaceView({
     (state) => state.terminalPanelOpen
   )
 
+  // Whether open files show in the file column, not in the right sidebar
+  // (see use-shell-layout.ts). Also true before the first file opens.
+  const filesGoToColumn = () =>
+    !isMobile &&
+    getShellLayout().columnFits &&
+    readFilePlacement(machineId) === "column"
+
   const openFileViewTab = (path: string, options?: OpenFileViewTabOptions) => {
     if (!path) return
+    const inColumn = filesGoToColumn()
+    // The file column gets room before the right sidebar.
+    if (inColumn) focusShellSide("column")
     batch(() => {
-      setGitPanelOpen(true)
+      // The file column shows without the right sidebar.
+      if (!inColumn) setGitPanelOpen(true)
       if (isMobile) {
         setCurrentTab("git")
       }
       openRightSidebarFile(rightSidebarStore, path, {
         ...options,
+        keepTab: inColumn,
         pin: isMobile || options?.pin,
       })
     })
+  }
+
+  // The Move button of the file viewer: show the open files in the file
+  // column or in the right sidebar. Each machine keeps the choice.
+  const moveFiles = (to: FilePlacement) => {
+    setFilePlacement(machineId, to)
+    if (to === "column") return
+    const state = rightSidebarStore.state
+    batch(() => {
+      setRightSidebarActiveTab(
+        rightSidebarStore,
+        selectRightSidebarViewerKind(state) === "commit-diff"
+          ? "commit-diff"
+          : "files"
+      )
+      setGitPanelOpen(true)
+    })
+    if (!getShellLayout().rightShown) focusShellSide("right")
   }
 
   const fileEditCwd = normalizeCwd(agentState.cwd)
@@ -1324,7 +1363,12 @@ function useAppShellAgentWorkspaceView({
         }
       )
     // The sidebar is open but hidden because the window is too narrow.
-    if (!isMobile && gitPanelOpen && !getShellLayout().rightShown)
+    if (
+      !isMobile &&
+      !filesGoToColumn() &&
+      gitPanelOpen &&
+      !getShellLayout().rightShown
+    )
       focusShellSide("right")
     openFileViewTab(file.path, file.pin ? { pin: true } : undefined)
   }
@@ -1348,10 +1392,11 @@ function useAppShellAgentWorkspaceView({
     if (openedAgentFilesRef.current.has(detail.callId)) return
     openedAgentFilesRef.current.add(detail.callId)
     const filesShown =
-      rightSidebarStore.state.activeTab === "files" &&
-      (isMobile
-        ? appUiStore.state.currentTab === "git"
-        : gitPanelOpen && getShellLayout().rightShown)
+      getShellLayout().files === "column" ||
+      (rightSidebarStore.state.activeTab === "files" &&
+        (isMobile
+          ? appUiStore.state.currentTab === "git"
+          : gitPanelOpen && getShellLayout().rightShown))
     if (filesShown || (!isMobile && getOpenAgentFiles())) {
       showAgentFile(detail)
       return
@@ -3906,6 +3951,7 @@ function useAppShellAgentWorkspaceView({
             onCloseFileViewTabsToRight={closeFileViewTabsToRight}
             onCloseOtherFileViewTabs={closeOtherFileViewTabs}
             onAddDiffLineComment={addComposerDiffLineComment}
+            onMoveFiles={moveFiles}
             onOpenFileViewTab={openFileViewTab}
             onReorderFileViewTabs={reorderFileViewTabs}
             onCloseTerminalPanel={closeTerminalPanel}
