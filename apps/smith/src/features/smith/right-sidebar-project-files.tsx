@@ -1970,6 +1970,68 @@ export function RightSidebarTabStrip({
     })
   }, [availableMixedTabIds.join("\0")])
 
+  // The pane tabs (Agent, Changes, GitHub, …). The user can drag them into
+  // another order; the order is for the window.
+  const [paneTabOrder, setPaneTabOrder] = React.useState(readStoredPaneTabOrder)
+  const paneTabNodes: Partial<Record<PaneTabValue, React.ReactNode>> = {
+    agent: showAgent
+      ? renderTab({
+          indicator: agentBusy ? "The agent has live work" : undefined,
+          label: "Agent",
+          value: "agent",
+        })
+      : null,
+    review: showReview
+      ? renderTab({
+          extra: reviewTabExtra,
+          label: "Changes",
+          value: "review",
+        })
+      : null,
+    history: showHistory
+      ? renderTab({ label: "History", value: "history" })
+      : null,
+    issues: showIssues
+      ? renderTab({
+          label: "GitHub",
+          onClose: onCloseIssues,
+          value: "issues",
+        })
+      : null,
+    browser: showBrowser
+      ? renderTab({
+          indicator: browserIndicator,
+          label: "Browser",
+          onClose: onCloseBrowser,
+          value: "browser",
+        })
+      : null,
+    files: showFiles
+      ? renderTab({
+          active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
+          label: "Files",
+          onClose: filesClosable ? onCloseFiles : undefined,
+          value: "files",
+        })
+      : null,
+  }
+  const paneTabs = paneTabOrder.flatMap((value) => {
+    const node = paneTabNodes[value]
+    return node ? [{ value, node }] : []
+  })
+  const handlePaneTabDragEnd = (event: DragEndEvent) => {
+    const activeId = String(event.active.id) as PaneTabValue
+    const overId = event.over ? (String(event.over.id) as PaneTabValue) : null
+    if (!overId || activeId === overId) return
+    const next = arrayMove(
+      paneTabOrder,
+      paneTabOrder.indexOf(activeId),
+      paneTabOrder.indexOf(overId)
+    )
+    setPaneTabOrder(next)
+    storePaneTabOrder(next)
+  }
+
   const handleDragStart = (event: DragStartEvent) => {
     setActiveDragTabId(String(event.active.id))
   }
@@ -2011,44 +2073,22 @@ export function RightSidebarTabStrip({
   return (
     <div className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2">
       {hasFileTypeIconTabs ? <ProjectFileIconSprite /> : null}
-      {showReview
-        ? renderTab({
-            extra: reviewTabExtra,
-            label: "Changes",
-            value: "review",
-          })
-        : null}
-      {showHistory ? renderTab({ label: "History", value: "history" }) : null}
-      {showIssues
-        ? renderTab({
-            label: "GitHub",
-            onClose: onCloseIssues,
-            value: "issues",
-          })
-        : null}
-      {showAgent
-        ? renderTab({
-            indicator: agentBusy ? "The agent has live work" : undefined,
-            label: "Agent",
-            value: "agent",
-          })
-        : null}
-      {showBrowser
-        ? renderTab({
-            indicator: browserIndicator,
-            label: "Browser",
-            onClose: onCloseBrowser,
-            value: "browser",
-          })
-        : null}
-      {showFiles
-        ? renderTab({
-            active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
-            label: "Files",
-            onClose: filesClosable ? onCloseFiles : undefined,
-            value: "files",
-          })
-        : null}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={handlePaneTabDragEnd}
+      >
+        <SortableContext
+          items={paneTabs.map((tab) => tab.value)}
+          strategy={horizontalListSortingStrategy}
+        >
+          {paneTabs.map((tab) => (
+            <SortablePaneTab key={tab.value} id={tab.value}>
+              {tab.node}
+            </SortablePaneTab>
+          ))}
+        </SortableContext>
+      </DndContext>
       {hasOpenFiles || hasOpenCommitDiffs ? (
         <span className="mx-1 shrink-0 text-xs text-border" aria-hidden="true">
           |
@@ -2205,6 +2245,75 @@ export function RightSidebarTabStrip({
           </button>
         </TitleTooltip>
       ) : null}
+    </div>
+  )
+}
+
+const PANE_TAB_VALUES = [
+  "agent",
+  "review",
+  "history",
+  "issues",
+  "browser",
+  "files",
+] as const satisfies ReadonlyArray<RightSidebarTabValue>
+
+type PaneTabValue = (typeof PANE_TAB_VALUES)[number]
+
+const PANE_TAB_ORDER_STORAGE_KEY = "smith-right-sidebar-tab-order"
+
+/** The stored order, with new tabs added at the end. Agent is first by default. */
+function readStoredPaneTabOrder(): Array<PaneTabValue> {
+  let stored: unknown = null
+  try {
+    stored = JSON.parse(
+      safeLocalStorageGetItem(PANE_TAB_ORDER_STORAGE_KEY) || "null"
+    )
+  } catch {
+    stored = null
+  }
+  const known = new Set<string>(PANE_TAB_VALUES)
+  const order = Array.isArray(stored)
+    ? stored.filter(
+        (value, index): value is PaneTabValue =>
+          typeof value === "string" &&
+          known.has(value) &&
+          stored.indexOf(value) === index
+      )
+    : []
+  return [
+    ...order,
+    ...PANE_TAB_VALUES.filter((value) => !order.includes(value)),
+  ]
+}
+
+function storePaneTabOrder(order: Array<PaneTabValue>) {
+  safeLocalStorageSetItem(PANE_TAB_ORDER_STORAGE_KEY, JSON.stringify(order))
+}
+
+/** A pane tab that the user can drag. A short move (6 px) still clicks. */
+function SortablePaneTab({
+  children,
+  id,
+}: {
+  children: React.ReactNode
+  id: PaneTabValue
+}) {
+  const { isDragging, listeners, setNodeRef, transform, transition } =
+    useSortable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(
+          transform && { ...transform, scaleX: 1, scaleY: 1 }
+        ),
+        transition,
+      }}
+      className={cn("shrink-0", isDragging && "z-10 opacity-80")}
+      {...listeners}
+    >
+      {children}
     </div>
   )
 }
