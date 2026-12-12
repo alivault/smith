@@ -444,6 +444,14 @@ function PrRow({
       ref={ref}
       data-pr-row={pr.number}
       onFocus={onFocusRow}
+      // The whole row opens the PR: also the icon, the chips line and the
+      // padding. The title button stays the keyboard target; chips with
+      // their own action keep it.
+      onClick={(event) => {
+        const target = event.target as HTMLElement
+        if (target.closest("button, a, input, [role='button']")) return
+        onOpen()
+      }}
       className={cn(
         "flex min-h-11 w-full min-w-0 items-start gap-0.5 rounded-lg pl-1",
         selected ? "bg-primary/10" : "hover:bg-muted/70",
