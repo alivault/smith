@@ -43,7 +43,7 @@ const EMPTY_FILE_TABS: FileTabsSnapshot = {
   fileTabs: [],
   fileActivePath: "",
   filePreviewPath: "",
-  fileTreeCollapsed: true,
+  fileTreeCollapsed: false,
   fileTreeHistory: null,
 }
 
@@ -79,7 +79,7 @@ function cleanSnapshot(value: unknown): FileTabsSnapshot {
     fileTabs,
     filePreviewPath,
     fileActivePath: visible.includes(active) ? active : (visible[0] ?? ""),
-    fileTreeCollapsed: entry.fileTreeCollapsed !== false,
+    fileTreeCollapsed: entry.fileTreeCollapsed === true,
     fileTreeHistory: cleanFileTreeHistory(entry.fileTreeHistory),
   }
 }
@@ -99,7 +99,7 @@ export function saveFileTabs(
   const empty =
     snapshot.fileTabs.length === 0 &&
     !snapshot.filePreviewPath &&
-    snapshot.fileTreeCollapsed &&
+    !snapshot.fileTreeCollapsed &&
     !snapshot.fileTreeHistory
   if (empty) delete stored[cwd]
   else stored[cwd] = { ...snapshot, at: Date.now() }

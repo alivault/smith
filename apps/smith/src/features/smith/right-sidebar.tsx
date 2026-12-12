@@ -1386,6 +1386,16 @@ export function RightSidebar({
                 />
               ) : null}
               <div className="flex min-h-0 flex-1 overflow-hidden">
+                {currentFilePath ? (
+                  <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+                    <ProjectFileContent
+                      viewerContextId={viewerContextId}
+                      cwd={normalizedCwd}
+                      active={active && activeTab === "files"}
+                      path={currentFilePath}
+                    />
+                  </div>
+                ) : null}
                 {fileTreeCollapsed ? null : (
                   <ProjectFileTreePane
                     viewerContextId={viewerContextId}
@@ -1399,16 +1409,6 @@ export function RightSidebar({
                     treeHistory={fileTreeHistory}
                   />
                 )}
-                {currentFilePath ? (
-                  <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-                    <ProjectFileContent
-                      viewerContextId={viewerContextId}
-                      cwd={normalizedCwd}
-                      active={active && activeTab === "files"}
-                      path={currentFilePath}
-                    />
-                  </div>
-                ) : null}
               </div>
             </div>
           ) : (

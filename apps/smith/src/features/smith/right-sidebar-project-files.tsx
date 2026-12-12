@@ -34,8 +34,8 @@ import {
   FileDiffIcon,
   FolderOutputIcon,
   LocateFixedIcon,
-  PanelLeftCloseIcon,
-  PanelLeftOpenIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
   PencilIcon,
   XIcon,
 } from "lucide-react"
@@ -2149,14 +2149,15 @@ function FileTreeResizeHandle({
       aria-orientation="vertical"
       tabIndex={0}
       className={cn(
-        "absolute inset-y-0 right-0 z-20 w-3 translate-x-1/2 cursor-col-resize touch-none bg-transparent outline-hidden after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
+        "absolute inset-y-0 left-0 z-20 w-3 -translate-x-1/2 cursor-col-resize touch-none bg-transparent outline-hidden after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
         resizeRailPrimaryInteractiveClass
       )}
       onKeyDown={(event) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
         event.preventDefault()
         const delta = event.shiftKey ? 48 : 16
-        resizeTo(width + (event.key === "ArrowRight" ? delta : -delta))
+        // The tree is at the right, so its handle is on its left edge.
+        resizeTo(width + (event.key === "ArrowLeft" ? delta : -delta))
       }}
       onPointerDown={(event) => {
         if (event.button !== 0) return
@@ -2175,7 +2176,7 @@ function FileTreeResizeHandle({
         })
 
         const handlePointerMove = (moveEvent: PointerEvent) => {
-          resizeTo(startWidth + moveEvent.clientX - startX)
+          resizeTo(startWidth - (moveEvent.clientX - startX))
         }
         const handlePointerUp = () => {
           cleanupGlobalResizeCursor()
@@ -2226,7 +2227,7 @@ export function ProjectFileTreePane({
 
   return (
     <div
-      className="relative min-h-0 shrink-0 overflow-visible border-r border-border/70"
+      className="relative min-h-0 shrink-0 overflow-visible border-l border-border/70"
       style={{
         width: `${fileTreeWidth}px`,
         maxWidth: "70%",
@@ -2279,29 +2280,6 @@ export function FilePathBreadcrumb({
 
   return (
     <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/70 bg-background px-3">
-      {onFileTreeCollapsedChange ? (
-        <TitleTooltip
-          title={fileTreeCollapsed ? "Show file tree" : "Collapse file tree"}
-        >
-          <button
-            type="button"
-            aria-pressed={fileTreeCollapsed}
-            aria-label={
-              fileTreeCollapsed ? "Show file tree" : "Collapse file tree"
-            }
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            onClick={() => {
-              onFileTreeCollapsedChange(!fileTreeCollapsed)
-            }}
-          >
-            {fileTreeCollapsed ? (
-              <PanelLeftOpenIcon className="size-4" />
-            ) : (
-              <PanelLeftCloseIcon className="size-4" />
-            )}
-          </button>
-        </TitleTooltip>
-      ) : null}
       <div className="min-w-0 flex-1 overflow-x-auto">
         <Breadcrumb title={shown}>
           <BreadcrumbList className="flex-nowrap gap-1 font-mono text-xs whitespace-nowrap">
@@ -2345,6 +2323,29 @@ export function FilePathBreadcrumb({
           >
             <LocateFixedIcon />
           </Button>
+        </TitleTooltip>
+      ) : null}
+      {onFileTreeCollapsedChange ? (
+        <TitleTooltip
+          title={fileTreeCollapsed ? "Show file tree" : "Collapse file tree"}
+        >
+          <button
+            type="button"
+            aria-pressed={fileTreeCollapsed}
+            aria-label={
+              fileTreeCollapsed ? "Show file tree" : "Collapse file tree"
+            }
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            onClick={() => {
+              onFileTreeCollapsedChange(!fileTreeCollapsed)
+            }}
+          >
+            {fileTreeCollapsed ? (
+              <PanelRightOpenIcon className="size-4" />
+            ) : (
+              <PanelRightCloseIcon className="size-4" />
+            )}
+          </button>
         </TitleTooltip>
       ) : null}
     </div>
