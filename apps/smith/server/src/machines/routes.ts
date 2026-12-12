@@ -498,6 +498,11 @@ export function addHubRoutes(
      * pages and apps follow them (see `services/sidebar.ts`).
      */
     sidebar?: Pick<SidebarService, "onShow">
+    /**
+     * The forwarded ports (services/preview-forwards.ts): a change sends
+     * `preview_forwards`, and the page loads the list again.
+     */
+    previewForwards?: { subscribe(listener: () => void): () => void }
   }
 ) {
   const { agents, runtime, hub, viewers, machines, localhostForward } = context
@@ -538,8 +543,12 @@ export function addHubRoutes(
         stream.send(event.payload)
     })
     const stopShow = context.sidebar?.onShow((event) => stream.send(event))
+    const stopForwards = context.previewForwards?.subscribe(() =>
+      stream.send({ type: "preview_forwards" })
+    )
     void stream.closed.then(() => {
       stopShow?.()
+      stopForwards?.()
       stopLocal()
       stopRemote()
       stopUpdates()

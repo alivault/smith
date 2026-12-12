@@ -2,6 +2,7 @@ import * as React from "react"
 import {
   type FileTreeDirectoryHandle,
   type FileTreeItemHandle,
+  type FileTreeSortEntry,
   type GitStatusEntry,
 } from "@pierre/trees"
 import { FileTree as PierreFileTree, useFileTree } from "@pierre/trees/react"
@@ -32,6 +33,7 @@ import {
   CopyIcon,
   FileDiffIcon,
   FolderOutputIcon,
+  LocateFixedIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PencilIcon,
@@ -75,7 +77,10 @@ import { TitleTooltip } from "@/components/ui/tooltip"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useLatestRef } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { formatShortcutLabel } from "@/features/smith/keyboard-shortcuts"
+import {
+  formatShortcutLabel,
+  matchesShortcutEvent,
+} from "@/features/smith/keyboard-shortcuts"
 import { MarkdownBlock } from "@/features/smith/markdown-renderer"
 import { useFileLineComments } from "@/features/smith/file-line-comments"
 import { takeFileReveal, useFileReveal } from "@/features/smith/file-reveal"
@@ -117,13 +122,40 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { installGlobalResizeCursor } from "@/hooks/use-sidebar-resize"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
-import { displayFilePath, isOutsideFilePath } from "@/lib/smith/file-paths"
+import {
+  displayFilePath,
+  fileTabPath,
+  isOutsideFilePath,
+} from "@/lib/smith/file-paths"
+import {
+  absoluteFilePath,
+  canGoBack,
+  canGoForward,
+  fileTreeRoot,
+  folderInCwd,
+  goBack,
+  goForward,
+  isInsideFolder,
+  pushFileTreeRoot,
+  trimFolder,
+  type FileTreeHistory,
+} from "@/lib/smith/file-tree-nav"
+import { browseTreeRank } from "@/features/smith/file-tree-browse"
+import {
+  FILE_TREE_BACK_SHORTCUT,
+  FILE_TREE_FORWARD_SHORTCUT,
+  FileTreePathBar,
+  folderListQueryOptions,
+  joinTreeFolder,
+  useBrowseTree,
+} from "@/features/smith/right-sidebar-file-tree-nav"
 
 type ProjectFileTreeData = Extract<ProjectFileTreeResponse, { ok: true }>
 type ProjectFileReadData = Extract<ProjectFileReadResponse, { ok: true }>
 
 const EMPTY_PROJECT_FILE_PATHS: Array<string> = []
 const EMPTY_GIT_CHANGE_FILES: Array<GitChangeFile> = []
+const EMPTY_GIT_STATUS: Array<GitStatusEntry> = []
 const EMPTY_RIGHT_SIDEBAR_FILE_TABS: Array<string> = []
 const EMPTY_COMMIT_DIFF_TABS: Array<GitCommitDiffTab> = []
 
@@ -386,6 +418,8 @@ function getProjectFileDirectoryPaths(paths: Array<string>) {
   const directoryPaths = new Set<string>()
 
   for (const path of paths) {
+    // A path with a trailing slash is an empty folder.
+    if (path.endsWith("/")) directoryPaths.add(path)
     const parts = path.split("/").filter(Boolean)
     for (let index = 1; index < parts.length; index += 1) {
       directoryPaths.add(`${parts.slice(0, index).join("/")}/`)
@@ -453,32 +487,66 @@ function revealProjectFileTreePath(
   }
 }
 
+// The order of the rows outside the agent's folder: folders, files, then
+// hidden entries, then the rows that tell the state of a folder.
+function browseTreeSort(left: FileTreeSortEntry, right: FileTreeSortEntry) {
+  return (
+    browseTreeRank(left.basename, left.isDirectory) -
+      browseTreeRank(right.basename, right.isDirectory) ||
+    left.basename.localeCompare(right.basename, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    })
+  )
+}
+
 function ProjectFileTree({
+  browse = false,
   gitStatus,
+  onOpenFolders,
   paths,
+  revealNonce = 0,
   revealSelectedPathOnMount = false,
+  selectablePaths,
   selectedPath,
+  unloadedFolders,
   onSelectFile,
 }: {
+  /** A folder outside the agent's folder: hidden entries last, no flattening. */
+  browse?: boolean
   gitStatus: Array<GitStatusEntry>
+  /** Folders in `unloadedFolders` that the user opened. */
+  onOpenFolders?: (folders: Array<string>) => void
   paths: Array<string>
+  /** Goes up by one to scroll to the selected file. */
+  revealNonce?: number
   revealSelectedPathOnMount?: boolean
+  /** The paths that open a file; all of `paths` when not given. */
+  selectablePaths?: Set<string>
   selectedPath: string
+  /** Folders that load when they open. */
+  unloadedFolders?: Array<string>
   onSelectFile: (path: string, options?: OpenProjectFileOptions) => void
 }) {
-  const validPathsRef = useLatestRef(new Set(paths))
+  const validPathsRef = useLatestRef(selectablePaths ?? new Set(paths))
   const onSelectFileRef = useLatestRef(onSelectFile)
+  const onOpenFoldersRef = useLatestRef(onOpenFolders)
+  const unloadedFoldersRef = useLatestRef(unloadedFolders)
   const pathsRef = React.useRef(paths)
-  const initialSelectedPathRef = React.useRef(
+  // The file to scroll to when its row exists.
+  const revealPathRef = React.useRef(
     revealSelectedPathOnMount ? selectedPath : ""
   )
+  // The selected file that the tree shows (expanded to and selected).
+  const shownPathRef = React.useRef("")
+  const revealNonceRef = React.useRef(revealNonce)
   const [initialExpandedPaths] = React.useState(() =>
     getProjectFileAncestorDirectoryPaths(paths, selectedPath)
   )
 
   const { model } = useFileTree({
     paths,
-    flattenEmptyDirectories: true,
+    flattenEmptyDirectories: !browse,
     gitStatus,
     initialExpansion: "closed",
     initialExpandedPaths,
@@ -489,6 +557,7 @@ function ProjectFileTree({
       onSelectFileRef.current(path)
     },
     search: true,
+    ...(browse ? { sort: browseTreeSort } : {}),
     unsafeCSS: GIT_FILE_TREE_UNSAFE_CSS,
   })
 
@@ -506,35 +575,61 @@ function ProjectFileTree({
     })
   }, [model, paths])
 
+  // A folder that has not loaded loads when the user opens it.
   React.useEffect(() => {
-    const path = initialSelectedPathRef.current
-    if (!path || !validPathsRef.current.has(path)) return
-
-    let cancelReveal = () => {}
-    const frame = window.requestAnimationFrame(() => {
-      cancelReveal = revealProjectFileTreePath(model, path)
-    })
-    return () => {
-      window.cancelAnimationFrame(frame)
-      cancelReveal()
+    const check = () => {
+      const opened = (unloadedFoldersRef.current ?? []).filter((folder) => {
+        const item = model.getItem(folder)
+        return isFileTreeDirectoryHandle(item) && item.isExpanded()
+      })
+      if (opened.length > 0) onOpenFoldersRef.current?.(opened)
     }
-  }, [model])
+    check()
+    return model.subscribe(check)
+  }, [model, onOpenFoldersRef, unloadedFoldersRef])
 
   React.useEffect(() => {
     model.setGitStatus(gitStatus)
   }, [gitStatus, model])
 
+  // Show the selected file: open its folders and select it. Outside the
+  // agent's folder, its folders load first, so this runs again when the
+  // rows change. Reveal in Tree (`revealNonce`) also scrolls to it.
   React.useEffect(() => {
-    if (!selectedPath) return
+    if (revealNonceRef.current !== revealNonce) {
+      revealNonceRef.current = revealNonce
+      revealPathRef.current = selectedPath
+      shownPathRef.current = ""
+    }
+    if (!selectedPath || shownPathRef.current === selectedPath) return
+    for (const directoryPath of getProjectFileAncestorDirectoryPaths(
+      paths,
+      selectedPath
+    )) {
+      const directory = model.getItem(directoryPath)
+      if (isFileTreeDirectoryHandle(directory) && !directory.isExpanded())
+        directory.expand()
+    }
     const item = model.getItem(selectedPath)
     if (!item) return
+    shownPathRef.current = selectedPath
     for (const path of model.getSelectedPaths()) {
       if (path === selectedPath) continue
       model.getItem(path)?.deselect()
     }
     item.select()
     item.focus()
-  }, [model, selectedPath])
+    if (revealPathRef.current !== selectedPath) return
+    revealPathRef.current = ""
+    let cancelReveal = () => {}
+    const frame = window.requestAnimationFrame(() => {
+      cancelReveal = revealProjectFileTreePath(model, selectedPath)
+    })
+    return () => {
+      window.cancelAnimationFrame(frame)
+      cancelReveal()
+    }
+  }, [model, paths, revealNonce, selectedPath])
 
   // An Option-click on a folder that it opens also opens all its
   // subfolders. An Option-click on a folder that it closes closes all
@@ -594,6 +689,74 @@ function ProjectFileTree({
 
 export type ProjectFilesPreviewMode = "external" | "inline"
 
+/**
+ * The tree of a folder outside the agent's folder. Each folder loads when
+ * it opens. Paths in the tree are from `root`; the viewer gets tab paths.
+ */
+function BrowseFolderTree({
+  viewerContextId,
+  cwd,
+  root,
+  active,
+  activeFilePath,
+  revealNonce,
+  revealSelectedPathOnMount,
+  onOpenFile,
+}: {
+  viewerContextId: string
+  cwd: string
+  root: string
+  active: boolean
+  activeFilePath: string
+  revealNonce: number
+  revealSelectedPathOnMount: boolean
+  onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
+}) {
+  const machineId = useMachineId()
+  const absolute = absoluteFilePath(activeFilePath, cwd)
+  const selectedPath = isInsideFolder(absolute, root)
+    ? absolute.slice(root === "/" ? 1 : root.length + 1)
+    : ""
+  const tree = useBrowseTree({
+    machineId,
+    viewerContextId,
+    root,
+    selectedPath,
+    enabled: Boolean(active && viewerContextId),
+  })
+
+  if (tree.pending)
+    return (
+      <GitSectionNote>
+        <Spinner /> Loading files…
+      </GitSectionNote>
+    )
+  if (tree.error)
+    return (
+      <GitSectionNote tone="destructive">
+        {getErrorMessage(tree.error, "Failed to load files")}
+      </GitSectionNote>
+    )
+  if (tree.paths.length === 0)
+    return <GitSectionNote>This folder is empty.</GitSectionNote>
+  return (
+    <ProjectFileTree
+      browse
+      gitStatus={EMPTY_GIT_STATUS}
+      paths={tree.paths}
+      selectablePaths={tree.files}
+      unloadedFolders={tree.unloaded}
+      onOpenFolders={tree.openFolders}
+      revealNonce={revealNonce}
+      revealSelectedPathOnMount={revealSelectedPathOnMount}
+      selectedPath={selectedPath}
+      onSelectFile={(path, options) => {
+        onOpenFile(fileTabPath(joinTreeFolder(root, path), cwd), options)
+      }}
+    />
+  )
+}
+
 export function ProjectFilesWorkspace({
   viewerContextId,
   cwd,
@@ -601,20 +764,36 @@ export function ProjectFilesWorkspace({
   activeFilePath,
   onCloseFile,
   onOpenFile,
+  onTreeHistoryChange,
   previewMode = "external",
   revealActiveFileOnMount = false,
+  revealNonce = 0,
+  treeHistory = null,
 }: GitScopedProps & {
   activeFilePath: string
   onCloseFile?: () => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
+  /** Move the tree to another folder, or through its history. */
+  onTreeHistoryChange?: (history: FileTreeHistory | null) => void
   previewMode?: ProjectFilesPreviewMode
   revealActiveFileOnMount?: boolean
+  /** Goes up by one to scroll the tree to the open file. */
+  revealNonce?: number
+  /** The folders of the tree; null shows the agent's folder. */
+  treeHistory?: FileTreeHistory | null
 }) {
   const machineId = useMachineId()
+  const isMobile = useIsMobile()
   const normalizedCwd = normalizeCwd(cwd)
   const [openFileDialogOpen, setOpenFileDialogOpen] = React.useState(false)
   const inlinePreview = previewMode === "inline"
   const showInlinePreview = inlinePreview && Boolean(activeFilePath)
+  const cwdFolder = trimFolder(normalizedCwd)
+  const root = fileTreeRoot(treeHistory, cwdFolder)
+  // A folder in the agent's folder uses the project's file list (with git
+  // status); another folder loads one folder at a time.
+  const projectPrefix = folderInCwd(root, cwdFolder)
+  const browsing = projectPrefix === null
   const fileTreeQuery = useQuery({
     ...projectFileTreeQueryOptions({
       machineId,
@@ -632,14 +811,69 @@ export function ProjectFilesWorkspace({
       cwd: normalizedCwd,
       scope: "files",
     }),
-    enabled: Boolean(active && viewerContextId && normalizedCwd),
+    enabled: Boolean(active && viewerContextId && normalizedCwd && !browsing),
     select: (data) => data.files ?? [],
+    notifyOnChangeProps: ["data"],
+  })
+  const rootListQuery = useQuery({
+    ...folderListQueryOptions({ machineId, viewerContextId, dir: root }),
+    enabled: Boolean(active && viewerContextId && browsing),
     notifyOnChangeProps: ["data"],
   })
   const projectPaths = fileTreeQuery.data ?? EMPTY_PROJECT_FILE_PATHS
   const gitFiles = gitFilesQuery.data ?? EMPTY_GIT_CHANGE_FILES
-  const paths = getProjectFileTreePaths(projectPaths, gitFiles)
-  const gitStatus = getProjectFileTreeGitStatus(gitFiles)
+  const paths = React.useMemo(
+    () => getProjectFileTreePaths(projectPaths, gitFiles),
+    [projectPaths, gitFiles]
+  )
+  const prefix = projectPrefix ?? ""
+  const treePaths = React.useMemo(
+    () =>
+      prefix
+        ? paths
+            .filter((path) => path.startsWith(prefix))
+            .map((path) => path.slice(prefix.length))
+        : paths,
+    [paths, prefix]
+  )
+  const gitStatus = React.useMemo(
+    () =>
+      getProjectFileTreeGitStatus(gitFiles).flatMap((entry) =>
+        !prefix
+          ? [entry]
+          : entry.path.startsWith(prefix)
+            ? [{ ...entry, path: entry.path.slice(prefix.length) }]
+            : []
+      ),
+    [gitFiles, prefix]
+  )
+  const projectSelectedPath =
+    activeFilePath &&
+    !isOutsideFilePath(activeFilePath) &&
+    activeFilePath.startsWith(prefix)
+      ? activeFilePath.slice(prefix.length)
+      : ""
+  // Only the first tree reveals the file when it shows; a tree of another
+  // folder does not take the focus.
+  const treeKey = `${browsing ? "browse" : "project"}:${root}`
+  const [firstTreeKey] = React.useState(treeKey)
+  const revealOnMount = revealActiveFileOnMount && treeKey === firstTreeKey
+
+  const navigate = (folder: string) => {
+    onTreeHistoryChange?.(pushFileTreeRoot(treeHistory, cwdFolder, folder))
+  }
+  const back = () => {
+    if (canGoBack(treeHistory)) onTreeHistoryChange?.(goBack(treeHistory))
+  }
+  const forward = () => {
+    if (canGoForward(treeHistory)) onTreeHistoryChange?.(goForward(treeHistory))
+  }
+
+  const headerCount = browsing
+    ? typeof rootListQuery.data?.total === "number"
+      ? `${rootListQuery.data.total.toLocaleString()} items`
+      : ""
+    : `${treePaths.length.toLocaleString()} files`
 
   return (
     <div
@@ -647,11 +881,25 @@ export function ProjectFilesWorkspace({
         "h-full min-h-0 overflow-hidden",
         inlinePreview ? "relative flex flex-col" : "flex flex-col"
       )}
+      onKeyDown={(event) => {
+        // Back and Forward only while the Files tab has the focus.
+        if (!onTreeHistoryChange) return
+        const native = event.nativeEvent
+        if (matchesShortcutEvent(native, FILE_TREE_BACK_SHORTCUT)) {
+          event.preventDefault()
+          event.stopPropagation()
+          back()
+        } else if (matchesShortcutEvent(native, FILE_TREE_FORWARD_SHORTCUT)) {
+          event.preventDefault()
+          event.stopPropagation()
+          forward()
+        }
+      }}
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 p-2">
           <div className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-            {paths.length.toLocaleString()} files
+            {headerCount}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button
@@ -665,11 +913,34 @@ export function ProjectFilesWorkspace({
             </Button>
           </div>
         </div>
+        {onTreeHistoryChange && cwdFolder ? (
+          <FileTreePathBar
+            root={root}
+            cwd={cwdFolder}
+            history={treeHistory}
+            compact={isMobile}
+            onNavigate={navigate}
+            onBack={back}
+            onForward={forward}
+          />
+        ) : null}
         <div className="min-h-0 flex-1 overflow-hidden px-2 pt-2">
           {!normalizedCwd ? (
             <GitSectionNote>No directory selected.</GitSectionNote>
           ) : !viewerContextId ? (
             <GitSectionNote>Waiting for viewer context…</GitSectionNote>
+          ) : browsing ? (
+            <BrowseFolderTree
+              key={treeKey}
+              viewerContextId={viewerContextId}
+              cwd={cwdFolder}
+              root={root}
+              active={active}
+              activeFilePath={activeFilePath}
+              revealNonce={revealNonce}
+              revealSelectedPathOnMount={revealOnMount}
+              onOpenFile={onOpenFile}
+            />
           ) : fileTreeQuery.isPending &&
             typeof fileTreeQuery.data === "undefined" ? (
             <GitSectionNote>
@@ -679,13 +950,17 @@ export function ProjectFilesWorkspace({
             <GitSectionNote tone="destructive">
               {getErrorMessage(fileTreeQuery.error, "Failed to load files")}
             </GitSectionNote>
-          ) : paths.length > 0 ? (
+          ) : treePaths.length > 0 ? (
             <ProjectFileTree
+              key={treeKey}
               gitStatus={gitStatus}
-              paths={paths}
-              revealSelectedPathOnMount={revealActiveFileOnMount}
-              selectedPath={activeFilePath}
-              onSelectFile={onOpenFile}
+              paths={treePaths}
+              revealNonce={revealNonce}
+              revealSelectedPathOnMount={revealOnMount}
+              selectedPath={projectSelectedPath}
+              onSelectFile={(path, options) => {
+                onOpenFile(`${prefix}${path}`, options)
+              }}
             />
           ) : (
             <GitSectionNote>No files found.</GitSectionNote>
@@ -1116,6 +1391,7 @@ function FileViewerTabContent({
   onCloseFilesToRight,
   onCloseOtherFiles,
   onPinFile,
+  onRevealFile,
   path,
   preview,
   tabCount,
@@ -1135,6 +1411,8 @@ function FileViewerTabContent({
   onCloseOtherFiles?: (path: string) => void
   /** Make a preview tab a pinned tab. */
   onPinFile?: (path: string) => void
+  /** Show the file in the file tree. */
+  onRevealFile?: (path: string) => void
   path: string
   preview: boolean
   tabCount: number
@@ -1211,6 +1489,14 @@ function FileViewerTabContent({
         <ContextMenuItem onClick={() => onCloseAllFiles?.()}>
           Close all
         </ContextMenuItem>
+        {onRevealFile ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => onRevealFile(path)}>
+              Reveal in Tree
+            </ContextMenuItem>
+          </>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -1243,6 +1529,7 @@ function SortableFileViewerTab(props: {
   onCloseFilesToRight?: (path: string) => void
   onCloseOtherFiles?: (path: string) => void
   onPinFile?: (path: string) => void
+  onRevealFile?: (path: string) => void
   path: string
   preview: boolean
   tabCount: number
@@ -1480,6 +1767,7 @@ export function RightSidebarTabStrip({
   onCloseOtherFiles,
   onOpenFileDialog,
   onPinFile,
+  onRevealFile,
   onReorderCommitDiffs,
   onReorderFiles,
   agentBusy = false,
@@ -1514,6 +1802,8 @@ export function RightSidebarTabStrip({
   onOpenFileDialog?: () => void
   /** Make a preview file tab a pinned tab. */
   onPinFile?: (path: string) => void
+  /** Show a file of a tab in the file tree. */
+  onRevealFile?: (path: string) => void
   onReorderCommitDiffs?: (keys: Array<string>) => void
   onReorderFiles?: (paths: Array<string>) => void
   /** Show a dot on the Agent tab while the agent has live work there. */
@@ -1714,6 +2004,7 @@ export function RightSidebarTabStrip({
                     onCloseFilesToRight={onCloseFilesToRight}
                     onCloseOtherFiles={onCloseOtherFiles}
                     onPinFile={onPinFile}
+                    onRevealFile={onRevealFile}
                     path={path}
                     preview={filePreviewPath === path}
                     tabCount={fileTabs.length}
@@ -1911,11 +2202,17 @@ export function ProjectFileTreePane({
   active,
   activeFilePath,
   onOpenFile,
+  onTreeHistoryChange,
   previewMode,
+  revealNonce,
+  treeHistory,
 }: GitScopedProps & {
   activeFilePath: string
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
+  onTreeHistoryChange?: (history: FileTreeHistory | null) => void
   previewMode: ProjectFilesPreviewMode
+  revealNonce?: number
+  treeHistory?: FileTreeHistory | null
 }) {
   const fileTreeWidth = React.useSyncExternalStore(
     subscribeProjectFileTreeWidth,
@@ -1943,8 +2240,11 @@ export function ProjectFileTreePane({
           activeFilePath={activeFilePath}
           onCloseFile={() => {}}
           onOpenFile={onOpenFile}
+          onTreeHistoryChange={onTreeHistoryChange}
           previewMode={previewMode}
           revealActiveFileOnMount
+          revealNonce={revealNonce}
+          treeHistory={treeHistory}
         />
       </div>
       <FileTreeResizeHandle width={fileTreeWidth} onResize={setFileTreeWidth} />
@@ -1960,10 +2260,13 @@ function fileNameFromPath(path: string) {
 export function FilePathBreadcrumb({
   fileTreeCollapsed = false,
   onFileTreeCollapsedChange,
+  onRevealInTree,
   path,
 }: {
   fileTreeCollapsed?: boolean
   onFileTreeCollapsedChange?: (collapsed: boolean) => void
+  /** Show the file in the tree: its folder, opened, and scrolled to. */
+  onRevealInTree?: (path: string) => void
   path: string
 }) {
   // A file outside the project shows its full path, with `~` for home.
@@ -2029,6 +2332,21 @@ export function FilePathBreadcrumb({
         </Breadcrumb>
       </div>
       {outside ? <OutsideProjectMarker /> : null}
+      {onRevealInTree ? (
+        <TitleTooltip title="Reveal in Tree">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Reveal in Tree"
+            onClick={() => {
+              onRevealInTree(path)
+            }}
+          >
+            <LocateFixedIcon />
+          </Button>
+        </TitleTooltip>
+      ) : null}
     </div>
   )
 }

@@ -9,6 +9,7 @@ import {
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
 } from "@/lib/smith"
+import { followFile, type FileTreeHistory } from "@/lib/smith/file-tree-nav"
 
 export type OpenFileViewTabOptions = { pin?: boolean }
 
@@ -18,6 +19,10 @@ export type AppShellRightSidebarState = {
   filePreviewPath: string
   fileTabs: Array<string>
   fileTreeCollapsed: boolean
+  /** The folders of the file tree; null while it shows the agent's folder. */
+  fileTreeHistory: FileTreeHistory | null
+  /** Goes up by one when the tree must scroll to the open file. */
+  fileTreeReveal: number
 }
 
 function readStoredRightSidebarActiveTab(): RightSidebarTabValue {
@@ -51,7 +56,35 @@ export function createInitialRightSidebarState(): AppShellRightSidebarState {
     filePreviewPath: "",
     fileTabs: [],
     fileTreeCollapsed: true,
+    fileTreeHistory: null,
+    fileTreeReveal: 0,
   }
+}
+
+/** Set the folder history of the file tree. */
+export function setRightSidebarFileTreeHistory(
+  store: SmithStore<AppShellRightSidebarState>,
+  history: FileTreeHistory | null
+) {
+  setStoreField(store, "fileTreeHistory", history)
+}
+
+/**
+ * Show a file in the tree: the tree moves to the file's folder when the
+ * file is not in the tree's folder, shows, and scrolls to the file.
+ */
+export function revealRightSidebarFileInTree(
+  store: SmithStore<AppShellRightSidebarState>,
+  cwd: string,
+  path: string
+) {
+  if (!path) return
+  setStoreState(store, (state) => ({
+    ...state,
+    fileTreeHistory: followFile(state.fileTreeHistory, cwd, path),
+    fileTreeCollapsed: false,
+    fileTreeReveal: state.fileTreeReveal + 1,
+  }))
 }
 
 export function selectRightSidebarVisibleFileTabs(

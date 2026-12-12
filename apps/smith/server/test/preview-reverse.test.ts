@@ -17,6 +17,7 @@ import { test } from "node:test"
 
 import type { MachineManager } from "../src/machines/manager.ts"
 import { Security } from "../src/security.ts"
+import { PreviewForwardsStatus } from "../src/services/preview-forwards.ts"
 import {
   LocalhostForwardSetting,
   PREVIEW_REVERSE_FEATURE,
@@ -185,13 +186,22 @@ async function smithServer(options: {
 }
 
 /** A machine connection of the hub, through the same fake SSH socket. */
-function connection(label: string, port: number, features: string[]) {
+function connection(
+  label: string,
+  port: number,
+  features: string[],
+  servers?: PreviewServers
+) {
   return {
     profile: { label },
     online: true,
     state: "online",
     info: () => ({ id: `m_${label}`, features }),
     socket: () => netConnect(port, "127.0.0.1"),
+    request: async (_method: string, path: string) =>
+      path === "/api/preview/servers"
+        ? { ok: true, servers: (await servers?.list()) ?? [] }
+        : undefined,
   }
 }
 
@@ -228,7 +238,10 @@ async function setup(
         ]
       ),
     ],
-    ["m_oasis", connection("oasis", target.port, [PREVIEW_TUNNEL_FEATURE])],
+    [
+      "m_oasis",
+      connection("oasis", target.port, [PREVIEW_TUNNEL_FEATURE], targetServers),
+    ],
   ])
   const machines = {
     get: (id: string) => machinesById.get(id),
@@ -255,6 +268,7 @@ async function setup(
     target,
     setting,
     forwards,
+    tunnels,
     close: async () => {
       forwards.close()
       tunnels.close()
@@ -474,5 +488,123 @@ void test("the client's listen route needs the hub header", async () => {
     assert.deepEqual(client.listeners.ports, [])
   } finally {
     await client.close()
+  }
+})
+
+/** A connection to localhost:<port> that stays open, with an error listener. */
+function openConnection(port: number) {
+  return new Promise<Socket>((resolve, reject) => {
+    const socket = netConnect(port, "127.0.0.1", () => resolve(socket))
+    socket.on("error", () => {})
+    socket.once("error", reject)
+  })
+}
+
+void test("the list shows each forward with labels and open connections", async () => {
+  let clock = 5_000_000
+  const hub = await setup({ now: () => clock })
+  try {
+    assert.deepEqual(hub.forwards.list(), [])
+    await hub.forwards.ensure({
+      clientId: "m_macbook-air",
+      targetId: "m_oasis",
+      port: hub.port,
+    })
+    const [first] = hub.forwards.list()
+    assert.deepEqual(first, {
+      clientId: "m_macbook-air",
+      clientLabel: "macbook-air",
+      targetId: "m_oasis",
+      targetLabel: "oasis",
+      port: hub.port,
+      open: 0,
+      connections: 0,
+      openedAt: 5_000_000,
+      lastUsedAt: 5_000_000,
+    })
+    // Two connections that stay open, then close.
+    clock += 1000
+    const sockets = await Promise.all([
+      openConnection(hub.port),
+      openConnection(hub.port),
+    ])
+    await until(() => hub.forwards.list()[0]?.connections === 2)
+    for (const socket of sockets) socket.destroy()
+    await until(() => hub.forwards.list()[0]?.connections === 0)
+    assert.equal(hub.forwards.list()[0]?.lastUsedAt, 5_001_000)
+    assert.equal(hub.forwards.list()[0]?.openedAt, 5_000_000)
+  } finally {
+    await hub.close()
+  }
+})
+
+void test("stop closes the listener on the client machine", async () => {
+  const hub = await setup()
+  try {
+    assert.equal(hub.forwards.stop("m_macbook-air", hub.port), false)
+    await hub.forwards.ensure({
+      clientId: "m_macbook-air",
+      targetId: "m_oasis",
+      port: hub.port,
+    })
+    assert.equal(await listening(hub.port), true)
+    assert.equal(hub.forwards.stop("m_oasis", hub.port), false)
+    assert.equal(hub.forwards.stop("m_macbook-air", hub.port), true)
+    assert.deepEqual(hub.forwards.list(), [])
+    await until(() => hub.client.listeners.ports.length === 0)
+    await until(async () => !(await listening(hub.port)))
+    // A new ensure listens again.
+    await hub.forwards.ensure({
+      clientId: "m_macbook-air",
+      targetId: "m_oasis",
+      port: hub.port,
+    })
+    assert.equal((await get(hub.port)).status, 200)
+  } finally {
+    await hub.close()
+  }
+})
+
+void test("the forwards status lists projects and tells of changes, throttled", async () => {
+  const hub = await setup()
+  const status = new PreviewForwardsStatus({
+    reverse: hub.forwards,
+    tunnels: hub.tunnels,
+    servers: new PreviewServers(),
+    label: (id) => id,
+    throttleMs: 300,
+  })
+  let events = 0
+  const stop = status.subscribe(() => (events += 1))
+  try {
+    assert.deepEqual(await status.list(), { reverse: [], helper: [] })
+    await hub.forwards.ensure({
+      clientId: "m_macbook-air",
+      targetId: "m_oasis",
+      port: hub.port,
+    })
+    // The first change comes at once.
+    assert.equal(events, 1)
+    const list = await status.list()
+    assert.equal(list.reverse.length, 1)
+    assert.equal(list.reverse[0]?.project, "app")
+    assert.equal(list.reverse[0]?.connections, 0)
+    assert.equal("open" in list.reverse[0]!, false)
+    // Ten changes of the count (an open and a close for each request):
+    // fewer events, and the last change comes after the throttle time.
+    await Promise.all(
+      Array.from({ length: 5 }, (_, index) => get(hub.port, `/${index}`))
+    )
+    await until(() => hub.forwards.list()[0]?.connections === 0)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.ok(events >= 2 && events <= 4, `events: ${events}`)
+    const before = events
+    hub.forwards.stop("m_macbook-air", hub.port)
+    await until(() => events === before + 1, 1000)
+    assert.deepEqual((await status.list()).reverse, [])
+  } finally {
+    stop()
+    status.close()
+    await hub.close()
   }
 })

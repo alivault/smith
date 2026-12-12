@@ -343,8 +343,22 @@ type Forward = {
   port: number
   /** Connections that are open now. */
   open: number
+  openedAt: number
   lastUsed: number
   close(): void
+}
+
+/** A forward in the hub's list (`GET /api/preview/forwards`). */
+export type ReverseForwardInfo = {
+  clientId: string
+  clientLabel: string
+  targetId: string
+  targetLabel: string
+  port: number
+  /** Connections that are open now. */
+  connections: number
+  openedAt: number
+  lastUsedAt: number
 }
 
 /** The hub side: one forward for each client machine and port. */
@@ -360,6 +374,7 @@ export class ReverseForwards {
   readonly #starting = new Map<string, Promise<Forward>>()
   readonly #timer: NodeJS.Timeout
   readonly #stopSetting: () => void
+  readonly #listeners = new Set<() => void>()
 
   constructor(options: {
     machines: Pick<MachineManager, "get">
@@ -394,16 +409,52 @@ export class ReverseForwards {
       : (this.#machines.get(machineId)?.profile.label ?? machineId)
   }
 
-  /** The forwards now, for tests and status. */
-  list() {
+  /** The forwards now, for the Machines dialog and tests. */
+  list(): (ReverseForwardInfo & { open: number })[] {
     return [...this.#forwards.values()].map(
-      ({ clientId, targetId, port, open }) => ({
+      ({ clientId, targetId, port, open, openedAt, lastUsed }) => ({
         clientId,
+        clientLabel: this.#label(clientId),
         targetId,
+        targetLabel: this.#label(targetId),
         port,
         open,
+        connections: open,
+        openedAt,
+        lastUsedAt: lastUsed,
       })
     )
+  }
+
+  /**
+   * Called when a forward opens or closes, and when its count of open
+   * connections changes. Not throttled.
+   */
+  onChange(listener: () => void) {
+    this.#listeners.add(listener)
+    return () => {
+      this.#listeners.delete(listener)
+    }
+  }
+
+  #changed() {
+    for (const listener of this.#listeners)
+      try {
+        listener()
+      } catch (error) {
+        console.error("[smith] forward listener failed:", error)
+      }
+  }
+
+  /**
+   * Close the forward of a port on a client machine: the client machine
+   * closes its listener. False when there is none.
+   */
+  stop(clientId: string, port: number) {
+    const forward = this.#forwards.get(`${clientId}:${port}`)
+    if (!forward) return false
+    forward.close()
+    return true
   }
 
   /**
@@ -478,12 +529,16 @@ export class ReverseForwards {
       targetId,
       port,
       open: 0,
+      openedAt: this.#now(),
       lastUsed: this.#now(),
       close: () => {
         if (closed) return
         closed = true
         closeListener()
-        if (this.#forwards.get(key) === forward) this.#forwards.delete(key)
+        if (this.#forwards.get(key) === forward) {
+          this.#forwards.delete(key)
+          this.#changed()
+        }
       },
     }
     const busyHere = (error: unknown) =>
@@ -555,6 +610,7 @@ export class ReverseForwards {
       control.resume()
     }
     this.#forwards.set(key, forward)
+    this.#changed()
     return forward
   }
 
@@ -566,12 +622,14 @@ export class ReverseForwards {
   #pipe(forward: Forward, client: Promise<Socket>) {
     forward.open += 1
     forward.lastUsed = this.#now()
+    this.#changed()
     let counted = true
     const done = () => {
       if (!counted) return
       counted = false
       forward.open -= 1
       forward.lastUsed = this.#now()
+      this.#changed()
     }
     const connect = () =>
       this.#tunnels

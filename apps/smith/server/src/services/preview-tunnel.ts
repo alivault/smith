@@ -172,6 +172,11 @@ export class PreviewServers {
     return this.#servers.has(port)
   }
 
+  /** The announced server on a port, without a check. */
+  get(port: number) {
+    return this.#servers.get(port)
+  }
+
   /** The servers, newest first, with whether each one listens now. */
   async list(now = Date.now()): Promise<ListedServer[]> {
     const servers = [...this.#servers.values()]
@@ -514,6 +519,31 @@ export type TunnelLimits = {
 
 const DEFAULT_LIMITS: TunnelLimits = { maxOpen: 256, perSecond: 64 }
 
+/**
+ * The open tunnels of `smith forward` to one port of a machine. Each
+ * connection of the browser is one tunnel.
+ */
+export type HelperTunnel = {
+  machineId: string
+  port: number
+  /** Tunnels that are open now. */
+  open: number
+  /** When the first of the open tunnels opened. */
+  since: number
+  /** The address of the helper's computer, as the hub sees it. */
+  remote?: string
+}
+
+/** The address of the computer that sent a request. */
+function remoteAddress(request: IncomingMessage) {
+  const forwarded = request.headers["x-forwarded-for"]
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
+    ?.split(",")[0]
+    ?.trim()
+  const address = first || request.socket.remoteAddress || ""
+  return address.replace(/^::ffff:/, "") || undefined
+}
+
 /** The hub side of `smith forward`. */
 export class PreviewTunnels {
   readonly #machines: Pick<MachineManager, "get" | "list">
@@ -528,6 +558,9 @@ export class PreviewTunnels {
   #open = 0
   #windowStart = 0
   #windowCount = 0
+  /** The open tunnels of the helpers, by `<machine>:<port>`. */
+  readonly #helper = new Map<string, HelperTunnel>()
+  readonly #listeners = new Set<() => void>()
 
   constructor(options: {
     machines: Pick<MachineManager, "get" | "list">
@@ -544,6 +577,87 @@ export class PreviewTunnels {
 
   get openCount() {
     return this.#open
+  }
+
+  /** The open tunnels of `smith forward`, by machine and port. */
+  helperTunnels(): HelperTunnel[] {
+    return [...this.#helper.values()].map((tunnel) => ({ ...tunnel }))
+  }
+
+  /** Called when a tunnel of a helper opens or closes. */
+  onChange(listener: () => void) {
+    this.#listeners.add(listener)
+    return () => {
+      this.#listeners.delete(listener)
+    }
+  }
+
+  #changed() {
+    for (const listener of this.#listeners)
+      try {
+        listener()
+      } catch (error) {
+        console.error("[smith] tunnel listener failed:", error)
+      }
+  }
+
+  /** Count an open tunnel of a helper; returns its release. */
+  #track(machineId: string, port: number, remote: string | undefined) {
+    const key = `${machineId}:${port}`
+    const entry = this.#helper.get(key) ?? {
+      machineId,
+      port,
+      open: 0,
+      since: Date.now(),
+    }
+    entry.open += 1
+    if (remote) entry.remote = remote
+    this.#helper.set(key, entry)
+    this.#changed()
+    let done = false
+    return () => {
+      if (done) return
+      done = true
+      entry.open -= 1
+      if (entry.open <= 0 && this.#helper.get(key) === entry)
+        this.#helper.delete(key)
+      this.#changed()
+    }
+  }
+
+  /**
+   * The dev servers that a machine announced: the hub's own list, or the
+   * list of a remote machine (`GET /api/preview/servers`). Empty on error.
+   */
+  async serversOf(machineId: string): Promise<ListedServer[]> {
+    if (machineId === LOCAL_MACHINE_ID) return this.#servers.list()
+    const connection = this.#machines.get(machineId)
+    if (
+      !connection?.online ||
+      !connection.info().features?.includes(PREVIEW_TUNNEL_FEATURE)
+    )
+      return []
+    try {
+      const answer = (await connection.request("GET", "/api/preview/servers", {
+        timeoutMs: 5000,
+      })) as { servers?: unknown } | undefined
+      return Array.isArray(answer?.servers)
+        ? answer.servers.flatMap((item) => {
+            const server = parseTracked(item)
+            return server
+              ? [
+                  {
+                    ...server,
+                    listening:
+                      (item as { listening?: unknown }).listening === true,
+                  },
+                ]
+              : []
+          })
+        : []
+    } catch {
+      return []
+    }
   }
 
   /** The dev servers of all machines, for `GET /api/preview/forward`. */
@@ -566,29 +680,7 @@ export class PreviewTunnels {
       machines.map(async (machine): Promise<ListedServer[]> => {
         if (machine.id === LOCAL_MACHINE_ID) return this.#servers.list()
         if (machine.state !== "online" || !machine.tunnel) return []
-        try {
-          const answer = (await this.#machines
-            .get(machine.id)
-            ?.request("GET", "/api/preview/servers", { timeoutMs: 5000 })) as
-            | { servers?: unknown }
-            | undefined
-          return Array.isArray(answer?.servers)
-            ? answer.servers.flatMap((item) => {
-                const server = parseTracked(item)
-                return server
-                  ? [
-                      {
-                        ...server,
-                        listening:
-                          (item as { listening?: unknown }).listening === true,
-                      },
-                    ]
-                  : []
-              })
-            : []
-        } catch {
-          return []
-        }
+        return this.serversOf(machine.id)
       })
     )
     const servers: ForwardableServer[] = lists.flatMap((list, index) =>
@@ -683,9 +775,14 @@ export class PreviewTunnels {
         })
         this.#sockets.handleUpgrade(request, socket, head, (websocket) => {
           upgraded = true
+          const untrack = this.#track(machineId, port, remoteAddress(request))
+          const done = () => {
+            release()
+            untrack()
+          }
           const stream = createWebSocketStream(websocket)
-          stream.once("close", release)
-          target.once("close", release)
+          stream.once("close", done)
+          target.once("close", done)
           splice(stream, target)
         })
       },

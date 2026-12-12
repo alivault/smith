@@ -76,6 +76,12 @@ import { errorText, relativeTime } from "@/features/smith/agent/shared"
 import { fetchJson } from "@/features/smith/app-shell-utils"
 import { Switch } from "@/components/ui/switch"
 import { resetPreviewClient } from "@/features/smith/agent/preview-client"
+import {
+  helperRowText,
+  reverseRowText,
+  stopForward,
+  useForwards,
+} from "@/features/smith/forwarded-ports"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
   hubUrl,
@@ -1716,6 +1722,7 @@ function MachinesDialog({
                 <MachineRow key={machine.id} machine={machine} hub={hub} />
               ))}
             </SettingsSection>
+            <ForwardedPortsSection />
             <SettingsSection title="Add a machine">
               <div className="flex items-center gap-3 py-3 text-sm">
                 <p className="min-w-0 flex-1 text-muted-foreground">
@@ -1736,6 +1743,87 @@ function MachinesDialog({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * "Forwarded ports": the dev servers that the hub forwards to localhost on
+ * client machines, and the open tunnels of `smith forward`. It loads the
+ * list again after each `preview_forwards` event of the hub.
+ */
+function ForwardedPortsSection() {
+  const { loaded, list, error, reload } = useForwards(true)
+  // The idle times change: draw again each 30 s.
+  const [now, setNow] = React.useState(() => Date.now())
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const [stopping, setStopping] = React.useState("")
+  const empty = list.reverse.length === 0 && list.helper.length === 0
+  return (
+    <SettingsSection title="Forwarded ports">
+      {!loaded ? (
+        <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
+          <Spinner size="xs" /> Loading…
+        </div>
+      ) : error && empty ? (
+        <p className="py-3 text-sm text-destructive">{error}</p>
+      ) : empty ? (
+        <div className="space-y-1 py-3 text-sm">
+          <p>No ports are forwarded.</p>
+          <p className="text-xs text-muted-foreground">
+            Open the Preview or a new tab of a dev server from another computer,
+            and the hub forwards its port to localhost there.
+          </p>
+        </div>
+      ) : (
+        <>
+          {list.reverse.map((row) => {
+            const key = `${row.clientId}:${row.port}`
+            return (
+              <div key={key} className="flex items-center gap-2 py-2 text-sm">
+                <span className="min-w-0 flex-1 break-words tabular-nums">
+                  {reverseRowText(row, now)}
+                </span>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="shrink-0"
+                  disabled={stopping === key}
+                  onClick={() => {
+                    setStopping(key)
+                    void stopForward(row.clientId, row.port)
+                      .catch((caught: unknown) =>
+                        toast.error(errorText(caught))
+                      )
+                      .finally(() => {
+                        setStopping("")
+                        reload()
+                      })
+                  }}
+                >
+                  Stop
+                </Button>
+              </div>
+            )
+          })}
+          {list.helper.map((row) => (
+            <div
+              key={`helper:${row.machineId}:${row.port}`}
+              className="space-y-0.5 py-2 text-sm"
+            >
+              <div className="break-words tabular-nums">
+                {helperRowText(row)}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Stop smith forward on its computer to close it.
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+    </SettingsSection>
   )
 }
 

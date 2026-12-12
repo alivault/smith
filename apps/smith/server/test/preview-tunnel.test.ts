@@ -16,6 +16,7 @@ import { WebSocket } from "ws"
 
 import type { MachineManager } from "../src/machines/manager.ts"
 import { Security } from "../src/security.ts"
+import { PreviewForwardsStatus } from "../src/services/preview-forwards.ts"
 import {
   PREVIEW_TUNNEL_FEATURE,
   PreviewServers,
@@ -384,3 +385,65 @@ void test("PreviewServers keeps announced servers, in a file", async () => {
   assert.ok(new PreviewServers(file).has(echo.port))
   await echo.close()
 })
+
+void test("the open tunnels of smith forward are in the forwards list", async () => {
+  const echo = await echoServer()
+  const servers = new PreviewServers()
+  servers.record({ port: echo.port, path: "/", cwd: "/work/tiny-next" })
+  const smith = await hub({ servers })
+  const status = new PreviewForwardsStatus({
+    reverse: { list: () => [], onChange: () => () => {} },
+    tunnels: smith.tunnels,
+    servers,
+    label: (id) => (id === "local" ? "hub-mac" : id),
+    throttleMs: 0,
+  })
+  let events = 0
+  const stop = status.subscribe(() => (events += 1))
+  try {
+    assert.deepEqual(smith.tunnels.helperTunnels(), [])
+    const before = Date.now()
+    const first = await openTunnel(
+      smith.port,
+      `machine=local&port=${echo.port}`
+    )
+    const second = await openTunnel(
+      smith.port,
+      `machine=local&port=${echo.port}`
+    )
+    assert.ok(first.ok && second.ok)
+    const list = await status.list()
+    assert.equal(list.reverse.length, 0)
+    assert.equal(list.helper.length, 1)
+    const [tunnel] = list.helper
+    assert.equal(tunnel?.machineId, "local")
+    assert.equal(tunnel?.machineLabel, "hub-mac")
+    assert.equal(tunnel?.port, echo.port)
+    assert.equal(tunnel?.open, 2)
+    assert.equal(tunnel?.project, "tiny-next")
+    assert.equal(tunnel?.remote, "127.0.0.1")
+    assert.ok((tunnel?.since ?? 0) >= before)
+    assert.equal(events, 2)
+    first.websocket.close()
+    await closed(first.websocket)
+    await until(() => smith.tunnels.helperTunnels()[0]?.open === 1)
+    second.websocket.close()
+    await closed(second.websocket)
+    await until(() => smith.tunnels.helperTunnels().length === 0)
+    assert.equal(smith.tunnels.openCount, 0)
+    assert.equal(events, 4)
+  } finally {
+    stop()
+    status.close()
+    await smith.close()
+    await echo.close()
+  }
+})
+
+async function until(check: () => boolean, ms = 3000) {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error("timed out")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}

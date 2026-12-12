@@ -75,6 +75,7 @@ import {
   ReverseForwards,
   ReverseListeners,
 } from "./services/preview-reverse.ts"
+import { PreviewForwardsStatus } from "./services/preview-forwards.ts"
 import {
   PreviewServers,
   PreviewTunnels,
@@ -92,6 +93,7 @@ import { ApnsSender } from "./services/apns.ts"
 import { LOCAL_MACHINE_ID, type MachineProfile } from "./machines/profiles.ts"
 import { LocalAgentOps } from "./control/agent-ops.ts"
 import { AgentSearch } from "./core/agent-search.ts"
+import { loginPath } from "./services/child-env.ts"
 import { SearchIndex } from "./services/search-index.ts"
 import { addMcpRoutes } from "./control/mcp.ts"
 import { isUpdateChannel, isVersion, Updater } from "./services/self-update.ts"
@@ -155,8 +157,12 @@ export async function startServer(options: {
     viewers,
     new PartTimesStore(join(options.paths.dataDir, "part-times"))
   )
+  // Find the login shell's PATH for the user's commands now, not at the
+  // first command (see child-env.ts).
+  void loginPath()
   const terminals = new Terminals({
     dataDir: options.paths.dataDir,
+    commandPrefix: () => runtime.piSettings().getShellCommandPrefix(),
     ...(options.ptyHost
       ? {
           backend: new HostPtyBackend({
@@ -455,6 +461,10 @@ export async function startServer(options: {
     setups,
     localhostForward,
     sidebar,
+    // Made below, before the first request.
+    previewForwards: {
+      subscribe: (listener: () => void) => forwardsStatus.subscribe(listener),
+    },
   })
   const proxy = new MachineProxy(machines)
   // Previews of dev servers in the Browser tab (services/preview-proxy.ts).
@@ -506,6 +516,31 @@ export async function startServer(options: {
     setting: localhostForward,
     local: reverseListeners,
     localLabel,
+  })
+  // The forwarded ports of all machines, for the Machines dialog.
+  const forwardsStatus = new PreviewForwardsStatus({
+    reverse: reverseForwards,
+    tunnels,
+    servers: previewServers,
+    label: (machineId) =>
+      machineId === "local"
+        ? localLabel
+        : (machines.get(machineId)?.profile.label ?? machineId),
+  })
+  router.get("/api/preview/forwards", async () => ({
+    ok: true,
+    ...(await forwardsStatus.list()),
+  }))
+  // `{ clientId, port }`: close the forward; the client machine stops
+  // listening on the port.
+  router.delete("/api/preview/forwards", async (request) => {
+    const body = await request.body<{ clientId?: unknown; port?: unknown }>()
+    if (!validPort(body.port)) throw new ApiError(400, "port must be a port")
+    if (typeof body.clientId !== "string" || !body.clientId)
+      throw new ApiError(400, "clientId must be a machine ID")
+    if (!reverseForwards.stop(body.clientId, body.port))
+      throw new ApiError(404, `Port ${body.port} is not forwarded there.`)
+    return { ok: true, ...(await forwardsStatus.list()) }
   })
   // The Smith Chrome extension (services/browser-extension.ts): pairing,
   // its socket, and the tabs that it shares with the agents of all
@@ -1171,6 +1206,7 @@ export async function startServer(options: {
         notifier.close()
         await machines.close()
         await previews.close()
+        forwardsStatus.close()
         reverseForwards.close()
         reverseListeners.close()
         tunnels.close()

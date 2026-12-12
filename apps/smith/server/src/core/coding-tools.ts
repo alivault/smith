@@ -38,6 +38,7 @@ import {
 
 import type { HostBridge } from "../extensions/host.ts"
 import { agentIdOf } from "../extensions/host.ts"
+import { childEnvironment } from "../services/child-env.ts"
 import { endBashCall, ensureWatchdog, startBashCall } from "./bash-calls.ts"
 import { bashGuard, findProfile, toolAccess } from "./profiles.ts"
 import { sandboxAvailable, sandboxExecution } from "./sandbox.ts"
@@ -216,7 +217,13 @@ export function createSmithCodingTools(options: {
         )
       const prefix = options.shellPrefix()
       if (prefix) execution.command = `${prefix}\n${execution.command}`
-      execution.env = { ...execution.env, ...NON_INTERACTIVE_ENV }
+      // The user's environment, not the server's (see child-env.ts).
+      execution.env = {
+        ...(await childEnvironment()),
+        ...execution.env,
+        ...NON_INTERACTIVE_ENV,
+      }
+      execution.inheritEnv = false
       const sandbox = bashSandboxed(options.host, api.conversationId)
       if (sandbox) {
         if (!(await sandboxAvailable()))

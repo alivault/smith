@@ -18,6 +18,7 @@ import { basename } from "node:path"
 
 import type { PtyMeta, SpawnRequest } from "../pty-host/protocol.ts"
 import { posixShell } from "../extensions/util.ts"
+import { childEnvironment } from "./child-env.ts"
 import { killScope, wrapInScope, type ScopeLimits } from "./containment.ts"
 import { plainText } from "./job-log.ts"
 import { foregroundGroup } from "./process-tree.ts"
@@ -150,11 +151,15 @@ export function loginShell() {
   return process.env.SHELL?.trim() || "/bin/sh"
 }
 
-function shellEnvironment() {
-  const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value
-  }
+/**
+ * The environment of a terminal tab or a job: the user's (see
+ * `child-env.ts`: the login shell's PATH, no launcher variables), without
+ * the variables of the terminal that started Smith. A job also gets
+ * `SMITH_JOB=1` and the ID of its agent, so shell setup can tell it from a
+ * user's tab.
+ */
+async function shellEnvironment(job?: { agentId?: string | undefined }) {
+  const env = await childEnvironment()
   for (const key of [
     "ZELLIJ",
     "ZELLIJ_SESSION_NAME",
@@ -171,6 +176,10 @@ function shellEnvironment() {
   env.TERM = "xterm-256color"
   env.COLORTERM = "truecolor"
   env.TERM_PROGRAM = "Smith"
+  if (job) {
+    env.SMITH_JOB = "1"
+    if (job.agentId) env.SMITH_AGENT_ID = job.agentId
+  }
   return env
 }
 
@@ -183,6 +192,7 @@ export class Terminals {
   /** Why the ptys run in this process although a pty-host was asked for. */
   #fallback: string | undefined
   readonly #idleShellMs: number
+  readonly #commandPrefix: () => string | undefined
 
   constructor(
     options: {
@@ -190,8 +200,15 @@ export class Terminals {
       dataDir?: string
       /** Close a shell that nobody used for this long (default 12 h). */
       idleShellMs?: number
+      /**
+       * The shell code before each job's command: pi's `shellCommandPrefix`,
+       * as the bash tool uses it. Read at each spawn, so a change applies to
+       * the next job.
+       */
+      commandPrefix?: () => string | undefined
     } = {}
   ) {
+    this.#commandPrefix = options.commandPrefix ?? (() => undefined)
     this.#backend = options.backend ?? new LocalPtyBackend(options.dataDir)
     this.#dataDir = options.dataDir
     this.#idleShellMs = options.idleShellMs ?? IDLE_SHELL_MS
@@ -346,7 +363,7 @@ export class Terminals {
           file: shell,
           args: ["-l"],
           cwd,
-          env: shellEnvironment(),
+          env: await shellEnvironment(),
           cols: terminal.cols,
           rows: terminal.rows,
           meta,
@@ -659,13 +676,19 @@ export class Terminals {
   /**
    * Run a command in a shared pseudo-terminal, for a background job. The
    * user's login shell runs it, so PATH matches an interactive terminal.
+   * The command gets the shell prefix first (see `commandPrefix`), as a
+   * bash call does.
    */
   async spawnJob(
     jobId: string,
     command: string,
     cwd: string,
     handlers: JobHandlers,
-    options: { scope?: ScopeLimits | undefined } = {}
+    options: {
+      scope?: ScopeLimits | undefined
+      /** The agent that started the job: `SMITH_AGENT_ID`. */
+      agentId?: string | undefined
+    } = {}
   ) {
     // Jobs run commands that models write, so they need a POSIX shell. A POSIX
     // login shell keeps the user's PATH; other shells get bash, with the
@@ -685,7 +708,9 @@ export class Terminals {
     if (handlers.label) terminal.label = handlers.label
     if (handlers.onInput) terminal.onInput = handlers.onInput
     terminal.jobHandlers = handlers
-    const args = shell === login ? ["-l", "-c", command] : ["-c", command]
+    const prefix = this.#commandPrefix()
+    const script = prefix ? `${prefix}\n${command}` : command
+    const args = shell === login ? ["-l", "-c", script] : ["-c", script]
     // In its own systemd scope, when the machine has one (see containment.ts).
     const line = options.scope
       ? wrapInScope(jobId, shell, args, options.scope)
@@ -697,7 +722,7 @@ export class Terminals {
           file: line.file,
           args: line.args,
           cwd,
-          env: shellEnvironment(),
+          env: await shellEnvironment({ agentId: options.agentId }),
           cols: terminal.cols,
           rows: terminal.rows,
           meta: {

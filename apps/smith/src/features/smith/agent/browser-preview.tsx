@@ -10,9 +10,11 @@
 import * as React from "react"
 import {
   ArrowLeftIcon,
+  ArrowLeftRightIcon,
   ArrowRightIcon,
   ChevronDownIcon,
   CopyIcon,
+  EllipsisIcon,
   ExternalLinkIcon,
   GlobeIcon,
   LaptopIcon,
@@ -20,8 +22,10 @@ import {
   RotateCwIcon,
   RotateCwSquareIcon,
   RulerDimensionLineIcon,
+  ServerIcon,
   SmartphoneIcon,
   TabletIcon,
+  UnplugIcon,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -32,6 +36,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
@@ -74,19 +81,34 @@ import {
 } from "@/features/smith/agent/forward-helper"
 import {
   acceptsFrameMessage,
+  clearHubListenerChoice,
   clientIsMachine,
   clientTabUrl,
   fetchPreviewClient,
   forwardsToClient,
   framesFromClient,
   forwardToClient,
+  preferHubListener,
+  prefersHubListener,
   previewClientAnswer,
   tabRoute,
   type PreviewClient,
 } from "@/features/smith/agent/preview-client"
+import {
+  BROWSER_ADDRESS_CLASS,
+  BROWSER_TOOLBAR_CLASS,
+  MEDIUM_UP_CLASS,
+  NARROW_UP_CLASS,
+  tierBelow,
+  useFittedAddress,
+  useToolbarTier,
+  WIDE_ONLY_CLASS,
+} from "@/features/smith/agent/browser-toolbar"
+import { previewTunnelChip } from "@/features/smith/agent/preview-tunnel-chip"
+import { stopForward } from "@/features/smith/forwarded-ports"
 import { openAddMachine } from "@/features/smith/machine-setup-dialog"
 import { errorText } from "@/features/smith/agent/shared"
-import { useMachineReadOnly } from "@/features/smith/machine-store"
+import { useMachineReadOnly, useMachines } from "@/features/smith/machine-store"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/smith/toast"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -548,18 +570,6 @@ const LOAD_FROM_CHOICES: { value: PreviewLoadFrom; label: string }[] = [
   { value: "tailscale", label: "Tailscale" },
 ]
 
-/**
- * The toolbar row of a Browser view. It is one row when the panel is wide
- * enough; in a narrow panel, the address field goes to a second row. The
- * panel (`BrowserPanel`) is the `browser` container.
- */
-export const BROWSER_TOOLBAR_CLASS =
-  "flex shrink-0 flex-wrap items-center gap-1 border-b border-border/70 p-1.5"
-
-/** The address form in a toolbar row. */
-export const BROWSER_ADDRESS_CLASS =
-  "order-last min-w-0 basis-full @min-[400px]/browser:order-none @min-[400px]/browser:basis-0 @min-[400px]/browser:flex-1"
-
 /** The message type of a new address of the previewed page. */
 const LOCATION_MESSAGE = "smith-preview-location"
 /** The message type of a command to the previewed page. */
@@ -915,6 +925,8 @@ export function PreviewPanel({
   const [viewport, setViewport] = usePreviewViewport(machineId, cwd)
   const fixedSize = viewportSize(viewport)
   const [stageRef, stage] = useElementSize()
+  // The controls that do not fit go into the More menu.
+  const [toolbarRef, tier] = useToolbarTier()
   // Scale a fixed size down so that the frame and its 1px border fit.
   const scale =
     fixedSize && stage.width > 0 && stage.height > 0
@@ -1038,10 +1050,12 @@ export function PreviewPanel({
       setError("")
       setNote("")
       try {
+        // The user stopped the forward of this port: the hub's listener.
+        const hubOnly = prefersHubListener(machineId, parsed.port)
         // "This computer": the dev server itself through `smith forward`,
         // without the hub's listener. The helper puts the page script into
         // iframe documents, so Back and Forward work.
-        const wantsHelper = readLoadFrom(machineId) === "forward"
+        const wantsHelper = !hubOnly && readLoadFrom(machineId) === "forward"
         const viaHelper = wantsHelper
           ? forwardedUrl(await checkForwardHelper(true), machineId, parsed)
           : undefined
@@ -1049,10 +1063,11 @@ export function PreviewPanel({
         // is a machine of the hub: the hub forwards the dev server to
         // localhost on this computer. The forward puts the page script into
         // iframe documents.
-        const wantsClient = readLoadFrom(machineId) === "client"
+        const wantsClient = !hubOnly && readLoadFrom(machineId) === "client"
         let viaClient: string | undefined
         let clientNote = ""
         const autoClient =
+          !hubOnly &&
           !wantsClient &&
           framesFromClient({
             targetMachineId: machineId,
@@ -1151,8 +1166,9 @@ export function PreviewPanel({
   React.useEffect(() => {
     if (loadFromRef.current === loadFrom) return
     loadFromRef.current = loadFrom
+    clearHubListenerChoice(machineId)
     if (loadedAddressRef.current) void open(loadedAddressRef.current)
-  }, [loadFrom, open])
+  }, [loadFrom, machineId, open])
 
   // A blocked frame does not fire `load`. When the frame from localhost does
   // not load in time and the browser cannot reach localhost, use Tailscale.
@@ -1195,7 +1211,10 @@ export function PreviewPanel({
     opened && currentHref && !error
       ? locationAddress(currentHref, opened.port)
       : undefined
-  const shownAddress = editingAddress ? address : (pageAddress ?? address)
+  const fullAddress = pageAddress ?? address
+  // While the user does not edit it, a long address is cut in the middle.
+  const [addressRef, fittedAddress] = useFittedAddress(fullAddress)
+  const shownAddress = editingAddress ? address : fittedAddress
   // The page that the iframe shows now, for Reload and a new tab.
   const shownSrc = currentHref ?? opened?.src
   // A new tab opens the dev server itself, not the hub's preview listener
@@ -1219,10 +1238,275 @@ export function PreviewPanel({
   )
   const candidate = clientIsMachine(client) ? undefined : client?.candidate
   const helperCommand = forwardCommand(window.location.origin)
+  const { machines } = useMachines()
+  const tunnel = previewTunnelChip({
+    opened,
+    clientLabel: client?.machineLabel,
+    targetLabel:
+      machines.find((machine) => machine.id === machineId)?.label ?? machineId,
+    cwd,
+  })
+  /**
+   * Stop the tunnel of the frame and load the page from the hub's
+   * listener. A forward to this computer closes on its machine; the
+   * user runs `smith forward`, so the Preview only stops using it.
+   */
+  const stopTunnel = async () => {
+    if (!opened || !tunnel) return
+    if (tunnel.kind === "client" && client?.machineId)
+      try {
+        await stopForward(client.machineId, opened.port)
+      } catch (caught) {
+        toast.error(`Could not stop forwarding: ${errorText(caught)}`)
+        return
+      }
+    preferHubListener(machineId, opened.port)
+    const current = loadedAddressRef.current
+    if (current)
+      void open(current).then(() =>
+        setNote(
+          `Port ${opened.port} loads from ${remoteLabel} now. Choose Load from to forward it again.`
+        )
+      )
+  }
+
+  const loadFromTitle = `Load from: ${
+    loadFrom === "auto"
+      ? `Automatic (${
+          opened
+            ? opened.localhost
+              ? "localhost"
+              : remoteLabel
+            : sameDevice && choosesLoadFrom
+              ? "this Mac"
+              : remoteLabel
+        })`
+      : loadFrom === "localhost" && choosesLoadFrom
+        ? "This Mac (localhost)"
+        : loadFrom === "forward"
+          ? FORWARD_LABEL
+          : loadFrom === "client"
+            ? clientLabel(client)
+            : remoteLabel
+  }`
+  const LoadFromIcon = (
+    opened
+      ? opened.localhost
+      : (sameDevice && choosesLoadFrom) ||
+        loadFrom === "forward" ||
+        loadFrom === "client"
+  )
+    ? LaptopIcon
+    : GlobeIcon
+  const onLoadFromOpenChange = (menuOpen: boolean) => {
+    if (menuOpen && helperAllowed) void checkForwardHelper(true)
+  }
+  // The same items in the Load from menu and in the More menu.
+  const loadFromItems = (
+    <>
+      <DropdownMenuRadioGroup
+        value={loadFrom}
+        onValueChange={(value) =>
+          setLoadFrom(machineId, parseLoadFrom(String(value)))
+        }
+      >
+        {loadChoices.map((choice) => (
+          <DropdownMenuRadioItem
+            key={choice.value}
+            value={choice.value}
+            closeOnClick
+          >
+            {choice.value === "tailscale"
+              ? remoteLabel
+              : choice.value === "client"
+                ? clientLabel(client)
+                : choice.label}
+            {choice.value === "auto" ? (
+              <span className="ml-auto text-xs text-muted-foreground">
+                {sameDevice && choosesLoadFrom
+                  ? "This Mac"
+                  : toClient
+                    ? "This computer"
+                    : remoteLabel}
+              </span>
+            ) : null}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+      {candidate ? (
+        <>
+          <DropdownMenuSeparator />
+          <div className="px-2 py-1.5 text-xs text-muted-foreground">
+            Open dev servers at localhost on this computer
+          </div>
+          <DropdownMenuItem
+            onClick={() =>
+              openAddMachine(
+                candidate.user
+                  ? `${candidate.user}@${candidate.host}`
+                  : candidate.host
+              )
+            }
+          >
+            <LaptopIcon />
+            Add {candidate.host}…
+          </DropdownMenuItem>
+        </>
+      ) : null}
+      {helper.running || clientIsMachine(client) ? null : (
+        <>
+          <DropdownMenuSeparator />
+          <div className="px-2 py-1.5 text-xs text-muted-foreground">
+            {candidate ? "Or run" : "Run"}{" "}
+            <code className="font-mono">smith forward</code> on this computer to
+            open dev servers at localhost.
+          </div>
+          <DropdownMenuItem
+            onClick={() => {
+              void copyTextToClipboard(helperCommand).then(
+                () => toast.success("Copied the command"),
+                () => toast.error("Could not copy the command")
+              )
+            }}
+          >
+            <CopyIcon />
+            <span className="truncate font-mono text-xs">{helperCommand}</span>
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  )
+  // The same items in the viewport menu and in the More menu.
+  const viewportItems = (
+    <>
+      <DropdownMenuRadioGroup
+        value={viewport.mode}
+        onValueChange={(value) =>
+          setViewport({ ...viewport, mode: value as ViewportMode })
+        }
+      >
+        {VIEWPORT_CHOICES.map((choice) => {
+          const size =
+            choice.mode === "fit"
+              ? undefined
+              : viewportSize({ ...viewport, mode: choice.mode })
+          return (
+            <DropdownMenuRadioItem
+              key={choice.mode}
+              value={choice.mode}
+              closeOnClick
+            >
+              <choice.icon />
+              {choice.label}
+              {size ? (
+                <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                  {size.width} × {size.height}
+                </span>
+              ) : null}
+            </DropdownMenuRadioItem>
+          )
+        })}
+      </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        disabled={!fixedSize}
+        onClick={() => setViewport(rotateViewport(viewport))}
+      >
+        <RotateCwSquareIcon />
+        Rotate
+      </DropdownMenuItem>
+    </>
+  )
+  // The project's dev servers, in their menu or in More.
+  const serverItems = (
+    <DropdownMenuRadioGroup
+      value={opened ? String(opened.port) : ""}
+      onValueChange={(value) => {
+        const server = servers.find((item) => String(item.port) === value)
+        if (server) void open(formatAddress(server), true)
+      }}
+    >
+      {servers.map((server) => (
+        <DropdownMenuRadioItem
+          key={server.port}
+          value={String(server.port)}
+          closeOnClick
+          className={cn(server.downSince && "opacity-50")}
+        >
+          <span
+            aria-label={server.downSince ? "Not listening" : "Listening"}
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              server.downSince ? "bg-muted-foreground/60" : "bg-emerald-500"
+            )}
+          />
+          <span className="truncate">{previewServerLabel(server)}</span>
+          <span className="ml-auto truncate text-xs text-muted-foreground tabular-nums">
+            {server.label ? `:${server.port}` : ""}
+            {server.path === "/" ? "" : server.path}
+          </span>
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
+  )
+  const reload = () => {
+    // Load the page that the iframe shows now, in a new iframe.
+    if (opened && shownSrc && shownSrc !== opened.src)
+      setOpened({ ...opened, src: shownSrc })
+    setReloads((count) => count + 1)
+  }
+  const openInNewTab = () => {
+    if (!newTabSrc) return
+    // The frame loads from localhost already (this device, `smith forward`,
+    // or this computer as a machine).
+    if (!opened || !shownSrc || opened.localhost) {
+      window.open(newTabSrc, "_blank", "noopener")
+      return
+    }
+    // Decide in a tab opened in the click (`tabRoute`): the browser blocks
+    // a tab that opens later.
+    const tab = window.open("", "_blank")
+    void (async () => {
+      const info = await fetchPreviewClient()
+      const route = tabRoute({
+        targetMachineId: machineId,
+        pageHostname: window.location.hostname,
+        loadFrom,
+        client: info,
+      })
+      let url = newTabSrc
+      if (route === "localhost") url = clientTabUrl(opened.port, shownSrc)
+      else if (route === "client")
+        try {
+          await forwardToClient(machineId, opened.port)
+          url = clientTabUrl(opened.port, shownSrc)
+        } catch (caught) {
+          toast.error(clientForwardError(info, opened.port, caught))
+        }
+      else if (route === "helper" && showsLoadFrom)
+        url =
+          helperTabUrl({
+            // A user action: it may ask the helper also before the page
+            // saw it.
+            state: await checkForwardHelper(true),
+            machineId,
+            port: opened.port,
+            src: shownSrc,
+            loadFrom: loadFrom === "forward" ? "forward" : "auto",
+          }) ?? newTabSrc
+      navigateTab(tab, url)
+    })()
+  }
+  const copyUrl = (url: string, what: string) => {
+    void copyTextToClipboard(url).then(
+      () => toast.success(`Copied the ${what}`),
+      () => toast.error("Could not copy the URL")
+    )
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={BROWSER_TOOLBAR_CLASS}>
+      <div ref={toolbarRef} className={BROWSER_TOOLBAR_CLASS}>
         {modeSwitch}
         <TitleTooltip title="Back">
           <Button
@@ -1239,6 +1523,7 @@ export function PreviewPanel({
           <Button
             size="icon-sm"
             variant="ghost"
+            className={MEDIUM_UP_CLASS}
             aria-label="Forward"
             disabled={!opened || !canGoForward || readOnly}
             onClick={() => step(1)}
@@ -1250,14 +1535,10 @@ export function PreviewPanel({
           <Button
             size="icon-sm"
             variant="ghost"
+            className={NARROW_UP_CLASS}
             aria-label="Reload"
             disabled={!opened || readOnly}
-            onClick={() => {
-              // Load the page that the iframe shows now, in a new iframe.
-              if (opened && shownSrc && shownSrc !== opened.src)
-                setOpened({ ...opened, src: shownSrc })
-              setReloads((count) => count + 1)
-            }}
+            onClick={reload}
           >
             <RotateCwIcon />
           </Button>
@@ -1282,11 +1563,16 @@ export function PreviewPanel({
               aria-label="Dev server address"
               name="address"
               placeholder="Port of a dev server, as 5173"
-              className="h-7 text-xs"
+              className={cn(
+                "h-7 w-full text-xs text-ellipsis md:text-xs",
+                tunnel && "pl-6",
+                servers.length > 1 && "pr-6 @max-[320px]/browser:pr-2.5"
+              )}
               disabled={readOnly}
+              ref={addressRef}
               value={shownAddress}
               onFocus={(event) => {
-                setAddress(shownAddress)
+                setAddress(fullAddress)
                 setEditingAddress(true)
                 event.currentTarget.select()
               }}
@@ -1297,197 +1583,96 @@ export function PreviewPanel({
               }}
             />
           </TitleTooltip>
+          {tunnel ? (
+            // The tunnel icon, as a browser's lock icon.
+            <DropdownMenu>
+              <TitleTooltip title={tunnel.title}>
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={`Tunnel: ${tunnel.title}`}
+                      className="absolute top-1/2 left-0.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[popup-open]:bg-muted data-[popup-open]:text-foreground"
+                    />
+                  }
+                >
+                  <ArrowLeftRightIcon className="size-3.5" />
+                </DropdownMenuTrigger>
+              </TitleTooltip>
+              <DropdownMenuContent align="start" className="w-64">
+                <div className="px-2 py-1.5 text-xs break-words text-muted-foreground">
+                  {tunnel.title}
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={readOnly}
+                  onClick={() => void stopTunnel()}
+                >
+                  {tunnel.kind === "client" ? <UnplugIcon /> : <ServerIcon />}
+                  {tunnel.kind === "client"
+                    ? "Stop forwarding"
+                    : "Load from the hub instead"}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    copyUrl(shownSrc ?? opened?.src ?? "", "localhost URL")
+                  }
+                >
+                  <CopyIcon />
+                  Copy localhost URL
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {servers.length > 1 ? (
+            // The project's dev servers, at the end of the field.
+            <DropdownMenu
+              onOpenChange={(menuOpen) => {
+                if (menuOpen)
+                  void refreshPreviewServers(machineId, cwd).catch(
+                    () => undefined
+                  )
+              }}
+            >
+              <TitleTooltip title="Dev servers">
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Dev servers"
+                      disabled={readOnly}
+                      className="absolute top-1/2 right-0.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 data-[popup-open]:bg-muted data-[popup-open]:text-foreground @max-[320px]/browser:hidden"
+                    />
+                  }
+                >
+                  <ChevronDownIcon className="size-3.5" />
+                </DropdownMenuTrigger>
+              </TitleTooltip>
+              <DropdownMenuContent align="end" className="w-64">
+                {serverItems}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </form>
         {showsLoadFrom ? (
-          <DropdownMenu
-            onOpenChange={(menuOpen) => {
-              if (menuOpen && helperAllowed) void checkForwardHelper(true)
-            }}
-          >
-            <TitleTooltip
-              title={`Load from: ${
-                loadFrom === "auto"
-                  ? `Automatic (${
-                      opened
-                        ? opened.localhost
-                          ? "localhost"
-                          : remoteLabel
-                        : sameDevice && choosesLoadFrom
-                          ? "this Mac"
-                          : remoteLabel
-                    })`
-                  : loadFrom === "localhost" && choosesLoadFrom
-                    ? "This Mac (localhost)"
-                    : loadFrom === "forward"
-                      ? FORWARD_LABEL
-                      : loadFrom === "client"
-                        ? clientLabel(client)
-                        : remoteLabel
-              }`}
-            >
+          <DropdownMenu onOpenChange={onLoadFromOpenChange}>
+            <TitleTooltip title={loadFromTitle}>
               <DropdownMenuTrigger
                 render={
                   <Button
                     type="button"
                     size="icon-sm"
                     variant="ghost"
-                    className="ml-auto"
+                    className={WIDE_ONLY_CLASS}
                     aria-label="Load from"
                   />
                 }
               >
-                {(
-                  opened
-                    ? opened.localhost
-                    : (sameDevice && choosesLoadFrom) ||
-                      loadFrom === "forward" ||
-                      loadFrom === "client"
-                ) ? (
-                  <LaptopIcon />
-                ) : (
-                  <GlobeIcon />
-                )}
+                <LoadFromIcon />
               </DropdownMenuTrigger>
             </TitleTooltip>
             <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuRadioGroup
-                value={loadFrom}
-                onValueChange={(value) =>
-                  setLoadFrom(machineId, parseLoadFrom(String(value)))
-                }
-              >
-                {loadChoices.map((choice) => (
-                  <DropdownMenuRadioItem
-                    key={choice.value}
-                    value={choice.value}
-                    closeOnClick
-                  >
-                    {choice.value === "tailscale"
-                      ? remoteLabel
-                      : choice.value === "client"
-                        ? clientLabel(client)
-                        : choice.label}
-                    {choice.value === "auto" ? (
-                      <span className="ml-auto text-xs text-muted-foreground">
-                        {sameDevice && choosesLoadFrom
-                          ? "This Mac"
-                          : toClient
-                            ? "This computer"
-                            : remoteLabel}
-                      </span>
-                    ) : null}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              {candidate ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                    Open dev servers at localhost on this computer
-                  </div>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      openAddMachine(
-                        candidate.user
-                          ? `${candidate.user}@${candidate.host}`
-                          : candidate.host
-                      )
-                    }
-                  >
-                    <LaptopIcon />
-                    Add {candidate.host}…
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-              {helper.running || clientIsMachine(client) ? null : (
-                <>
-                  <DropdownMenuSeparator />
-                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                    {candidate ? "Or run" : "Run"}{" "}
-                    <code className="font-mono">smith forward</code> on this
-                    computer to open dev servers at localhost.
-                  </div>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      void copyTextToClipboard(helperCommand).then(
-                        () => toast.success("Copied the command"),
-                        () => toast.error("Could not copy the command")
-                      )
-                    }}
-                  >
-                    <CopyIcon />
-                    <span className="truncate font-mono text-xs">
-                      {helperCommand}
-                    </span>
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-        {servers.length > 1 ? (
-          <DropdownMenu
-            onOpenChange={(menuOpen) => {
-              if (menuOpen)
-                void refreshPreviewServers(machineId, cwd).catch(
-                  () => undefined
-                )
-            }}
-          >
-            <TitleTooltip title="Dev servers">
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className={showsLoadFrom ? undefined : "ml-auto"}
-                    aria-label="Dev servers"
-                    disabled={readOnly}
-                  />
-                }
-              >
-                <ChevronDownIcon />
-              </DropdownMenuTrigger>
-            </TitleTooltip>
-            <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuRadioGroup
-                value={opened ? String(opened.port) : ""}
-                onValueChange={(value) => {
-                  const server = servers.find(
-                    (item) => String(item.port) === value
-                  )
-                  if (server) void open(formatAddress(server), true)
-                }}
-              >
-                {servers.map((server) => (
-                  <DropdownMenuRadioItem
-                    key={server.port}
-                    value={String(server.port)}
-                    closeOnClick
-                    className={cn(server.downSince && "opacity-50")}
-                  >
-                    <span
-                      aria-label={
-                        server.downSince ? "Not listening" : "Listening"
-                      }
-                      className={cn(
-                        "size-1.5 shrink-0 rounded-full",
-                        server.downSince
-                          ? "bg-muted-foreground/60"
-                          : "bg-emerald-500"
-                      )}
-                    />
-                    <span className="truncate">
-                      {previewServerLabel(server)}
-                    </span>
-                    <span className="ml-auto truncate text-xs text-muted-foreground tabular-nums">
-                      {server.label ? `:${server.port}` : ""}
-                      {server.path === "/" ? "" : server.path}
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
+              {loadFromItems}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -1499,9 +1684,7 @@ export function PreviewPanel({
                   type="button"
                   size="icon-sm"
                   variant="ghost"
-                  className={
-                    servers.length > 1 || showsLoadFrom ? undefined : "ml-auto"
-                  }
+                  className={WIDE_ONLY_CLASS}
                   aria-label={`Viewport: ${viewportChoice.label}`}
                 />
               }
@@ -1510,99 +1693,120 @@ export function PreviewPanel({
             </DropdownMenuTrigger>
           </TitleTooltip>
           <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuRadioGroup
-              value={viewport.mode}
-              onValueChange={(value) =>
-                setViewport({ ...viewport, mode: value as ViewportMode })
-              }
-            >
-              {VIEWPORT_CHOICES.map((choice) => {
-                const size =
-                  choice.mode === "fit"
-                    ? undefined
-                    : viewportSize({ ...viewport, mode: choice.mode })
-                return (
-                  <DropdownMenuRadioItem
-                    key={choice.mode}
-                    value={choice.mode}
-                    closeOnClick
-                  >
-                    <choice.icon />
-                    {choice.label}
-                    {size ? (
-                      <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                        {size.width} × {size.height}
-                      </span>
-                    ) : null}
-                  </DropdownMenuRadioItem>
-                )
-              })}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={!fixedSize}
-              onClick={() => setViewport(rotateViewport(viewport))}
-            >
-              <RotateCwSquareIcon />
-              Rotate
-            </DropdownMenuItem>
+            {viewportItems}
           </DropdownMenuContent>
         </DropdownMenu>
         <TitleTooltip title="Open in a new tab">
           <Button
             size="icon-sm"
             variant="ghost"
+            className={MEDIUM_UP_CLASS}
             aria-label="Open in a new tab"
             disabled={!opened}
             // A button, not a link: the tooltip does not open on a link that
             // the Button renders.
-            onClick={() => {
-              if (!newTabSrc) return
-              // The frame loads from localhost already (this device,
-              // `smith forward`, or this computer as a machine).
-              if (!opened || !shownSrc || opened.localhost) {
-                window.open(newTabSrc, "_blank", "noopener")
-                return
-              }
-              // Decide in a tab opened in the click (`tabRoute`): the
-              // browser blocks a tab that opens later.
-              const tab = window.open("", "_blank")
-              void (async () => {
-                const info = await fetchPreviewClient()
-                const route = tabRoute({
-                  targetMachineId: machineId,
-                  pageHostname: window.location.hostname,
-                  loadFrom,
-                  client: info,
-                })
-                let url = newTabSrc
-                if (route === "localhost")
-                  url = clientTabUrl(opened.port, shownSrc)
-                else if (route === "client")
-                  try {
-                    await forwardToClient(machineId, opened.port)
-                    url = clientTabUrl(opened.port, shownSrc)
-                  } catch (caught) {
-                    toast.error(clientForwardError(info, opened.port, caught))
-                  }
-                else if (route === "helper" && showsLoadFrom)
-                  url =
-                    helperTabUrl({
-                      // A user action: it may ask the helper also before
-                      // the page saw it.
-                      state: await checkForwardHelper(true),
-                      machineId,
-                      port: opened.port,
-                      src: shownSrc,
-                      loadFrom: loadFrom === "forward" ? "forward" : "auto",
-                    }) ?? newTabSrc
-                navigateTab(tab, url)
-              })()
-            }}
+            onClick={openInNewTab}
           >
             <ExternalLinkIcon />
           </Button>
         </TitleTooltip>
+        <DropdownMenu
+          onOpenChange={(menuOpen) => {
+            if (tierBelow(tier, "wide") && showsLoadFrom)
+              onLoadFromOpenChange(menuOpen)
+          }}
+        >
+          <TitleTooltip title="More">
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="More"
+                />
+              }
+            >
+              <EllipsisIcon />
+            </DropdownMenuTrigger>
+          </TitleTooltip>
+          <DropdownMenuContent align="end" className="w-56">
+            {tierBelow(tier, "medium") ? (
+              <DropdownMenuItem
+                disabled={!opened || !canGoForward || readOnly}
+                onClick={() => step(1)}
+              >
+                <ArrowRightIcon />
+                Forward
+              </DropdownMenuItem>
+            ) : null}
+            {tier === "tiny" ? (
+              <DropdownMenuItem disabled={!opened || readOnly} onClick={reload}>
+                <RotateCwIcon />
+                Reload
+              </DropdownMenuItem>
+            ) : null}
+            {tierBelow(tier, "medium") ? (
+              <DropdownMenuItem disabled={!opened} onClick={openInNewTab}>
+                <ExternalLinkIcon />
+                Open in a new tab
+              </DropdownMenuItem>
+            ) : null}
+            {tier === "tiny" && servers.length > 1 ? (
+              <DropdownMenuSub
+                onOpenChange={(menuOpen) => {
+                  if (menuOpen)
+                    void refreshPreviewServers(machineId, cwd).catch(
+                      () => undefined
+                    )
+                }}
+              >
+                <DropdownMenuSubTrigger disabled={readOnly}>
+                  <ServerIcon />
+                  Dev servers
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-64">
+                  {serverItems}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : null}
+            <DropdownMenuItem
+              disabled={!newTabSrc}
+              onClick={() => copyUrl(newTabSrc ?? "", "URL")}
+            >
+              <CopyIcon />
+              Copy URL
+            </DropdownMenuItem>
+            {tierBelow(tier, "wide") ? (
+              <>
+                <DropdownMenuSeparator />
+                {showsLoadFrom ? (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <LoadFromIcon />
+                      Load from
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="w-64">
+                      {loadFromItems}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ) : null}
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <ViewportIcon />
+                    <span className="flex-1">Viewport</span>
+                    <span className="text-xs text-muted-foreground">
+                      {viewportChoice.label}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-52">
+                    {viewportItems}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {opened && fixedSize ? (
         <div className="flex h-7 shrink-0 items-center justify-center gap-1 border-b border-border/70 px-2 text-xs text-muted-foreground tabular-nums">
