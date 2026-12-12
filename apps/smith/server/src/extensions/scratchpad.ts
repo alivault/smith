@@ -12,8 +12,13 @@
  *
  * Entries do not stay for ever: each `put` applies the limits
  * (`SCRATCH_MAX_ENTRIES`, `SCRATCH_MAX_AGE_MS`) to its conversation, and a
- * sweep at startup also deletes the folders of conversations that no longer
- * exist. Archived agents keep their entries, because they can come back.
+ * sweep at startup and then every `SCRATCH_SWEEP_INTERVAL_MS` also deletes
+ * the folders of conversations that no longer exist. Archived agents keep
+ * their entries for `SCRATCH_MAX_AGE_MS`, because they can come back.
+ *
+ * Agents also keep their own files in `<data>/scratch/<name>/`
+ * (screenshots, test data). The sweep deletes such a file or folder when
+ * nothing in it changed for `SCRATCH_MAX_AGE_MS`.
  */
 import { randomBytes } from "node:crypto"
 import {
@@ -66,10 +71,14 @@ export const SCRATCH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
  * agent in the middle of a turn can still read the output it just spilled.
  */
 export const SCRATCH_MIN_AGE_MS = 10 * 60 * 1000
+/** The sweep runs at startup and then this often. */
+export const SCRATCH_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 export type ScratchSweep = {
   /** Folders of conversations that no longer exist. */
   removedFolders: number
+  /** Other files and folders that did not change for `SCRATCH_MAX_AGE_MS`. */
+  removedOther: number
   removedEntries: number
   freedBytes: number
 }
@@ -290,12 +299,28 @@ export class Scratchpad {
   ): Promise<ScratchSweep> {
     const result: ScratchSweep = {
       removedFolders: 0,
+      removedOther: 0,
       removedEntries: 0,
       freedBytes: 0,
     }
     if (!(await isRealDirectory(this.#root))) return result
     for (const dirent of await readdir(this.#root, { withFileTypes: true })) {
-      if (!dirent.isDirectory() || !CONVERSATION_DIR.test(dirent.name)) continue
+      if (!dirent.isDirectory() || !CONVERSATION_DIR.test(dirent.name)) {
+        // An agent's own file or folder: it goes when nothing in it changed
+        // for the maximum age. A link goes by its own time; `rm` does not
+        // follow it.
+        const path = join(this.#root, dirent.name)
+        const newest = await newestTime(path)
+        if (newest === undefined || now - newest <= SCRATCH_MAX_AGE_MS) continue
+        const info = await lstat(path).catch(() => undefined)
+        const bytes = info?.isDirectory()
+          ? await folderBytes(path)
+          : (info?.size ?? 0)
+        await rm(path, { recursive: true, force: true })
+        result.removedOther += 1
+        result.freedBytes += bytes
+        continue
+      }
       const dir = join(this.#root, dirent.name)
       if (existing && !existing.has(dirent.name)) {
         // A folder that changed lately may belong to a conversation made
@@ -332,6 +357,23 @@ export class Scratchpad {
 async function isRealDirectory(path: string) {
   const info = await lstat(path).catch(() => undefined)
   return Boolean(info?.isDirectory())
+}
+
+/**
+ * The newest modification time of a file or of anything in a folder,
+ * without following links. Undefined when the path is gone.
+ */
+async function newestTime(path: string): Promise<number | undefined> {
+  const info = await lstat(path).catch(() => undefined)
+  if (!info) return undefined
+  let newest = info.mtimeMs
+  if (!info.isDirectory()) return newest
+  const dirents = await readdir(path, { withFileTypes: true }).catch(() => [])
+  for (const dirent of dirents) {
+    const time = await newestTime(join(path, dirent.name))
+    if (time !== undefined && time > newest) newest = time
+  }
+  return newest
 }
 
 /** The size of the files in a folder, without following links. */
@@ -392,18 +434,21 @@ export function createScratchpadExtension(host: HostBridge, dataDir: string) {
     },
   })
 
-  // One sweep at startup, in the background.
+  // A sweep at startup and then every few hours, in the background.
   host.onReady((services) => {
-    void (async () => {
-      const result = await scratch.sweep(
-        await conversationIds(services.harness)
+    const run = () =>
+      void (async () => {
+        const result = await scratch.sweep(
+          await conversationIds(services.harness)
+        )
+        console.log(
+          `[smith] scratchpad: freed ${megabytes(result.freedBytes)} (${result.removedFolders} folders of deleted conversations, ${result.removedEntries} old entries, ${result.removedOther} old agent files)`
+        )
+      })().catch((error: unknown) =>
+        console.warn("[smith] could not clean the scratchpad:", error)
       )
-      console.log(
-        `[smith] scratchpad: freed ${megabytes(result.freedBytes)} (${result.removedFolders} folders of deleted conversations, ${result.removedEntries} old entries)`
-      )
-    })().catch((error: unknown) =>
-      console.warn("[smith] could not clean the scratchpad:", error)
-    )
+    run()
+    setInterval(run, SCRATCH_SWEEP_INTERVAL_MS).unref()
   })
 
   const spill = hook(ToolTask, {

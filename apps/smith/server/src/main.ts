@@ -50,13 +50,9 @@ import {
   writeSync,
 } from "node:fs"
 import { spawn } from "node:child_process"
+import { enableCompileCache } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { homedir } from "node:os"
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
-import { createModels } from "@earendil-works/pi-ai"
-import { Harness, createRegistry } from "@earendil-works/pi-durable"
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node"
-import { importPiSessions } from "./core/import-pi.ts"
 import { fileURLToPath } from "node:url"
 
 import {
@@ -66,35 +62,23 @@ import {
   VERSION,
   type ServerPaths,
 } from "./config.ts"
-import { agentCommand, mcpCommand } from "./control/cli.ts"
-import { projectCommand } from "./control/project-cli.ts"
-import { forwardCommand } from "./forward/cli.ts"
-import { machineCommand } from "./machines/cli.ts"
-import { installApnsKey, readApnsConfig } from "./services/apns.ts"
-import { startServer, type SmithServer } from "./server.ts"
-import { stopPtyHost } from "./pty-host/client.ts"
-import {
-  applyQueuedProjectMoves,
-  finishLegacyMigration,
-  legacyDataDirFor,
-  legacyMigrationInProgress,
-  logMoveResult,
-  moveLegacyDataDir,
-  moveProjectPaths,
-  projectMoveResult,
-} from "./services/data-migration.ts"
-import {
-  compareVersions,
-  detectInstall,
-  diskVersion,
-  fetchLatest,
-  installCommand,
-  installVersion,
-  isUpdateChannel,
-  readUpdateConfig,
-  UPDATE_CHANNELS,
-  writeUpdateConfig,
-} from "./services/self-update.ts"
+import type { SmithServer } from "./server.ts"
+
+// Node keeps the compiled code of the modules that load after this, in a
+// folder of the system's temp directory, so the next start is faster (most
+// for `serve`). NODE_DISABLE_COMPILE_CACHE=1 turns it off; an error only
+// means no cache.
+try {
+  enableCompileCache()
+} catch {
+  // Start without the cache.
+}
+
+// Only small modules load at the start. Each command loads its own code
+// with import(), so a command like `smith project list` does not load the
+// whole server (see build.mjs).
+const dataMigration = () => import("./services/data-migration.ts")
+const selfUpdate = () => import("./services/self-update.ts")
 
 type ServerState = {
   pid: number
@@ -188,7 +172,8 @@ function dataLog(message: string) {
  * `~/.pico` still waits for its move: the move happens only when no
  * `~/.smith` exists.
  */
-function refuseBeforeLegacyMove(dataDir: string) {
+async function refuseBeforeLegacyMove(dataDir: string) {
+  const { legacyDataDirFor } = await dataMigration()
   const legacy = legacyDataDirFor(dataDir)
   if (legacy)
     throw new Error(
@@ -202,6 +187,13 @@ function refuseBeforeLegacyMove(dataDir: string) {
  * moves, before anything opens the database.
  */
 async function takeDataDir(paths: ServerPaths): Promise<() => void> {
+  const {
+    applyQueuedProjectMoves,
+    finishLegacyMigration,
+    legacyDataDirFor,
+    legacyMigrationInProgress,
+    moveLegacyDataDir,
+  } = await dataMigration()
   const legacy = legacyDataDirFor(paths.dataDir)
   let release: () => void
   if (legacy) {
@@ -352,6 +344,7 @@ async function listen(
   let lastError: unknown
   for (let offset = 0; offset < (searchPorts ? 20 : 1); offset += 1) {
     try {
+      const { startServer } = await import("./server.ts")
       return await startServer({
         paths,
         host,
@@ -383,6 +376,7 @@ async function serveDetached(options: Map<string, string | boolean>) {
   }
   // Before the server moves an old ~/.pico here, log into it: the open
   // file moves with the folder.
+  const { legacyDataDirFor } = await dataMigration()
   const legacy = legacyDataDirFor(paths.dataDir)
   if (!legacy) mkdirSync(paths.dataDir, { recursive: true })
   const log = openSync(legacy ? join(legacy, "server.log") : paths.logFile, "a")
@@ -548,6 +542,7 @@ async function stopCommand(options: Map<string, string | boolean>) {
   // `--pty-host`: also stop the terminals and jobs (see stopPtyHost).
   const stopHost = async () => {
     if (!options.get("pty-host")) return
+    const { stopPtyHost } = await import("./pty-host/client.ts")
     const pid = await stopPtyHost(paths.dataDir)
     console.log(
       pid ? `The pty-host (pid ${pid}) stopped.` : "No pty-host runs."
@@ -640,6 +635,16 @@ async function updateCommand(
   argv: string[],
   options: Map<string, string | boolean>
 ) {
+  const {
+    compareVersions,
+    detectInstall,
+    diskVersion,
+    fetchLatest,
+    installCommand,
+    installVersion,
+    isUpdateChannel,
+    readUpdateConfig,
+  } = await selfUpdate()
   const dataDir = dataDirOption(options)
   const channelOption = options.get("channel")
   if (channelOption !== undefined && !isUpdateChannel(channelOption))
@@ -707,10 +712,16 @@ function positional(argv: string[], valueOptions: string[]) {
 }
 
 /** `smith-server channel [show | set stable|preview]`. */
-function channelCommand(
+async function channelCommand(
   argv: string[],
   options: Map<string, string | boolean>
 ) {
+  const {
+    isUpdateChannel,
+    readUpdateConfig,
+    UPDATE_CHANNELS,
+    writeUpdateConfig,
+  } = await selfUpdate()
   const dataDir = dataDirOption(options)
   const [action = "show", value] = positional(argv, ["data-dir"])
   if (action === "show") {
@@ -755,7 +766,9 @@ async function moveProjectCommand(
   if (!existsSync(to))
     throw new Error(`${to} does not exist. Move the folder first.`)
   const paths = serverPaths(dataDirOption(options))
-  refuseBeforeLegacyMove(paths.dataDir)
+  await refuseBeforeLegacyMove(paths.dataDir)
+  const { logMoveResult, moveProjectPaths, projectMoveResult } =
+    await dataMigration()
   const state = readState(paths)
   if (state && alive(state.pid) && (await health(state))) {
     const host =
@@ -811,7 +824,11 @@ async function moveProjectCommand(
  * Without options, it prints the APNs status. A running server reads the
  * new config at its next notification.
  */
-function pushCommand(argv: string[], options: Map<string, string | boolean>) {
+async function pushCommand(
+  argv: string[],
+  options: Map<string, string | boolean>
+) {
+  const { installApnsKey, readApnsConfig } = await import("./services/apns.ts")
   const dataDir = dataDirOption(options)
   const [what] = positional(argv.slice(1), [
     "data-dir",
@@ -859,14 +876,27 @@ function pushCommand(argv: string[], options: Map<string, string | boolean>) {
 
 async function importCommand(options: Map<string, string | boolean>) {
   const paths = serverPaths(dataDirOption(options))
-  refuseBeforeLegacyMove(paths.dataDir)
+  await refuseBeforeLegacyMove(paths.dataDir)
+  const [
+    { BACKGROUND_CONTEXT },
+    { createModels },
+    { Harness, createRegistry },
+    { openNodeSqliteStorage },
+    { importPiSessions },
+  ] = await Promise.all([
+    import("@earendil-works/chord/context"),
+    import("@earendil-works/pi-ai"),
+    import("@earendil-works/pi-durable"),
+    import("@earendil-works/pi-durable/storage/sqlite/node"),
+    import("./core/import-pi.ts"),
+  ])
   const source = resolve(
     String(
       options.get("source-dir") ?? join(homedir(), ".pi", "agent", "sessions")
     )
   )
   const release = await acquireLock(paths)
-  let harness: Harness | undefined
+  let harness: import("@earendil-works/pi-durable").Harness | undefined
   try {
     const backup = join(
       paths.dataDir,
@@ -905,6 +935,7 @@ async function main() {
   const argv = process.argv.slice(2)
   // `smith forward` runs on the user's computer, without a data directory.
   if (argv[0] === "forward") {
+    const { forwardCommand } = await import("./forward/cli.ts")
     process.exitCode = await forwardCommand(argv.slice(1))
     return
   }
@@ -914,16 +945,19 @@ async function main() {
       hubIndex >= 0 && argv[hubIndex + 1]
         ? resolve(argv[hubIndex + 1]!)
         : defaultDataDir()
-    refuseBeforeLegacyMove(hubDir)
+    await refuseBeforeLegacyMove(hubDir)
+    const { machineCommand } = await import("./machines/cli.ts")
     await machineCommand(argv.slice(1), hubDir)
     return
   }
   const { command, options } = parseArgs(argv)
   if (command === "agent") {
+    const { agentCommand } = await import("./control/cli.ts")
     process.exitCode = await agentCommand(argv.slice(1), dataDirOption(options))
     return
   }
   if (command === "project" || command === "open") {
+    const { projectCommand } = await import("./control/project-cli.ts")
     process.exitCode = await projectCommand(
       argv.slice(1),
       dataDirOption(options),
@@ -932,6 +966,7 @@ async function main() {
     return
   }
   if (command === "mcp") {
+    const { mcpCommand } = await import("./control/cli.ts")
     process.exitCode = mcpCommand(argv.slice(1), dataDirOption(options))
     return
   }
@@ -959,15 +994,15 @@ async function main() {
       await updateCommand(argv.slice(1), options)
       break
     case "channel":
-      refuseBeforeLegacyMove(dataDirOption(options))
-      channelCommand(argv.slice(1), options)
+      await refuseBeforeLegacyMove(dataDirOption(options))
+      await channelCommand(argv.slice(1), options)
       break
     case "move-project":
       await moveProjectCommand(argv.slice(1), options)
       break
     case "push":
-      refuseBeforeLegacyMove(dataDirOption(options))
-      pushCommand(argv, options)
+      await refuseBeforeLegacyMove(dataDirOption(options))
+      await pushCommand(argv, options)
       break
     default:
       console.error(`Unknown command: ${command}`)

@@ -143,6 +143,12 @@ function RunRow({
   const state = runState(run)
   return (
     <div
+      // The whole row opens the run; the title button stays the keyboard
+      // target.
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest("button, a")) return
+        onOpen()
+      }}
       className={cn(
         "flex min-h-11 w-full min-w-0 items-start gap-0.5 rounded-lg pl-1",
         selected ? "bg-primary/10" : "hover:bg-muted/70"

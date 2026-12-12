@@ -1,7 +1,8 @@
 /**
  * The MCP server and the `agent` command, end to end: a Smith server with a
  * fake OpenAI-compatible model, which answers `echo: <the last user text>`.
- * A message with SLOW gets its answer after 1.5 s.
+ * A message with SLOW gets its answer only when the test calls
+ * `releaseSlow()`, so a wait with a short timeout ends before the answer.
  */
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
@@ -29,7 +30,26 @@ function lastUserText(body: {
 }
 
 /** An OpenAI-compatible chat completions server that streams one answer. */
-async function fakeModel(): Promise<Server> {
+async function fakeModel(): Promise<{
+  server: Server
+  /** Let one SLOW answer finish, now or when it comes. */
+  releaseSlow: () => void
+}> {
+  // One token for each releaseSlow(); a SLOW answer takes one, or waits.
+  let tokens = 0
+  const held: Array<() => void> = []
+  const releaseSlow = () => {
+    const next = held.shift()
+    if (next) next()
+    else tokens += 1
+  }
+  const slowGate = () =>
+    new Promise<void>((done) => {
+      if (tokens > 0) {
+        tokens -= 1
+        done()
+      } else held.push(done)
+    })
   const server = createServer((request, response) => {
     let raw = ""
     request.on("data", (chunk) => (raw += chunk))
@@ -48,18 +68,17 @@ async function fakeModel(): Promise<Server> {
         })}\n\n`
       response.writeHead(200, { "content-type": "text/event-stream" })
       response.write(chunk({ role: "assistant", content: "echo: " }, null))
-      setTimeout(
-        () => {
-          response.write(chunk({ content: text }, null))
-          response.write(chunk({}, "stop"))
-          response.end("data: [DONE]\n\n")
-        },
-        text.includes("SLOW") ? 1500 : 10
-      )
+      const finish = () => {
+        response.write(chunk({ content: text }, null))
+        response.write(chunk({}, "stop"))
+        response.end("data: [DONE]\n\n")
+      }
+      if (text.includes("SLOW")) void slowGate().then(finish)
+      else setTimeout(finish, 10)
     })
   })
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
-  return server
+  return { server, releaseSlow }
 }
 
 async function startSmith(data: string, modelPort: number) {
@@ -193,7 +212,10 @@ void test("the MCP server and the agent command start, message, and wait for age
   const data = await tempDir("smith-control-")
   const project = await tempDir("smith-control-project-")
   const model = await fakeModel()
-  const smith = await startSmith(data, (model.address() as AddressInfo).port)
+  const smith = await startSmith(
+    data,
+    (model.server.address() as AddressInfo).port
+  )
   try {
     let rpcId = 0
     const rpc = async (method: string, params?: unknown) => {
@@ -321,6 +343,7 @@ void test("the MCP server and the agent command start, message, and wait for age
       timeout: 0.3,
     })
     assert.equal(slow.structuredContent?.state, "working")
+    model.releaseSlow()
     const waited = await call("wait_for_agent", { id, timeout: 30 })
     assert.equal(waited.structuredContent?.state, "done")
     assert.equal(waited.structuredContent?.answer, "echo: SLOW one")
@@ -384,6 +407,7 @@ void test("the MCP server and the agent command start, message, and wait for age
       "0.3",
     ])
     assert.equal(timedOut.code, 3, timedOut.stdout + timedOut.stderr)
+    model.releaseSlow()
     const wait = await cli(data, env, ["agent", "wait", cliId])
     assert.equal(wait.code, 0, wait.stderr)
     assert.equal(wait.stdout.trim(), "echo: SLOW two")
@@ -425,6 +449,6 @@ void test("the MCP server and the agent command start, message, and wait for age
     throw error
   } finally {
     await smith.stop()
-    model.close()
+    model.server.close()
   }
 })

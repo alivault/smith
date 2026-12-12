@@ -6,10 +6,20 @@ import { useAgentExtensions } from "@/features/smith/agent/agent-extensions"
  */
 export function useAgentBrowserUse(viewerContextId: string, agentId?: string) {
   const state = useAgentExtensions(viewerContextId, agentId).data
-  const browser = state?.browser as { tabs?: Array<unknown> } | undefined
+  const browser = state?.browser as
+    | { tabs?: Array<{ id?: string; favicon?: string }>; active?: string }
+    | undefined
   const questions = state?.questions
+  const tabs = browser?.tabs ?? []
+  const activeTab = tabs.find((tab) => tab?.id === browser?.active) ?? tabs[0]
+  const favicon = activeTab?.favicon
   return {
-    used: (browser?.tabs?.length ?? 0) > 0,
+    used: tabs.length > 0,
+    /** The icon of the shown page, as a data URL. */
+    favicon:
+      typeof favicon === "string" && favicon.startsWith("data:image/")
+        ? favicon
+        : undefined,
     handoff:
       Array.isArray(questions) &&
       questions.some(

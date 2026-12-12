@@ -81,6 +81,7 @@ import { TimersDoc } from "./timers.ts"
 import { waitingLabel } from "./waiting.ts"
 import { clip, deniedAction, errorResult, json, textResult } from "./util.ts"
 import { visiblePartText } from "../core/narration.ts"
+import { STOPPED_ANSWER } from "../control/agent-route.ts"
 
 /** An agent ID from `s123`, `123`, or `smith:s123`. */
 export function normalizeAgentId(value: string) {
@@ -107,7 +108,7 @@ function entryText(entry: EntryRecord) {
     .join("\n")
 }
 
-export const STOPPED_ANSWER = "(stopped before it answered)"
+export { STOPPED_ANSWER }
 
 /**
  * The answer of the newest turn of a conversation: assistant text after its

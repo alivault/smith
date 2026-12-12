@@ -12,104 +12,13 @@ import {
 
 import { cn } from "@/lib/utils"
 
-type ShortcutModifier = "command" | "control" | "option" | "shift"
-
-type ShortcutArrow = "down" | "left" | "right" | "up"
-
-type ShortcutToken =
-  | { type: "modifier"; modifier: ShortcutModifier; label: string }
-  | { type: "arrow"; arrow: ShortcutArrow; label: string }
-  | { type: "separator"; value: "/" }
-  | { type: "text"; value: string }
-
-const modifierTokenPattern =
-  /(Shift|Control|Ctrl|Command|Cmd|Meta|Alt|Option|⇧|⌃|⌘|⌥|↑|↓|←|→|\s+|\/|\+)/gi
-
-const modifierLabels: Record<ShortcutModifier, string> = {
-  command: "Command",
-  control: "Control",
-  option: "Option",
-  shift: "Shift",
-}
-
-const arrowLabels: Record<ShortcutArrow, string> = {
-  down: "Arrow down",
-  left: "Arrow left",
-  right: "Arrow right",
-  up: "Arrow up",
-}
-
-function getShortcutModifier(value: string): ShortcutModifier | null {
-  const normalized = value.toLowerCase()
-
-  if (value === "⌘" || normalized === "command") return "command"
-  if (normalized === "cmd" || normalized === "meta") return "command"
-  if (value === "⌃" || normalized === "control") return "control"
-  if (normalized === "ctrl") return "control"
-  if (value === "⌥" || normalized === "option") return "option"
-  if (normalized === "alt") return "option"
-  if (value === "⇧" || normalized === "shift") return "shift"
-
-  return null
-}
-
-function getShortcutArrow(value: string): ShortcutArrow | null {
-  if (value === "↑") return "up"
-  if (value === "↓") return "down"
-  if (value === "←") return "left"
-  if (value === "→") return "right"
-
-  return null
-}
-
-function tokenizeShortcut(value: string) {
-  const rawTokens = value
-    .split(modifierTokenPattern)
-    .filter((token) => token.length > 0)
-
-  const shortcutTokens: ShortcutToken[] = []
-
-  for (let index = 0; index < rawTokens.length; index += 1) {
-    const token = rawTokens[index]!
-    const modifier = getShortcutModifier(token)
-    const arrow = getShortcutArrow(token)
-
-    if (modifier) {
-      shortcutTokens.push({
-        type: "modifier",
-        modifier,
-        label: modifierLabels[modifier],
-      })
-      continue
-    }
-
-    if (arrow) {
-      shortcutTokens.push({
-        type: "arrow",
-        arrow,
-        label: arrowLabels[arrow],
-      })
-      continue
-    }
-
-    if (token === "/") {
-      shortcutTokens.push({ type: "separator", value: token })
-      continue
-    }
-
-    if (token === "+") {
-      const previousModifier = getShortcutModifier(rawTokens[index - 1] ?? "")
-      const nextModifier = getShortcutModifier(rawTokens[index + 1] ?? "")
-      if (previousModifier || nextModifier) continue
-    }
-
-    if (token.trim().length === 0) continue
-
-    shortcutTokens.push({ type: "text", value: token })
-  }
-
-  return shortcutTokens
-}
+import {
+  formatShortcutText,
+  kbdUsesSymbols,
+  tokenizeShortcut,
+  type ShortcutArrow,
+  type ShortcutModifier,
+} from "./kbd-format"
 
 function ShortcutModifierIcon({ modifier }: { modifier: ShortcutModifier }) {
   const className = "size-[10px] shrink-0 stroke-[2.4]"
@@ -148,6 +57,12 @@ function ShortcutArrowIcon({ arrow }: { arrow: ShortcutArrow }) {
 }
 
 function ShortcutText({ value }: { value: string }) {
+  // Off macOS, the modifiers are words: "Alt+Shift+1".
+  if (!kbdUsesSymbols) {
+    const text = formatShortcutText(value, false)
+    return text ? <span>{text}</span> : null
+  }
+
   const tokens = tokenizeShortcut(value)
 
   if (tokens.length === 0) return null

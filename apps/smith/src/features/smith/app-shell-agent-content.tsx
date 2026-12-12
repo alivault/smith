@@ -107,17 +107,10 @@ export function AppShellAgentContent({
     (settings) => settings.centerMessages
   )
   const shownAgentId = agentState.draft ? undefined : agentState.agentId
-  // Set after the cards of a loaded conversation mount, so that only cards
-  // that appear later count as new (see ask.tsx).
-  const liveAgentRef = React.useRef<string | undefined>(undefined)
-  React.useEffect(() => {
-    liveAgentRef.current = isAgentViewLoading ? undefined : shownAgentId
-  }, [isAgentViewLoading, shownAgentId])
   const toolRenderContext = {
     viewerContextId,
     agentId: shownAgentId,
     cwd: agentState.cwd,
-    liveAgentRef,
   }
   const machineId = useMachineId()
   const editAgentId = toolRenderContext.agentId

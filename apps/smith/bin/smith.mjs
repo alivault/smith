@@ -3,7 +3,7 @@ import { spawn } from "node:child_process"
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const args = process.argv.slice(2)
@@ -124,153 +124,165 @@ if (
     process.env.SMITH_WEB_DIR ?? join(root, ".output/public")
   )
 }
-// A server that asks for a restart exits with this code, and this launcher
-// starts it again (the same code is in server/src/main.ts).
-const RESTART_EXIT_CODE = 75
-const supervise = command === "serve" && !forwarded.includes("--detach")
-// The server's output also goes to this file, as for a server in the
-// background, so that `smith restart` can point to it when the server
-// does not come back.
-const logFile = join(dataDir, "server.log")
-// The server moves an old ~/.pico to ~/.smith on its first start (see
-// server/src/services/data-migration.ts). Until then, log into the old
-// folder, and do not make ~/.smith: the move happens only when it is
-// missing.
-const legacyDir = join(homedir(), ".pico")
-const moving =
-  dataDir === join(homedir(), ".smith") &&
-  !existsSync(dataDir) &&
-  existsSync(legacyDir)
-function writeLog(text) {
-  try {
-    appendFileSync(
-      moving && !existsSync(dataDir) ? join(legacyDir, "server.log") : logFile,
-      text
-    )
-  } catch {
-    /* The terminal still shows it. */
-  }
-}
-function note(text) {
-  console.error(`[smith] ${text}`)
-  writeLog(`[smith] ${new Date().toISOString()} ${text}\n`)
-}
-if (supervise) {
-  if (!moving) mkdirSync(dataDir, { recursive: true })
-  // A closed terminal must not stop the copy of the output.
-  process.stdout.on("error", () => undefined)
-  process.stderr.on("error", () => undefined)
-}
-// A server that fails at once after a restart (for example while a build
-// rewrites server/dist) starts again, a few times.
-const RETRY_MS = 10_000
-const MAX_RETRIES = 3
-let retries = 0
-let stopSignal
-let child
-function startChild(afterRestart = false) {
-  const startedAt = Date.now()
-  child = spawn(
-    process.execPath,
-    [
-      "--enable-source-maps",
-      join(root, "server/dist/smith-server.mjs"),
-      command,
-      ...forwarded,
-    ],
-    {
-      stdio: supervise ? ["inherit", "pipe", "pipe"] : "inherit",
-      env: supervise ? { ...process.env, SMITH_SUPERVISED: "1" } : process.env,
-    }
-  )
-  if (supervise) {
-    writeLog(
-      `[smith] ${new Date().toISOString()} ${afterRestart ? "restart" : "start"}: server pid ${child.pid}\n`
-    )
-    child.stdout.on("data", (chunk) => {
-      process.stdout.write(chunk)
-      writeLog(chunk)
-    })
-    child.stderr.on("data", (chunk) => {
-      process.stderr.write(chunk)
-      writeLog(chunk)
-    })
-  }
-  child.on("error", (error) => {
-    if (supervise) note(`could not start the server: ${error.message}`)
-    else console.error(error.message)
-    process.exitCode = 1
-  })
-  child.on("exit", (code, signal) => {
-    if (supervise && code === RESTART_EXIT_CODE && !stopSignal) {
-      retries = 0
-      startChild(true)
-      return
-    }
-    process.exitCode = code ?? 1
-    if (!supervise || stopSignal || code === 0) return
-    const how = signal ? `signal ${signal}` : `exit code ${code}`
-    if (
-      afterRestart &&
-      Date.now() - startedAt < RETRY_MS &&
-      retries < MAX_RETRIES
-    ) {
-      retries += 1
-      note(
-        `the server stopped with ${how} after a restart; starting it again (${retries}/${MAX_RETRIES})`
-      )
-      setTimeout(() => {
-        if (!stopSignal) startChild(true)
-      }, 1000)
-      return
-    }
-    note(`the server stopped with ${how}. Output: ${logFile}`)
-  })
-}
-startChild()
-// The terminal sends these to the server too. Forward them, and wait for
-// the server: SIGHUP drains active turns first.
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
-  process.on(signal, () => {
-    stopSignal = signal
-    child.kill(signal)
-  })
-if (open) {
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
-    // Open our own server. When another server already runs, the child
-    // reports it and exits with code 0; open that server one time. Until
-    // the child has started, server.json can still name an older server.
-    const exited = child.exitCode !== null
-    if (exited && child.exitCode !== 0) break
+const entry = join(root, "server/dist/smith-server.mjs")
+if (command !== "serve") {
+  // Other commands run in this process: a second Node process would add
+  // about 40 ms to each command, and agents run `smith` often. The entry
+  // reads its command from process.argv, as in a child process.
+  process.setSourceMapsEnabled(true)
+  process.argv = [process.argv[0], entry, command, ...forwarded]
+  await import(pathToFileURL(entry).href)
+} else {
+  // A server that asks for a restart exits with this code, and this launcher
+  // starts it again (the same code is in server/src/main.ts).
+  const RESTART_EXIT_CODE = 75
+  const supervise = !forwarded.includes("--detach")
+  // The server's output also goes to this file, as for a server in the
+  // background, so that `smith restart` can point to it when the server
+  // does not come back.
+  const logFile = join(dataDir, "server.log")
+  // The server moves an old ~/.pico to ~/.smith on its first start (see
+  // server/src/services/data-migration.ts). Until then, log into the old
+  // folder, and do not make ~/.smith: the move happens only when it is
+  // missing.
+  const legacyDir = join(homedir(), ".pico")
+  const moving =
+    dataDir === join(homedir(), ".smith") &&
+    !existsSync(dataDir) &&
+    existsSync(legacyDir)
+  function writeLog(text) {
     try {
-      const state = JSON.parse(
-        readFileSync(join(dataDir, "server.json"), "utf8")
+      appendFileSync(
+        moving && !existsSync(dataDir)
+          ? join(legacyDir, "server.log")
+          : logFile,
+        text
       )
-      if (!exited && state.pid !== child.pid) throw new Error("not ours yet")
-      const host = ["0.0.0.0", "::"].includes(state.host)
-        ? "localhost"
-        : state.host
-      const url = `http://${host.includes(":") ? `[${host}]` : host}:${state.port}`
-      const response = await fetch(`${url}/api/system/health`, {
-        signal: AbortSignal.timeout(1000),
-      })
-      if (response.ok) {
-        const [exe, options] =
-          process.platform === "darwin"
-            ? ["open", [url]]
-            : process.platform === "win32"
-              ? ["cmd", ["/c", "start", "", url]]
-              : ["xdg-open", [url]]
-        const browser = spawn(exe, options, { stdio: "ignore", detached: true })
-        browser.on("error", () => console.log(`Open ${url} in your browser.`))
-        browser.unref()
-        break
-      }
     } catch {
-      /* Wait for the server. */
+      /* The terminal still shows it. */
     }
-    if (exited) break
-    await new Promise((done) => setTimeout(done, 250))
+  }
+  function note(text) {
+    console.error(`[smith] ${text}`)
+    writeLog(`[smith] ${new Date().toISOString()} ${text}\n`)
+  }
+  if (supervise) {
+    if (!moving) mkdirSync(dataDir, { recursive: true })
+    // A closed terminal must not stop the copy of the output.
+    process.stdout.on("error", () => undefined)
+    process.stderr.on("error", () => undefined)
+  }
+  // A server that fails at once after a restart (for example while a build
+  // rewrites server/dist) starts again, a few times.
+  const RETRY_MS = 10_000
+  const MAX_RETRIES = 3
+  let retries = 0
+  let stopSignal
+  let child
+  function startChild(afterRestart = false) {
+    const startedAt = Date.now()
+    child = spawn(
+      process.execPath,
+      ["--enable-source-maps", entry, command, ...forwarded],
+      {
+        stdio: supervise ? ["inherit", "pipe", "pipe"] : "inherit",
+        env: supervise
+          ? { ...process.env, SMITH_SUPERVISED: "1" }
+          : process.env,
+      }
+    )
+    if (supervise) {
+      writeLog(
+        `[smith] ${new Date().toISOString()} ${afterRestart ? "restart" : "start"}: server pid ${child.pid}\n`
+      )
+      child.stdout.on("data", (chunk) => {
+        process.stdout.write(chunk)
+        writeLog(chunk)
+      })
+      child.stderr.on("data", (chunk) => {
+        process.stderr.write(chunk)
+        writeLog(chunk)
+      })
+    }
+    child.on("error", (error) => {
+      if (supervise) note(`could not start the server: ${error.message}`)
+      else console.error(error.message)
+      process.exitCode = 1
+    })
+    child.on("exit", (code, signal) => {
+      if (supervise && code === RESTART_EXIT_CODE && !stopSignal) {
+        retries = 0
+        startChild(true)
+        return
+      }
+      process.exitCode = code ?? 1
+      if (!supervise || stopSignal || code === 0) return
+      const how = signal ? `signal ${signal}` : `exit code ${code}`
+      if (
+        afterRestart &&
+        Date.now() - startedAt < RETRY_MS &&
+        retries < MAX_RETRIES
+      ) {
+        retries += 1
+        note(
+          `the server stopped with ${how} after a restart; starting it again (${retries}/${MAX_RETRIES})`
+        )
+        setTimeout(() => {
+          if (!stopSignal) startChild(true)
+        }, 1000)
+        return
+      }
+      note(`the server stopped with ${how}. Output: ${logFile}`)
+    })
+  }
+  startChild()
+  // The terminal sends these to the server too. Forward them, and wait for
+  // the server: SIGHUP drains active turns first.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+    process.on(signal, () => {
+      stopSignal = signal
+      child.kill(signal)
+    })
+  if (open) {
+    const deadline = Date.now() + 30_000
+    while (Date.now() < deadline) {
+      // Open our own server. When another server already runs, the child
+      // reports it and exits with code 0; open that server one time. Until
+      // the child has started, server.json can still name an older server.
+      const exited = child.exitCode !== null
+      if (exited && child.exitCode !== 0) break
+      try {
+        const state = JSON.parse(
+          readFileSync(join(dataDir, "server.json"), "utf8")
+        )
+        if (!exited && state.pid !== child.pid) throw new Error("not ours yet")
+        const host = ["0.0.0.0", "::"].includes(state.host)
+          ? "localhost"
+          : state.host
+        const url = `http://${host.includes(":") ? `[${host}]` : host}:${state.port}`
+        const response = await fetch(`${url}/api/system/health`, {
+          signal: AbortSignal.timeout(1000),
+        })
+        if (response.ok) {
+          const [exe, options] =
+            process.platform === "darwin"
+              ? ["open", [url]]
+              : process.platform === "win32"
+                ? ["cmd", ["/c", "start", "", url]]
+                : ["xdg-open", [url]]
+          const browser = spawn(exe, options, {
+            stdio: "ignore",
+            detached: true,
+          })
+          browser.on("error", () => console.log(`Open ${url} in your browser.`))
+          browser.unref()
+          break
+        }
+      } catch {
+        /* Wait for the server. */
+      }
+      if (exited) break
+      await new Promise((done) => setTimeout(done, 250))
+    }
   }
 }

@@ -15,7 +15,7 @@
  * in `<data>/server.json`.
  */
 import type { SidebarResult } from "../services/sidebar.ts"
-import { formatSidebarResult } from "../services/sidebar.ts"
+import { formatSidebarResult } from "../services/sidebar-format.ts"
 import {
   parseCommandArgs,
   readServerUrl,

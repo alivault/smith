@@ -9,6 +9,7 @@
     "start": "pnpm --filter @alivault/smith start",
     "test": "pnpm --filter @alivault/smith test",
     "check": "pnpm --filter @alivault/smith check && pnpm --filter @smith/chrome-extension check",
+    "check:web": "pnpm --filter @alivault/smith check:web",
     "extension": "pnpm --filter @smith/chrome-extension build",
     "release": "pnpm --filter @alivault/smith release",
     "media": "pnpm --filter @alivault/smith media",

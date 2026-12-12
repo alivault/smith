@@ -46,6 +46,7 @@
     "lint": "vp lint",
     "format": "vp fmt",
     "check": "vp check && vp test run && node ./scripts/check-api-urls.mjs && pnpm --filter @smith/server typecheck && pnpm test",
+    "check:web": "vp check && vp test run && node ./scripts/check-api-urls.mjs",
     "check:fix": "vp check --fix && vp test run && node ./scripts/check-api-urls.mjs && pnpm --filter @smith/server typecheck && pnpm test",
     "release": "node ./scripts/release.mjs",
     "media": "node ./scripts/media/capture.mjs",

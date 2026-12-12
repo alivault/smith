@@ -7,7 +7,7 @@ import type {
   AgentListItem,
   RunState,
   WaitResult,
-} from "./agent-ops.ts"
+} from "./agent-route.ts"
 
 /** The state of a listed agent, in a few words. */
 export function listState(item: AgentListItem) {

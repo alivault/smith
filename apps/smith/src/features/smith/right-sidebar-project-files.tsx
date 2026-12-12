@@ -32,10 +32,16 @@ import {
   CheckIcon,
   CopyIcon,
   FileDiffIcon,
+  FileIcon,
   FolderOutputIcon,
+  FolderTreeIcon,
+  BotIcon,
+  GitCompareIcon,
+  HistoryIcon,
+  GlobeIcon,
   LocateFixedIcon,
-  PanelLeftCloseIcon,
-  PanelLeftOpenIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
   PencilIcon,
   XIcon,
 } from "lucide-react"
@@ -71,6 +77,12 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -1449,7 +1461,7 @@ function FileViewerTabContent({
       <button
         type="button"
         aria-label={dirty ? `Close ${path} (unsaved changes)` : `Close ${path}`}
-        className="mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        className={cn(TAB_CLOSE_BUTTON_CLASS, dirty && "opacity-100")}
         onClick={() => {
           onCloseFile?.(path)
         }}
@@ -1593,7 +1605,7 @@ function CommitDiffViewerTab({
   const tabNode = (
     <div
       className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground",
         active && "bg-muted text-foreground",
         dragging && "border-transparent shadow-none ring-0"
       )}
@@ -1619,7 +1631,7 @@ function CommitDiffViewerTab({
       <button
         type="button"
         aria-label={`Close ${tab.title}`}
-        className="mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        className={TAB_CLOSE_BUTTON_CLASS}
         onClick={() => {
           onCloseCommitDiff?.(tab.key)
         }}
@@ -1765,6 +1777,13 @@ export function RightSidebarTabStrip({
   onCloseFilesToRight,
   onCloseOtherCommitDiffs,
   onCloseOtherFiles,
+  onCloseBrowser,
+  onOpenBrowser,
+  filesClosable = false,
+  onCloseIssues,
+  onOpenIssues,
+  onCloseFiles,
+  onOpenFiles,
   onOpenFileDialog,
   onPinFile,
   onRevealFile,
@@ -1774,6 +1793,7 @@ export function RightSidebarTabStrip({
   reviewTabExtra,
   showAgent = false,
   showBrowser = false,
+  browserFavicon,
   browserIndicator,
   showFiles = false,
   showHistory = false,
@@ -1799,6 +1819,18 @@ export function RightSidebarTabStrip({
   onCloseFilesToRight?: (path: string) => void
   onCloseOtherCommitDiffs?: (key: string) => void
   onCloseOtherFiles?: (path: string) => void
+  /** Close the Browser tab. The agent's browser keeps running. */
+  onCloseBrowser?: () => void
+  /** Add the Browser tab again; set while it is not shown. */
+  onOpenBrowser?: () => void
+  onCloseIssues?: () => void
+  /** Add the GitHub tab; set while it is not shown. */
+  onOpenIssues?: () => void
+  /** The Files tab has a close button (desktop). */
+  filesClosable?: boolean
+  onCloseFiles?: () => void
+  /** Add the Files tab; set while it is not shown. */
+  onOpenFiles?: () => void
   onOpenFileDialog?: () => void
   /** Make a preview file tab a pinned tab. */
   onPinFile?: (path: string) => void
@@ -1814,6 +1846,8 @@ export function RightSidebarTabStrip({
   showAgent?: boolean
   /** The Browser tab: the live view of the agent's browser. */
   showBrowser?: boolean
+  /** The icon of the page in the agent's browser, as a data URL. */
+  browserFavicon?: string
   /** A dot on the Browser tab, for example while the agent needs the user. */
   browserIndicator?: string
   showFiles?: boolean
@@ -1825,30 +1859,100 @@ export function RightSidebarTabStrip({
   const renderTab = ({
     active: activeOverride,
     extra,
+    icon,
     indicator,
     label,
+    onClose,
     value,
   }: {
     active?: boolean
     extra?: React.ReactNode
+    /** A 16 px icon before the label. */
+    icon?: React.ReactNode
     indicator?: string
     label: string
+    /** A close button, as on file tabs. */
+    onClose?: () => void
     value: RightSidebarTabValue
   }) => {
     const active = activeOverride ?? activeTab === value
+    if (onClose) {
+      const closeOthers = (keep: RightSidebarTabValue | null) => {
+        if (keep !== "issues" && showIssues) onCloseIssues?.()
+        if (keep !== "browser" && showBrowser) onCloseBrowser?.()
+        if (keep !== "files" && showFiles && filesClosable) onCloseFiles?.()
+        if (hasOpenFiles) onCloseAllFiles?.()
+        if (hasOpenCommitDiffs) onCloseAllCommitDiffs?.()
+        if (keep) onActiveTabChange(keep)
+      }
+      const tab = (
+        <div
+          className={cn(
+            "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            active && "bg-muted text-foreground"
+          )}
+        >
+          <button
+            type="button"
+            aria-pressed={active}
+            className="inline-flex items-center gap-1.5 pr-1.5 pl-2.5 [&_svg]:size-4 [&_svg]:shrink-0"
+            onClick={() => {
+              onActiveTabChange(value)
+            }}
+          >
+            {icon}
+            {label}
+            {extra}
+            {indicator ? (
+              <span
+                role="img"
+                aria-label={indicator}
+                className="ml-1.5 size-1.5 rounded-full bg-primary"
+              />
+            ) : null}
+          </button>
+          <button
+            type="button"
+            aria-label={`Close ${label}`}
+            className={TAB_CLOSE_BUTTON_CLASS}
+            onClick={onClose}
+          >
+            <XIcon className="size-3" />
+          </button>
+        </div>
+      )
+      // The same menu as on file tabs. "Others" are the other tabs that
+      // close: GitHub, Browser, Files, and the file and diff tabs.
+      return (
+        <ContextMenu key={value}>
+          <ContextMenuTrigger render={tab} />
+          <ContextMenuContent className="w-44">
+            <ContextMenuItem onClick={onClose}>Close</ContextMenuItem>
+            <ContextMenuItem onClick={() => closeOthers(value)}>
+              Close others
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => closeOthers(null)}>
+              Close all
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      )
+    }
     return (
       <button
         key={value}
         type="button"
         aria-pressed={active}
         className={cn(
-          "inline-flex h-8 shrink-0 items-center rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground [&_svg]:size-4 [&_svg]:shrink-0",
           active && "bg-muted text-foreground"
         )}
         onClick={() => {
           onActiveTabChange(value)
         }}
       >
+        {icon}
         {label}
         {extra}
         {indicator ? (
@@ -1900,6 +2004,85 @@ export function RightSidebarTabStrip({
     })
   }, [availableMixedTabIds.join("\0")])
 
+  // The pane tabs (Agent, Changes, GitHub, …). The user can drag them into
+  // another order; the order is for the window.
+  const [paneTabOrder, setPaneTabOrder] = React.useState(readStoredPaneTabOrder)
+  const paneTabNodes: Partial<Record<PaneTabValue, React.ReactNode>> = {
+    agent: showAgent
+      ? renderTab({
+          icon: <BotIcon />,
+          indicator: agentBusy ? "The agent has live work" : undefined,
+          label: "Agent",
+          value: "agent",
+        })
+      : null,
+    review: showReview
+      ? renderTab({
+          extra: reviewTabExtra,
+          icon: <GitCompareIcon />,
+          label: "Changes",
+          value: "review",
+        })
+      : null,
+    history: showHistory
+      ? renderTab({
+          icon: <HistoryIcon />,
+          label: "History",
+          value: "history",
+        })
+      : null,
+    issues: showIssues
+      ? renderTab({
+          icon: <GitHubMarkIcon />,
+          label: "GitHub",
+          onClose: onCloseIssues,
+          value: "issues",
+        })
+      : null,
+    browser: showBrowser
+      ? renderTab({
+          icon: browserFavicon ? (
+            <img
+              src={browserFavicon}
+              alt=""
+              className="size-4 shrink-0 rounded-[3px] object-contain"
+            />
+          ) : (
+            <GlobeIcon />
+          ),
+          indicator: browserIndicator,
+          label: "Browser",
+          onClose: onCloseBrowser,
+          value: "browser",
+        })
+      : null,
+    files: showFiles
+      ? renderTab({
+          active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
+          icon: <FolderTreeIcon />,
+          label: "Files",
+          onClose: filesClosable ? onCloseFiles : undefined,
+          value: "files",
+        })
+      : null,
+  }
+  const paneTabs = paneTabOrder.flatMap((value) => {
+    const node = paneTabNodes[value]
+    return node ? [{ value, node }] : []
+  })
+  const handlePaneTabDragEnd = (event: DragEndEvent) => {
+    const activeId = String(event.active.id) as PaneTabValue
+    const overId = event.over ? (String(event.over.id) as PaneTabValue) : null
+    if (!overId || activeId === overId) return
+    const next = arrayMove(
+      paneTabOrder,
+      paneTabOrder.indexOf(activeId),
+      paneTabOrder.indexOf(overId)
+    )
+    setPaneTabOrder(next)
+    storePaneTabOrder(next)
+  }
+
   const handleDragStart = (event: DragStartEvent) => {
     setActiveDragTabId(String(event.active.id))
   }
@@ -1941,36 +2124,23 @@ export function RightSidebarTabStrip({
   return (
     <div className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2">
       {hasFileTypeIconTabs ? <ProjectFileIconSprite /> : null}
-      {showReview
-        ? renderTab({
-            extra: reviewTabExtra,
-            label: "Changes",
-            value: "review",
-          })
-        : null}
-      {showHistory ? renderTab({ label: "History", value: "history" }) : null}
-      {showIssues ? renderTab({ label: "GitHub", value: "issues" }) : null}
-      {showAgent
-        ? renderTab({
-            indicator: agentBusy ? "The agent has live work" : undefined,
-            label: "Agent",
-            value: "agent",
-          })
-        : null}
-      {!hasOpenFiles || showFiles
-        ? renderTab({
-            active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
-            label: "Files",
-            value: "files",
-          })
-        : null}
-      {showBrowser
-        ? renderTab({
-            indicator: browserIndicator,
-            label: "Browser",
-            value: "browser",
-          })
-        : null}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={FILE_TAB_DRAG_OVERLAY_MODIFIERS}
+        onDragEnd={handlePaneTabDragEnd}
+      >
+        <SortableContext
+          items={paneTabs.map((tab) => tab.value)}
+          strategy={horizontalListSortingStrategy}
+        >
+          {paneTabs.map((tab) => (
+            <SortablePaneTab key={tab.value} id={tab.value}>
+              {tab.node}
+            </SortablePaneTab>
+          ))}
+        </SortableContext>
+      </DndContext>
       {hasOpenFiles || hasOpenCommitDiffs ? (
         <span className="mx-1 shrink-0 text-xs text-border" aria-hidden="true">
           |
@@ -2073,12 +2243,54 @@ export function RightSidebarTabStrip({
           </DragOverlay>
         </DndContext>
       ) : null}
-      {hasOpenFiles ? (
-        <TitleTooltip title="Open another file">
+      {onOpenBrowser || onOpenFiles || onOpenIssues ? (
+        <DropdownMenu>
+          <TitleTooltip title="Add a tab">
+            <DropdownMenuTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Add a tab"
+                  className={ADD_TAB_BUTTON_CLASS}
+                />
+              }
+            >
+              +
+            </DropdownMenuTrigger>
+          </TitleTooltip>
+          <DropdownMenuContent align="end" className="w-44">
+            {onOpenIssues ? (
+              <DropdownMenuItem onClick={onOpenIssues}>
+                <GitHubMarkIcon />
+                GitHub
+              </DropdownMenuItem>
+            ) : null}
+            {onOpenBrowser ? (
+              <DropdownMenuItem onClick={onOpenBrowser}>
+                <GlobeIcon />
+                Browser
+              </DropdownMenuItem>
+            ) : null}
+            {onOpenFiles ? (
+              <DropdownMenuItem onClick={onOpenFiles}>
+                <FolderTreeIcon />
+                Files
+              </DropdownMenuItem>
+            ) : null}
+            {onOpenFileDialog ? (
+              <DropdownMenuItem onClick={onOpenFileDialog}>
+                <FileIcon />
+                Open File…
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : onOpenFileDialog ? (
+        <TitleTooltip title="Open a file">
           <button
             type="button"
-            aria-label="Open another file"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="Open a file"
+            className={ADD_TAB_BUTTON_CLASS}
             onClick={onOpenFileDialog}
           >
             +
@@ -2088,6 +2300,93 @@ export function RightSidebarTabStrip({
     </div>
   )
 }
+
+/** The GitHub mark (Lucide has no brand icons). */
+function GitHubMarkIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z" />
+    </svg>
+  )
+}
+
+const PANE_TAB_VALUES = [
+  "agent",
+  "review",
+  "history",
+  "issues",
+  "browser",
+  "files",
+] as const satisfies ReadonlyArray<RightSidebarTabValue>
+
+type PaneTabValue = (typeof PANE_TAB_VALUES)[number]
+
+const PANE_TAB_ORDER_STORAGE_KEY = "smith-right-sidebar-tab-order"
+
+/** The stored order, with new tabs added at the end. Agent is first by default. */
+function readStoredPaneTabOrder(): Array<PaneTabValue> {
+  let stored: unknown = null
+  try {
+    stored = JSON.parse(
+      safeLocalStorageGetItem(PANE_TAB_ORDER_STORAGE_KEY) || "null"
+    )
+  } catch {
+    stored = null
+  }
+  const known = new Set<string>(PANE_TAB_VALUES)
+  const order = Array.isArray(stored)
+    ? stored.filter(
+        (value, index): value is PaneTabValue =>
+          typeof value === "string" &&
+          known.has(value) &&
+          stored.indexOf(value) === index
+      )
+    : []
+  return [
+    ...order,
+    ...PANE_TAB_VALUES.filter((value) => !order.includes(value)),
+  ]
+}
+
+function storePaneTabOrder(order: Array<PaneTabValue>) {
+  safeLocalStorageSetItem(PANE_TAB_ORDER_STORAGE_KEY, JSON.stringify(order))
+}
+
+/** A pane tab that the user can drag. A short move (6 px) still clicks. */
+function SortablePaneTab({
+  children,
+  id,
+}: {
+  children: React.ReactNode
+  id: PaneTabValue
+}) {
+  const { isDragging, listeners, setNodeRef, transform, transition } =
+    useSortable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(
+          transform && { ...transform, scaleX: 1, scaleY: 1 }
+        ),
+        transition,
+      }}
+      className={cn("shrink-0", isDragging && "z-10 opacity-80")}
+      {...listeners}
+    >
+      {children}
+    </div>
+  )
+}
+
+// The close button of a tab shows on hover (and keyboard focus) only. Its
+// space stays, so the tab does not change width.
+const TAB_CLOSE_BUTTON_CLASS =
+  "mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 group-hover/tab:opacity-100 group-hover/file-tab:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
+
+// It sticks to the right edge when the tabs scroll, so it is always there.
+const ADD_TAB_BUTTON_CLASS =
+  "sticky right-0 inline-flex size-7 shrink-0 bg-background items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 
 function clampProjectFileTreeWidth(width: number) {
   if (!Number.isFinite(width)) return PROJECT_FILE_TREE_DEFAULT_WIDTH
@@ -2149,14 +2448,15 @@ function FileTreeResizeHandle({
       aria-orientation="vertical"
       tabIndex={0}
       className={cn(
-        "absolute inset-y-0 right-0 z-20 w-3 translate-x-1/2 cursor-col-resize touch-none bg-transparent outline-hidden after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
+        "absolute inset-y-0 left-0 z-20 w-3 -translate-x-1/2 cursor-col-resize touch-none bg-transparent outline-hidden after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
         resizeRailPrimaryInteractiveClass
       )}
       onKeyDown={(event) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
         event.preventDefault()
         const delta = event.shiftKey ? 48 : 16
-        resizeTo(width + (event.key === "ArrowRight" ? delta : -delta))
+        // The tree is at the right, so its handle is on its left edge.
+        resizeTo(width + (event.key === "ArrowLeft" ? delta : -delta))
       }}
       onPointerDown={(event) => {
         if (event.button !== 0) return
@@ -2175,7 +2475,7 @@ function FileTreeResizeHandle({
         })
 
         const handlePointerMove = (moveEvent: PointerEvent) => {
-          resizeTo(startWidth + moveEvent.clientX - startX)
+          resizeTo(startWidth - (moveEvent.clientX - startX))
         }
         const handlePointerUp = () => {
           cleanupGlobalResizeCursor()
@@ -2226,7 +2526,7 @@ export function ProjectFileTreePane({
 
   return (
     <div
-      className="relative min-h-0 shrink-0 overflow-visible border-r border-border/70"
+      className="relative min-h-0 shrink-0 overflow-visible border-l border-border/70"
       style={{
         width: `${fileTreeWidth}px`,
         maxWidth: "70%",
@@ -2279,29 +2579,6 @@ export function FilePathBreadcrumb({
 
   return (
     <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/70 bg-background px-3">
-      {onFileTreeCollapsedChange ? (
-        <TitleTooltip
-          title={fileTreeCollapsed ? "Show file tree" : "Collapse file tree"}
-        >
-          <button
-            type="button"
-            aria-pressed={fileTreeCollapsed}
-            aria-label={
-              fileTreeCollapsed ? "Show file tree" : "Collapse file tree"
-            }
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            onClick={() => {
-              onFileTreeCollapsedChange(!fileTreeCollapsed)
-            }}
-          >
-            {fileTreeCollapsed ? (
-              <PanelLeftOpenIcon className="size-4" />
-            ) : (
-              <PanelLeftCloseIcon className="size-4" />
-            )}
-          </button>
-        </TitleTooltip>
-      ) : null}
       <div className="min-w-0 flex-1 overflow-x-auto">
         <Breadcrumb title={shown}>
           <BreadcrumbList className="flex-nowrap gap-1 font-mono text-xs whitespace-nowrap">
@@ -2345,6 +2622,29 @@ export function FilePathBreadcrumb({
           >
             <LocateFixedIcon />
           </Button>
+        </TitleTooltip>
+      ) : null}
+      {onFileTreeCollapsedChange ? (
+        <TitleTooltip
+          title={fileTreeCollapsed ? "Show file tree" : "Collapse file tree"}
+        >
+          <button
+            type="button"
+            aria-pressed={fileTreeCollapsed}
+            aria-label={
+              fileTreeCollapsed ? "Show file tree" : "Collapse file tree"
+            }
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            onClick={() => {
+              onFileTreeCollapsedChange(!fileTreeCollapsed)
+            }}
+          >
+            {fileTreeCollapsed ? (
+              <PanelRightOpenIcon className="size-4" />
+            ) : (
+              <PanelRightCloseIcon className="size-4" />
+            )}
+          </button>
         </TitleTooltip>
       ) : null}
     </div>
