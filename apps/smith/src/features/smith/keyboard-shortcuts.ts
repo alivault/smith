@@ -40,7 +40,8 @@ export function conversationNavShortcut(
 
 // The keys of a waiting question (see `agent/ask-shortcuts.ts`): Alt+Shift
 // with a key, on all platforms, matched by `event.code`. Plain Alt+1…9
-// stays for agents and plain Alt+ArrowUp for the top of the conversation.
+// stays for agents. Alt+Shift+Q focuses the question; while one waits, it
+// goes before "Show or hide the queue".
 // Change the modifiers here only: the key matching and the hints read them.
 export const askShortcutModifiers = { alt: true, shift: true } as const
 
@@ -56,7 +57,7 @@ export function askOptionShortcut(number: number) {
 export const askYesShortcut = askShortcut("Y")
 export const askNoShortcut = askShortcut("N")
 export const askSendShortcut = askShortcut("Enter")
-export const askFocusShortcut = askShortcut("ArrowUp")
+export const askFocusShortcut = askShortcut("Q")
 
 // Pull uses Alt+P on macOS. On Windows and Linux, Alt+P is Push, so Pull
 // uses Alt+L.

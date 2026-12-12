@@ -41,19 +41,21 @@ describe("askShortcutAction", () => {
     expect(askShortcutAction(keys("Numpad1"))).toBeNull()
   })
 
-  test("Alt+Shift+Y, N, Enter and ArrowUp", () => {
+  test("Alt+Shift+Y, N, Enter and Q", () => {
     expect(askShortcutAction(keys("KeyY"))).toEqual({ type: "yes" })
     expect(askShortcutAction(keys("KeyN"))).toEqual({ type: "no" })
     expect(askShortcutAction(keys("Enter"))).toEqual({ type: "send" })
     expect(askShortcutAction(keys("NumpadEnter"))).toEqual({ type: "send" })
-    expect(askShortcutAction(keys("ArrowUp"))).toEqual({ type: "focus" })
+    expect(askShortcutAction(keys("KeyQ"))).toEqual({ type: "focus" })
+    // Alt+Shift+Up stays "previous agent" on Windows and Linux.
+    expect(askShortcutAction(keys("ArrowUp"))).toBeNull()
     expect(askShortcutAction(keys("ArrowDown"))).toBeNull()
-    expect(askShortcutAction(keys("KeyQ"))).toBeNull()
   })
 
-  test("leaves plain Alt+1…9 to the agents and Alt+ArrowUp to the top", () => {
+  test("leaves plain Alt+1…9, Alt+ArrowUp and Alt+Q to the app", () => {
     expect(askShortcutAction(keys("Digit1", { shiftKey: false }))).toBeNull()
     expect(askShortcutAction(keys("ArrowUp", { shiftKey: false }))).toBeNull()
+    expect(askShortcutAction(keys("KeyQ", { shiftKey: false }))).toBeNull()
     expect(askShortcutAction(keys("KeyY", { shiftKey: false }))).toBeNull()
   })
 
@@ -73,7 +75,7 @@ describe("askShortcutAction", () => {
     expect(askYesShortcut).toBe("Alt+Shift+Y")
     expect(askNoShortcut).toBe("Alt+Shift+N")
     expect(askSendShortcut).toBe("Alt+Shift+Enter")
-    expect(askFocusShortcut).toBe("Alt+Shift+ArrowUp")
+    expect(askFocusShortcut).toBe("Alt+Shift+Q")
     expect(askShortcutModifiers).toEqual({ alt: true, shift: true })
   })
 })

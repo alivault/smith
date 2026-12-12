@@ -12,8 +12,7 @@ import { isInShownMachineShell } from "@/lib/smith/machine-context"
  * - Modifiers+1…9 chooses option N (Yes and No for a confirm).
  * - Modifiers+Y and Modifiers+N answer Yes and No.
  * - Modifiers+Enter sends several choices, or the other answer.
- * - Modifiers+ArrowUp moves the focus into the question; Esc there goes
- *   back.
+ * - Modifiers+Q moves the focus into the question; Esc there goes back.
  *
  * The modifiers are `askShortcutModifiers` (keyboard-shortcuts.ts):
  * Alt+Shift, so plain Alt+1…9 still opens agents. The keys match by
@@ -55,7 +54,7 @@ export function askShortcutAction(
     case "Enter":
     case "NumpadEnter":
       return { type: "send" }
-    case "ArrowUp":
+    case "KeyQ":
       return { type: "focus" }
     default:
       return null

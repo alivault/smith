@@ -44,6 +44,7 @@ import {
   type AskShortcutHandler,
 } from "@/features/smith/agent/ask-shortcuts"
 import {
+  askFocusShortcut,
   askNoShortcut,
   askOptionShortcut,
   askSendShortcut,
@@ -784,6 +785,7 @@ export function QuestionCardView({
     <div
       ref={setCardRef}
       data-ask-shortcuts={takesShortcuts ? "true" : undefined}
+      aria-keyshortcuts={takesShortcuts ? askFocusShortcut : undefined}
       onKeyDown={
         takesShortcuts
           ? (event) => {
