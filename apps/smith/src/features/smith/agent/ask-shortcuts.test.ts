@@ -37,16 +37,19 @@ describe("askShortcutAction", () => {
       type: "option",
       index: 8,
     })
-    expect(askShortcutAction(keys("Digit0"))).toBeNull()
+    // 0 is not an option: it focuses the question.
+    expect(askShortcutAction(keys("Digit0"))).toEqual({ type: "focus" })
     expect(askShortcutAction(keys("Numpad1"))).toBeNull()
   })
 
-  test("Alt+Shift+Y, N, Enter and Q", () => {
+  test("Alt+Shift+Y, N, Enter and 0", () => {
     expect(askShortcutAction(keys("KeyY"))).toEqual({ type: "yes" })
     expect(askShortcutAction(keys("KeyN"))).toEqual({ type: "no" })
     expect(askShortcutAction(keys("Enter"))).toEqual({ type: "send" })
     expect(askShortcutAction(keys("NumpadEnter"))).toEqual({ type: "send" })
-    expect(askShortcutAction(keys("KeyQ"))).toEqual({ type: "focus" })
+    expect(askShortcutAction(keys("Digit0"))).toEqual({ type: "focus" })
+    // Alt+Shift+Q stays "show or hide the queue".
+    expect(askShortcutAction(keys("KeyQ"))).toBeNull()
     // Alt+Shift+Up stays "previous agent" on Windows and Linux.
     expect(askShortcutAction(keys("ArrowUp"))).toBeNull()
     expect(askShortcutAction(keys("ArrowDown"))).toBeNull()
@@ -75,7 +78,7 @@ describe("askShortcutAction", () => {
     expect(askYesShortcut).toBe("Alt+Shift+Y")
     expect(askNoShortcut).toBe("Alt+Shift+N")
     expect(askSendShortcut).toBe("Alt+Shift+Enter")
-    expect(askFocusShortcut).toBe("Alt+Shift+Q")
+    expect(askFocusShortcut).toBe("Alt+Shift+0")
     expect(askShortcutModifiers).toEqual({ alt: true, shift: true })
   })
 })
