@@ -23,7 +23,9 @@ struct ComposerView: View {
   @State private var focused = false
   @State private var showQueue = false
   @State private var showModels = false
-  @ScaledMetric(relativeTo: .body) private var control: CGFloat = 32
+  /// The controls' size (36 pt, as the Claude app's): "+", the model
+  /// pill's height, Send, Stop, Follow-up, Steer. Each taps in 44 pt.
+  @ScaledMetric(relativeTo: .body) private var control: CGFloat = 36
   @Environment(\.dynamicTypeSize) private var typeSize
   /// The New Agent composer's text ("What should the agent do?").
   private let placeholderText: String?
@@ -275,24 +277,26 @@ struct ComposerView: View {
       Button {
         showModels = true
       } label: {
-        HStack(spacing: 5) {
-          if let model {
-            Text(model)
-              .lineLimit(1)
-              .truncationMode(.tail)
+        // The model and the effort when both fit; else the model alone
+        // (truncated at worst), as the model says more than the effort.
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 5) {
+            if let model { Text(model).lineLimit(1).fixedSize() }
+            if let effort, model == nil || !typeSize.isAccessibilitySize {
+              Text(effort).lineLimit(1).foregroundStyle(.secondary).fixedSize()
+            }
           }
-          if let effort, model == nil || !typeSize.isAccessibilitySize {
-            Text(effort)
-              .lineLimit(1)
-              .foregroundStyle(.secondary)
-              .fixedSize()
-          }
+          Text(model ?? effort ?? "")
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .foregroundStyle(model == nil ? .secondary : .primary)
         }
         .font(.subheadline.weight(.medium))
         .padding(.horizontal, 12)
         .frame(height: control)
         .background(Capsule().fill(Color(.tertiarySystemFill)))
-        .contentShape(.capsule)
+        // 44 pt to tap (HIG); the 8 pt gaps leave room for it.
+        .contentShape(.capsule.inset(by: -max(0, (44 - control) / 2)))
       }
       .buttonStyle(.plain)
       .foregroundStyle(.primary)
