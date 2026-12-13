@@ -192,7 +192,7 @@ final class PushManager {
     }
     guard supported == true else { return }
     Self.log.info("push start: supported, enabled \(self.enabled), authorization \(self.authorization.rawValue)")
-    if enabled && authorization == .authorized {
+    if enabled && (authorization == .authorized || authorization == .provisional) {
       UIApplication.shared.registerForRemoteNotifications()
     }
     await refresh()

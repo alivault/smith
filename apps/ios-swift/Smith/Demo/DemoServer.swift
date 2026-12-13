@@ -70,11 +70,16 @@ final class DemoServer: URLProtocol, @unchecked Sendable {
 
 /// The state of the demo server. All of it changes on one serial queue.
 final class DemoWorld: @unchecked Sendable {
-  nonisolated(unsafe) private(set) static var shared = DemoWorld()
+  /// The current demo. Read by URL loading threads and replaced on the
+  /// main thread (Exit Demo), so behind a lock.
+  static var shared: DemoWorld { sharedLock.withLock { current } }
+  nonisolated(unsafe) private static var current = DemoWorld()
+  private static let sharedLock = NSLock()
 
   /// A fresh demo (after Exit Demo).
   static func reset() {
-    shared = DemoWorld()
+    let fresh = DemoWorld()
+    sharedLock.withLock { current = fresh }
     AppDefaults.resetDemo()
   }
 

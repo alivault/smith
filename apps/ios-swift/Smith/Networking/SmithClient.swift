@@ -35,10 +35,12 @@ nonisolated struct SmithClient: Sendable, Hashable {
   func on(_ machine: String) -> SmithClient { SmithClient(base: base, machine: machine) }
 
   /// A server path routed to this client's machine.
-  func routed(_ path: String) -> String {
+  /// `encoded`: the machine ID percent-encoded, for a URL string; not for
+  /// `URLComponents.path`, which encodes it itself.
+  func routed(_ path: String, encoded: Bool = true) -> String {
     let isServerPath = path.hasPrefix("/api/") || path == "/events" || path.hasPrefix("/events?")
     guard isRemote, isServerPath, !Self.hubPaths.contains(where: { path.hasPrefix($0) }) else { return path }
-    let id = machine.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? machine
+    let id = encoded ? (machine.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? machine) : machine
     return "/m/\(id)" + path
   }
 
@@ -62,7 +64,8 @@ nonisolated struct SmithClient: Sendable, Hashable {
   func url(_ path: String, _ query: [(String, String)] = []) -> URL {
     var components = URLComponents(url: base, resolvingAgainstBaseURL: false)!
     components.path =
-      (components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path) + routed(path)
+      (components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path)
+      + routed(path, encoded: false)
     if !query.isEmpty {
       components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
       // `+` means a space to many servers; encode it.

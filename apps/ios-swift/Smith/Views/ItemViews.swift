@@ -190,7 +190,8 @@ struct CopyAnswerButton: View {
         // button 4 pt toward its text.
         .padding(4)
         .frame(minWidth: 32, minHeight: 32)
-        .contentShape(.rect)
+        // 44 pt to tap (HIG), without a taller footer.
+        .contentShape(.rect.inset(by: -6))
     }
     .buttonStyle(.plain)
     .accessibilityLabel(showsCheck ? "Copied" : "Copy")

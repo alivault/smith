@@ -218,8 +218,10 @@ final class ConversationStore {
   /// For checks: `-historyDelay 1.5` holds each page back, so a test can
   /// see the rows before and after it goes in.
   private func historyDelay() async {
-    let delay = UserDefaults.standard.double(forKey: "historyDelay")
-    if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+    #if DEBUG
+      let delay = UserDefaults.standard.double(forKey: "historyDelay")
+      if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+    #endif
   }
 
   /// Counts the `git_changed` events of this agent's folder (the Changes

@@ -182,7 +182,9 @@ enum ImageCache {
       throw URLError(.badServerResponse)
     }
     if let image = UIImage(data: data) {
-      cache.setObject(image, forKey: url as NSURL, cost: data.count)
+      // The cost in decoded bytes (what the image holds in memory), not
+      // the compressed file's.
+      cache.setObject(image, forKey: url as NSURL, cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count)
       return image
     }
     // A project's favicon is often an SVG, which UIImage cannot draw.

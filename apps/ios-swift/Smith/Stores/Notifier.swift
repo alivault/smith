@@ -27,7 +27,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     let center = UNUserNotificationCenter.current()
     center.delegate = self
     // For screenshots: `-noNotificationPrompt YES` skips the system prompt.
-    if UserDefaults.standard.bool(forKey: "noNotificationPrompt") { return }
+    #if DEBUG
+      if UserDefaults.standard.bool(forKey: "noNotificationPrompt") { return }
+    #endif
     if await center.notificationSettings().authorizationStatus == .notDetermined {
       _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
     }

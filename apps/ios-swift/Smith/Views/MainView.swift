@@ -6,6 +6,7 @@ import SwiftUI
 struct MainView: View {
   @Environment(AppModel.self) private var app
   @Environment(\.scenePhase) private var scenePhase
+  @State private var wasInBackground = false
   @Environment(\.openURL) private var openURL
   let machines: MachinesStore
   @State private var selection: AgentRef?
@@ -156,8 +157,11 @@ struct MainView: View {
       // An agent you open brings its removed project back, as on the web.
       if let ref { machines.store(ref.machine).showProject(ofAgent: ref.path) }
     }
+    // After the background only (see `ConversationView`).
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active {
+      if phase == .background { wasInBackground = true }
+      if phase == .active && wasInBackground {
+        wasInBackground = false
         machines.restart()
         Task { await PushManager.shared.resume() }
       }
@@ -172,8 +176,8 @@ struct MainView: View {
 
   /// For screenshots and checks: `-openAgent smith:s2`, `-openSheet new|settings|archived`.
   private func applyLaunchArguments() {
-    let defaults = UserDefaults.standard
     #if DEBUG
+      let defaults = UserDefaults.standard
       // Checks of the place at open: `-openCycle smith:s2,smith:s50,…`
       // opens the agents in turn (rounds of `-openRounds`, default 4), with
       // a step in each before Back: none, the Agent tab, the keyboard, a
@@ -211,19 +215,19 @@ struct MainView: View {
         }
         return
       }
+      // `-openMachine m_…` for an agent of a remote machine.
+      if let path = defaults.string(forKey: "openAgent") {
+        selection = AgentRef(defaults.string(forKey: "openMachine") ?? SmithClient.localMachine, path)
+      }
+      switch defaults.string(forKey: "openSheet") {
+      case "new": showNewAgent = true
+      case "settings":
+        // `-settingsPath machines,machine:m_…` opens these pages.
+        settingsPath = defaults.string(forKey: "settingsPath")?.split(separator: ",").map(String.init) ?? []
+        showSettings = true
+      case "archived": showArchived = true
+      default: break
+      }
     #endif
-    // `-openMachine m_…` for an agent of a remote machine.
-    if let path = defaults.string(forKey: "openAgent") {
-      selection = AgentRef(defaults.string(forKey: "openMachine") ?? SmithClient.localMachine, path)
-    }
-    switch defaults.string(forKey: "openSheet") {
-    case "new": showNewAgent = true
-    case "settings":
-      // `-settingsPath machines,machine:m_…` opens these pages.
-      settingsPath = defaults.string(forKey: "settingsPath")?.split(separator: ",").map(String.init) ?? []
-      showSettings = true
-    case "archived": showArchived = true
-    default: break
-    }
   }
 }

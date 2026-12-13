@@ -420,8 +420,11 @@ struct ComposerView: View {
                     .foregroundStyle(.white)
                     .frame(width: 20, height: 20)
                     .background(.black.opacity(0.6), in: .circle)
+                    // 44 pt to tap, inside the photo's corner.
+                    .padding(4)
+                    .frame(width: 44, height: 44, alignment: .topTrailing)
+                    .contentShape(.rect)
                 }
-                .padding(4)
                 .accessibilityLabel("Remove Photo \(index + 1)")
               }
               .accessibilityElement(children: .contain)
@@ -541,7 +544,8 @@ private struct RoundFace<Glyph: View>: View {
           Circle().fill(Color(.tertiarySystemFill))
         }
       }
-      .contentShape(.circle)
+      // A hit area of at least 44 pt (HIG), without a larger layout.
+      .contentShape(.rect.inset(by: -max(0, (44 - size) / 2)))
   }
 }
 

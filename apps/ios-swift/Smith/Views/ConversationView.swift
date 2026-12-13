@@ -4,6 +4,7 @@ struct ConversationView: View {
   @Environment(AppModel.self) private var app
   @Environment(AgentsStore.self) private var agents
   @Environment(\.scenePhase) private var scenePhase
+  @State private var wasInBackground = false
   let agentPath: String
   var onArchived: () -> Void
   /// Open another agent (the parent or a subagent).
@@ -149,23 +150,23 @@ struct ConversationView: View {
       tracker.anchorID = nil
       tracker.reserve = 0
       reserve = 0
-      if !Self.launchTabUsed {
-        Self.launchTabUsed = true
-        // For screenshots and checks: `-openPanel YES` opens the Agent tab.
-        if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
-        // `-openTab changes|agent` opens that tab (`diffs` and `history`
-        // open Changes; `history` scrolls to History).
-        switch UserDefaults.standard.string(forKey: "openTab") {
-        case "changes", "diffs": tab = .changes
-        case "history":
-          tab = .changes
-          startAtHistory = true
-        case "files": tab = .files
-        case "agent": tab = .agent
-        default: break
-        }
-      }
       #if DEBUG
+        if !Self.launchTabUsed {
+          Self.launchTabUsed = true
+          // For screenshots and checks: `-openPanel YES` opens the Agent tab.
+          if UserDefaults.standard.bool(forKey: "openPanel") { tab = .agent }
+          // `-openTab changes|agent` opens that tab (`diffs` and `history`
+          // open Changes; `history` scrolls to History).
+          switch UserDefaults.standard.string(forKey: "openTab") {
+          case "changes", "diffs": tab = .changes
+          case "history":
+            tab = .changes
+            startAtHistory = true
+          case "files": tab = .files
+          case "agent": tab = .agent
+          default: break
+          }
+        }
         // Checks of the tab switch on a device: `-autoTabs YES` goes
         // through the tabs twice, 2.5 s apart (see `PagerProbe`).
         if UserDefaults.standard.bool(forKey: "autoTabs") {
@@ -183,8 +184,13 @@ struct ConversationView: View {
         }
       #endif
     }
+    // Connect again after the background only (iOS cuts the connection
+    // there), not after Control Center or a system alert (`.inactive`):
+    // each restart loads all the items again.
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active {
+      if phase == .background { wasInBackground = true }
+      if phase == .active && wasInBackground {
+        wasInBackground = false
         store?.restart()
         Task { await debugChecks("resume") }
       }
@@ -728,9 +734,6 @@ struct ConversationView: View {
   }
 
   static let endID = "conversation-end"
-  #if DEBUG
-    static let oldPlacement = UserDefaults.standard.bool(forKey: "oldPlacement")
-  #endif
 
   /// One step toward the end; true when the view is there.
   ///
@@ -763,9 +766,6 @@ struct ConversationView: View {
   /// bar or the keyboard changed, or a scroll by ID landed on the lazy
   /// stack's estimate. Never right; `guardTheRows` puts it back.
   private func offTheRows() -> Bool {
-    #if DEBUG
-      if Self.oldPlacement { return false }
-    #endif
     guard positioned, tab == .conversation, !tracker.userScrolling, tracker.anchorID == nil, !tracker.anchoring,
       tracker.lock == nil, !tracker.holding, !loadingFirst, !tracker.rows.isEmpty
     else { return false }
@@ -1151,13 +1151,6 @@ struct ConversationView: View {
           // the estimated content size, which can be far below the rows or
           // (seen on a device) at the top. The end marker's frame says
           // where the end is; the inset grows in the next layout pass.
-          #if DEBUG
-            // `-oldPlacement YES`: the behavior before the fix, to compare.
-            if Self.oldPlacement {
-              if grew && tracker.stickToEnd && positioned && tracker.anchorID == nil { scrollToBottom() }
-              return
-            }
-          #endif
           if grew && tracker.stickToEnd && positioned && tracker.anchorID == nil {
             Task { @MainActor in
               for _ in 0..<12 {

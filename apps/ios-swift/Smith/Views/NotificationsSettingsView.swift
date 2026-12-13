@@ -92,7 +92,7 @@ struct NotificationsSettingsView: View {
       }
       .accessibilityIdentifier("push-status")
     } header: {
-      Text("This iPhone")
+      Text("This \(UIDevice.current.model)")
     } footer: {
       if let error = push.error {
         Text(error).foregroundStyle(.red)
@@ -186,7 +186,7 @@ struct NotificationsSettingsView: View {
           HStack(spacing: 6) {
             Text(device.label ?? "iOS Device")
             if push.isThisDevice(device) {
-              Text("This iPhone")
+              Text("This \(UIDevice.current.model)")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             }

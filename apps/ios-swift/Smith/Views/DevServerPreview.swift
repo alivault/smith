@@ -202,7 +202,7 @@ struct DevServerPreview: View {
       browser.load(url, local: true)
     } else {
       _ = await tailscale
-      await loadFromTailscale(note: "This iPhone could not listen on localhost. The page loads from Tailscale.")
+      await loadFromTailscale(note: "This \(UIDevice.current.model) could not listen on localhost. The page loads from Tailscale.")
     }
     _ = await tailscale
   }

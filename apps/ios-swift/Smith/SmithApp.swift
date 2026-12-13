@@ -11,11 +11,15 @@ struct SmithApp: App {
   }
 
   private static var appearance: ColorScheme? {
-    switch UserDefaults.standard.string(forKey: "appearance") {
-    case "dark": .dark
-    case "light": .light
-    default: nil
-    }
+    #if DEBUG
+      switch UserDefaults.standard.string(forKey: "appearance") {
+      case "dark": .dark
+      case "light": .light
+      default: nil
+      }
+    #else
+      nil
+    #endif
   }
 
   var body: some Scene {
