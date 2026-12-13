@@ -58,6 +58,10 @@ final class BrowserSession {
     connected = false
   }
 
+  /// The page to show once the first state comes: switched to only when
+  /// the browser is open and has it (a closed browser answered "No tab").
+  var wantedTab: String?
+
   /// Send a message once the socket is open (or now when it is).
   func sendWhenOpen(_ message: [String: Any]) {
     if connected { send(message) } else { onOpen.append(message) }
@@ -111,6 +115,10 @@ final class BrowserSession {
       guard let value = try? JSONDecoder().decode(BrowserViewState.self, from: data) else { return }
       if value != state { state = value }
       error = nil
+      if let tab = wantedTab {
+        wantedTab = nil
+        if value.open, value.active != tab, value.tabs.contains(where: { $0.id == tab }) { switchTab(tab) }
+      }
       if !value.open { frame = nil }
     case "frame":
       guard let base64 = head.data, let width = head.width, let height = head.height else { return }

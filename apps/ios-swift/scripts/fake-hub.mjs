@@ -50,7 +50,8 @@
  * - A fake agent's browser: `POST /fake/browser?agent=s2` gives agent s2
  *   two pages (`&tabs=1..3`), `&handoff=<text>` a handoff that waits,
  *   `&closed=1` a closed browser, `&userTab=1` a tab of the user's Chrome,
- *   `&fileChooser=1` an open file dialog, `&clear=1` no browser. Then
+ *   `&fileChooser=1` an open file dialog, `&subagents=1` two sample
+ *   subagents in the Agent tab, `&clear=1` no browser. Then
  *   `/api/agent/extensions` of that agent has `browser` (and `questions`),
  *   and the WebSocket `/api/browser/ws?agent=smith:s2` sends `state` and
  *   drawn PNG frames of a 1280 × 800 page (a red dot at the last click,
@@ -1243,6 +1244,7 @@ createServer((request, response) => {
           : undefined,
         userTab: url.searchParams.get("userTab") === "1",
         fileChooser: url.searchParams.get("fileChooser") === "1",
+        subagents: url.searchParams.get("subagents") === "1",
         typed: "",
       })
     }
@@ -1270,6 +1272,23 @@ createServer((request, response) => {
           const body = JSON.parse(text)
           body.state ??= {}
           body.state.browser = { tabs: browser.tabs, active: browser.active }
+          if (browser.subagents)
+            body.state.subagents = [
+              {
+                id: "s90",
+                title: "Check the links",
+                busy: true,
+                needsInput: false,
+                unread: false,
+              },
+              {
+                id: "s91",
+                title: "Write the tests",
+                busy: false,
+                needsInput: false,
+                unread: true,
+              },
+            ]
           if (browser.handoff)
             body.state.questions = [
               {

@@ -184,6 +184,22 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   TypeScript and JavaScript, Swift, Python, shell, JSON, YAML, HTML, CSS,
   Go, Rust, diff, and Markdown; a language label, a copy button, and a
   sideways scroll. A diff has green and red lines.
+- **The agent's browser** (the web's `browser-panel.tsx`): the Agent tab
+  has a Browser section when the agent has pages or a handoff waits. Each
+  page has its favicon, title, and host; the shown page is marked and has
+  a live thumbnail (at most one frame a second). A tap pushes the live
+  view (over the tab bar): the frames of `/api/browser/ws` fitted to the
+  width, with pinch zoom; a tap is a click at the page's point, a drag a
+  wheel scroll, and the keyboard button types text and keys (Return,
+  Delete, Tab, the arrows). A bottom bar has Back, Forward, Reload, the
+  pages, and the keyboard; the host is the title (a tap goes to an
+  address); the menu has Copy URL, Open in Safari (public http(s) pages),
+  and Close Page. A closed browser has Open Again; a remote machine that
+  is not online is "View only" (no input). A handoff ("The agent needs
+  you") has Open Browser in the conversation's card and in the Agent tab,
+  and Done and I Can't Do It in the card and over the live view; after
+  the answer the view goes back. A `browser` call in the conversation has
+  Open. The stream reconnects after 1.5 s and pauses in the background.
 - **Dev servers** (in the Agent tab): the dev servers that agents
   announced on the hub's machines (`GET /api/preview/forward`), this
   agent's first, with the port, the project and machine, and the job.
@@ -343,6 +359,7 @@ checks and screenshots (they are not saved):
 | `-debugBarGrow <pt>`                      | The bottom bar grows by this after the open.                                          |
 | `-debugKick YES`                          | Put the view 1500 pt below the end after the open.                                    |
 | `-perf YES`                               | Count and time the streaming work; log a summary (category `perf`) when a reply ends. |
+| `-browserReadOnly YES`                    | The agent's browser is view only (as for a machine that is not online).               |
 | `-autoSend <text>`                        | Send this text after 6 s.                                                             |
 | `-noTopEdge YES`                          | No soft edge under the top bar.                                                       |
 | `-openUsage YES`                          | Open the usage sheet (with `-openTab agent`).                                         |
@@ -396,7 +413,13 @@ setup jobs of Add Machine and Repair, and `/api/tailscale/devices`; its
 header lists the cases. It also fakes the hub's APNs routes; with
 `--simctl <simulator UDID>`, Send Test Notification and `POST
 /fake/push?agent=s2&tag=done-s2` push to that simulator with `xcrun simctl
-push` (never real APNs).
+push` (never real APNs). `POST /fake/browser?agent=s2&tabs=2` gives a
+fake agent a browser (drawn PNG pages; `&handoff=<text>`, `&closed=1`,
+`&userTab=1`, `&fileChooser=1`, `&clear=1`), and `GET /fake/browser/log`
+lists the inputs that the app sent. `POST /fake/slow-prompt?ms=25000`
+holds the next prompt back (a Send that times out). For a real browser,
+ask an agent of the fake Smith `call browser {"action":"open","url":"…"}`
+(twice: the first call loads the tool); the fake Smith runs real Chrome.
 
 ### Run it on an iPhone or iPad
 
@@ -516,6 +539,29 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **The agent's browser streams from `/api/browser/ws`, as the web's
+  panel** (`Model/Browser.swift`, `Stores/BrowserSession.swift`,
+  `Views/BrowserViews.swift`). The events and inputs are the server's
+  (`services/browser-view.ts`): `state` and JPEG `frame` events; `mouse`
+  (down and up for a click), `wheel`, `text`, `key`, `navigate`, `back`,
+  `forward`, `reload`, `switch_tab`, `close_tab`, `start`. Frames decode
+  off the main thread. A tap maps from the fitted frame to the page's
+  size; at 1× a one-finger drag is a wheel scroll, zoomed it pans. The
+  keyboard is a hidden `UIKeyInput` (text, Return, Delete) with an
+  accessory bar (Tab, the arrows, Done). The Agent tab's row, the
+  handoff card, and a `browser` call's Open all set the store's
+  `browserRequest`, and the conversation pushes the live view. View only
+  follows the web's `useMachineReadOnly` (a remote machine that is not
+  online); the web has no lock while the agent works, so neither has the
+  app. A handoff counts as waiting while the server lists its question
+  (after a reload the call is not marked running). The page of a row is
+  shown only when the browser is open and has it (a closed browser
+  answered "No tab"). Checked with the fake hub's browser (a tap at the
+  page's (1100, 150) arrived as (1100, 150); typing, Return, Delete, Tab;
+  Back, Forward, Reload, a page switch; the handoff's Done; view only
+  sends nothing) and with real Chrome of the fake Smith (frames, the
+  handoff, Done).
 
 - **Fixes from a code audit** (all checked in the simulator first):
   - **The app owns the machine lists.** `AppModel` makes the
@@ -1764,6 +1810,9 @@ NOTICE                   third-party licenses (Lucide)
 
 - Terminals, files, pull requests, and settings beyond the server address
   (by design for this version).
+- In the agent's browser: cookie import from your Chrome, a page of your
+  own Chrome that the agent uses (the app says so, with no frames), file
+  uploads (a note), and a long press (right click).
 - In the Files tab: syntax colors, new files and folders, rename and
   delete, and more than one open file.
 - In the Changes tab: stage, discard, commit, branches, the side-by-side

@@ -59,8 +59,12 @@ struct BrowserTabRow: View {
   let active: Bool
   let thumbnail: UIImage?
   @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 20
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
+    // At the accessibility sizes the text gets the width: two lines for
+    // the title, the host under "Shown", and no thumbnail.
+    let large = typeSize.isAccessibilitySize
     HStack(spacing: 12) {
       Group {
         if let data = tab.faviconData, let image = UIImage(data: data) {
@@ -72,22 +76,28 @@ struct BrowserTabRow: View {
       .frame(width: iconSize, height: iconSize)
       VStack(alignment: .leading, spacing: 2) {
         Text(tab.displayTitle)
-          .lineLimit(1)
+          .lineLimit(large ? 2 : 1)
           .fontWeight(active ? .semibold : .regular)
-        HStack(spacing: 4) {
-          if active {
-            Text("Shown")
-              .foregroundStyle(.tint)
-            Text("·").foregroundStyle(.tertiary)
+        if large {
+          if active { Text("Shown").foregroundStyle(.tint).font(.footnote) }
+          Text(tab.host).foregroundStyle(.secondary).lineLimit(1).font(.footnote)
+        } else {
+          HStack(spacing: 4) {
+            if active {
+              Text("Shown")
+                .foregroundStyle(.tint)
+                .fixedSize()
+              Text("·").foregroundStyle(.tertiary)
+            }
+            Text(tab.host)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
           }
-          Text(tab.host)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+          .font(.footnote)
         }
-        .font(.footnote)
       }
       Spacer(minLength: 8)
-      if active {
+      if active && !large {
         Group {
           if let thumbnail {
             Image(uiImage: thumbnail).resizable().scaledToFill()
@@ -148,14 +158,20 @@ struct BrowserHandoffCard: View {
 
   private var questionId: String { block.details?["questionId"]?.string ?? block.callId ?? "" }
   private var reason: String { block.args?["text"]?.string ?? "" }
+  /// The handoff waits: the call runs, or (after a reload, where a
+  /// waiting call is not marked running) its question still waits.
+  private var waiting: Bool {
+    block.running || (store.panel?.questions.contains { $0.browser && $0.id == questionId } ?? false)
+  }
 
   var body: some View {
+    let waiting = waiting
     VStack(alignment: .leading, spacing: 10) {
-      Label(block.running ? "The agent needs you" : "Browser handoff", icon: .browser)
+      Label(waiting ? "The agent needs you" : "Browser handoff", icon: .browser)
         .font(.subheadline.weight(.semibold))
-        .foregroundStyle(block.running ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        .foregroundStyle(waiting ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
       Text(reason)
-      if block.running {
+      if waiting {
         Button {
           store.browserRequest = BrowserRequest(handoff: true)
         } label: {
@@ -182,8 +198,9 @@ struct BrowserHandoffCard: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(.background.secondary, in: .rect(cornerRadius: 12))
     .overlay {
-      if block.running { RoundedRectangle(cornerRadius: 12).strokeBorder(.tint, lineWidth: 1) }
+      if waiting { RoundedRectangle(cornerRadius: 12).strokeBorder(.tint, lineWidth: 1) }
     }
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("browser-handoff-card")
   }
 
@@ -284,7 +301,7 @@ struct BrowserLiveView: View {
         }
         let value = session ?? BrowserSession(client: store.client, context: store.api.context, agent: store.api.agentPath)
         session = value
-        if let tab = request.tabId { value.sendWhenOpen(["type": "switch_tab", "id": tab]) }
+        value.wantedTab = request.tabId
         value.start()
       }
       .onDisappear { session?.stop() }
