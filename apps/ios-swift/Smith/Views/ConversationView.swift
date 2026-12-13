@@ -434,7 +434,6 @@ struct ConversationView: View {
       }
       logPlacement("placed")
       positioned = true
-      tracker.positioned = true
       tracker.stickToEnd = true
       // A late change of the estimate does it too: watch for a short time.
       for _ in 0..<20 {
@@ -599,6 +598,14 @@ struct ConversationView: View {
     } else {
       loadOlder(store)
     }
+  }
+
+  /// The view keeps to the end as the keyboard comes up: it is placed and
+  /// kept to the end, you do not scroll, and no message of yours is held at
+  /// the top (just after Send, it moves there next).
+  private func keepsEndAsKeyboardMoves() -> Bool {
+    positioned && tracker.stickToEnd && !tracker.userScrolling && tracker.anchorID == nil && !tracker.anchoring
+      && tracker.lock == nil
   }
 
   /// Put the row at the top of the view (under the bar), with room below
@@ -1133,7 +1140,6 @@ struct ConversationView: View {
           // in to the new end by itself.
           let grew = height > barHeight + 0.5
           barHeight = height
-          tracker.barHeight = height
           // Not `scrollTo(endID)`: in the lazy stack it goes to the end of
           // the estimated content size, which can be far below the rows or
           // (seen on a device) at the top. The end marker's frame says
@@ -1207,6 +1213,16 @@ struct ConversationView: View {
         // Only a scroll of yours decides whether the view keeps to the end
         // (not a change of the room by the keyboard).
         if tracker.userScrolling { tracker.stickToEnd = bottom }
+        // The keyboard came up (the inset below grew; SwiftUI keeps the
+        // offset): keep the end in view, by a SwiftUI scroll that moves as
+        // the keyboard does (this callback does not carry the keyboard's
+        // transaction). When it goes down, the scroll view pulls the offset
+        // in by itself.
+        if geometry.bottomInset > old.bottomInset + 0.5 && keepsEndAsKeyboardMoves() {
+          withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0)) {
+            reader?.scrollTo(Self.endID, anchor: .bottom)
+          }
+        }
         let next = tracker.jumpState(atBottom: bottom)
         if next != jump { jump = next }
       }
@@ -1252,19 +1268,7 @@ struct ConversationView: View {
           }
         }
       #endif
-      .onAppear {
-        reader = proxy
-        // The keyboard moves the content from its notification, in its own
-        // animation (`ScrollViewHandle`); not while a message you sent sits
-        // at the top.
-        scrollHandle.canFollowKeyboard = { [tracker] in
-          tracker.positioned && tracker.stickToEnd && tracker.anchorID == nil
-        }
-        scrollHandle.holdForKeyboard = { [store] in
-          store.keyboardFollowPausedUntil.map { Date.now < $0 } ?? false
-        }
-        scrollHandle.barHeight = { [tracker] in tracker.barHeight }
-      }
+      .onAppear { reader = proxy }
     }
   }
 
@@ -1360,10 +1364,8 @@ private final class ScrollTracker {
     var bottomInset: CGFloat
   }
 
-  /// Mirrors of the view's state for `ScrollViewHandle`'s keyboard code.
-  var positioned = false
-  var barHeight: CGFloat = 0
-  /// The view keeps to the end as the keyboard moves: it was placed there,
+  /// The view keeps to the end (as the reply grows and the keyboard comes
+  /// up): it was placed there,
   /// or you scrolled there (set only by your scrolls and the app's own
   /// moves, never by a change of the room).
   var stickToEnd = false

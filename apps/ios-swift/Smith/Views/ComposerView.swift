@@ -486,9 +486,7 @@ struct ComposerView: View {
     text = ""
     images = []
     // The keyboard goes away, so that the message you sent can sit at the
-    // top of the view with the reply under it. The content does not follow
-    // the keyboard down meanwhile: the message moves up to the top next.
-    store.keyboardFollowPausedUntil = .now.addingTimeInterval(1)
+    // top of the view with the reply under it.
     focused = false
     sending = true
     sent += 1

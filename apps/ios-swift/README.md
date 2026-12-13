@@ -511,6 +511,30 @@ NOTICE                   third-party licenses (Lucide)
 
 ## Decisions
 
+- **The keyboard moves the conversation by the system's own means.** A tap
+  that hid the keyboard at the end made a faded copy of the rows fly up.
+  Frames with slow animations showed what moved: the lazy stack's rows.
+  The cause was a hand-made keyboard follow (`ScrollViewHandle`, from
+  `keyboardWillChangeFrameNotification`): it forced SwiftUI's layout pass,
+  removed the scroll view's animations, and animated UIKit's
+  `contentOffset` in a `UIView.animate` block. The model offset jumped to
+  the end at once, so the lazy stack laid out its rows there, while the
+  screen still showed the old place inside SwiftUI's keyboard
+  transaction. Now nothing tracks the keyboard by hand. The keyboard
+  changes the scroll view's bottom inset (the composer is a `safeAreaBar`),
+  not its container size, so `defaultScrollAnchor(_:for: .sizeChanges)`
+  does not apply (tried: no change). When the keyboard goes down, the
+  scroll view pulls the offset in by itself. When it comes up and the
+  view keeps to the end, `onScrollGeometryChange` sees the inset grow and
+  scrolls to the end marker with SwiftUI (`scrollTo`, a 0.35 s critically
+  damped spring; none with Reduce Motion), which lays out the rows at
+  each frame. The notification observer (never removed), the follow
+  closures, the tracker's mirrors, and the hold after Send are gone. After
+  Send the rows now slide down with the keyboard, and then the message
+  glides to the top. Checked by recording at 10× slow animations: a tap,
+  an interactive drag into the keyboard, Auto-Scroll on, a short
+  conversation, a streaming reply, Reduce Motion, Send, and iPad.
+
 - **The demo is a server in the app, behind URLSession.** `DemoServer` is
   a `URLProtocol` for the reserved host `demo.smith.invalid`, in the
   sessions of `SmithClient` and `EventStream` and (registered) the shared
@@ -1470,25 +1494,10 @@ NOTICE                   third-party licenses (Lucide)
   same `AgentListView` with a `project`), not in a growing list, as iOS
   lists do. On that page a tap also sets the selection, because a pushed
   list's selection may not take a tap on iPhone.
-- **The text moves with the keyboard as in Messages**, driven by
-  `keyboardWillChangeFrameNotification` in the same run loop turn
-  (`ScrollViewHandle`), not by the scroll geometry afterwards (that started
-  a frame late and fell back to a jump on quick repeats). When the view
-  keeps to the end (`stickToEnd`: set by placing, ↓, or a scroll of yours
-  that ends at the end; never by a change of the room), the handler runs
-  SwiftUI's layout pass for the new insets first (`layoutIfNeeded`;
-  SwiftUI sets its own offset there and undid an earlier move), puts the
-  content back where it is on screen (the presentation layer, also in the
-  middle of a move), and animates `contentOffset` to the new end with the
-  keyboard's duration and curve. Quick repeats retarget from the screen.
-  Away from the end, nothing moves. A drag (interactive dismissal) is left
-  alone. Just after Send the content holds still, and the message moves to
-  the top next. `.ignoresSafeArea(.keyboard)` did not help: the composer
-  bar still carries the keyboard into the scroll view's inset. Checked by
-  recording 10 quick and 4 slow changes (`-keyboardCycle fast`) and
-  tracking the content and the composer in each frame: they move together
-  to within 1 to 4 pt, except the very first show after launch when it
-  is reversed within 0.1 s.
+- **The text moves with the keyboard through SwiftUI, not by hand**
+  (replaces a `keyboardWillChangeFrameNotification` handler in
+  `ScrollViewHandle` that animated the UIKit `contentOffset` itself). See
+  the decision at the top.
 - **Tool rows port the web's trace design** (`ui/trace.tsx`,
   `conversation-view.tsx`): the same names, summaries, diff counts, "Worked
   for" grouping, and 8 pt between lines in a row (16 pt otherwise). The
