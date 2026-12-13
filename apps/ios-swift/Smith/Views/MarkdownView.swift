@@ -64,8 +64,8 @@ private struct MarkdownBlockView: View, Equatable {
             .fill(.tertiary)
             .frame(width: 3)
         }
-    case .table(let header, let rows):
-      TableView(header: header, rows: rows)
+    case .table(let header, let alignments, let rows):
+      MarkdownTableView(header: header, alignments: alignments, rows: rows)
     case .rule:
       Divider()
     case .image(let alt, let url):
@@ -93,33 +93,5 @@ private struct MarkdownImage: View {
     .frame(maxHeight: 260, alignment: .leading)
     .clipShape(.rect(cornerRadius: 10))
     .lightboxSource(url, label: alt.isEmpty ? "Image" : alt)
-  }
-}
-
-private struct TableView: View {
-  let header: [String]
-  let rows: [[String]]
-
-  var body: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-        GridRow {
-          ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-            Text(MarkdownBlock.inline(cell)).bold()
-          }
-        }
-        Divider()
-        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-          GridRow {
-            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-              Text(MarkdownBlock.inline(cell))
-            }
-          }
-        }
-      }
-      .font(.subheadline)
-      .padding(12)
-    }
-    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
   }
 }

@@ -10,10 +10,16 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
   case code(language: String, code: String)
   case listItem(ordered: Bool, marker: String, depth: Int, text: String)
   case quote(String)
-  case table(header: [String], rows: [[String]])
+  case table(header: [String], alignments: [TableAlignment], rows: [[String]])
   case rule
   /// A line that is only an image: `![alt](url)`.
   case image(alt: String, url: String)
+
+  /// A table column's alignment, from its separator cell (`:---`,
+  /// `:---:`, `---:`).
+  enum TableAlignment: Sendable, Hashable {
+    case leading, center, trailing
+  }
 
   /// The blocks of a text. A finished text comes from a cache, so a row
   /// that SwiftUI draws again parses nothing. A reply that streams grows at
@@ -159,15 +165,26 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
       {
         flush()
         let header = cells(trimmed)
+        let alignments = cells(lines[index + 1].trimmingCharacters(in: .whitespaces)).map { cell -> TableAlignment in
+          switch (cell.hasPrefix(":"), cell.hasSuffix(":")) {
+          case (true, true): .center
+          case (false, true): .trailing
+          default: .leading
+          }
+        }
         var rows: [[String]] = []
         index += 2
         while index < lines.count {
           let row = lines[index].trimmingCharacters(in: .whitespaces)
           guard row.contains("|") else { break }
-          rows.append(cells(row))
+          // As in GFM: each row has the header's number of cells.
+          var cells = cells(row)
+          if cells.count > header.count { cells.removeLast(cells.count - header.count) }
+          cells += Array(repeating: "", count: header.count - cells.count)
+          rows.append(cells)
           index += 1
         }
-        blocks.append(.table(header: header, rows: rows))
+        blocks.append(.table(header: header, alignments: alignments, rows: rows))
         continue
       }
 
@@ -205,13 +222,53 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
     return blocks
   }
 
-  private static func cells(_ row: String) -> [String] {
-    var value = row
+  /// The cells of a table row. A `|` splits cells, but not when it is
+  /// escaped (`\|`) or in a code span. `<br>` is a line break in a cell, as
+  /// on the web (`rehype-raw`).
+  static func cells(_ row: String) -> [String] {
+    var value = Substring(row)
     if value.hasPrefix("|") { value.removeFirst() }
-    if value.hasSuffix("|") { value.removeLast() }
-    return value.split(separator: "|", omittingEmptySubsequences: false).map {
-      $0.trimmingCharacters(in: .whitespaces)
+    if value.hasSuffix("|") && !value.hasSuffix("\\|") { value.removeLast() }
+    // A backtick without its pair is only a character (as in GFM).
+    return (split(value, spans: true) ?? split(value, spans: false) ?? []).map {
+      $0.replacing(/<br\s*\/?>/.ignoresCase(), with: "\n").trimmingCharacters(in: .whitespaces)
     }
+  }
+
+  /// The cells of a row; nil when `spans` and a code span does not close.
+  private static func split(_ value: Substring, spans: Bool) -> [String]? {
+    var cells: [String] = []
+    var cell = ""
+    var code = 0
+    var index = value.startIndex
+    while index < value.endIndex {
+      let character = value[index]
+      if character == "\\", value.index(after: index) < value.endIndex, value[value.index(after: index)] == "|" {
+        // An escaped pipe: the pipe only (in code too, as in GFM).
+        cell.append("|")
+        index = value.index(index, offsetBy: 2)
+        continue
+      }
+      if character == "`" && spans {
+        var run = 0
+        while index < value.endIndex, value[index] == "`" {
+          run += 1
+          index = value.index(after: index)
+        }
+        cell += String(repeating: "`", count: run)
+        code = code == 0 ? run : (code == run ? 0 : code)
+        continue
+      }
+      if character == "|" && code == 0 {
+        cells.append(cell)
+        cell = ""
+      } else {
+        cell.append(character)
+      }
+      index = value.index(after: index)
+    }
+    cells.append(cell)
+    return code == 0 ? cells : nil
   }
 
   /// Inline Markdown (bold, italics, code, links) as an attributed string.

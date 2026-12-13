@@ -17,6 +17,7 @@
  *   steps first (to try steer and the queue; "slow" makes them longer, "5
  *   steps" sets the number), and "short" answers "Done.". "code samples"
  *   answers with a code block in each language that the app colors.
+ *   "tables" answers with the kinds of Markdown tables (`TABLES`).
  *   "endless" streams the answer for about 10 minutes, and "long"
  *   streams it 100 times (about 2,000 lines) as fast as it can.
  *   "call <tool> {json}" (several with ";;") calls those tools; `$JOB` in
@@ -101,6 +102,39 @@ export function greet(name: string) {
 | src/index.ts | 48 |
 
 See [the docs](https://smith.aliabbas.net) for more.`
+
+/** The answer of a prompt with "tables": the kinds of Markdown tables. */
+const TABLES = `Here are the open pull requests (the plan is in [NOTES.md](NOTES.md:1)):
+
+| PR | What it does | Preview |
+| --- | --- | --- |
+| [#1536](https://github.com/alivault/smith/pull/1536) | Moves the composer controls into one row, so the effort pills and the model menu fit on a phone without wrapping. | [open](https://example.com/1536) |
+| [#1541](https://github.com/alivault/smith/pull/1541) | **Fixes** the blank view after Send, with one owner of the scroll offset. | [open](https://example.com/1541) |
+| [#1544](https://github.com/alivault/smith/pull/1544) | Adds \`smith forward\` status to the Machines dialog. | — |
+
+Settings:
+
+| Key | Value |
+| --- | --- |
+| Model | Opus 5.5 |
+| Effort | High |
+| Auto-Scroll | Off<br>(on for new agents) |
+
+Build times by target:
+
+| Target | Debug | Release | Size | Files | Warnings | Tests |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Smith | 41.2 s | 188.7 s | 12.4 MB | 214 | 0 | 441 |
+| Smith Widgets | 8.9 s | 31.0 s | 1.1 MB | 18 | 0 | 12 |
+| Server | 12.5 s | 12.5 s | 3.8 MB | 302 | 0 | 8 |
+
+A cell with code and a link:
+
+| Command | Where | Notes |
+| :---: | :--- | ---: |
+| \`pnpm check\` | [README.md](README.md#L3) | ~~slow~~ about *4 s* for web |
+| \`a \\| b\` | escaped pipe | 1 |
+`
 
 /** The answer of a prompt with "code samples": a block in each language. */
 const CODE_SAMPLES = [
@@ -331,11 +365,13 @@ async function answer(request, response) {
   } else {
     const answer = /code samples/i.test(userText)
       ? CODE_SAMPLES
-      : /\bshort\b/i.test(userText)
-        ? "Done."
-        : /diagram/i.test(userText)
-          ? `${ANSWER}${DIAGRAM}`
-          : ANSWER
+      : /\btables\b/i.test(userText)
+        ? TABLES
+        : /\bshort\b/i.test(userText)
+          ? "Done."
+          : /diagram/i.test(userText)
+            ? `${ANSWER}${DIAGRAM}`
+            : ANSWER
     // "endless": the answer 30 times, a word each 120 ms (about 10
     // minutes), to open an agent while it streams.
     const endless = /\bendless\b/i.test(userText)
