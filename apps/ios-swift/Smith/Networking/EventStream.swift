@@ -79,6 +79,7 @@ nonisolated enum EventStream {
     configuration.timeoutIntervalForRequest = 45
     configuration.timeoutIntervalForResource = 7 * 24 * 3600
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    configuration.protocolClasses = [DemoServer.self] + (configuration.protocolClasses ?? [])
     return URLSession(configuration: configuration)
   }()
 

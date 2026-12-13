@@ -51,6 +51,28 @@ final class AppModel {
     if let override = defaults.string(forKey: "server"), let url = SmithClient.normalize(override) {
       client = SmithClient(base: url)
     }
+    #if DEBUG
+      // For screenshots: `-demo YES` opens the demo.
+      if defaults.bool(forKey: "demo") { client = SmithClient(base: DemoServer.base) }
+    #endif
+  }
+
+  /// The built-in demo is open (`DemoServer`).
+  var isDemo: Bool { DemoServer.isDemo(client) }
+
+  /// Open the demo. It saves nothing: the saved server, the recent ones,
+  /// and the settings stay as they are.
+  func startDemo() {
+    DemoWorld.reset()
+    client = SmithClient(base: DemoServer.base)
+    health = nil
+  }
+
+  /// Back to the Connect screen.
+  func exitDemo() {
+    client = nil
+    health = nil
+    DemoWorld.reset()
   }
 
   var listContext: String { "iosn-\(installId)-list" }

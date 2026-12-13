@@ -10,6 +10,7 @@
 		09CAC0A28D11CE991E13EED3 /* MachineDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14B6E8D27EFDE859B6DE8E69 /* MachineDetailView.swift */; };
 		09FADFF7631F70BCA384AA7A /* Machine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 037D85CB34D464BBCE934DA9 /* Machine.swift */; };
 		0B071D6417AEB2E07D9CAC58 /* PushManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6400028E2363A632FFB1323F /* PushManager.swift */; };
+		0EAE3E4B618A7F4A68BFE9D0 /* DemoContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B82360B8E33F9554F66A686 /* DemoContent.swift */; };
 		1555387119228E45ECF37542 /* TerminalCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CAC641EB282146EB7C6E202 /* TerminalCall.swift */; };
 		16403AD54228FC01768B6AE9 /* AgentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 179750D319A7B15AA5D12D31 /* AgentPanel.swift */; };
 		1ABBE997058EA85ED3E0F3F0 /* GitChanges.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDFB90C5499AAAC4916A9612 /* GitChanges.swift */; };
@@ -70,6 +71,7 @@
 		E6548A7606C318BB9A8B6094 /* AttachPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3ED2919758B501A8F62B2BA /* AttachPanel.swift */; };
 		E6B6D728A5E74A76610BFEDF /* LocalForwarder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3A15E6D1990595696FB5498 /* LocalForwarder.swift */; };
 		F104B4416CDDC80E032BF0E5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 61E6BB6472C2E7F8287F8072 /* Assets.xcassets */; };
+		F969D9CAA687BE41F2E071D3 /* DemoServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31567AFCAE68E8B8083F4AC /* DemoServer.swift */; };
 		F989A031AFBF7A32960585CE /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48300CC6CA3E89EA9A85888 /* ServerAddress.swift */; };
 		FE7844E2174F013B9F122E57 /* AgentListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D156406AA5D8DC71B968352 /* AgentListView.swift */; };
 /* End PBXBuildFile section */
@@ -124,7 +126,9 @@
 		901AEDA0E3802A4581BA6FDB /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
 		94024FB9633CAF7F05751280 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		9451866288241AE47A40845A /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
+		9B82360B8E33F9554F66A686 /* DemoContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoContent.swift; sourceTree = "<group>"; };
 		A1DC802F89CF9389BEA26DF7 /* Smith.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Smith.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A31567AFCAE68E8B8083F4AC /* DemoServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoServer.swift; sourceTree = "<group>"; };
 		A48300CC6CA3E89EA9A85888 /* ServerAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
 		A940DB31BEF1C8B9541756E2 /* Smith.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Smith.entitlements; sourceTree = "<group>"; };
 		AECDBD0A8F4168F3C2893E3D /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
@@ -161,6 +165,15 @@
 			path = Stores;
 			sourceTree = "<group>";
 		};
+		1AC4BCC826FA5BD75F2BACF2 /* Demo */ = {
+			isa = PBXGroup;
+			children = (
+				9B82360B8E33F9554F66A686 /* DemoContent.swift */,
+				A31567AFCAE68E8B8083F4AC /* DemoServer.swift */,
+			);
+			path = Demo;
+			sourceTree = "<group>";
+		};
 		4C379A2EA2D33B05372D60BD /* Smith */ = {
 			isa = PBXGroup;
 			children = (
@@ -169,6 +182,7 @@
 				E51160C75FE241ED57BF8CB4 /* PrivacyInfo.xcprivacy */,
 				A940DB31BEF1C8B9541756E2 /* Smith.entitlements */,
 				6C11513C5A49F0E7D29F49B7 /* SmithApp.swift */,
+				1AC4BCC826FA5BD75F2BACF2 /* Demo */,
 				61DEF141D8D5C161018456E5 /* Model */,
 				E3FD12F0A9A0526CAE8D7345 /* Networking */,
 				C956ED4FD5F7D5EE55E6E47A /* Resources */,
@@ -380,6 +394,8 @@
 				B10D1DAFD35EF1284F5FA910 /* ConversationState.swift in Sources */,
 				6C5FDFC110ADCF61AF62CE9B /* ConversationStore.swift in Sources */,
 				45BC0817206CAAC325A8846E /* ConversationView.swift in Sources */,
+				0EAE3E4B618A7F4A68BFE9D0 /* DemoContent.swift in Sources */,
+				F969D9CAA687BE41F2E071D3 /* DemoServer.swift in Sources */,
 				336A408ADA134B892FFC4F25 /* DevServerPreview.swift in Sources */,
 				9763063DDF9AC9E1138DCEF4 /* DevServers.swift in Sources */,
 				8879135F0F4F366402227053 /* EventStream.swift in Sources */,
@@ -446,9 +462,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Smith;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Take a picture for a message to the agent.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Smith connects to the Smith server on your Mac.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Attach photos to a message for the agent.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Smith uses the camera when you take a picture to send with a message to your agent.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Smith connects to the Smith server on your computer, on your local network or over Tailscale, to show and control your agents.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Smith shows your recent photos in the attach panel, so that you can send a photo with a message to your agent.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -519,7 +535,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -546,9 +562,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Smith;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Take a picture for a message to the agent.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Smith connects to the Smith server on your Mac.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Attach photos to a message for the agent.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Smith uses the camera when you take a picture to send with a message to your agent.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Smith connects to the Smith server on your computer, on your local network or over Tailscale, to show and control your agents.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Smith shows your recent photos in the attach panel, so that you can send a photo with a message to your agent.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -613,7 +629,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

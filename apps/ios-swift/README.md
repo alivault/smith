@@ -25,6 +25,16 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   `http://127.0.0.1:3141` in the simulator). The app checks
   `/api/system/health` and saves the address. Settings shows the server
   version and lets you change the server.
+- **Demo**: Try the Demo, on the Connect screen, opens a sample Smith that
+  runs in the app's memory (`Smith/Demo`), for App Review and for people
+  without a server. It has three projects with six agents (one works, one
+  waits for an answer), a conversation with Markdown, code, and tool rows,
+  Changes with diffs and History, Files with Markdown and an image, the
+  plan, and usage meters. A message streams a canned reply; the question
+  takes an answer. The list title has a "Demo" label; Settings has Exit
+  Demo (back to Connect). The demo saves nothing: the saved server, the
+  recent servers, and push stay as they were. It has no push and no dev
+  servers.
 - **Machines**: with a hub that has remote machines (Smith's machines over
   SSH), the list has a heading for each machine: this Mac first, then the
   remote machines in the hub's order. Each heading has the machine's name,
@@ -298,6 +308,7 @@ checks and screenshots (they are not saved):
 | Argument                                  | Effect                                                                                |
 | ----------------------------------------- | ------------------------------------------------------------------------------------- |
 | `-server <url>`                           | Use this server (skips Connect).                                                      |
+| `-demo YES`                               | Open the demo (skips Connect).                                                        |
 | `-openAgent smith:s18`                    | Open this agent.                                                                      |
 | `-openSheet new\|archived\|settings`      | Open a sheet.                                                                         |
 | `-noNotificationPrompt YES`               | Do not ask for notifications.                                                         |
@@ -402,6 +413,13 @@ manifest (`PrivacyInfo.xcprivacy`: user defaults, CA92.1) and
 `ITSAppUsesNonExemptEncryption = NO`, so the build needs no export
 compliance answer.
 
+App Store: the marketing version is in `project.yml` (`MARKETING_VERSION`,
+now 1.0); `testflight.sh` sets the build number. The listing text, the
+privacy answers, and the review notes are in `docs/app-store.md`. Take the
+store screenshots in the demo: an iPhone 6.9" simulator (1320 × 2868) and a
+13" iPad, light, with `xcrun simctl status_bar <udid> override --time 9:41
+--batteryLevel 100 --batteryState discharging --cellularBars 4 --wifiBars 3`.
+
 In Xcode:
 
 1. Open `Smith.xcodeproj` in Xcode. In the Smith target, Signing &
@@ -443,6 +461,9 @@ Smith/
   Model/                 API types (Codable), JSONValue, the conversation
                          reducer (ConversationState), Markdown blocks, Question
   Networking/            SmithClient (URLSession, async/await), EventStream (SSE)
+  Demo/                  the built-in demo: DemoServer (a URLProtocol for
+                         demo.smith.invalid, the state, the canned turns),
+                         DemoContent (projects, agents, files, commits)
   Stores/                @Observable stores: AppModel (server), AgentsStore
                          (list), ConversationStore (one agent), Notifier
   Support/Format.swift   relative times, paths, agent order
@@ -488,6 +509,27 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **The demo is a server in the app, behind URLSession.** `DemoServer` is
+  a `URLProtocol` for the reserved host `demo.smith.invalid`, in the
+  sessions of `SmithClient` and `EventStream` and (registered) the shared
+  session for images. It answers the same routes and events as Smith, so no
+  view or store has a demo path. The exceptions: the list's "Demo" label,
+  Settings (Exit Demo instead of Change Server), and `PushManager.start`,
+  which must not unregister from a real hub when the demo opens.
+  - The state lives on one serial queue. A change sends a full
+    `state_sync` (not deltas) to the agent's streams, and an `agents` event
+    with new project revisions to the list.
+  - A message streams a canned reply (two words each 90 ms), after a short
+    `read` tool row. An answer closes the question and streams a reply.
+    Stop ends the turn. The first message of a draft makes a new agent.
+  - Diffs come from the old and new texts (`DemoDiff`: one hunk).
+- **The APNs environment comes from the provisioning profile, not from
+  the build configuration.** A direct install (Debug or Release) has a
+  development profile, so its token is a development token; TestFlight and
+  the App Store have no `embedded.mobileprovision`, and Xcode's App Store
+  export signs with `aps-environment` production. `PushManager.environment`
+  reads the profile, so each build tells the hub the right APNs host.
 
 - **Auto-Scroll to Latest follows by the end marker**, not by a bottom
   scroll anchor: the size-change anchor stays `.top` (a changing anchor

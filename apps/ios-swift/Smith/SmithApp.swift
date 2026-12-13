@@ -5,6 +5,11 @@ struct SmithApp: App {
   @State private var app = AppModel()
   @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+  init() {
+    // The demo's images load with the shared session.
+    URLProtocol.registerClass(DemoServer.self)
+  }
+
   private static var appearance: ColorScheme? {
     switch UserDefaults.standard.string(forKey: "appearance") {
     case "dark": .dark

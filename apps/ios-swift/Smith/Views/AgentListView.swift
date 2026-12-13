@@ -5,6 +5,7 @@ import SwiftUI
 /// With `project`, the "Show All" page of one project.
 struct AgentListView: View {
   @Environment(MachinesStore.self) private var machines
+  @Environment(AppModel.self) private var app
   /// The "Show All" page of one project: all its agents, without the
   /// Pinned section or the More menu.
   var project: ProjectRef? = nil
@@ -27,6 +28,17 @@ struct AgentListView: View {
   @State private var reordering: ReorderTarget?
   /// Opens Settings at a machine's page.
   var openMachine: (String) -> Void = { _ in }
+
+  private static let isPad = UIDevice.current.userInterfaceIdiom == .pad
+
+  private var demoLabel: some View {
+    Text("Demo")
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(.tint)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 4)
+      .background(Color.accentColor.opacity(0.15), in: .capsule)
+  }
 
   /// An agent of a machine, for the rename alert.
   struct AgentRefSummary {
@@ -139,6 +151,7 @@ struct AgentListView: View {
     .listStyle(.sidebar)
     .scrollEdgeEffectStyle(.soft, for: .all)
     .navigationTitle(project?.project.map(Format.projectName) ?? "Agents")
+    .navigationSubtitle(app.isDemo && project == nil && Self.isPad ? String(localized: "Demo · sample data") : "")
     .toolbar {
       // The project's page: its icon before the large title.
       if let folder = project?.project {
@@ -152,6 +165,21 @@ struct AgentListView: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .accessibilityElement(children: .combine)
           .accessibilityAddTraits(.isHeader)
+        }
+      } else if app.isDemo && !Self.isPad {
+        // The demo's data is made up: say so next to the title (on iPad,
+        // where the sidebar's title is inline, as its subtitle).
+        ToolbarItem(placement: .largeTitle) {
+          HStack(spacing: 10) {
+            Text("Agents")
+              .font(.largeTitle.bold())
+            demoLabel
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel("Agents, demo with sample data")
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("demo-label")
         }
       }
     }

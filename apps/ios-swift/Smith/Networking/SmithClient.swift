@@ -75,6 +75,8 @@ nonisolated struct SmithClient: Sendable, Hashable {
     let configuration = URLSessionConfiguration.default
     configuration.timeoutIntervalForRequest = 20
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    // The built-in demo answers its own host in memory.
+    configuration.protocolClasses = [DemoServer.self] + (configuration.protocolClasses ?? [])
     return URLSession(configuration: configuration)
   }()
 

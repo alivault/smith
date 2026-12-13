@@ -110,6 +110,20 @@ struct ServerForm: View {
         .disabled(checking || address.trimmingCharacters(in: .whitespaces).isEmpty)
       }
 
+      if intro {
+        Section {
+          Button {
+            app.startDemo()
+          } label: {
+            Text("Try the Demo")
+              .frame(maxWidth: .infinity)
+          }
+          .accessibilityIdentifier("try-demo")
+        } footer: {
+          Text("No server? See Smith with sample projects and agents. Nothing leaves this iPhone.")
+        }
+      }
+
       if let onDisconnect {
         Section {
           Button("Disconnect", role: .destructive, action: onDisconnect)
@@ -337,7 +351,11 @@ struct SettingsView: View {
     NavigationStack(path: $path) {
       Form {
         Section("Server") {
-          LabeledContent("Address", value: app.client?.base.absoluteString ?? "")
+          if app.isDemo {
+            LabeledContent("Address", value: String(localized: "Demo on this iPhone"))
+          } else {
+            LabeledContent("Address", value: app.client?.base.absoluteString ?? "")
+          }
           LabeledContent("Version") {
             if let health = app.health {
               Text(health.version)
@@ -353,8 +371,20 @@ struct SettingsView: View {
             }
           }
         }
-        Section {
-          NavigationLink("Change Server", value: "changeServer")
+        if app.isDemo {
+          Section {
+            Button("Exit Demo", role: .destructive) {
+              dismiss()
+              app.exitDemo()
+            }
+            .accessibilityIdentifier("exit-demo")
+          } footer: {
+            Text("The demo's projects and agents are samples. Exit to connect to your own Smith server.")
+          }
+        } else {
+          Section {
+            NavigationLink("Change Server", value: "changeServer")
+          }
         }
         if machines.supported {
           Section {

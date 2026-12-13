@@ -11,7 +11,7 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ZJDZ622NMU
 targets:
@@ -40,9 +40,9 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Smith
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Smith connects to the Smith server on your Mac.
-        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Attach photos to a message for the agent.
-        INFOPLIST_KEY_NSCameraUsageDescription: Take a picture for a message to the agent.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Smith connects to the Smith server on your computer, on your local network or over Tailscale, to show and control your agents.
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Smith shows your recent photos in the attach panel, so that you can send a photo with a message to your agent.
+        INFOPLIST_KEY_NSCameraUsageDescription: Smith uses the camera when you take a picture to send with a message to your agent.
 schemes:
   Smith:
     build:

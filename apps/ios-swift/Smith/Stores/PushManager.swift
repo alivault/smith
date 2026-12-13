@@ -175,6 +175,11 @@ final class PushManager {
   /// At each launch and server: find out what the hub can do, unregister
   /// from an earlier hub, and register again.
   func start(client: SmithClient) async {
+    // The demo has no push, and must not unregister from a real hub.
+    guard !DemoServer.isDemo(client) else {
+      supported = false
+      return
+    }
     let changed = self.client?.base != client.base
     self.client = client
     if changed { supported = nil; status = nil; devices = [] }
