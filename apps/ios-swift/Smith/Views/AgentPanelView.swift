@@ -281,10 +281,10 @@ struct AgentPanelView: View {
   }
 
   private func listContent(_ panel: AgentPanelState) -> some View {
+    // Usage, then Subagents (as on the web), then the browser, the dev
+    // servers, the plan, and the rest.
     List {
       usageSection
-      if panel.showsBrowser { BrowserSection(panel: panel) }
-      devServersSection
       if !panel.subagents.isEmpty {
         let open = sections.isOpen(AgentSections.subagents)
         Section {
@@ -304,6 +304,8 @@ struct AgentPanelView: View {
             panel.workingSubagents.isEmpty ? nil : "\(panel.workingSubagents.count) working")
         }
       }
+      if panel.showsBrowser { BrowserSection(panel: panel) }
+      devServersSection
       if !panel.todo.isEmpty {
         Section {
           if sections.isOpen(AgentSections.plan) {
