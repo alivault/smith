@@ -522,7 +522,7 @@ NOTICE                   third-party licenses (Lucide)
   Git Repository" keeps its full empty state. History shows the latest 20
   commits (of the first page of 50), and "Show All History" pushes the
   paged list. Its fold is `@AppStorage`, for all agents. The icon is
-  Lucide `git-compare` (the web's tabs have no icons). `-openTab history`
+  Lucide `diff` (as the web's Changes tab). `-openTab history`
   opens Changes and scrolls to the last file row, so History's header
   shows under it (a `List` scrolls to rows, not to section headers).
 
