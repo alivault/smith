@@ -10,6 +10,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { promisify } from "node:util"
 
+import { byteRange } from "../src/api.ts"
 import { resolveOpenFile } from "../src/extensions/open-file.ts"
 import {
   projectFilesExist,
@@ -281,6 +282,32 @@ void test("the file routes read, write, and check files outside the folder", asy
     assert.equal(raw.headers.get("content-type"), "image/png")
     assert.deepEqual(Buffer.from(await raw.arrayBuffer()), PNG)
 
+    // A video plays: the read says so, and the raw route answers ranges.
+    await writeFile(join(other, "clip.mp4"), "0123456789")
+    const video = (await (
+      await fetch(`${url}/api/files/read?${query(join(other, "clip.mp4"))}`)
+    ).json()) as { content: string; media?: Record<string, unknown> }
+    assert.equal(video.content, "")
+    assert.deepEqual(video.media, {
+      mimeType: "video/mp4",
+      kind: "video",
+      size: 10,
+    })
+    const part = await fetch(
+      `${url}/api/files/raw?${query(join(other, "clip.mp4"))}`,
+      { headers: { range: "bytes=2-5" } }
+    )
+    assert.equal(part.status, 206)
+    assert.equal(part.headers.get("content-range"), "bytes 2-5/10")
+    assert.equal(part.headers.get("accept-ranges"), "bytes")
+    assert.equal(await part.text(), "2345")
+    const beyond = await fetch(
+      `${url}/api/files/raw?${query(join(other, "clip.mp4"))}`,
+      { headers: { range: "bytes=20-" } }
+    )
+    assert.equal(beyond.status, 416)
+    await beyond.body?.cancel()
+
     const write = (body: Record<string, unknown>) =>
       fetch(`${url}/api/files/write`, {
         method: "POST",
@@ -335,4 +362,15 @@ void test("the file routes read, write, and check files outside the folder", asy
     child.kill("SIGTERM")
     await exited
   }
+})
+
+void test("byteRange reads one range of a Range header", () => {
+  assert.equal(byteRange(undefined, 10), undefined)
+  assert.equal(byteRange("bytes=0-1,4-5", 10), undefined)
+  assert.deepEqual(byteRange("bytes=0-", 10), { start: 0, end: 9 })
+  assert.deepEqual(byteRange("bytes=3-99", 10), { start: 3, end: 9 })
+  assert.deepEqual(byteRange("bytes=-4", 10), { start: 6, end: 9 })
+  assert.equal(byteRange("bytes=10-", 10), "invalid")
+  assert.equal(byteRange("bytes=5-2", 10), "invalid")
+  assert.equal(byteRange("bytes=-0", 10), "invalid")
 })

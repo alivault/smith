@@ -1160,6 +1160,8 @@ export function ProjectFileContent({
   const content = fileQuery.data?.content ?? ""
   // A raster image has no text; an SVG is text and also an image.
   const image = fileQuery.data?.image
+  // A video or audio file plays in the viewer.
+  const media = fileQuery.data?.media
   const isMarkdownFile = isMarkdownFilePath(path)
   const isSvgFile = isSvgFilePath(path)
   const hasPreview = isMarkdownFile || isSvgFile
@@ -1186,7 +1188,7 @@ export function ProjectFileContent({
     Boolean(fileQuery.data) &&
     (Boolean(image) || (isSvgFile && markdownViewMode === "preview"))
   const imageSrc =
-    fileQuery.data && (image || isSvgFile)
+    fileQuery.data && (image || isSvgFile || media)
       ? buildRequestUrl(
           `/api/files/raw?cwd=${encodeURIComponent(normalizedCwd)}&path=${encodeURIComponent(path)}&v=${encodeURIComponent(fileQuery.data.version)}`,
           { machineId, contextId: viewerContextId }
@@ -1200,7 +1202,8 @@ export function ProjectFileContent({
     )
   }
 
-  const canEdit = Boolean(fileQuery.data) && !fileQuery.error && !image
+  const canEdit =
+    Boolean(fileQuery.data) && !fileQuery.error && !image && !media
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
@@ -1208,6 +1211,8 @@ export function ProjectFileContent({
         <div className="flex min-w-0 items-center gap-2 truncate text-xs font-medium text-muted-foreground">
           {edit ? (
             <span>{editing.dirty ? "Unsaved changes" : "Editing"}</span>
+          ) : media ? (
+            <span className="truncate">{formatBytes(media.size)}</span>
           ) : image ? (
             <span className="truncate">
               {[
@@ -1264,7 +1269,7 @@ export function ProjectFileContent({
                 </Button>
               </TitleTooltip>
             </>
-          ) : image ? null : (
+          ) : image || media ? null : (
             <>
               <CopyFileButton text={content} disabled={!canEdit} />
               <Button
@@ -1331,6 +1336,8 @@ export function ProjectFileContent({
               {getErrorMessage(fileQuery.error, "Failed to load file")}
             </GitSectionNote>
           </div>
+        ) : !edit && media && imageSrc ? (
+          <ProjectFileMedia src={imageSrc} kind={media.kind} path={path} />
         ) : showImage && imageSrc ? (
           <ProjectFileImage src={imageSrc} path={path} onSize={setImageSize} />
         ) : showMarkdownPreview ? (
@@ -2297,6 +2304,53 @@ export function RightSidebarTabStrip({
           </button>
         </TitleTooltip>
       ) : null}
+    </div>
+  )
+}
+
+/** A video or audio file, played with the browser's own controls. */
+function ProjectFileMedia({
+  kind,
+  path,
+  src,
+}: {
+  kind: "video" | "audio"
+  path: string
+  src: string
+}) {
+  const [failed, setFailed] = React.useState(false)
+  if (failed)
+    return (
+      <div className="p-4">
+        <GitSectionNote>
+          This browser cannot play {fileNameFromPath(path)}.
+        </GitSectionNote>
+      </div>
+    )
+  return (
+    <div className="flex h-full min-h-0 items-center justify-center bg-muted/30 p-4">
+      {kind === "video" ? (
+        <video
+          key={src}
+          src={src}
+          controls
+          playsInline
+          preload="metadata"
+          aria-label={fileNameFromPath(path)}
+          className="max-h-full max-w-full rounded-md bg-black"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <audio
+          key={src}
+          src={src}
+          controls
+          preload="metadata"
+          aria-label={fileNameFromPath(path)}
+          className="w-full max-w-md"
+          onError={() => setFailed(true)}
+        />
+      )}
     </div>
   )
 }

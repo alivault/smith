@@ -54,6 +54,34 @@ const IMAGE_TYPES: Record<string, string> = {
 function imageType(path: string) {
   return IMAGE_TYPES[extname(path).toLowerCase()]
 }
+
+/**
+ * Video and audio files that the file viewer plays. /api/files/raw answers
+ * range requests, so the browser loads only what it plays, and there is no
+ * size limit.
+ */
+const MEDIA_TYPES: Record<
+  string,
+  { mimeType: string; kind: "video" | "audio" }
+> = {
+  ".mp4": { mimeType: "video/mp4", kind: "video" },
+  ".m4v": { mimeType: "video/mp4", kind: "video" },
+  ".mov": { mimeType: "video/quicktime", kind: "video" },
+  ".webm": { mimeType: "video/webm", kind: "video" },
+  ".ogv": { mimeType: "video/ogg", kind: "video" },
+  ".mp3": { mimeType: "audio/mpeg", kind: "audio" },
+  ".m4a": { mimeType: "audio/mp4", kind: "audio" },
+  ".aac": { mimeType: "audio/aac", kind: "audio" },
+  ".wav": { mimeType: "audio/wav", kind: "audio" },
+  ".flac": { mimeType: "audio/flac", kind: "audio" },
+  ".ogg": { mimeType: "audio/ogg", kind: "audio" },
+  ".oga": { mimeType: "audio/ogg", kind: "audio" },
+  ".opus": { mimeType: "audio/ogg", kind: "audio" },
+}
+
+function mediaType(path: string) {
+  return MEDIA_TYPES[extname(path).toLowerCase()]
+}
 const SEARCH_DEPTH = 4
 const SEARCH_LIMIT = 50
 const FILE_COMPLETION_LIMIT = 20
@@ -622,6 +650,8 @@ export type ProjectFileRead = {
   content: string
   version: string
   image?: { mimeType: string; size: number }
+  /** A video or audio file: the viewer plays it from /api/files/raw. */
+  media?: { mimeType: string; size: number; kind: "video" | "audio" }
 }
 
 export async function readProjectFile(
@@ -630,6 +660,15 @@ export async function readProjectFile(
 ): Promise<ProjectFileRead> {
   const file = await resolveProjectFile(cwd, path)
   const { normalized, resolved, info } = file
+  const media = mediaType(normalized)
+  if (media)
+    return {
+      path: display(normalized),
+      ...placeOf(file),
+      content: "",
+      version: `${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}`,
+      media: { ...media, size: info.size },
+    }
   const mimeType = imageType(normalized)
   if (mimeType && mimeType !== "image/svg+xml") {
     // The viewer loads the bytes from /api/files/raw; the version (from
@@ -662,11 +701,13 @@ export async function readProjectFile(
   }
 }
 
-/** An image file of the project, for /api/files/raw. */
+/** An image, video or audio file of the project, for /api/files/raw. */
 export async function projectImageFile(cwd: string, path: string) {
   const { resolved, info } = await resolveProjectFile(cwd, path)
+  const media = mediaType(resolved)
+  if (media) return { resolved, size: info.size, mimeType: media.mimeType }
   const mimeType = imageType(resolved)
-  if (!mimeType) throw badRequest("Only images can be shown")
+  if (!mimeType) throw badRequest("Only images, video and audio can be shown")
   if (info.size > IMAGE_LIMIT) throw badRequest("Image is too large to preview")
   return { resolved, size: info.size, mimeType }
 }

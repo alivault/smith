@@ -963,9 +963,9 @@ export function createApi(api: ApiContext) {
     if (!requested) throw badRequest("cwd is required")
     const cwd = await files.resolveDirectory(requested, baseCwd(request))
     const image = await files.projectImageFile(cwd, path)
-    response.writeHead(200, {
+    const headers = {
       "content-type": image.mimeType,
-      "content-length": image.size,
+      "accept-ranges": "bytes",
       "cache-control": request.query.get("v")
         ? "private, max-age=31536000, immutable"
         : "no-cache",
@@ -973,8 +973,29 @@ export function createApi(api: ApiContext) {
       // An SVG opened from this origin could run script: allow none.
       "content-security-policy":
         "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
-    })
-    createReadStream(image.resolved)
+    }
+    // A video player asks for parts of the file (Safari needs this to play).
+    const range = byteRange(request.raw.headers.range, image.size)
+    if (range === "invalid") {
+      response.writeHead(416, {
+        ...headers,
+        "content-range": `bytes */${image.size}`,
+      })
+      response.end()
+      return HANDLED
+    }
+    if (range) {
+      response.writeHead(206, {
+        ...headers,
+        "content-length": range.end - range.start + 1,
+        "content-range": `bytes ${range.start}-${range.end}/${image.size}`,
+      })
+    } else response.writeHead(200, { ...headers, "content-length": image.size })
+    if (request.method === "HEAD") {
+      response.end()
+      return HANDLED
+    }
+    createReadStream(image.resolved, range ?? {})
       .on("error", () => response.destroy())
       .pipe(response)
     return HANDLED
@@ -2962,6 +2983,33 @@ export function createApi(api: ApiContext) {
 }
 
 /** A newer release on the update channel, from the last check. */
+/**
+ * The one byte range of a Range header, or undefined for the whole file.
+ * "invalid" when the range is outside the file (answer 416). Several
+ * ranges are not supported: the whole file goes.
+ */
+export function byteRange(
+  header: string | undefined,
+  size: number
+): { start: number; end: number } | "invalid" | undefined {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? "")
+  if (!match || (!match[1] && !match[2])) return undefined
+  let start: number
+  let end: number
+  if (!match[1]) {
+    // A suffix: the last N bytes.
+    const suffix = Number(match[2])
+    if (suffix === 0) return "invalid"
+    start = Math.max(0, size - suffix)
+    end = size - 1
+  } else {
+    start = Number(match[1])
+    end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1
+  }
+  if (start >= size || start > end) return "invalid"
+  return { start, end }
+}
+
 function releaseStatus(updater: Updater) {
   const status = updater.status()
   return {
