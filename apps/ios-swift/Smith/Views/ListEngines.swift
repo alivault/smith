@@ -204,7 +204,7 @@ struct InvertedConversationList<Bar: View>: View {
   // MARK: Jumps
 
   private var jumpRowIDs: [String] {
-    rows.compactMap { if case .user = $0.item { $0.id } else { nil } }
+    ConversationView.jumpStops(rows)
   }
 
   @ViewBuilder private var jumpButtons: some View {
@@ -330,7 +330,10 @@ private struct InvertedHistoryEdge: View {
 
 /// A round jump button, as the current list's.
 @MainActor func engineJumpButton(_ symbol: Icon, label: String, action: @escaping () -> Void) -> some View {
-  Button(action: action) {
+  Button {
+    MotionProbe.mark(label)
+    action()
+  } label: {
     Image(icon: symbol)
       .font(.subheadline.weight(.medium))
       .foregroundStyle(.primary)
@@ -341,6 +344,160 @@ private struct InvertedHistoryEdge: View {
   }
   .buttonStyle(.plain)
   .accessibilityLabel(label)
+  .modifier(AutoJumpTarget(label: label, action: action))
+}
+
+// MARK: - Motion probe
+
+/// Debug measures of a jump's motion, for any engine (`-logEngine YES`):
+/// from the tap, each display frame reads the list's scroll view. It logs
+/// the time to the first frame that moved, the motion's length, the frames
+/// that took longer than 25 ms (dropped frames), and the longest frame.
+@MainActor enum MotionProbe {
+  private static var link: CADisplayLink?
+  private static var target: ProbeTarget?
+
+  static func mark(_ label: String) {
+    #if DEBUG
+      guard EngineLog.enabled, let scroll = listScrollView() else { return }
+      link?.invalidate()
+      let probe = ProbeTarget(label: label, scroll: scroll)
+      let link = CADisplayLink(target: probe, selector: #selector(ProbeTarget.step))
+      link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+      link.add(to: .main, forMode: .common)
+      self.link = link
+      target = probe
+    #endif
+  }
+
+  /// The tallest vertical scroll view on screen with more than two screens
+  /// of content: the conversation.
+  static func listScrollView() -> UIScrollView? {
+    let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    var best: UIScrollView?
+    func walk(_ view: UIView) {
+      if let scroll = view as? UIScrollView, scroll.window != nil, !scroll.isHidden,
+        scroll.contentSize.height > scroll.bounds.height * 2,
+        scroll.bounds.height > (best?.bounds.height ?? 0)
+      {
+        best = scroll
+      }
+      view.subviews.forEach(walk)
+    }
+    if let window { walk(window) }
+    return best
+  }
+
+  @MainActor final class ProbeTarget: NSObject {
+    let label: String
+    weak var scroll: UIScrollView?
+    let tap = CACurrentMediaTime()
+    let start: CGFloat
+    var last: CGFloat
+    var lastTime: CFTimeInterval = 0
+    var firstMove: CFTimeInterval?
+    var lastMove: CFTimeInterval?
+    var still = 0
+    var frames = 0
+    var dropped = 0
+    var longest: CFTimeInterval = 0
+
+    init(label: String, scroll: UIScrollView) {
+      self.label = label
+      self.scroll = scroll
+      start = scroll.contentOffset.y
+      last = start
+    }
+
+    @MainActor @objc func step(_ link: CADisplayLink) {
+      guard let scroll else { return link.invalidate() }
+      let now = CACurrentMediaTime()
+      let y = scroll.contentOffset.y
+      if lastTime > 0, firstMove != nil {
+        let frame = now - lastTime
+        longest = max(longest, frame)
+        if frame > 0.025 { dropped += 1 }
+      }
+      lastTime = now
+      if abs(y - last) > 0.25 {
+        if firstMove == nil { firstMove = now }
+        lastMove = now
+        still = 0
+        frames += 1
+      } else {
+        still += 1
+      }
+      last = y
+      let waited = now - tap
+      if (firstMove != nil && still >= 15) || waited > 3 {
+        link.invalidate()
+        let first = firstMove.map { String(format: "%.0f", ($0 - tap) * 1000) } ?? "none"
+        let length = (firstMove != nil && lastMove != nil) ? (lastMove! - firstMove!) * 1000 : 0
+        EngineLog.write(
+          ListEngine.selected,
+          String(
+            format: "motion %@ firstMove=%@ms length=%.0fms frames=%d dropped=%d longestFrame=%.1fms distance=%.0f",
+            label.replacingOccurrences(of: " ", with: "_"), first, length, frames, dropped, longest * 1000, y - start))
+      }
+    }
+  }
+}
+
+/// `-autoJumps "prev prev next latest first latest"` (Debug): taps the
+/// jump buttons by itself, 2.5 s apart, 4 s after the open, for device
+/// measures without a UI test. Each button listens for its step.
+extension Notification.Name {
+  static let engineJump = Notification.Name("engineJump")
+}
+
+@MainActor enum AutoJumps {
+  private static var started = false
+
+  static func start() {
+    #if DEBUG
+      guard !started, let script = UserDefaults.standard.string(forKey: "autoJumps") else { return }
+      started = true
+      Task { @MainActor in
+        try? await Task.sleep(for: .seconds(4))
+        for step in script.split(whereSeparator: { $0 == " " || $0 == "_" }) {
+          if let wait = Double(step) {
+            try? await Task.sleep(for: .seconds(wait))
+            continue
+          }
+          NotificationCenter.default.post(name: .engineJump, object: String(step))
+          try? await Task.sleep(for: .seconds(2.5))
+        }
+        EngineLog.write(ListEngine.selected, "autoJumps done")
+      }
+    #endif
+  }
+
+  /// The step of a jump button, from its label.
+  static func step(_ label: String) -> String? {
+    if label.hasPrefix("Jump to first") { return "first" }
+    if label.hasPrefix("Jump to your previous") { return "prev" }
+    if label.hasPrefix("Jump to your next") { return "next" }
+    if label.hasPrefix("Jump to latest") { return "latest" }
+    return nil
+  }
+}
+
+/// A jump button that `AutoJumps` can tap.
+struct AutoJumpTarget: ViewModifier {
+  let label: String
+  let action: () -> Void
+
+  func body(content: Content) -> some View {
+    #if DEBUG
+      content.onReceive(NotificationCenter.default.publisher(for: .engineJump)) { note in
+        guard let step = note.object as? String, step == AutoJumps.step(label) else { return }
+        MotionProbe.mark(label)
+        action()
+      }
+    #else
+      content
+    #endif
+  }
 }
 
 // MARK: - Collection
@@ -417,8 +574,12 @@ private struct ChatListRepresentable: UIViewRepresentable {
   private let layout = ChatListLayout()
   private weak var store: ConversationStore?
   private var rows: [ConversationView.Row] = []
+  /// Each row's version (`Row.version`), with the rows.
+  private var versions: [Int] = []
   private var state = ConversationState()
-  private var heights = HeightCache()
+  private let heights = HeightCache.shared
+  private var fillTask: Task<Void, Never>?
+  private var relayoutQueued = false
   var reduceMotion = false
   var autoScroll = false
 
@@ -459,11 +620,105 @@ private struct ChatListRepresentable: UIViewRepresentable {
 
   private var width: CGFloat { min(view.bounds.width, 760) - 32 }
 
-  /// The height of a row: measured for the width, and kept while the row
-  /// does not change.
+  private var sizeKey: String { view.traitCollection.preferredContentSizeCategory.rawValue }
+
+  /// The height of a row: measured, or an estimate until it is.
   func height(_ index: Int) -> CGFloat {
-    let row = rows[index]
-    return heights.height(row, width: width, state: state, store: store)
+    heights.height(rows[index], version: versions[index], width: width, size: sizeKey)
+  }
+
+  /// Measure the rows of `range` that have no exact height. True when one
+  /// was measured.
+  @discardableResult
+  private func measure(_ range: Range<Int>) -> Bool {
+    var changed = false
+    for index in range.clamped(to: rows.indices)
+    where heights.exactHeight(rows[index], version: versions[index], width: width, size: sizeKey) == nil {
+      _ = heights.measure(rows[index], version: versions[index], width: width, size: sizeKey, state: state, store: store)
+      changed = true
+    }
+    return changed
+  }
+
+  /// The rows from the end that fill `screens` screens, measured.
+  private func measureEnd(screens: CGFloat) {
+    var used: CGFloat = 0
+    var index = rows.count - 1
+    while index >= 0 && used < view.bounds.height * screens {
+      measure(index..<index + 1)
+      used += height(index) + Self.spacing
+      index -= 1
+    }
+  }
+
+  /// The rows on screen and one screen around, measured.
+  private func measureAround() -> Bool {
+    let low = view.contentOffset.y - view.bounds.height
+    let high = view.contentOffset.y + 2 * view.bounds.height
+    guard let first = layout.firstIndex(below: low) else { return false }
+    var last = first
+    while last < rows.count && layout.frame(at: last).minY < high { last += 1 }
+    return measure(first..<last)
+  }
+
+  /// The other rows, a few in each frame, after the open: then the bar's
+  /// size, a jump's distance, and Scroll to Top are exact too.
+  private func fill() {
+    fillTask?.cancel()
+    fillTask = Task { @MainActor [weak self] in
+      while let self, !Task.isCancelled {
+        let missing = self.rows.indices.reversed().filter {
+          self.heights.exactHeight(self.rows[$0], version: self.versions[$0], width: self.width, size: self.sizeKey) == nil
+        }
+        guard !missing.isEmpty else { return }
+        let start = Date.now
+        for index in missing {
+          self.measure(index..<index + 1)
+          if Date.now.timeIntervalSince(start) > 0.004 { break }
+        }
+        self.relayout()
+        try? await Task.sleep(for: .milliseconds(16))
+      }
+    }
+  }
+
+  /// A cell's real height changed (a late image, a group opened).
+  fileprivate func reported(_ id: String, version: Int, height: CGFloat) {
+    guard heights.report(id, version: version, width: width, size: sizeKey, height: height), !relayoutQueued else {
+      return
+    }
+    relayoutQueued = true
+    DispatchQueue.main.async { [weak self] in
+      self?.relayoutQueued = false
+      self?.relayout()
+    }
+  }
+
+  /// Lay out again with new heights, and keep the view: a glide goes on to
+  /// its target; the end or a pinned message stays; else the first row on
+  /// screen stays where it is (also during a drag).
+  private var inRelayout = false
+
+  private func relayout() {
+    guard !inRelayout else { return }
+    inRelayout = true
+    defer { inRelayout = false }
+    let anchor = glideLink == nil ? firstVisibleRow() : nil
+    layout.invalidateLayout()
+    view.layoutIfNeeded()
+    guard glideLink == nil else { return }
+    switch hold {
+    case .end, .pinned:
+      if let target = holdTarget() { setOffset(target) }
+      if case .end = hold, abs(view.contentOffset.y - maxOffset) > 1 {
+        EngineLog.write(.collection, String(format: "relayout missed end offset=%.1f max=%.1f", view.contentOffset.y, maxOffset))
+      }
+    case .row:
+      if case .row(let id, let top) = anchor, let frame = layout.frame(of: id) {
+        hold = .row(id, top)
+        setOffset(min(max(frame.minY - top, -view.contentInset.top), maxOffset))
+      }
+    }
   }
 
   var rowCount: Int { rows.count }
@@ -478,8 +733,9 @@ private struct ChatListRepresentable: UIViewRepresentable {
     let oldIDs = oldRows.map(\.id)
     let newIDs = newRows.map(\.id)
     // The hold before the change: the first row on screen and its place.
-    if case .row = hold, let first = firstVisibleRow() { hold = first }
+    if case .row = hold, glideLink == nil, let first = firstVisibleRow() { hold = first }
     rows = newRows
+    versions = newRows.map(\.version)
     state = newState
     guard view.bounds.width > 0 else { return }
     if insetsChanged {
@@ -489,22 +745,30 @@ private struct ChatListRepresentable: UIViewRepresentable {
     if oldIDs == newIDs {
       // The same rows: a changed row (the streaming reply) gets its new
       // height; the visible cells show the new content.
-      let changed = view.indexPathsForVisibleItems.filter { newRows[$0.item].key != oldRows[$0.item].key }
+      let changed = view.indexPathsForVisibleItems.filter { newRows[$0.item].version != oldRows[$0.item].version }
       layout.invalidateLayout()
       if !changed.isEmpty { view.reconfigureItems(at: changed) }
     } else {
       view.reloadData()
       layout.invalidateLayout()
     }
-    view.layoutIfNeeded()
     if !opened, !rows.isEmpty {
+      // The open: only the last screens are measured now; the rest come
+      // in the background (`fill`).
+      heights.resetStats()
+      measureEnd(screens: 2.5)
+      layout.invalidateLayout()
+      view.layoutIfNeeded()
       opened = true
       hold = .end
       apply(animated: false)
       logOpen()
+      fill()
       return
     }
-    apply(animated: false)
+    view.layoutIfNeeded()
+    if measureAround() { fill() }
+    relayout()
   }
 
   /// Put the view where its hold says (exact frames, so no correction
@@ -512,38 +776,103 @@ private struct ChatListRepresentable: UIViewRepresentable {
   private func apply(animated: Bool) {
     layout.invalidateLayout()
     view.layoutIfNeeded()
+    if animated && !reduceMotion {
+      glide()
+    } else if glideLink == nil, let target = holdTarget() {
+      setOffset(target)
+    }
+  }
+
+  /// The offset that the hold asks for, within the content.
+  private func holdTarget() -> CGFloat? {
     let target: CGFloat
     switch hold {
     case .end:
       target = maxOffset
     case .pinned(let id):
-      guard let frame = layout.frame(of: id) else { return }
+      guard let frame = layout.frame(of: id) else { return nil }
       target = frame.minY - view.contentInset.top - Self.gap
     case .row(let id, let top):
-      guard let frame = layout.frame(of: id) else { return }
+      guard let frame = layout.frame(of: id) else { return nil }
       target = frame.minY - top
     }
-    scroll(to: target, animated: animated)
+    return min(max(target, -view.contentInset.top), maxOffset)
+  }
+
+  private var settingOffset = false
+
+  private func setOffset(_ y: CGFloat) {
+    guard abs(y - view.contentOffset.y) > 0.25 else { return }
+    settingOffset = true
+    view.contentOffset.y = y
+    settingOffset = false
+    view.layoutIfNeeded()
+  }
+
+  /// The offset for UIKit's layout: the hold's, unless you or a glide move
+  /// the view.
+  func layoutTarget(_ proposed: CGPoint) -> CGPoint {
+    guard glideLink == nil, !view.isTracking, !view.isDecelerating else { return proposed }
+    switch hold {
+    case .end, .pinned: return holdTarget().map { CGPoint(x: proposed.x, y: $0) } ?? proposed
+    case .row: return proposed
+    }
+  }
+
+  // MARK: Glide
+
+  /// One animated scroll, owned here: a display link steps a critically
+  /// damped spring (0.38 s response, no bounce) toward the hold's target,
+  /// read again on each frame. A row that changes height on the way moves
+  /// the target, not the end: the glide ends exactly on it.
+  private var glideLink: CADisplayLink?
+  private var glideStart: CFTimeInterval = 0
+  private var glideFrom: CGFloat = 0
+  /// For the log: the tap, and the first frame that moved.
+  private var glideTap: CFTimeInterval = 0
+  private var glideMoved = false
+  private(set) var glideLog: [String] = []
+
+  private func glide() {
+    glideLink?.invalidate()
+    glideFrom = view.contentOffset.y
+    glideTap = CACurrentMediaTime()
+    glideStart = glideTap
+    glideMoved = false
+    let link = CADisplayLink(target: GlideTarget(self), selector: #selector(GlideTarget.step))
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+    link.add(to: .main, forMode: .common)
+    glideLink = link
+  }
+
+  fileprivate func step(_ link: CADisplayLink) {
+    guard let target = holdTarget() else { return stopGlide() }
+    if !glideMoved {
+      // The spring starts at the first frame: the time of the tap's work
+      // is not part of the motion.
+      glideStart = link.timestamp
+      glideMoved = true
+      EngineLog.write(.collection, String(format: "glide firstFrame=%.1fms", (CACurrentMediaTime() - glideTap) * 1000))
+    }
+    let t = link.targetTimestamp - glideStart
+    let omega = 2 * Double.pi / 0.38
+    let k = (1 + omega * t) * exp(-omega * t)
+    let y = target + (glideFrom - target) * k
+    if k < 0.001 || abs(y - target) < 0.2 {
+      view.contentOffset.y = target
+      stopGlide()
+    } else {
+      view.contentOffset.y = y
+    }
+  }
+
+  private func stopGlide() {
+    glideLink?.invalidate()
+    glideLink = nil
   }
 
   private var maxOffset: CGFloat {
     max(-view.contentInset.top, layout.collectionViewContentSize.height + view.contentInset.bottom - view.bounds.height)
-  }
-
-  private func scroll(to y: CGFloat, animated: Bool) {
-    let clamped = min(max(y, -view.contentInset.top), maxOffset)
-    guard abs(clamped - view.contentOffset.y) > 0.25 else { return }
-    if animated && !reduceMotion {
-      UIView.animate(
-        withDuration: 0.38, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
-        options: [.allowUserInteraction, .beginFromCurrentState]
-      ) {
-        self.view.contentOffset.y = clamped
-        self.view.layoutIfNeeded()
-      }
-    } else {
-      view.contentOffset.y = clamped
-    }
   }
 
   private func firstVisibleRow() -> Hold? {
@@ -556,17 +885,23 @@ private struct ChatListRepresentable: UIViewRepresentable {
 
   /// The room below the end that holds a pinned message under the bar.
   var room: CGFloat {
-    guard case .pinned(let id) = hold, let index = rows.firstIndex(where: { $0.id == id }) else { return 0 }
+    guard let id = roomFor, let index = rows.firstIndex(where: { $0.id == id }) else { return 0 }
     var used: CGFloat = 0
     for i in index..<rows.count { used += height(i) + Self.spacing }
     let visible = view.bounds.height - view.contentInset.top - view.contentInset.bottom
     return max(0, visible - Self.gap - used)
   }
 
+  /// The sent message that the room below the end is for. It stays after
+  /// Previous and Next (so a jump back to it can reach the line), until
+  /// Latest; it shrinks by itself as the reply fills it.
+  private var roomFor: String?
+
   // MARK: Send and jumps
 
   func pin(_ id: String) {
     hold = .pinned(id)
+    roomFor = id
     layout.invalidateLayout()
     view.layoutIfNeeded()
     apply(animated: true)
@@ -574,52 +909,76 @@ private struct ChatListRepresentable: UIViewRepresentable {
   }
 
   func jumpLatest() {
+    jumpTarget = nil
+    roomFor = nil
     hold = .end
     apply(animated: true)
   }
 
   func jumpFirst() {
-    hold = .row(rows.first?.id ?? "", 0)
-    scroll(to: -view.contentInset.top, animated: true)
+    jumpTarget = nil
+    if measure(rows.indices) { relayout() }
+    hold = .row(rows.first?.id ?? "", view.contentInset.top + 16)
+    apply(animated: true)
   }
 
   /// To the previous or next message of yours: its frame is exact, so one
   /// spring to it.
   func jump(previous: Bool) {
-    let ids = rows.compactMap { row -> String? in if case .user = row.item { row.id } else { nil } }
-    let line = view.contentOffset.y + view.contentInset.top + Self.gap
-    let current =
-      jumpTarget
-      ?? ids.min { a, b in
-        abs((layout.frame(of: a)?.minY ?? .infinity) - line) < abs((layout.frame(of: b)?.minY ?? .infinity) - line)
-      }
-    guard let current, let index = ids.firstIndex(of: current) else { return }
-    // Without a stop near the line, the previous one is the last above it.
-    var next = previous ? index - 1 : index + 1
-    if jumpTarget == nil, let frame = layout.frame(of: current) {
-      if previous && frame.minY < line - 6 { next = index }
-      if !previous && frame.minY > line + 6 { next = index }
+    let ids = ConversationView.jumpStops(rows)
+    // A jump's distance is exact: the rows on the way are measured first
+    // (all rows, at most; usually `fill` has done it).
+    if measure(rows.indices) { relayout() }
+    // The line under the bar: where a jump puts a message. During a jump,
+    // from its target (a second tap goes on from there).
+    let place = { (id: String) -> CGFloat? in
+      self.layout.frame(of: id).map { $0.minY - self.view.contentInset.top - Self.gap }
     }
-    guard ids.indices.contains(next) else { return }
-    let id = ids[next]
+    let from = jumpTarget.flatMap(place) ?? view.contentOffset.y
+    let reachable = { (y: CGFloat) in min(max(y, -self.view.contentInset.top), self.maxOffset) }
+    // As on the web: Previous is the last message above the line, Next the
+    // first below it, each one that the view can still move to (a message
+    // near the end cannot come up to the line).
+    let current = reachable(from)
+    let candidates = previous ? Array(ids.reversed()) : ids
+    guard
+      let id = candidates.first(where: { id in
+        guard let y = place(id) else { return false }
+        let target = reachable(y)
+        return previous ? y < from - 6 && target < current - 1 : y > from + 6 && target > current + 1
+      })
+    else { return }
+    let fromID = jumpTarget ?? "-"
     jumpTarget = id
     hold = .row(id, view.contentInset.top + Self.gap)
     let start = Date.now
     apply(animated: true)
-    EngineLog.write(.collection, String(format: "jump start applied=%.1fms", Date.now.timeIntervalSince(start) * 1000))
+    EngineLog.write(
+      .collection,
+      String(
+        format: "jump start applied=%.1fms from=%@ to=%@ target=%.1f offset=%.1f max=%.1f", Date.now.timeIntervalSince(start) * 1000,
+        fromID, id, (layout.frame(of: id)?.minY ?? -1) - view.contentInset.top - Self.gap, view.contentOffset.y, maxOffset))
     Task { @MainActor in
-      try? await Task.sleep(for: .milliseconds(450))
+      try? await Task.sleep(for: .milliseconds(700))
       if jumpTarget == id { jumpTarget = nil }
-      if let frame = layout.frame(of: id) {
-        let error = frame.minY - (view.contentOffset.y + view.contentInset.top + Self.gap)
-        EngineLog.write(.collection, String(format: "jump end error=%.1f", error))
+      if let y = place(id) {
+        let error = reachable(y) - view.contentOffset.y
+        EngineLog.write(
+          .collection,
+          String(format: "jump end error=%.1f offset=%.1f max=%.1f hold=%@", error, view.contentOffset.y, maxOffset, "\(hold)"))
       }
     }
   }
 
   // MARK: Scrolling
 
+  /// A drag of yours since the last settle: only that changes the hold
+  /// (UIKit's own bounce after a content change ends a deceleration too).
+  private var dragged = false
+
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    dragged = true
+    stopGlide()
     jumpTarget = nil
     if let first = firstVisibleRow() { hold = first }
   }
@@ -630,6 +989,8 @@ private struct ChatListRepresentable: UIViewRepresentable {
   }
 
   private func settleHold() {
+    guard dragged else { return }
+    dragged = false
     if view.contentOffset.y >= maxOffset - 2 {
       hold = .end
     } else if let first = firstVisibleRow() {
@@ -637,7 +998,25 @@ private struct ChatListRepresentable: UIViewRepresentable {
     }
   }
 
+  private var lastSeenOffset: CGFloat = 0
+
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    #if DEBUG
+      let y = scrollView.contentOffset.y
+      if abs(y - lastSeenOffset) > 50, !inRelayout, glideLink == nil, !scrollView.isTracking, !scrollView.isDecelerating,
+        !settingOffset
+      {
+        EngineLog.write(
+          .collection,
+          String(
+            format: "external offset %.1f -> %.1f max=%.1f hold=%@ size=%.0f", lastSeenOffset, y, maxOffset, "\(hold)",
+            scrollView.contentSize.height))
+      }
+      lastSeenOffset = y
+    #endif
+    // Only for your scrolls: an offset that the controller sets comes with
+    // its own relayout (and this would run inside it).
+    if opened, !inRelayout, scrollView.isTracking || scrollView.isDecelerating, measureAround() { relayout() }
     // Near the start: the next page of older rows.
     if scrollView.contentOffset.y + view.contentInset.top < view.bounds.height, !loadingOlder,
       (store?.state.olderToLoad ?? 0) > 0, opened
@@ -662,8 +1041,11 @@ private struct ChatListRepresentable: UIViewRepresentable {
     let row = rows[indexPath.item]
     let state = state
     let store = store
+    let version = row.version
     cell.contentConfiguration = UIHostingConfiguration {
-      ChatRowContent(row: row, state: state, store: store)
+      ChatRowContent(row: row, state: state, store: store) { [weak self] height in
+        self?.reported(row.id, version: version, height: height)
+      }
     }
     .margins(.all, 0)
     return cell
@@ -722,8 +1104,21 @@ private struct ChatRowContent: View {
   let row: ConversationView.Row
   let state: ConversationState
   let store: ConversationStore?
+  /// In a cell: its own height, when it changes.
+  var report: ((CGFloat) -> Void)?
 
   var body: some View {
+    if let report {
+      sized
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { report($0) }
+        .frame(maxHeight: .infinity, alignment: .top)
+    } else {
+      sized
+    }
+  }
+
+  @ViewBuilder private var sized: some View {
     let content = ConversationRowView(
       row: row, hideThinking: state.hideThinkingBlock, models: state.availableModels, streaming: state.streaming
     )
@@ -738,43 +1133,134 @@ private struct ChatRowContent: View {
   }
 }
 
-/// Measured row heights by row ID, width, and content.
-@MainActor struct HeightCache {
-  private var cache: [String: (key: Int, width: CGFloat, height: CGFloat)] = [:]
+/// Row heights by row ID, width, text size, and content version: shared
+/// by every list, so an agent opened again (or another width) measures
+/// only what changed. A row not measured yet has an estimate from its text;
+/// the rows near the view are always measured.
+@MainActor final class HeightCache {
+  static let shared = HeightCache()
+
+  private struct Entry {
+    var version: Int
+    var height: CGFloat
+  }
+  private var exact: [String: Entry] = [:]
+  private var estimates: [String: Entry] = [:]
   private var sizer: UIHostingController<AnyView>?
-  /// The total time spent measuring (for the log).
+  /// For the log: the time spent measuring, the longest measurement, and
+  /// the number of measurements.
   private(set) var measureTime: Double = 0
-  /// The longest single measurement and the number of measurements.
   private(set) var longest: Double = 0
   private(set) var count = 0
 
-  mutating func height(_ row: ConversationView.Row, width: CGFloat, state: ConversationState, store: ConversationStore?)
-    -> CGFloat
-  {
-    let key = row.key
-    if let entry = cache[row.id], entry.key == key, abs(entry.width - width) < 0.5 { return entry.height }
+  func resetStats() {
+    measureTime = 0
+    longest = 0
+    count = 0
+  }
+
+  private static func key(_ id: String, width: CGFloat, size: String) -> String {
+    "\(id)|\(Int(width.rounded()))|\(size)"
+  }
+
+  func exactHeight(_ row: ConversationView.Row, version: Int, width: CGFloat, size: String) -> CGFloat? {
+    guard let entry = exact[Self.key(row.id, width: width, size: size)], entry.version == version else { return nil }
+    return entry.height
+  }
+
+  func height(_ row: ConversationView.Row, version: Int, width: CGFloat, size: String) -> CGFloat {
+    if let height = exactHeight(row, version: version, width: width, size: size) { return height }
+    let key = Self.key(row.id, width: width, size: size)
+    if let entry = estimates[key], entry.version == version { return entry.height }
+    let value = Self.estimate(row, width: width)
+    estimates[key] = Entry(version: version, height: value)
+    return value
+  }
+
+  func measure(
+    _ row: ConversationView.Row, version: Int, width: CGFloat, size: String, state: ConversationState,
+    store: ConversationStore?
+  ) -> CGFloat {
     let start = Date.now
     let content = AnyView(ChatRowContent(row: row, state: state, store: store))
     let sizer = sizer ?? UIHostingController(rootView: content)
     sizer.rootView = content
     self.sizer = sizer
-    let size = sizer.sizeThatFits(in: CGSize(width: width + 32, height: .greatestFiniteMagnitude))
+    let height = ceil(sizer.sizeThatFits(in: CGSize(width: width + 32, height: .greatestFiniteMagnitude)).height)
     let took = Date.now.timeIntervalSince(start)
     measureTime += took
     longest = max(longest, took)
     count += 1
-    cache[row.id] = (key, width, ceil(size.height))
-    return ceil(size.height)
+    exact[Self.key(row.id, width: width, size: size)] = Entry(version: version, height: height)
+    return height
+  }
+
+  /// A cell's own height (an image that loaded, a folded group that
+  /// opened): true when it differs from the cache.
+  func report(_ id: String, version: Int, width: CGFloat, size: String, height: CGFloat) -> Bool {
+    let key = Self.key(id, width: width, size: size)
+    if let entry = exact[key], entry.version == version, abs(entry.height - height) <= 1 { return false }
+    exact[key] = Entry(version: version, height: ceil(height))
+    return true
+  }
+
+  /// A rough height from the text: about 45 characters a line of 22 pt.
+  static func estimate(_ row: ConversationView.Row, width: CGFloat) -> CGFloat {
+    let perLine = max(20, Double(width) / 8.5)
+    func lines(_ text: String) -> Double {
+      var newlines = 0
+      for byte in text.utf8 where byte == 10 { newlines += 1 }
+      return ceil(Double(text.utf8.count) / perLine) + Double(newlines)
+    }
+    switch row.item {
+    case .user(let user):
+      return CGFloat(24 + lines(user.text) * 22 + Double(user.images?.count ?? 0) * 120)
+    default:
+      var height = 40.0
+      for item in row.assistants {
+        for block in item.blocks {
+          switch block {
+          case .text(let text): height += lines(text.text) * 22 + 10
+          case .tool: height += 4
+          default: height += 30
+          }
+        }
+      }
+      return CGFloat(height)
+    }
   }
 }
 
 extension ConversationView.Row {
-  /// A hash of what the row shows: a new value is a new height.
-  var key: Int {
+  /// What the row shows, cheaply (each layout pass reads it): a new value
+  /// is a new height. Lengths, not contents (a native string knows its
+  /// UTF-8 length).
+  var version: Int {
     var hasher = Hasher()
     hasher.combine(id)
-    hasher.combine(item)
-    hasher.combine(assistants)
+    switch item {
+    case .user(let user):
+      hasher.combine(user.text.utf8.count)
+      hasher.combine(user.images?.count ?? 0)
+      hasher.combine(user.queued)
+    default: break
+    }
+    hasher.combine(assistants.count)
+    for item in assistants {
+      hasher.combine(item.blocks.count)
+      hasher.combine(item.isStreaming)
+      hasher.combine(item.done)
+      for block in item.blocks {
+        switch block {
+        case .text(let text): hasher.combine(text.text.utf8.count)
+        case .thinking(let thinking): hasher.combine(thinking.text.utf8.count)
+        case .tool(let tool):
+          hasher.combine(tool.output.utf8.count)
+          hasher.combine(tool.running)
+        default: break
+        }
+      }
+    }
     return hasher.finalize()
   }
 }
@@ -837,6 +1323,12 @@ final class ChatListLayout: UICollectionViewLayout {
     return attributes
   }
 
+  /// UIKit's own offset changes (an update, a new content size) go to the
+  /// controller's hold: one owner of the offset.
+  override func targetContentOffset(forProposedContentOffset proposed: CGPoint) -> CGPoint {
+    MainActor.assumeIsolated { controller?.layoutTarget(proposed) ?? proposed }
+  }
+
   override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
     newBounds.width != collectionView?.bounds.width
   }
@@ -851,6 +1343,17 @@ final class ChatListLayout: UICollectionViewLayout {
 
 extension ChatListController {
   func id(at index: Int) -> String { rows[index].id }
+}
+
+/// The display link's target (a link keeps its target; this one keeps the
+/// controller weakly).
+@MainActor private final class GlideTarget: NSObject {
+  weak var controller: ChatListController?
+  init(_ controller: ChatListController) { self.controller = controller }
+  @objc func step(_ link: CADisplayLink) {
+    guard let controller else { return link.invalidate() }
+    controller.step(link)
+  }
 }
 
 // MARK: - Window
@@ -965,7 +1468,7 @@ struct WindowConversationList<Bar: View>: View {
   }
 
   private func jump(previous: Bool) {
-    let ids = shown.compactMap { row -> String? in if case .user = row.item { row.id } else { nil } }
+    let ids = ConversationView.jumpStops(Array(shown))
     let line = offset + 38
     let current = jumpTarget ?? ids.min { abs((frames[$0]?.minY ?? .infinity) - line) < abs((frames[$1]?.minY ?? .infinity) - line) }
     guard let current, let index = ids.firstIndex(of: current) else { return }

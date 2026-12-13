@@ -164,6 +164,7 @@ struct ConversationView: View {
       tracker.reserve = 0
       reserve = 0
       #if DEBUG
+        AutoJumps.start()
         if !Self.launchTabUsed {
           Self.launchTabUsed = true
           // For screenshots and checks: `-openPanel YES` opens the Agent tab.
@@ -1152,7 +1153,10 @@ struct ConversationView: View {
   private func jumpButton(
     _ symbol: Icon, label: String, shown: Bool, spinning: Bool = false, action: @escaping () -> Void
   ) -> some View {
-    Button(action: action) {
+    Button {
+      MotionProbe.mark(label)
+      action()
+    } label: {
       Image(icon: symbol)
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.primary)
@@ -1171,6 +1175,7 @@ struct ConversationView: View {
     .allowsHitTesting(shown)
     .accessibilityHidden(!shown)
     .accessibilityLabel(label)
+    .modifier(AutoJumpTarget(label: label) { if shown { action() } })
   }
 
   #if DEBUG
@@ -1679,6 +1684,22 @@ struct ConversationView: View {
     var assistants: [AssistantItem] = []
   }
 
+  /// The stops of Previous and Next: your messages. A server's pending row
+  /// (`pending:`) right after the server's item of the same message (both
+  /// show for a moment after a send) is not a stop: a jump from one to the
+  /// other went nowhere, or down.
+  static func jumpStops(_ rows: [Row]) -> [String] {
+    rows.indices.compactMap { index in
+      guard case .user(let user) = rows[index].item else { return nil }
+      if rows[index].id.hasPrefix("pending:"), index > 0, case .user(let before) = rows[index - 1].item,
+        before.text == user.text
+      {
+        return nil
+      }
+      return rows[index].id
+    }
+  }
+
   /// The key of the last user item, cheaply (each update reads it): a
   /// change of it is a new last user row. (`lastUserRowID` gives its row
   /// ID.)
@@ -1793,10 +1814,7 @@ private final class ScrollTracker {
     else { return }
     lastRowID = rows.last?.id
     rowOrder = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
-    jumpRowIDs = rows.compactMap { row in
-      if case .user = row.item { return row.id }
-      return nil
-    }
+    jumpRowIDs = ConversationView.jumpStops(rows)
   }
 
   /// Your messages above and below the top of the view (the web's
