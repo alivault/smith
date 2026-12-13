@@ -61,6 +61,8 @@
  *   other agents go to the --local Smith (its real browser).
  * - `POST /fake/slow-prompt?ms=25000&count=1` holds the next prompts back
  *   (a Send that times out in the app; its retry must not run twice).
+ *   `&fail=1` answers them with an error after `ms`, and Smith never gets
+ *   them (a failed Send).
  * - APNs push (the hub's `/api/push/apns/status|register|unregister`,
  *   `/api/push/devices`, `/api/push/test`), with `apns-push` added to the
  *   features of `/api/client/manifest`. It never calls APNs: with
@@ -1083,7 +1085,7 @@ async function apns(request, response, url) {
   return false
 }
 
-let slowPrompts = { ms: 0, count: 0 }
+let slowPrompts = { ms: 0, count: 0, fail: false }
 
 function proxy(request, response, target, path) {
   const upstream = httpRequest(
@@ -1317,6 +1319,7 @@ createServer((request, response) => {
     slowPrompts = {
       ms: Number(url.searchParams.get("ms") ?? 25000),
       count: Number(url.searchParams.get("count") ?? 1),
+      fail: url.searchParams.get("fail") === "1",
     }
     send(response, 200, { ok: true, ...slowPrompts })
     return
@@ -1324,8 +1327,12 @@ createServer((request, response) => {
   if (url.pathname === "/api/prompt" && slowPrompts.count > 0) {
     slowPrompts.count -= 1
     console.log(`slow prompt: ${slowPrompts.ms} ms`)
+    const fail = slowPrompts.fail
     setTimeout(
-      () => proxy(request, response, localPort, request.url ?? "/"),
+      () =>
+        fail
+          ? send(response, 500, { ok: false, error: "Fake failure" })
+          : proxy(request, response, localPort, request.url ?? "/"),
       slowPrompts.ms
     )
     return

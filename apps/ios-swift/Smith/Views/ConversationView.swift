@@ -624,36 +624,86 @@ struct ConversationView: View {
   }
 
   /// Put the row at the top of the view (under the bar), with room below
-  /// it, in a short animation.
-  private func anchor(_ id: String) {
+  /// it, in one motion (as Messages: one spring that starts in the frame
+  /// of Send, with the keyboard's going; the row shows at once as an
+  /// optimistic message, so nothing waits for the network).
+  ///
+  /// In the same update: the room below grows, more than enough, so that
+  /// the keyboard's going does not pull the content down; the scroll
+  /// position becomes a point (from the bottom edge, which would follow the
+  /// room down); and the spring starts to the row's place. The new row
+  /// takes the place of the room, so its top is the room's top now. After
+  /// the next layout pass, the row's real frame corrects the target when it
+  /// differs. When all rests, the room shrinks to what the row needs, below
+  /// the view (nothing moves).
+  private func anchor(_ id: String, retry: Bool = false) {
+    // Far from the end (you scrolled up), the end marker is not in the lazy
+    // stack, and the lazy stack's estimates put a far target in the wrong
+    // place: first to the end at once (as Scroll to Bottom), then the
+    // spring from there.
+    if tracker.rows[id] == nil && !tracker.endShows && !retry {
+      position.scrollTo(edge: .bottom)
+      Task { @MainActor in
+        for _ in 0..<30 where !tracker.endShows {
+          try? await Task.sleep(for: .milliseconds(16))
+        }
+        anchor(id, retry: true)
+      }
+      return
+    }
     tracker.stickToEnd = false
     tracker.followAfterPin = autoScroll
     tracker.anchorID = id
-    updateReserve()
     tracker.anchoring = true
+    // The new row takes the place of the room, so its top is the room's
+    // top now (`endTop`). When the end marker is still not in the lazy
+    // stack, the top comes from the content's height (an estimate), and the
+    // row's real frame corrects it when the scroll brings the row in.
+    let endTop =
+      tracker.endShows ? tracker.endTop : tracker.height - tracker.reserve - 18 - 1 - ScrollTracker.padding
+    let top = tracker.rows[id]?.minY ?? endTop
+    let far = tracker.rows[id] == nil && !tracker.endShows
+    let room = max(reserve, tracker.visible + tracker.bottomInset + tracker.topInset + 400)
+    tracker.reserve = room
+    reserve = room
+    let motion: Animation? = reduceMotion ? nil : .spring(duration: 0.38, bounce: 0)
+    var target = top + ScrollTracker.padding - ScrollTracker.anchorGap
+    // The scroll position keeps to the bottom edge after Scroll to Bottom
+    // and at open: with it, the room would pull the view down to the new
+    // bottom. The point of the target ends that.
+    withAnimation(motion) { position.scrollTo(y: target) }
     Task { @MainActor in
-      // One layout pass for the room below, then the scroll; then again
-      // when the room or the row changed meanwhile (until you scroll).
-      // The keyboard goes away and the composer closes meanwhile: keep
-      // going until both are done. A row that has not reported its frame
-      // yet is tried at the next step.
-      for delay in [0.06, 0.35, 0.35, 0.4, 0.4] {
-        try? await Task.sleep(for: .seconds(delay))
+      // The row's real place, from the next layout pass (far from the
+      // end, when the scroll brings the row in).
+      for _ in 0..<(far ? 60 : 10) {
+        try? await Task.sleep(for: .milliseconds(far ? 16 : 8))
         guard tracker.anchoring, tracker.anchorID == id else { return }
-        updateReserve()
         guard let frame = tracker.rows[id] else { continue }
-        let y = frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap
-        if abs(y - tracker.offset) > 1 {
-          // To the place, `anchorGap` below the bar, by the UIKit scroll
-          // view: `scrollTo(id, anchor: .top)` stops at the bar, under the
-          // soft edge, and a SwiftUI pixel scroll landed in another place
-          // while the keyboard went away. The next steps correct it.
-          if !scrollHandle.scroll(to: y - tracker.topInset) {
-            withAnimation(.smooth(duration: 0.3)) { reader?.scrollTo(id, anchor: .top) }
-          }
+        let exact = frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap
+        if abs(target - exact) > 0.5 {
+          target = exact
+          withAnimation(motion) { position.scrollTo(y: exact) }
         }
+        break
+      }
+      // The room shrinks when the spring is done, the scroll rests, and
+      // the keyboard is gone (the place and the visible height hold for
+      // 150 ms); at most after about 2 s.
+      if !reduceMotion { try? await Task.sleep(for: .milliseconds(300)) }
+      var steady = 0
+      var lastOffset = tracker.offset
+      var lastVisible = tracker.visible
+      for _ in 0..<40 {
+        try? await Task.sleep(for: .milliseconds(50))
+        guard tracker.anchoring, tracker.anchorID == id else { return }
+        let still = abs(tracker.offset - lastOffset) < 0.5 && abs(tracker.visible - lastVisible) < 0.5
+        steady = still ? steady + 1 : 0
+        lastOffset = tracker.offset
+        lastVisible = tracker.visible
+        if steady >= 3 { break }
       }
       tracker.anchoring = false
+      updateReserve()
     }
   }
 
@@ -681,7 +731,9 @@ struct ConversationView: View {
   }
 
   private func updateReserve() {
-    let value = tracker.neededReserve()
+    // While the message moves to the top, the room only grows (see
+    // `anchor`).
+    let value = tracker.anchoring ? max(reserve, tracker.neededReserve()) : tracker.neededReserve()
     guard abs(value - reserve) > 1 else { return }
     tracker.reserve = value
     reserve = value
@@ -1197,9 +1249,13 @@ struct ConversationView: View {
         // The container is the room between the bars (and above the keyboard).
         tracker.visible = geometry.container
         // The end is the last row, not the room below it.
+        // (While a message you sent moves to the top, the room below is
+        // larger for a moment: the view counts as at the end, so the ↓
+        // buttons do not flash.)
         let bottom =
-          geometry.offset - geometry.topInset + geometry.container
-          >= geometry.height - tracker.reserve - geometry.bottomInset - 40
+          tracker.anchoring
+          || geometry.offset - geometry.topInset + geometry.container
+            >= geometry.height - tracker.reserve - geometry.bottomInset - 40
         // The content got shorter while you were at the end (a lazy row
         // measured smaller): the offset can stay past the real end, with no
         // rows on screen until a drag. Go to the end again.
@@ -1232,14 +1288,15 @@ struct ConversationView: View {
         let next = tracker.jumpState(atBottom: bottom)
         if next != jump { jump = next }
       }
-      .onChange(of: state.items) { old, new in
-        // A message you just sent goes to the top of the view: a new last
-        // user message, soon after a send from this app.
-        let last = Self.lastUserRowID(new)
-        guard positioned, let last, last != Self.lastUserRowID(old), let sent = store.lastSendAt,
-          Date.now.timeIntervalSince(sent) < 5, let id = Self.lastUserRowID(store.state.shown)
+      // A message you just sent goes to the top of the view: a new last
+      // user row (the optimistic row, in the frame of the tap; or the
+      // server's, for a message that was not optimistic), soon after a send
+      // from this app. The server's item of an optimistic row keeps its ID,
+      // so it does not move again.
+      .onChange(of: Self.lastUserRowKey(state.shown)) { old, new in
+        guard positioned, let new, new != old, let sent = store.lastSendAt, Date.now.timeIntervalSince(sent) < 5
         else { return }
-        anchor(id)
+        anchor(Self.lastUserRowID(store.state.shown) ?? new)
       }
       #if DEBUG
         // The steps of `-openCycle` (see `MainView`).
@@ -1285,6 +1342,14 @@ struct ConversationView: View {
     var item: ConversationItem
     /// The assistant items of the turn (empty for a user message).
     var assistants: [AssistantItem] = []
+  }
+
+  /// The key of the last user item, cheaply (each update reads it): a
+  /// change of it is a new last user row. (`lastUserRowID` gives its row
+  /// ID.)
+  static func lastUserRowKey(_ items: [ConversationItem]) -> String? {
+    guard let last = items.last(where: { if case .user = $0 { true } else { false } }) else { return nil }
+    return last.key ?? lastUserRowID(items)
   }
 
   /// The items with unique IDs: the item key, or the position.

@@ -8,7 +8,21 @@ import Foundation
 /// (`apps/smith/server/src/core/client-items.ts`), so the operations here must
 /// do exactly what that copy does, or the next patch does not fit.
 nonisolated struct ConversationState: Sendable, Equatable {
-  var items: [ConversationItem] = []
+  var items: [ConversationItem] = [] { didSet { reconcileOptimistic() } }
+  /// Messages of yours that show at once, before the server has them (as
+  /// the web's optimistic user items). They come after the window, and go
+  /// when the server's item comes (`reconcileOptimistic`).
+  var optimistic: [OptimisticMessage] = []
+  /// The server's item key of a message that was optimistic → the row key
+  /// it had, so the row keeps its identity (no new row, no flicker).
+  var adoptedKeys: [String: String] = [:]
+
+  nonisolated struct OptimisticMessage: Sendable, Hashable {
+    var item: UserItem
+    /// The server's key of the last item when it was sent: its item comes
+    /// after this one.
+    var afterKey: String?
+  }
   /// True after the first full `state_sync`.
   var loaded = false
   var agentId: String?
@@ -26,7 +40,12 @@ nonisolated struct ConversationState: Sendable, Equatable {
   var availableThinkingLevels: [String] = []
   var availableModels: [ModelOption] = []
   var hideThinkingBlock = false
-  var pending: [PendingUserMessage] = []
+  var pending: [PendingUserMessage] = [] { didSet { reconcileOptimisticPending() } }
+  /// Messages of yours that go into the queue (you sent them while a reply
+  /// streams), shown at once until the server's queue has them (as the
+  /// web's optimistic pending messages). Their ID starts with
+  /// `optimistic:`.
+  var optimisticPending: [PendingUserMessage] = []
   /// The index of the first item of the server's window (`items`).
   var historyOffset = 0
   var historyTotalCount = 0
@@ -45,7 +64,7 @@ nonisolated struct ConversationState: Sendable, Equatable {
   /// What the conversation shows: the head, then the tail.
   var shown: [ConversationItem] { head + tail }
   /// The tail: the older items, then the window.
-  var tail: [ConversationItem] { older + items }
+  var tail: [ConversationItem] { older + items + optimistic.map { .user($0.item) } }
   /// The index of the first item of the tail.
   var firstLoadedIndex: Int { max(0, historyOffset - older.count) }
   /// True when the app has the first item of the conversation.
@@ -75,6 +94,90 @@ nonisolated struct ConversationState: Sendable, Equatable {
     case applied
     /// The event does not fit the items: connect again for all items.
     case resync
+  }
+
+  // MARK: - Optimistic messages
+
+  /// Show a message of yours at once. `id` is its request ID.
+  mutating func addOptimistic(id: String, text: String, images: [ConversationImage]) {
+    let key = "pending:\(id)"
+    let item = UserItem(itemKey: key, renderKey: key, text: text, images: images.isEmpty ? nil : images)
+    optimistic.append(OptimisticMessage(item: item, afterKey: items.last.flatMap(Self.serverKey)))
+  }
+
+  /// The send failed: the message goes.
+  mutating func removeOptimistic(id: String) {
+    optimistic.removeAll { $0.item.itemKey == "pending:\(id)" }
+    optimisticPending.removeAll { $0.pendingId == "optimistic:\(id)" }
+  }
+
+  /// Show a message that goes into the queue at once.
+  mutating func addOptimisticPending(id: String, text: String, images: [PendingImage], lane: QueueLane) {
+    optimisticPending.append(
+      PendingUserMessage(
+        pendingId: "optimistic:\(id)", text: text, images: images.isEmpty ? nil : images,
+        streamingBehavior: lane.rawValue))
+  }
+
+  /// The server's queue has a message that was optimistic: the same text,
+  /// lane, and number of images.
+  private mutating func reconcileOptimisticPending() {
+    guard !optimisticPending.isEmpty else { return }
+    var unmatched = pending
+    optimisticPending.removeAll { message in
+      guard
+        let index = unmatched.firstIndex(where: {
+          $0.text == message.text && ($0.streamingBehavior ?? "followUp") == message.streamingBehavior
+            && ($0.images?.count ?? 0) == (message.images?.count ?? 0)
+        })
+      else { return false }
+      unmatched.remove(at: index)
+      return true
+    }
+  }
+
+  private static func serverKey(_ item: ConversationItem) -> String? {
+    switch item {
+    case .user(let user): user.itemKey
+    case .assistant(let assistant): assistant.itemKey
+    case .other(_, let key): key
+    }
+  }
+
+  /// The server's item of an optimistic message came: the same text and
+  /// number of images (the server can resize an image), after the item that
+  /// was last when it was sent. It takes the optimistic row's key.
+  private mutating func reconcileOptimistic() {
+    if !adoptedKeys.isEmpty {
+      for index in items.indices {
+        if case .user(var user) = items[index], let key = user.itemKey, let row = adoptedKeys[key],
+          user.renderKey != row
+        {
+          user.renderKey = row
+          items[index] = .user(user)
+        }
+      }
+    }
+    guard !optimistic.isEmpty else { return }
+    var waiting: [OptimisticMessage] = []
+    for message in optimistic {
+      let start =
+        message.afterKey.flatMap { key in items.firstIndex { Self.serverKey($0) == key }.map { $0 + 1 } } ?? 0
+      let match = items.indices.reversed().first { index in
+        guard index >= start, case .user(let user) = items[index], let key = user.itemKey,
+          !key.hasPrefix("pending:"), adoptedKeys[key] == nil, user.queued != true
+        else { return false }
+        return user.text == message.item.text && (user.images?.count ?? 0) == (message.item.images?.count ?? 0)
+      }
+      if let match, case .user(var user) = items[match], let key = user.itemKey {
+        adoptedKeys[key] = message.item.renderKey
+        user.renderKey = message.item.renderKey
+        items[match] = .user(user)
+      } else {
+        waiting.append(message)
+      }
+    }
+    optimistic = waiting
   }
 
   mutating func apply(_ sync: StateSync) -> Outcome {

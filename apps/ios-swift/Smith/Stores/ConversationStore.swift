@@ -370,7 +370,18 @@ final class ConversationStore {
   /// The server does not have this agent.
   private(set) var missing = false
 
-  func send(_ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?) async throws {
+  /// A message you send: its request ID, and whether it shows at once.
+  struct Outgoing {
+    var requestId: String
+    var optimistic: Bool
+  }
+
+  /// The first step of Send, in the same frame as the tap: the request ID,
+  /// and the message as an optimistic row: in the conversation, or in the
+  /// queue while a reply streams. Not for an answer to a question, and not
+  /// for a new agent's first message (the New Agent sheet closes after the
+  /// POST).
+  func beginSend(_ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?) -> Outgoing {
     lastSendAt = .now
     // A Send that failed (a timeout: the server may have the prompt) puts
     // the text back; a second Send of it keeps the request ID, so the
@@ -379,11 +390,50 @@ final class ConversationStore {
       unconfirmedSend.flatMap { $0.text == text && $0.images == images.map(\.data) ? $0.requestId : nil }
       ?? UUID().uuidString.lowercased()
     unconfirmedSend = UnconfirmedSend(text: text, images: images.map(\.data), requestId: requestId)
-    let agent = try await api.prompt(
-      text, images: images, behavior: state.streaming ? (behavior ?? .followUp) : nil,
-      thinkingLevel: api.isDraft ? state.thinkingLevel : nil, requestId: requestId)
-    unconfirmedSend = nil
-    if api.isDraft { startedAgentPath = agent ?? "" }
+    let optimistic = !api.isDraft && !state.waitsForAnswer
+    if optimistic && state.streaming {
+      state.addOptimisticPending(
+        id: requestId, text: text,
+        images: images.map { PendingImage(mimeType: $0.mimeType, data: $0.data.base64EncodedString()) },
+        lane: behavior == .steer ? .steer : .followUp)
+    } else if optimistic {
+      state.addOptimistic(
+        id: requestId, text: text,
+        images: images.map {
+          ConversationImage(mimeType: $0.mimeType, url: "data:\($0.mimeType);base64,\($0.data.base64EncodedString())")
+        })
+    }
+    return Outgoing(requestId: requestId, optimistic: optimistic)
+  }
+
+  func send(
+    _ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?, outgoing: Outgoing? = nil
+  ) async throws {
+    let outgoing = outgoing ?? beginSend(text, images: images, behavior: behavior)
+    do {
+      let agent = try await api.prompt(
+        text, images: images, behavior: state.streaming ? (behavior ?? .followUp) : nil,
+        thinkingLevel: api.isDraft ? state.thinkingLevel : nil, requestId: outgoing.requestId)
+      unconfirmedSend = nil
+      if api.isDraft { startedAgentPath = agent ?? "" }
+      // The server has it. A queued message that the server took at once
+      // (the reply ended meanwhile) never shows in its queue, and a retry
+      // of a message that the server had already shown finds no new item:
+      // their optimistic rows go after a while.
+      if outgoing.optimistic {
+        let id = outgoing.requestId
+        Task { [weak self] in
+          try? await Task.sleep(for: .seconds(1.5))
+          self?.state.optimisticPending.removeAll { $0.pendingId == "optimistic:\(id)" }
+          try? await Task.sleep(for: .seconds(8))
+          self?.state.removeOptimistic(id: id)
+        }
+      }
+    } catch {
+      // The text goes back into the composer; the row goes.
+      if outgoing.optimistic { state.removeOptimistic(id: outgoing.requestId) }
+      throw error
+    }
   }
 
   private struct UnconfirmedSend {
@@ -438,14 +488,16 @@ final class ConversationStore {
   // MARK: - Queue
 
   /// The queue in delivery order.
-  var queue: [QueueRow] { Queue.rows(state.pending) }
+  var queue: [QueueRow] { Queue.rows(state.pending + state.optimisticPending) }
+  /// The rows the server has (queue changes go only with these).
+  private var serverQueue: [QueueRow] { Queue.rows(state.pending) }
 
   func resumeQueue() async {
     do { try await api.startQueue() } catch { self.error = error.localizedDescription }
   }
 
   func removePending(id: String) async {
-    guard let row = queue.first(where: { $0.id == id }) else { return }
+    guard let row = serverQueue.first(where: { $0.id == id }) else { return }
     let before = state.pending
     state.pending.removeAll { $0.pendingId.map(Queue.identity) == id }
     do {
@@ -458,7 +510,7 @@ final class ConversationStore {
 
   /// Remove every queued prompt (a paused queue's Clear).
   func clearQueue() async {
-    let rows = queue
+    let rows = serverQueue
     guard !rows.isEmpty else { return }
     let before = state.pending
     state.pending = []
@@ -488,8 +540,8 @@ final class ConversationStore {
   /// next state confirms them.
   private func rewriteQueue(edited: Set<String> = [], _ change: ([QueueRow]) -> [QueueRow]) async {
     let before = state.pending
-    let rows = change(queue)
-    guard rows != queue else { return }
+    let rows = change(serverQueue)
+    guard rows != serverQueue else { return }
     state.pending = rows.map {
       PendingUserMessage(pendingId: $0.pendingId, text: $0.text, images: $0.images, streamingBehavior: $0.lane.rawValue)
     }

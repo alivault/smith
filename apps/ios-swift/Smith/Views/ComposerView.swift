@@ -55,7 +55,7 @@ struct ComposerView: View {
             .font(.footnote)
         }
       }
-      if !state.pending.isEmpty {
+      if !store.queue.isEmpty {
         QueueView(open: $showQueue)
       }
       composer(state)
@@ -206,7 +206,7 @@ struct ComposerView: View {
       .task {
         guard UserDefaults.standard.bool(forKey: "openQueue") else { return }
         for _ in 0..<40 where !showQueue {
-          if !store.state.pending.isEmpty { showQueue = true }
+          if !store.queue.isEmpty { showQueue = true }
           try? await Task.sleep(for: .seconds(0.5))
         }
       }
@@ -497,9 +497,12 @@ struct ComposerView: View {
     focused = false
     sending = true
     sent += 1
+    // The message shows now, in this frame (it does not wait for the
+    // server), and moves to the top with the keyboard's going.
+    let outgoing = store.beginSend(message, images: sentImages, behavior: behavior)
     Task {
       do {
-        try await store.send(message, images: sentImages, behavior: behavior)
+        try await store.send(message, images: sentImages, behavior: behavior, outgoing: outgoing)
       } catch {
         text = message
         images = sentImages

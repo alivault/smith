@@ -160,8 +160,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   "Worked for 1m 4s" line. Notices from agents, jobs, watches, and timers
   are light boxes. Open rows stay open while the app runs. The answer
   streams live. As on the
-  web, a message you send moves to the top of the view (the keyboard goes
-  away), and the reply grows below it into reserved room; the view does not
+  web, a message you send shows at once (before the server has it) and
+  moves to the top of the view in one motion (the keyboard goes away), and
+  the reply grows below it into reserved room; a message sent while the
+  agent works shows in the queue at once; the view does not
   follow the reply, and your own scroll stays where you put it. With
   Settings, Auto-Scroll to Latest (off by default, as on the web), the view
   follows streaming output and new messages while you are at the end (a
@@ -539,6 +541,43 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **Send shows the message at once and moves it in one spring, as
+  Messages does.** Before, the bubble came with the server's stream (one
+  round trip: 0.6 s on the fake server's slow prompt, 6 frames on a fast
+  one) and the scroll went in steps (0.06, 0.35, 0.35, 0.4, 0.4 s) that
+  corrected each other while the keyboard went down. Now:
+  - **Optimistic row** (`ConversationState.addOptimistic`, as the web's
+    `addOptimisticUserMessage`): Send adds a user item with the key
+    `pending:<request ID>` in the frame of the tap. The server does not
+    echo the request ID on its item, so the server's next user item with
+    the same text and number of images, after the item that was last at
+    Send, takes the row's key (`adoptedKeys`, as the web's
+    `committedOptimisticUserItem` keeps the render key): the same row, no
+    flicker, no second move. A failed Send removes the row and puts the
+    text back. A Send while the agent works goes to the queue at once
+    (`optimisticPending`, `optimistic:<ID>`, as the web's
+    `addOptimisticPendingMessage`), until the server's queue has it. A new
+    agent's first message is not optimistic: the New Agent sheet closes
+    after the POST.
+  - **One motion** (`ConversationView.anchor`): in the same update, the
+    room below the end grows (more than enough, so the keyboard's going
+    does not pull the content down), and one SwiftUI spring (0.38 s, no
+    bounce; none with Reduce Motion) goes to the row's place. The new row
+    takes the room's place, so its top is the room's top now (`endTop`);
+    measured equal to the row's real frame. One layout pass later, the
+    real frame corrects the target only when it differs. The scroll
+    position kept the bottom edge (after Scroll to Bottom and at open),
+    which pulled the view down to the new bottom when the room grew: the
+    spring's point replaces it. A UIKit animation of the offset did not
+    work: SwiftUI applied its scroll position after it. When all rests,
+    the room shrinks to what the row needs, below the view.
+  - **Measured** (iPhone 18 Pro simulator, 60 fps recordings): the bubble
+    is in the same frame as the cleared composer in every case; one
+    motion, about 0.26 s of travel plus the spring's tail (0.35 s to rest),
+    with no reversal, at the end of a long and a short conversation, with
+    the keyboard up or down (also on iPad), and on a 3 s slow prompt (the
+    server's item at 3 s changes nothing on screen).
 
 - **The agent's browser streams from `/api/browser/ws`, as the web's
   panel** (`Model/Browser.swift`, `Stores/BrowserSession.swift`,
@@ -1578,9 +1617,9 @@ NOTICE                   third-party licenses (Lucide)
 - **A message you send stops below the soft edge.** The soft scroll edge
   reaches about 28 pt below the top bar (measured by screenshots with and
   without it, `-noTopEdge`; no API reports it), so the message stops 38 pt
-  below the measured top inset. The scroll goes by the UIKit scroll view to
-  that offset: `scrollTo(id, anchor: .top)` stops at the bar, and an ID on
-  a marker in a row's background was not found. The debug launch
+  below the measured top inset. The scroll goes to that offset (the
+  scroll position's point): `scrollTo(id, anchor: .top)` stops at the bar,
+  and an ID on a marker in a row's background was not found. The debug launch
   arguments in the table above are only in Debug builds.
 - **"Show All" instead of "Show N more"**: the project limit counts the
   rows of the tree (an open parent's subagents too), in list order, like
@@ -1627,13 +1666,12 @@ NOTICE                   third-party licenses (Lucide)
 - **No following the end, as on the web** (the shadcn MessageScroller
   defaults there: no auto-scroll, no peek of the previous item). When a
   new user message comes in soon after a send from this app, the view
-  scrolls it to the top by ID (0.3 s), with room below the last row
-  (`reserve`: the visible height minus what is below the message), which
-  shrinks as the reply grows. The size-change anchor is the top, so new
-  text and tool rows below do not move the view. A pixel scroll landed in
-  the wrong place while the keyboard showed, so the keyboard goes away on
-  send and the scroll is by ID. Scroll to Bottom removes the room and goes
-  to the last row.
+  scrolls it to the top in one spring (see "Send shows the message at
+  once"), with room below the last row (`reserve`: the visible height
+  minus what is below the message), which shrinks as the reply grows. The
+  size-change anchor is the top, so new text and tool rows below do not
+  move the view. The keyboard goes away on send. Scroll to Bottom removes
+  the room and goes to the last row.
 - **Follow-up, Steer, and Stop buttons while the agent works**, as on the
   web (`composer-panel.tsx`), instead of a Send with a touch-and-hold menu.
   The list icons are Lucide's `list-end` and `list-start`, as on the web.
