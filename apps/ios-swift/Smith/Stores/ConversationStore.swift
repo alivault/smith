@@ -12,6 +12,8 @@ final class ConversationStore {
   var error: String?
   /// The Agent panel state; nil until it loads.
   private(set) var panel: AgentPanelState?
+  /// Show the agent's browser live (the Agent tab, a handoff, a tool row).
+  var browserRequest: BrowserRequest?
   /// True while an older page loads.
   private(set) var loadingOlder = false
   /// The 5h and weekly usage of the model's provider (empty when the

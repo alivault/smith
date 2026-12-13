@@ -9,15 +9,24 @@ nonisolated struct AgentPanelState: Decodable, Sendable, Equatable {
   var jobs: [AgentJob] = []
   var timers: [AgentTimer] = []
   var subagents: [Subagent] = []
+  /// The agent's browser: its pages (saved, also while it is closed).
+  var browser: AgentBrowserState?
+  /// The questions that wait; a browser handoff has `browser`.
+  var questions: [PendingQuestion] = []
 
-  init(todo: [TodoItem] = [], jobs: [AgentJob] = [], timers: [AgentTimer] = [], subagents: [Subagent] = []) {
+  init(
+    todo: [TodoItem] = [], jobs: [AgentJob] = [], timers: [AgentTimer] = [], subagents: [Subagent] = [],
+    browser: AgentBrowserState? = nil, questions: [PendingQuestion] = []
+  ) {
     self.todo = todo
     self.jobs = jobs
     self.timers = timers
     self.subagents = subagents
+    self.browser = browser
+    self.questions = questions
   }
 
-  private enum CodingKeys: String, CodingKey { case todo, jobs, timers, subagents }
+  private enum CodingKeys: String, CodingKey { case todo, jobs, timers, subagents, browser, questions }
   private struct Todo: Decodable { var items: [Lenient<TodoItem>]? }
 
   init(from decoder: any Decoder) throws {
@@ -27,9 +36,17 @@ nonisolated struct AgentPanelState: Decodable, Sendable, Equatable {
     timers = ((try? container.decodeIfPresent([Lenient<AgentTimer>].self, forKey: .timers)) ?? []).compactMap(\.value)
     subagents =
       ((try? container.decodeIfPresent([Lenient<Subagent>].self, forKey: .subagents)) ?? []).compactMap(\.value)
+    browser = try? container.decodeIfPresent(AgentBrowserState.self, forKey: .browser)
+    questions =
+      ((try? container.decodeIfPresent([Lenient<PendingQuestion>].self, forKey: .questions)) ?? []).compactMap(\.value)
   }
 
-  var isEmpty: Bool { todo.isEmpty && jobs.isEmpty && timers.isEmpty && subagents.isEmpty }
+  var isEmpty: Bool { todo.isEmpty && jobs.isEmpty && timers.isEmpty && subagents.isEmpty && !showsBrowser }
+
+  /// The browser handoff that waits, if any.
+  var browserHandoff: PendingQuestion? { questions.first(where: \.browser) }
+  /// The Agent tab shows its Browser section: pages, or a handoff.
+  var showsBrowser: Bool { !(browser?.tabs.isEmpty ?? true) || browserHandoff != nil }
   var runningJobs: [AgentJob] { jobs.filter(\.isRunning) }
   var pendingTimers: [AgentTimer] { timers.filter { $0.status == .pending } }
   var workingSubagents: [Subagent] { subagents.filter { $0.busy || $0.needsInput } }

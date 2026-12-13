@@ -47,6 +47,17 @@
  *   approval in the SSH step; "tailscale-timeout" fails without one.
  *   `POST /fake/approve?id=m_fake03` (or `?job=j1`) approves, as the
  *   browser would.
+ * - A fake agent's browser: `POST /fake/browser?agent=s2` gives agent s2
+ *   two pages (`&tabs=1..3`), `&handoff=<text>` a handoff that waits,
+ *   `&closed=1` a closed browser, `&userTab=1` a tab of the user's Chrome,
+ *   `&fileChooser=1` an open file dialog, `&clear=1` no browser. Then
+ *   `/api/agent/extensions` of that agent has `browser` (and `questions`),
+ *   and the WebSocket `/api/browser/ws?agent=smith:s2` sends `state` and
+ *   drawn PNG frames of a 1280 × 800 page (a red dot at the last click,
+ *   a bar for typed text). It logs each input ("browser input {…}") and
+ *   keeps them at `GET /fake/browser/log` (`?reset=1` empties it). An
+ *   answer to the fake handoff (`/api/agent/answer`) ends it. Streams of
+ *   other agents go to the --local Smith (its real browser).
  * - APNs push (the hub's `/api/push/apns/status|register|unregister`,
  *   `/api/push/devices`, `/api/push/test`), with `apns-push` added to the
  *   features of `/api/client/manifest`. It never calls APNs: with
@@ -59,6 +70,8 @@ import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { createServer, request as httpRequest } from "node:http"
+import { connect as netConnect } from "node:net"
+import { deflateSync } from "node:zlib"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -80,6 +93,190 @@ const { WebSocketServer, createWebSocketStream } = createRequire(
   new URL("../../smith/server/package.json", import.meta.url)
 )("ws")
 const tunnelSockets = new WebSocketServer({ noServer: true })
+const browserSockets = new WebSocketServer({ noServer: true })
+
+// MARK: The fake browser
+
+/** Fake browsers by agent ID (`/fake/browser`). */
+const fakeBrowsers = new Map()
+/** The inputs that the views sent, oldest first. */
+let browserInputs = []
+/** The open views, by agent ID. */
+const browserViews = new Map()
+
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+  return c >>> 0
+})
+const crc32 = (bytes) => {
+  let c = 0xffffffff
+  for (const byte of bytes) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+/** A PNG of `width` × `height`: `color(x, y)` gives [r, g, b]. */
+function png(width, height, color) {
+  const raw = Buffer.alloc((width * 3 + 1) * height)
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 3 + 1)
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = color(x, y)
+      raw[row + 1 + x * 3] = r
+      raw[row + 2 + x * 3] = g
+      raw[row + 3 + x * 3] = b
+    }
+  }
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type), data])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(body))
+    return Buffer.concat([length, body, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 2
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ])
+}
+const FAVICON = `data:image/png;base64,${png(16, 16, (x, y) =>
+  (x - 7.5) ** 2 + (y - 7.5) ** 2 < 49 ? [232, 106, 51] : [255, 255, 255]
+).toString("base64")}`
+const PAGE = { width: 1280, height: 800 }
+const fakeTabs = [
+  {
+    id: "t1",
+    url: "https://shop.example.com/cart",
+    title: "Cart – Acme Outdoor",
+    favicon: FAVICON,
+  },
+  {
+    id: "t2",
+    url: "http://localhost:3000/settings",
+    title: "Settings – Storefront",
+  },
+  { id: "t3", url: "https://docs.example.com/api", title: "API Reference" },
+]
+const TAB_COLORS = [
+  [232, 106, 51],
+  [52, 120, 246],
+  [46, 160, 90],
+]
+
+/** The page of the active tab, drawn at half size (640 × 400). */
+function drawPage(browser) {
+  const index = Math.max(
+    0,
+    browser.tabs.findIndex((tab) => tab.id === browser.active)
+  )
+  const accent = TAB_COLORS[index % TAB_COLORS.length]
+  const click = browser.lastClick
+  const typed = Math.min(browser.typed.length, 60)
+  const image = png(640, 400, (x, y) => {
+    const px = x * 2
+    const py = y * 2
+    if (click && (px - click.x) ** 2 + (py - click.y) ** 2 < 14 ** 2)
+      return [220, 30, 30]
+    if (py < 80) return accent
+    // A button at (1000…1200, 120…180) of the page.
+    if (px >= 1000 && px <= 1200 && py >= 120 && py <= 180) return [20, 20, 20]
+    // A text field at (80…780, 120…180), with a bar for the typed text.
+    if (px >= 80 && px <= 780 && py >= 120 && py <= 180) {
+      if (px >= 90 && px < 90 + typed * 11 && py >= 140 && py <= 160)
+        return [30, 30, 30]
+      return py <= 122 || py >= 178 || px <= 82 || px >= 778
+        ? [160, 160, 160]
+        : [250, 250, 250]
+    }
+    // Lines of text.
+    if (
+      py >= 240 &&
+      px >= 80 &&
+      px <= 1200 &&
+      (py - 240) % 50 < 18 &&
+      px < 1200 - ((py * 7) % 300)
+    )
+      return [205, 205, 210]
+    return [244, 244, 246]
+  })
+  return { type: "frame", data: image.toString("base64"), ...PAGE }
+}
+
+function browserState(browser) {
+  return {
+    type: "state",
+    open: browser.open,
+    tabs: browser.tabs,
+    ...(browser.active ? { active: browser.active } : {}),
+    ...(browser.handoff ? { handoff: browser.handoff } : {}),
+    ...(browser.fileChooser ? { fileChooser: { multiple: false } } : {}),
+    ...(browser.userTab
+      ? { userTab: { title: "Inbox – Mail", url: "https://mail.example.com" } }
+      : {}),
+  }
+}
+
+/** Send the state and a frame to the agent's open views. */
+function showBrowser(agentId) {
+  const browser = fakeBrowsers.get(agentId)
+  for (const socket of browserViews.get(agentId) ?? []) {
+    if (!browser) continue
+    socket.send(JSON.stringify(browserState(browser)))
+    if (browser.open && !browser.userTab)
+      socket.send(JSON.stringify(drawPage(browser)))
+  }
+}
+
+function browserInput(agentId, message) {
+  browserInputs.push({ agent: agentId, ...message })
+  console.log(`browser input ${JSON.stringify(message)}`)
+  const browser = fakeBrowsers.get(agentId)
+  if (!browser) return
+  switch (message.type) {
+    case "mouse":
+      if (message.action === "up")
+        browser.lastClick = { x: message.x, y: message.y }
+      break
+    case "text":
+      browser.typed += message.text
+      break
+    case "key":
+      if (message.key === "Backspace")
+        browser.typed = browser.typed.slice(0, -1)
+      break
+    case "switch_tab":
+      if (browser.tabs.some((tab) => tab.id === message.id))
+        browser.active = message.id
+      break
+    case "close_tab":
+      browser.tabs = browser.tabs.filter((tab) => tab.id !== message.id)
+      if (browser.active === message.id) browser.active = browser.tabs[0]?.id
+      break
+    case "navigate": {
+      const tab = browser.tabs.find((entry) => entry.id === browser.active)
+      if (tab)
+        tab.url = /^\w+:\/\//.test(message.url)
+          ? message.url
+          : `https://${message.url}`
+      break
+    }
+    case "start":
+      browser.open = true
+      break
+  }
+  showBrowser(agentId)
+}
+
+/** The agent of a request (`agent=smith:s2`), without its prefix. */
+const agentOf = (url) =>
+  (url.searchParams.get("agent") ?? "").replace(/^smith:/, "")
 
 // The dev server behind the tunnel: in this process, on no port.
 const devServer = createServer((request, response) => {
@@ -1023,6 +1220,113 @@ createServer((request, response) => {
     send(response, 200, { ok: true, devListening, devRefuse, extraStopped })
     return
   }
+  if (url.pathname === "/fake/browser" && request.method === "POST") {
+    const agent = url.searchParams.get("agent") ?? "s2"
+    if (url.searchParams.get("clear") === "1") {
+      fakeBrowsers.delete(agent)
+    } else {
+      const count = Math.min(
+        3,
+        Math.max(1, Number(url.searchParams.get("tabs") ?? 2))
+      )
+      const reason = url.searchParams.get("handoff")
+      fakeBrowsers.set(agent, {
+        open: url.searchParams.get("closed") !== "1",
+        tabs: fakeTabs.slice(0, count).map((tab) => ({ ...tab })),
+        active: "t1",
+        handoff: reason
+          ? { questionId: `handoff-${agent}`, reason }
+          : undefined,
+        userTab: url.searchParams.get("userTab") === "1",
+        fileChooser: url.searchParams.get("fileChooser") === "1",
+        typed: "",
+      })
+    }
+    showBrowser(agent)
+    send(response, 200, { ok: true })
+    return
+  }
+  if (url.pathname === "/fake/browser/log") {
+    if (url.searchParams.get("reset") === "1") browserInputs = []
+    send(response, 200, { ok: true, inputs: browserInputs })
+    return
+  }
+  // A fake browser's agent: its extension state with the browser.
+  if (
+    url.pathname === "/api/agent/extensions" &&
+    fakeBrowsers.has(agentOf(url))
+  ) {
+    const browser = fakeBrowsers.get(agentOf(url))
+    const upstream = httpRequest(
+      { host: "127.0.0.1", port: localPort, path: request.url },
+      async (answer) => {
+        let text = ""
+        for await (const chunk of answer) text += chunk
+        try {
+          const body = JSON.parse(text)
+          body.state ??= {}
+          body.state.browser = { tabs: browser.tabs, active: browser.active }
+          if (browser.handoff)
+            body.state.questions = [
+              {
+                id: browser.handoff.questionId,
+                prompt: browser.handoff.reason,
+                kind: "choice",
+                options: [{ label: "Done" }, { label: "I can't do it" }],
+                allowOther: true,
+                browser: true,
+                createdAt: Date.now(),
+              },
+            ]
+          send(response, 200, body)
+        } catch {
+          send(response, 502, { ok: false })
+        }
+      }
+    )
+    upstream.on("error", () => send(response, 502, { ok: false }))
+    upstream.end()
+    return
+  }
+  // The answer to a fake handoff ends it.
+  if (
+    url.pathname === "/api/agent/answer" &&
+    request.method === "POST" &&
+    fakeBrowsers.has(agentOf(url))
+  ) {
+    void readBody(request).then((parsed) => {
+      const body =
+        typeof parsed === "string" ? JSON.parse(parsed || "{}") : (parsed ?? {})
+      const text = JSON.stringify(body)
+      const agent = agentOf(url)
+      const browser = fakeBrowsers.get(agent)
+      if (browser?.handoff && body.questionId === browser.handoff.questionId) {
+        browserInputs.push({ agent, type: "answer", value: body.value })
+        console.log(`browser handoff answered ${JSON.stringify(body.value)}`)
+        browser.handoff = undefined
+        showBrowser(agent)
+        send(response, 200, { ok: true })
+        return
+      }
+      // Another question: to the Smith.
+      const upstream = httpRequest(
+        {
+          host: "127.0.0.1",
+          port: localPort,
+          method: "POST",
+          path: request.url,
+          headers: { "content-type": "application/json" },
+        },
+        (answer) => {
+          response.writeHead(answer.statusCode ?? 502, answer.headers)
+          answer.pipe(response)
+        }
+      )
+      upstream.on("error", () => send(response, 502, { ok: false }))
+      upstream.end(text)
+    })
+    return
+  }
   if (url.pathname === "/fake/apns") {
     apnsKey = url.searchParams.get("key") !== "0"
     send(response, 200, { ok: true, ...apnsStatus() })
@@ -1131,8 +1435,52 @@ createServer((request, response) => {
 })
   .on("upgrade", (request, socket, head) => {
     const url = new URL(request.url ?? "/", "http://hub")
+    if (url.pathname === "/api/browser/ws" && fakeBrowsers.has(agentOf(url))) {
+      const agent = agentOf(url)
+      browserSockets.handleUpgrade(request, socket, head, (websocket) => {
+        console.log(`browser view open ${agent}`)
+        if (!browserViews.has(agent)) browserViews.set(agent, new Set())
+        browserViews.get(agent).add(websocket)
+        websocket.on("message", (data) => {
+          try {
+            browserInput(agent, JSON.parse(String(data)))
+          } catch {
+            // Not JSON.
+          }
+        })
+        websocket.on("close", () => {
+          browserViews.get(agent)?.delete(websocket)
+          console.log(`browser view closed ${agent}`)
+        })
+        showBrowser(agent)
+      })
+      return
+    }
     if (url.pathname !== "/api/preview/tunnel") {
-      socket.destroy()
+      // Other WebSockets (a real browser view, a terminal): to the Smith of
+      // the machine, as bytes.
+      const match = /^\/m\/([^/]+)(\/.*)$/.exec(url.pathname)
+      const target = match ? remotes[match[1]] : localPort
+      if (!target) {
+        socket.destroy()
+        return
+      }
+      const path = match ? match[2] + url.search : request.url
+      const upstream = netConnect(target, "127.0.0.1", () => {
+        const headers = Object.entries(request.headers)
+          .map(
+            ([name, value]) =>
+              `${name}: ${name === "host" ? `127.0.0.1:${target}` : value}`
+          )
+          .join("\r\n")
+        upstream.write(
+          `${request.method} ${path} HTTP/1.1\r\n${headers}\r\n\r\n`
+        )
+        if (head?.length) upstream.write(head)
+        socket.pipe(upstream).pipe(socket)
+      })
+      upstream.on("error", () => socket.destroy())
+      socket.on("error", () => upstream.destroy())
       return
     }
     const target = Number(url.searchParams.get("port"))

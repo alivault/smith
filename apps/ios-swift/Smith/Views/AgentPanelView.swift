@@ -283,6 +283,7 @@ struct AgentPanelView: View {
   private func listContent(_ panel: AgentPanelState) -> some View {
     List {
       usageSection
+      if panel.showsBrowser { BrowserSection(panel: panel) }
       devServersSection
       if !panel.subagents.isEmpty {
         let open = sections.isOpen(AgentSections.subagents)

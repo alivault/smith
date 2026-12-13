@@ -292,6 +292,14 @@ struct ConversationView: View {
       JobOutputView(jobId: job.id)
         .environment(store)
     }
+    // The agent's browser, live: from the Agent tab, a handoff, or a
+    // `browser` call.
+    .navigationDestination(
+      item: Binding(get: { store.browserRequest }, set: { store.browserRequest = $0 })
+    ) { request in
+      BrowserLiveView(request: request)
+        .environment(store)
+    }
   }
 
   /// The Git status of each changed file, by its path from the folder.

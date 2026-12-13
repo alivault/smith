@@ -108,6 +108,14 @@ struct Icon: Hashable, Sendable {
   static let codeFile = Icon("lucide.file-code")
   static let openedFile = Icon("lucide.file-symlink")
   static let search = Icon("lucide.search")
+  static let browser = Icon("lucide.globe")
+  static let browserBack = Icon("lucide.arrow-left")
+  static let browserForward = Icon("lucide.arrow-right")
+  static let browserTabs = Icon("lucide.app-window")
+  static let keyboard = Icon("lucide.keyboard")
+  static let keyboardOff = Icon("lucide.keyboard-off")
+  static let keyTab = Icon("lucide.arrow-right-to-line")
+  static let viewOnly = Icon("lucide.eye")
 
   // Dev servers and their Preview.
   static let devServer = Icon("lucide.app-window")

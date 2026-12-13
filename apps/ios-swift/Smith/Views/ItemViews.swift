@@ -399,6 +399,10 @@ private struct BlockView: View {
     case .tool(let tool):
       if tool.name == "ask_user" {
         QuestionCard(block: tool)
+      } else if BrowserHandoffCard.isHandoff(tool) {
+        BrowserHandoffCard(block: tool)
+      } else if tool.name == "browser" {
+        BrowserToolRow(block: tool, key: "tool:\(entry.id)")
       } else if tool.name == "open_file", !tool.isError, !tool.running, OpenFileCard.target(tool) != nil {
         OpenFileCard(block: tool)
       } else {
