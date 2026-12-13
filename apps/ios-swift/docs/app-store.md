@@ -1,4 +1,4 @@
-# App Store listing (draft)
+# App Store listing
 
 The text for App Store Connect. The app is the native iOS client of Smith
 (`apps/ios-swift`). The screenshots come from the simulator in the demo
@@ -6,8 +6,17 @@ The text for App Store Connect. The app is the native iOS client of Smith
 
 ## Name
 
-- **Smith**
-- If "Smith" is taken: **Smith: AI Agents**, then **Smith for Coding Agents**.
+**Smith Agents** (the name of the app record in App Store Connect).
+
+## URLs
+
+- Privacy policy: https://smith.aliabbas.net/privacy
+- Support: https://smith.aliabbas.net/support
+- Marketing: https://smith.aliabbas.net
+
+## Copyright
+
+2026 Ali Abbas
 
 ## Subtitle (30 characters at most)
 
@@ -41,7 +50,9 @@ No server yet? Tap Try the Demo to see the app with sample projects and agents.
 
 ## Keywords (100 characters at most)
 
-`coding agent,AI agent,claude,codex,developer,git,diff,terminal,code review,LLM,remote,tailscale` (96)
+`coding agent,AI agent,AI coding,developer tools,git,diff,code review,LLM,remote,self-hosted,terminal` (100)
+
+No names of other companies' products (App Review guideline 2.3.7).
 
 ## Category
 
