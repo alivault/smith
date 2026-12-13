@@ -380,8 +380,7 @@ struct ToolRow: View {
     return call.deadline(startedAt: block.startedAt ?? block.callStartedAt)
   }
 
-  /// Show the job in the Agent tab: of this agent, or of the agent that
-  /// started it.
+  /// Show the job's output: of this agent, or of the agent that started it.
   private func reveal() {
     guard let id = terminal?.id, let job = terminalJob, job.known else { return }
     if let agentId = job.agentId {
@@ -795,8 +794,8 @@ struct ToolImages: View {
   }
 }
 
-/// The job name in a terminal call opens the Agent tab at the job: a tap on
-/// the link (its own URL, caught here), or the VoiceOver action.
+/// The job name in a terminal call opens the job's output: a tap on the
+/// link (its own URL, caught here), or the VoiceOver action.
 private struct TerminalJobLink: ViewModifier {
   let call: TerminalCall?
   let job: (label: String, agentId: String?, known: Bool)?
@@ -813,7 +812,7 @@ private struct TerminalJobLink: ViewModifier {
             return .handled
           }
         )
-        .accessibilityAction(named: "Show \(job.label) in the Agent Tab") { reveal() }
+        .accessibilityAction(named: "Show Output of \(job.label)") { reveal() }
     } else {
       content
     }

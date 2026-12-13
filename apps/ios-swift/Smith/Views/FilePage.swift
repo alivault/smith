@@ -4,6 +4,17 @@ import SwiftUI
 /// (with Source), or an image. The lines that `open_file` or a link asked
 /// for are marked and in view. While it shows, it checks the file every
 /// 3 s with its version (no content while it is the same), as the web does.
+/// "Show in Files" on a file page that was opened outside the Files tab:
+/// the Files tab, at the file's place in the tree.
+struct ShowInFilesAction {
+  var run: (FileTarget) -> Void
+  func callAsFunction(_ target: FileTarget) { run(target) }
+}
+
+extension EnvironmentValues {
+  @Entry var showInFiles: ShowInFilesAction? = nil
+}
+
 struct FilePage: View {
   let files: ProjectFiles
   let target: FileTarget
@@ -15,6 +26,7 @@ struct FilePage: View {
   @State private var editing = false
   @State private var copied = 0
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.showInFiles) private var showInFiles
 
   private var text: String? { content?.image == nil ? content?.content : nil }
 
@@ -97,6 +109,9 @@ struct FilePage: View {
         } else if let image {
           let picture = Image(uiImage: image)
           ShareLink(item: picture, preview: SharePreview(target.name, image: picture)) { Label("Share", icon: .share) }
+        }
+        if let showInFiles {
+          Button("Show in Files", icon: .filesTab) { showInFiles(target) }
         }
         if text != nil {
           Divider()

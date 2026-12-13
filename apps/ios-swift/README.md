@@ -127,7 +127,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   file reloads when it changes on disk (a check every 3 s with its
   version). When the agent calls `open_file`, a banner says "Agent opened
   <file>" with Open, which shows the file with its lines marked; the tool
-  card has Open too.
+  card has Open too. A link to a file in a message (`src/app.ts`,
+  `notes.md:12`, `#L3-L5`) opens it the same way. These push the file over
+  the tab where you are: Back returns there, at the same place. The file's
+  menu then has Show in Files (the Files tab, at the file's folder).
 - **Changes tab** (the web's Changes panel, read only): the Git state of
   the agent's folder (its worktree), in one list. First the branch line
   (name, ↑ahead ↓behind), then the changed files ("No Changes" is one
@@ -146,7 +149,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   its diff. Pull to refresh; a `git_changed` event of the folder loads it
   again. A folder outside Git says so. No stage, discard, or commit.
 - **Conversation**: your messages as bubbles, the agent's answers as
-  Markdown (headings, lists, quotes, tables, and code blocks). The agent's
+  Markdown (headings, lists, quotes, tables, and code blocks). Tables look
+  as on the web: no card, a bold header over a stronger line, a thin line
+  between rows, and columns that fit the width (the long ones wrap); a
+  table too wide for that scrolls sideways with a soft edge. Column
+  alignment (`:---:`, `---:`) and `<br>` in a cell work. The agent's
   work shows as the web's trace lines: a muted line with a chevron that
   opens it, and the open content beside a thin rail. A tool line has the
   tool's name ("Bash", "Read", "Edit"), its summary (the command or its
@@ -230,9 +237,9 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   read · engine builder (:7481)", and for a wait "Waiting for engine
   builder (:7481) until ready · 4m 52s left" (counted down each second),
   then "Waited for … · matched" (or input wanted, exited, timed out,
-  stopped). Open, the call keeps the raw ID. A tap on the name opens the
-  Agent tab and marks the job's row for two seconds (another agent's job
-  opens that agent). On the Agent tab, the job that the agent waits on
+  stopped). Open, the call keeps the raw ID. A tap on the name pushes the
+  job's output over the conversation; Back returns to it (another agent's
+  job opens that agent, with the output pushed). On the Agent tab, the job that the agent waits on
   has a tinted row, a spinner, and an "Agent waiting" badge (VoiceOver
   hint: what ends the wait) until the wait ends; a wait on another
   agent's job gets its own row ("A job of agent s298").
@@ -542,6 +549,37 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **A page opened from a tab's content does not change the tab.** The
+  banner's Open, the `open_file` card's Open, a file link in a message, and
+  a job's name in a terminal line push their page over the tab where you
+  are (the page covers the tab bar), so Back returns there. Only a tap on
+  a tab changes the tab. Before, Open switched to Files first, and Back
+  went to Files. A file page opened this way has Show in Files in its
+  menu. The old list moved to its end within 0.1 s after Back (its rows
+  leave the lazy stack while covered, and SwiftUI scrolled again), so the
+  view keeps its offset from the push and puts it back after Back
+  (`covered`, `coveredOffset`); the blank-view guard waits while a page
+  covers the list.
+
+- **Tables as on the web** (`MarkdownTable.swift`, Tailwind Typography
+  `prose-sm`). A custom `Layout` (`TableLayout`) does the browser's
+  automatic table layout, simplified: each column has a natural width (its
+  widest cell on one line) and a least width (its longest word, at least
+  64 pt). When the natural widths fit, they grow to the full width, by
+  their size. Else a short column (at most a third of the width) keeps its
+  width, and the long columns share the rest and wrap. When even the least
+  widths do not fit, `ViewThatFits` picks a sideways scroller (columns up
+  to 260 pt) with a soft edge on the side that has more. `Grid` cannot
+  wrap a column this way. While a table streams, the widths only grow
+  (the layout cache keeps them for the same header and text size), so the
+  columns do not move about on each token. VoiceOver reads a row with its
+  headers ("PR: #1536. What it does: …"), with the cells' links. The
+  parser reads column alignment, `\|` and pipes in code spans, and `<br>`;
+  each row gets the header's number of cells, as in GFM. Inline code in
+  a cell stays plain monospaced, as elsewhere in the app (the web gives it
+  a chip). No "Copy Table": the answer's text is selectable and has no
+  long-press menu, and a menu on the table would block the selection.
 
 - **The jumps go in two steps, as Telegram's do** (`ConversationView.jump`).
   Before, Previous and Next used UIKit's animated scroll (a fixed 0.3 s for
@@ -1219,8 +1257,9 @@ NOTICE                   third-party licenses (Lucide)
   These sections start open, as on the web; the web's Scratchpad and
   Instructions (closed at first) are not on iOS. Our own header button,
   not `Section(isExpanded:)`, whose chevron shows only in a sidebar list.
-  A tap on a job's name in a terminal line opens Background Jobs (and
-  Finished) before it scrolls, as the web's `smith:reveal-job`.
+  A job's row that `revealJob` marks opens Background Jobs (and Finished)
+  before it scrolls, as the web's `smith:reveal-job` (a tap on a job's
+  name in a terminal line now pushes its output instead).
 
 - **Terminal calls as on the web** (`terminal-call.ts`, in
   `TerminalCall`). The job's name comes from the call's details, then the

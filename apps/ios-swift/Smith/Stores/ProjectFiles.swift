@@ -156,6 +156,14 @@ final class ProjectFiles {
     path = [.file(file)]
   }
 
+  /// Show a file at its place in the tree: its folders, then the file, so
+  /// Back goes up ("Show in Files").
+  func reveal(_ file: FileTarget) {
+    let absolute = FilePaths.isOutside(file.path) ? file.path : root + "/" + file.path
+    show(folder(absolute: (absolute as NSString).deletingLastPathComponent))
+    path.append(.file(file))
+  }
+
   /// A file of the tree, for search: its name and folder.
   struct Match: Identifiable, Hashable {
     var path: String

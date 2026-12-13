@@ -19,6 +19,8 @@ struct ConversationView: View {
 
   @State private var store: ConversationStore?
   @State private var position = ScrollPosition(edge: .bottom)
+  /// The offset when a page was pushed over the tabs (see `covered`).
+  @State private var coveredOffset: CGFloat?
   /// Scrolls to a row by its ID. `ScrollPosition.scrollTo(id:)` needs the
   /// rows as scroll targets, which hung the app (see `messages`).
   @State private var reader: ScrollViewProxy?
@@ -74,10 +76,20 @@ struct ConversationView: View {
           .environment(lightbox)
           .environment(\.openAgentPath, OpenAgentPathAction(run: onOpen))
           .onAppear { setUpLightbox(store) }
-          // A tap on a job's name in a terminal call: the Agent tab shows it.
+          // A tap on a job's name in a terminal call: its output, pushed
+          // over the tab where you are, so Back returns there.
           .onChange(of: store.revealJob) { _, job in
-            if job != nil { withAnimation { tab = .agent } }
+            guard let job else { return }
+            store.revealJob = nil
+            pushedJob = .init(id: job)
           }
+          // A link to a file in a message: the file, pushed (see
+          // `fileLink`). Other links open as before.
+          .environment(\.openURL, OpenURLAction { url in
+            guard let target = Self.fileLink(url) else { return .systemAction }
+            store.fileToShow = target
+            return .handled
+          })
           .fullScreenCover(item: $lightbox.request) { request in
             LightboxView(images: request.images, namespace: imageSpace, current: request.start)
           }
@@ -144,8 +156,7 @@ struct ConversationView: View {
       // A job of this agent that a terminal call of another agent showed.
       if let pending = ConversationStore.pendingReveal, pending.agentPath == agentPath {
         ConversationStore.pendingReveal = nil
-        store.revealJob = pending.jobId
-        tab = .agent
+        pushedJob = .init(id: pending.jobId)
       }
       tracker.anchorID = nil
       tracker.reserve = 0
@@ -205,6 +216,33 @@ struct ConversationView: View {
     }
   }
 
+  /// The file of a link in a message: a link with no scheme (a path from
+  /// the agent's folder, `src/app.ts`), an absolute or `~` path, or a
+  /// `file:` URL. A line is `#L12`, `#L12-L20`, or `:12` at the end.
+  static func fileLink(_ url: URL) -> FileTarget? {
+    var scheme = url.scheme?.lowercased()
+    // `notes.md:12` parses with the scheme `notes.md`: a path with a line.
+    if scheme != nil, scheme != "file", url.absoluteString.wholeMatch(of: /[\w.~\/-]+\.[\w]+:\d+(-\d+)?/) != nil {
+      scheme = nil
+    }
+    guard scheme == nil || scheme == "file" else { return nil }
+    var text = scheme == "file" ? url.path(percentEncoded: false) : (url.absoluteString.removingPercentEncoding ?? "")
+    var line: Int?
+    var endLine: Int?
+    if let fragment = url.fragment, let match = fragment.wholeMatch(of: /L(\d+)(?:-L?(\d+))?/) {
+      line = Int(match.1)
+      endLine = match.2.flatMap { Int($0) }
+    }
+    if let hash = text.firstIndex(of: "#") { text = String(text[..<hash]) }
+    if line == nil, let match = text.firstMatch(of: /:(\d+)(?:-(\d+))?$/) {
+      line = Int(match.1)
+      endLine = match.2.flatMap { Int($0) }
+      text = String(text[..<match.range.lowerBound])
+    }
+    guard !text.isEmpty, !text.hasPrefix("?") else { return nil }
+    return FileTarget(path: text, line: line, endLine: endLine)
+  }
+
   /// The tabs, in a system tab bar at the bottom: Conversation, Changes
   /// (the files and History), and Agent. The tab view is in the conversation's navigation
   /// stack: the title, Back, and More stay in its bar on every tab, and a
@@ -252,14 +290,36 @@ struct ConversationView: View {
       guard tab == .files else { return }
       await changes?.loadFiles()
     }
-    // The banner's Open, or a tool card's Open: the file in the Files tab.
+    // The banner's Open, a tool card's Open, or a file link: the file page,
+    // pushed over the tab where you are (it covers the tab bar). The tab
+    // stays, so Back returns to the same place; only a tap on a tab changes
+    // the tab. The file page's "Show in Files" opens its place in the tree.
     .onChange(of: store.fileToShow) { _, target in
       guard let target else { return }
       store.fileToShow = nil
       changesRoute = nil
       pushedJob = nil
-      tab = .files
       files?.show(target)
+    }
+    // Back from a pushed page: the list comes back into the window, and
+    // SwiftUI moves it to the end within 0.1 s (the rows leave the lazy
+    // stack while they are covered). Put it back where it was. (The list
+    // rebuild on `ios-list` removes the need.)
+    .onChange(of: covered) { _, now in
+      if now {
+        coveredOffset = tracker.offset
+        return
+      }
+      guard let saved = coveredOffset else { return }
+      coveredOffset = nil
+      Task {
+        for _ in 0..<8 {
+          try? await Task.sleep(for: .milliseconds(50))
+          if tracker.userScrolling { return }
+          if abs(tracker.offset - saved) > 1 { position.scrollTo(y: saved) }
+        }
+        logPlacement("uncovered")
+      }
     }
     .overlay(alignment: .top) {
       if let opened = store.agentOpenedFile {
@@ -287,7 +347,17 @@ struct ConversationView: View {
       if let changes { ChangesDestination(changes: changes, route: route) }
     }
     .navigationDestination(item: files?.binding(0) ?? .constant(nil)) { route in
-      if let files { FilesDestination(files: files, route: route, index: 0, status: gitStatus) }
+      if let files {
+        FilesDestination(files: files, route: route, index: 0, status: gitStatus)
+          .environment(
+            \.showInFiles,
+            tab == .files
+              ? nil
+              : ShowInFilesAction { target in
+                tab = .files
+                files.reveal(target)
+              })
+      }
     }
     .onChange(of: store.state.streaming) { was, now in
       if was && !now { Task { await debugChecks("turnEnd") } }
@@ -885,12 +955,19 @@ struct ConversationView: View {
     return false
   }
 
+  /// A page is pushed over the tabs (a file, a diff, a job's output, the
+  /// browser): the conversation's rows leave the stack (`onDisappear`),
+  /// which is not a blank view. Back shows them where they were.
+  private var covered: Bool {
+    files?.path.isEmpty == false || changesRoute != nil || pushedJob != nil || store?.browserRequest != nil
+  }
+
   /// The view shows no row, or it is below the end of the rows, and
   /// nothing of yours or of the app moves it: a row measured smaller, the
   /// bar or the keyboard changed, or a scroll by ID landed on the lazy
   /// stack's estimate. Never right; `guardTheRows` puts it back.
   private func offTheRows() -> Bool {
-    guard positioned, tab == .conversation, !tracker.userScrolling, tracker.anchorID == nil, !tracker.anchoring,
+    guard positioned, tab == .conversation, !covered, !tracker.userScrolling, tracker.anchorID == nil, !tracker.anchoring,
       tracker.lock == nil, !tracker.holding, !loadingFirst, !tracker.rows.isEmpty
     else { return false }
     if !tracker.anyRowInView() { return true }
