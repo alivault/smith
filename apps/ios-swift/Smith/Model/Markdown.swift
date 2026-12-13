@@ -15,6 +15,80 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
   /// A line that is only an image: `![alt](url)`.
   case image(alt: String, url: String)
 
+  /// The blocks of a text. A finished text comes from a cache, so a row
+  /// that SwiftUI draws again parses nothing. A reply that streams grows at
+  /// its end: its text up to the last blank line outside a code fence
+  /// (which ends every kind of block) was parsed at an earlier update and
+  /// is kept (`memo`), so only the new part is parsed again.
+  static func blocks(_ markdown: String) -> [MarkdownBlock] {
+    let key = markdown as NSString
+    if let hit = blockCache.object(forKey: key) { return hit.value }
+    memoLock.lock()
+    let last = memo
+    memoLock.unlock()
+    if let last, markdown.hasPrefix(last.prefix) {
+      let rest = markdown[last.prefix.endIndex...]
+      var known = last.blocks
+      var tail = rest
+      if let split = lastBlockBoundary(rest), split > rest.startIndex {
+        known += parse(String(rest[..<split]))
+        tail = rest[split...]
+        remember(prefix: String(markdown[..<split]), blocks: known)
+      }
+      return known + parse(String(tail))
+    }
+    if let split = lastBlockBoundary(markdown[...]), split > markdown.startIndex {
+      let known = parse(String(markdown[..<split]))
+      remember(prefix: String(markdown[..<split]), blocks: known)
+      let value = known + parse(String(markdown[split...]))
+      blockCache.setObject(Box(value), forKey: key, cost: markdown.utf16.count)
+      return value
+    }
+    let value = parse(markdown)
+    blockCache.setObject(Box(value), forKey: key, cost: markdown.utf16.count)
+    return value
+  }
+
+  private struct Memo {
+    var prefix: String
+    var blocks: [MarkdownBlock]
+  }
+  nonisolated(unsafe) private static var memo: Memo?
+  private static let memoLock = NSLock()
+
+  private static func remember(prefix: String, blocks: [MarkdownBlock]) {
+    memoLock.lock()
+    memo = Memo(prefix: prefix, blocks: blocks)
+    memoLock.unlock()
+  }
+
+  /// The start of the last blank line of `text` that is not in a code
+  /// fence and has a line after it (nil when there is none). `text` must
+  /// start outside a fence.
+  static func lastBlockBoundary(_ text: Substring) -> String.Index? {
+    var boundary: String.Index?
+    var fence: Substring?
+    var previousBlank = false
+    var lineStart = text.startIndex
+    while lineStart < text.endIndex {
+      let lineEnd = text[lineStart...].firstIndex(of: "\n") ?? text.endIndex
+      let next = lineEnd < text.endIndex ? text.index(after: lineEnd) : lineEnd
+      let line = text[lineStart..<lineEnd].drop { $0 == " " || $0 == "\t" }
+      var blank = false
+      if let open = fence {
+        if line.hasPrefix(open) { fence = nil }
+      } else if line.hasPrefix("```") || line.hasPrefix("~~~") {
+        fence = line.prefix(3)
+      } else if line.allSatisfy({ $0 == " " || $0 == "\t" || $0 == "\r" }) {
+        blank = true
+        if !previousBlank, next < text.endIndex { boundary = lineStart }
+      }
+      previousBlank = blank
+      lineStart = next
+    }
+    return boundary
+  }
+
   static func parse(_ markdown: String) -> [MarkdownBlock] {
     let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
     var blocks: [MarkdownBlock] = []
@@ -54,21 +128,24 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
         continue
       }
 
-      if let heading = trimmed.firstMatch(of: /^(#{1,6})\s+(.*)$/) {
+      // The regular expressions are slow (a reply of 2,000 lines took 45 ms
+      // a parse): a test of the first character first.
+      let first = trimmed.first
+      if first == "#", let heading = trimmed.firstMatch(of: /^(#{1,6})\s+(.*)$/) {
         flush()
         blocks.append(.heading(level: heading.1.count, text: String(heading.2)))
         index += 1
         continue
       }
 
-      if let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/) {
+      if first == "!", let image = trimmed.wholeMatch(of: /!\[([^\]]*)\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/) {
         flush()
         blocks.append(.image(alt: String(image.1), url: String(image.2)))
         index += 1
         continue
       }
 
-      if trimmed.wholeMatch(of: /^(\*\s*\*\s*\*[\s*]*|-\s*-\s*-[\s-]*|_\s*_\s*_[\s_]*)$/) != nil {
+      if first == "*" || first == "-" || first == "_", trimmed.wholeMatch(of: /^(\*\s*\*\s*\*[\s*]*|-\s*-\s*-[\s-]*|_\s*_\s*_[\s_]*)$/) != nil {
         flush()
         blocks.append(.rule)
         index += 1
@@ -94,7 +171,9 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
         continue
       }
 
-      if let item = line.firstMatch(of: /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/) {
+      if let first, first == "-" || first == "*" || first == "+" || first.isASCII && first.isNumber,
+        let item = line.firstMatch(of: /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/)
+      {
         flush()
         let marker = String(item.2)
         let ordered = marker.first?.isNumber ?? false
@@ -136,10 +215,38 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
   }
 
   /// Inline Markdown (bold, italics, code, links) as an attributed string.
+  /// From a cache: while a reply streams, only its last block changes, so
+  /// only that block is parsed again (`AttributedString(markdown:)` is the
+  /// slow part).
   static func inline(_ text: String) -> AttributedString {
+    let key = text as NSString
+    if let hit = inlineCache.object(forKey: key) { return hit.value }
+    #if DEBUG
+      if Thread.isMainThread { MainActor.assumeIsolated { Perf.count("inline") } }
+    #endif
     let options = AttributedString.MarkdownParsingOptions(
       allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace,
       failurePolicy: .returnPartiallyParsedIfPossible)
-    return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    let value = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    inlineCache.setObject(Box(value), forKey: key, cost: text.utf16.count)
+    return value
   }
+
+  private final class Box<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+  }
+
+  // `NSCache` is thread safe; the costs are UTF-16 lengths (about 4 MB of
+  // text each).
+  nonisolated(unsafe) private static let blockCache: NSCache<NSString, Box<[MarkdownBlock]>> = {
+    let cache = NSCache<NSString, Box<[MarkdownBlock]>>()
+    cache.totalCostLimit = 2_000_000
+    return cache
+  }()
+  nonisolated(unsafe) private static let inlineCache: NSCache<NSString, Box<AttributedString>> = {
+    let cache = NSCache<NSString, Box<AttributedString>>()
+    cache.totalCostLimit = 2_000_000
+    return cache
+  }()
 }

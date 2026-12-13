@@ -7,15 +7,21 @@ struct ConversationRowView: View {
   let hideThinking: Bool
   /// The agent's models, for the friendly model names in the footers.
   var models: [ModelOption] = []
+  /// A reply streams (Edit is off). A value, not a read of the store's
+  /// state: a bubble that read the state was drawn again at each token.
+  var streaming = false
 
   var body: some View {
+    #if DEBUG
+      let _ = Perf.count("rowBody")
+    #endif
     if !row.assistants.isEmpty {
       AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
     } else if case .user(let user) = row.item {
       if let notice = AgentNotice.parse(user.text) {
         NoticeView(notice: notice, text: user.text, key: "notice:\(row.id)")
       } else {
-        UserMessageView(item: user)
+        UserMessageView(item: user, streaming: streaming)
       }
     }
   }
@@ -24,6 +30,7 @@ struct ConversationRowView: View {
 struct UserMessageView: View {
   @Environment(ConversationStore.self) private var store
   let item: UserItem
+  var streaming = false
   /// The bubble's width, for the long-press preview.
   @State private var bubbleWidth: CGFloat = 0
   /// A long message lifts at most this high (its top part), as Messages
@@ -56,7 +63,7 @@ struct UserMessageView: View {
               Button("Edit", icon: .edit) {
                 Task { await store.edit(item) }
               }
-              .disabled(store.state.streaming)
+              .disabled(streaming)
             }
           } preview: {
             preview

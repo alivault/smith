@@ -1006,7 +1006,8 @@ struct ConversationView: View {
   }
 
   private func rowView(_ row: Row, state: ConversationState) -> some View {
-    ConversationRowView(row: row, hideThinking: state.hideThinkingBlock, models: state.availableModels)
+    ConversationRowView(
+      row: row, hideThinking: state.hideThinkingBlock, models: state.availableModels, streaming: state.streaming)
       .id(row.id)
       .onGeometryChange(for: CGRect.self) { proxy in
         proxy.frame(in: .named(ScrollTracker.space))
@@ -1022,6 +1023,9 @@ struct ConversationView: View {
 
   private func messages(_ store: ConversationStore) -> some View {
     let state = store.state
+    #if DEBUG
+      let _ = Perf.count("body")
+    #endif
     let headRows = Self.rows(state.head)
     let tailRows = Self.rows(state.tail, base: state.firstLoadedIndex)
     let rows = headRows + tailRows

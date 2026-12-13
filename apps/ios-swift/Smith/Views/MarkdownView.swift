@@ -6,13 +6,30 @@ struct MarkdownView: View {
   let text: String
 
   var body: some View {
-    let blocks = MarkdownBlock.parse(text)
+    #if DEBUG
+      let blocks = Perf.time("parse") { MarkdownBlock.blocks(text) }
+    #else
+      let blocks = MarkdownBlock.blocks(text)
+    #endif
     VStack(alignment: .leading, spacing: 10) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-        view(for: block)
+        MarkdownBlockView(block: block).equatable()
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// One block. Equatable: while a reply streams, only its last block
+/// changes, and SwiftUI skips the others.
+private struct MarkdownBlockView: View, Equatable {
+  let block: MarkdownBlock
+
+  var body: some View {
+    #if DEBUG
+      let _ = Perf.count("blockBody")
+    #endif
+    view(for: block)
   }
 
   @ViewBuilder

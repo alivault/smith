@@ -80,6 +80,10 @@ final class ConversationStore {
     streamTask = Task { [weak self] in
       for await message in EventStream.open(url: url, resume: false) {
         guard let self else { return }
+        #if DEBUG
+          let wasStreaming = self.state.streaming
+          defer { if wasStreaming && !self.state.streaming { Perf.report(self.api.agentPath) } }
+        #endif
         switch message {
         case .open:
           self.connected = true
@@ -101,7 +105,15 @@ final class ConversationStore {
             self.composerFill = ComposerFill(images: decoded)
           }
         case .event(.delta(let delta)):
-          if self.state.apply(delta) == .resync { self.restart() }
+          #if DEBUG
+            Perf.delta()
+          #endif
+          #if DEBUG
+            let outcome = Perf.time("apply") { self.state.apply(delta) }
+          #else
+            let outcome = self.state.apply(delta)
+          #endif
+          if outcome == .resync { self.restart() }
         case .event(.gitChanged(let cwd, let root)):
           // This agent's folder, or its repository.
           if let mine = self.state.cwd, mine == cwd || root.map({ mine == $0 || mine.hasPrefix($0 + "/") }) == true {
