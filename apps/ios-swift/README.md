@@ -342,7 +342,7 @@ checks and screenshots (they are not saved):
 | `-debugShrink <pt>`                       | Extra height above the end, taken away after the open (a late shrink).                |
 | `-debugBarGrow <pt>`                      | The bottom bar grows by this after the open.                                          |
 | `-debugKick YES`                          | Put the view 1500 pt below the end after the open.                                    |
-| `-oldPlacement YES`                       | The placement before the row guard, to compare.                                       |
+| `-perf YES`                               | Count and time the streaming work; log a summary (category `perf`) when a reply ends. |
 | `-autoSend <text>`                        | Send this text after 6 s.                                                             |
 | `-noTopEdge YES`                          | No soft edge under the top bar.                                                       |
 | `-openUsage YES`                          | Open the usage sheet (with `-openTab agent`).                                         |
@@ -371,7 +371,8 @@ makes the model ask a question first (add "multi", "confirm", "text", or
 "form" for the other kinds; it asks again in a later turn). It has two
 models, Claude Opus 5.5 and Claude Sonnet 5 (shown as Opus 5.5 and Sonnet 5). "code samples" answers with a code block in
 each language. "endless" streams for about 10 minutes (to open an agent
-while it streams). "call <tool> {json}" (several with ";;") calls those tools;
+while it streams), and "long" streams the answer 100 times (about 2,000
+lines) as fast as it can (to measure with `-perf YES`). "call <tool> {json}" (several with ";;") calls those tools;
 `$JOB` in the JSON is the job that the turn's `job_start` started, so
 `call job_start {"command":"…","name":"builder"};; call terminal
 {"action":"wait","id":"$JOB","pattern":"ready","timeout_ms":120000}`
@@ -465,9 +466,14 @@ Smith/
   Demo/                  the built-in demo: DemoServer (a URLProtocol for
                          demo.smith.invalid, the state, the canned turns),
                          DemoContent (projects, agents, files, commits)
-  Stores/                @Observable stores: AppModel (server), AgentsStore
-                         (list), ConversationStore (one agent), Notifier
+  Stores/                @Observable stores: AppModel (server, and the
+                         machine lists: MachinesStore), AgentsStore (list),
+                         ConversationStore (one agent), BrowserSession
+                         (the agent's browser stream), Notifier
   Support/Format.swift   relative times, paths, agent order
+  Support/AppDefaults.swift  the defaults of a server's list state and the
+                         settings (the demo has its own domain)
+  Support/Perf.swift     debug counters of the streaming work (-perf YES)
   Support/Icons.swift    the icons: each use and its Lucide symbol
   Assets.xcassets/Lucide the Lucide symbols (scripts/lucide-symbols.mjs)
   Views/                 SwiftUI views
@@ -510,6 +516,49 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **Fixes from a code audit** (all checked in the simulator first):
+  - **The app owns the machine lists.** `AppModel` makes the
+    `MachinesStore` with the client and stops it (its streams, its
+    notifications, `Notifier.onOpen`) at Change Server, Disconnect, and
+    Exit Demo. Before, `MainView` made it, its `onChange` closure held it
+    (a retain cycle), and nothing stopped it: the old server's streams ran
+    for the life of the process. Checked: the open sockets to the old
+    server go to 0 within 2 s of Disconnect. Disconnect also unregisters
+    the push.
+  - **A pushed page keeps the conversation's stream.** `WindowProbe`
+    reports "out" only when its own page left the navigation stack, not
+    when a page (a diff, a file, a job's output, the browser) covers it.
+    Before, the stream stopped 1 s after a push, and a job's output never
+    ended. A probe on the `NavigationStack` did not help: SwiftUI puts its
+    background into the root page too.
+  - **Streaming cost.** A reply of 2,000 lines (`long`, `-perf YES`):
+    the Markdown parse went from 3,648 ms to 64 ms, the inline parses from
+    20,877 to 36, and the app's CPU from 13.5 to about 10 s. The parse is
+    cached (whole texts) and incremental (a memo of the text up to its last
+    blank line outside a fence); the inline parse is cached by block; the
+    first character is tested before the regular expressions; each block
+    is an `Equatable` view; user bubbles get `streaming` as a value. A
+    check of 2,660 streamed prefixes gave the same blocks as a full parse.
+    The server already sends about 10 deltas a second, so a batch per
+    frame would change nothing. The rest (74% of the main thread for this
+    reply) is SwiftUI's layout of the one long row; splitting a streaming
+    message into lazy rows would cut it, and is not done.
+  - **A code block that streams is colored when it rests** for 0.3 s, in
+    a child task, not once per token in detached tasks.
+  - **A retried Send runs once.** A Send that failed keeps its
+    `clientRequestId`, and a second Send of the same text and images uses
+    it again: the server deduplicates it (checked with a prompt held back
+    25 s by the fake hub: one message).
+  - **An agent the server does not have shows "Agent Not Found"**, not
+    "Loading agent…" for ever: the server answers with its draft
+    (`draft: true`), and the store stops there.
+  - **The demo writes its own defaults** (`AppDefaults`, also as
+    `defaultAppStorage`), and the open subagents are kept per server.
+  - **Smaller:** hit areas of at least 44 pt, the streams restart only
+    after the background (not after Control Center), a lock for the
+    demo's state, the image cache counts decoded bytes, debug launch
+    arguments only in Debug builds.
 
 - **The keyboard moves the conversation by the system's own means.** A tap
   that hid the keyboard at the end made a faded copy of the rows fly up.
