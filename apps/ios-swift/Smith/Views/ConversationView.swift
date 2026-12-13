@@ -741,6 +741,11 @@ struct ConversationView: View {
 
   /// Scroll to the last row (the room below goes away).
   private func scrollToEnd() {
+    #if DEBUG
+      startJumpLog("latest")
+    #endif
+    tracker.jumpToken = nil
+    tracker.jumpTarget = nil
     tracker.stickToEnd = true
     tracker.lock = nil
     tracker.anchoring = false
@@ -765,8 +770,9 @@ struct ConversationView: View {
           scrollHandle.jump(to: .greatestFiniteMagnitude, animated: false)
         }
       }
-    } else {
-      withAnimation(.smooth(duration: 0.35)) { scrollToBottom() }
+    } else if tracker.endShows {
+      // Near the end: one glide over measured rows.
+      withAnimation(reduceMotion ? nil : Self.glide) { scrollToBottom() }
       // The content size can be too tall (see `placeAtEnd`): then the
       // scroll ends below the rows. Go to the end marker.
       Task { @MainActor in
@@ -775,6 +781,66 @@ struct ConversationView: View {
           if tracker.userScrolling || settleAtEnd() { break }
           try? await Task.sleep(for: .milliseconds(50))
         }
+      }
+    } else {
+      // Far from the end: as a far jump (see `jump(to:)`). Under a picture
+      // of the view, to the end at once, where the lazy stack measures the
+      // last rows; then one screen above it, and the glide the last
+      // screen. An animated scroll over the unmeasured rows on the way
+      // stuttered and turned back (the estimates changed on the way).
+      let token = UUID()
+      tracker.jumpToken = token
+      let cover = reduceMotion ? nil : scrollHandle.cover()
+      Task { @MainActor in
+        defer { ScrollViewHandle.fadeAway(cover) }
+        // The last row into the lazy stack by its ID (as a far jump
+        // does), and the end's place from its real frame: the content's
+        // height is an estimate that changes on the way, so the bottom of
+        // the content is not the end.
+        guard let last = tracker.lastRowID else { return endJump(token) }
+        // To its place from before when it was measured (an ID scroll often
+        // landed on the estimate, past the rows); else by its ID.
+        if tracker.frame(last) == nil {
+          if let frame = tracker.rows[last] {
+            position.scrollTo(y: max(0, frame.maxY + 18 + 1 + ScrollTracker.padding - tracker.visible))
+          } else {
+            reader?.scrollTo(last, anchor: .top)
+          }
+        }
+        for _ in 0..<20 where tracker.frame(last) == nil {
+          try? await Task.sleep(for: .milliseconds(16))
+          guard tracker.jumpToken == token, !tracker.userScrolling else { return }
+        }
+        // The ID scroll can land on the estimate, in space past the rows:
+        // then back to the rows as the open placement does.
+        for _ in 0..<30 where tracker.frame(last) == nil {
+          _ = settleAtEnd()
+          try? await Task.sleep(for: .milliseconds(50))
+          guard tracker.jumpToken == token, !tracker.userScrolling else { return }
+        }
+        @MainActor func endPlace() -> CGFloat? {
+          // The stack's spacing, the room, the spacing, the 1 pt marker, and
+          // the bottom padding (as `overshoot` counts them).
+          tracker.frame(last).map {
+            max(0, $0.maxY + 18 + tracker.reserve + 18 + 1 + ScrollTracker.padding - tracker.visible)
+          }
+        }
+        guard let end = endPlace() else { return endJump(token) }
+        if !reduceMotion {
+          // One screen above the end, and the glide the last screen.
+          position.scrollTo(y: max(0, end - max(tracker.visible, 200)))
+          try? await Task.sleep(for: .milliseconds(34))
+          guard tracker.jumpToken == token, !tracker.userScrolling else { return }
+          ScrollViewHandle.fadeAway(cover)
+        }
+        withAnimation(reduceMotion ? nil : Self.glide) { position.scrollTo(y: endPlace() ?? end) }
+        // After the spring's tail.
+        try? await Task.sleep(for: .milliseconds(reduceMotion ? 100 : 650))
+        for _ in 0..<10 {
+          if tracker.jumpToken != token || tracker.userScrolling || settleAtEnd() { break }
+          try? await Task.sleep(for: .milliseconds(50))
+        }
+        endJump(token)
       }
     }
   }
@@ -939,11 +1005,11 @@ struct ConversationView: View {
         shown: showsFirst(store), spinning: loadingFirst
       ) { jumpToFirst(store) }
       jumpButton(.jumpPrevious, label: "Jump to your previous message", shown: jump.previous != nil) {
-        if let id = jump.previous { jump(to: id) }
+        if let id = nextStop(previous: true) { jump(to: id) }
       }
       Spacer(minLength: 0)
       jumpButton(.jumpNext, label: "Jump to your next message", shown: jump.next != nil) {
-        if let id = jump.next { jump(to: id) }
+        if let id = nextStop(previous: false) { jump(to: id) }
       }
       jumpButton(
         .jumpEnd,
@@ -979,87 +1045,204 @@ struct ConversationView: View {
     .accessibilityLabel(label)
   }
 
+  #if DEBUG
+    /// `-logJumps YES`: each scroll change for 4 s after a jump, with the
+    /// distance of the row from its line (`Documents/jumps.log`).
+    private func logJump() {
+      guard let log = tracker.jumpLog, Date.now < log.until else { return }
+      let frame = tracker.frame(log.id)
+      // For Jump to Latest: how far the end is from the bottom of the view.
+      let error =
+        log.id == "latest"
+        ? (tracker.endShows ? -tracker.overshoot : nil)
+        : frame.map { $0.minY + ScrollTracker.padding - ScrollTracker.anchorGap - tracker.offset }
+      let line = String(
+        format: "%.3f %@ offset=%.1f error=%@ height=%.0f\n", Date.now.timeIntervalSince1970, log.id, tracker.offset,
+        error.map { String(format: "%.1f", $0) } ?? "nil", tracker.height)
+      let url = URL.documentsDirectory.appending(path: "jumps.log")
+      if let handle = try? FileHandle(forWritingTo: url) {
+        handle.seekToEndOfFile()
+        handle.write(Data(line.utf8))
+        try? handle.close()
+      } else {
+        try? Data(line.utf8).write(to: url)
+      }
+    }
+
+    private func startJumpLog(_ id: String) {
+      guard UserDefaults.standard.bool(forKey: "logJumps") else { return }
+      tracker.jumpLog = (id, Date.now.addingTimeInterval(4))
+      let url = URL.documentsDirectory.appending(path: "jumps.log")
+      let line = String(format: "%.3f START %@ offset=%.1f\n", Date.now.timeIntervalSince1970, id, tracker.offset)
+      if let handle = try? FileHandle(forWritingTo: url) {
+        handle.seekToEndOfFile()
+        handle.write(Data(line.utf8))
+        try? handle.close()
+      } else {
+        try? Data(line.utf8).write(to: url)
+      }
+    }
+  #endif
+
+  /// The motion of the app's own scrolls: a sent message to the top, and
+  /// the jumps.
+  static let glide = Animation.spring(duration: 0.38, bounce: 0)
+
+  /// The place (the scroll position's point) that puts a row's top on the
+  /// anchor line, below the soft edge.
+  private func place(_ frame: CGRect) -> CGFloat {
+    frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap
+  }
+
   /// To a message of yours, at the place of a sent message (below the
-  /// soft edge). A row out of the lazy stack comes in by its ID first.
+  /// soft edge), in two steps, as Telegram does it:
+  ///
+  /// - Near (the row is in the lazy stack, within about a screen): one
+  ///   spring to its place, over rows that are measured.
+  /// - Far: under a picture of the view (`ScrollViewHandle.cover`), the row
+  ///   comes into the lazy stack (by its ID when it was never measured),
+  ///   and the view goes one screen short of it, on the side you come
+  ///   from. The rows there build and measure; the picture fades away
+  ///   (0.12 s), and the same spring goes the last screen.
+  ///
+  /// So the moving part always runs over measured rows, alike for every
+  /// jump; the estimates of the rows on the way do not matter. With Reduce
+  /// Motion, straight to the place. A new jump starts from where the view
+  /// is; your drag ends it.
   private func jump(to id: String) {
+    #if DEBUG
+      startJumpLog(id)
+    #endif
     tracker.stickToEnd = false
     tracker.lock = nil
     tracker.anchoring = false
-    // A tap during a fling: stop it first, as for Scroll to Bottom.
+    tracker.anchorID = nil
+    // A tap during a fling: stop it first, as Messages does.
     scrollHandle.stopMoving()
-    // The UIKit offset that puts the row's top on the anchor line.
-    func target(_ frame: CGRect) -> CGFloat {
-      frame.minY + ScrollTracker.padding - ScrollTracker.anchorGap - tracker.topInset
-    }
     let token = UUID()
     tracker.jumpToken = token
-    var animated = true
-    if let frame = tracker.frame(id) {
-      scrollHandle.jump(to: target(frame), animated: true)
-    } else if let frame = tracker.rows[id] {
-      // Measured before (out of the stack now): smoothly to that place.
-      scrollHandle.jump(to: target(frame), animated: true)
-    } else {
-      // Never measured: by its ID, at once. An animated ID scroll through
-      // rows that are not measured yet landed far from the row.
-      animated = false
-      reader?.scrollTo(id, anchor: .top)
+    tracker.jumpTarget = id
+    let screen = max(tracker.visible, 200)
+    if let frame = tracker.frame(id), abs(place(frame) - tracker.offset) <= screen * 1.2 {
+      land(id, token: token)
+      return
     }
-    // Settle: the lazy stack measures rows as they come in, and the row
-    // moves. Put it on the line (within 1 pt) until it stays there, so the
-    // next Previous does not stop at the same message again.
+    // Up or down: by the row's place in the list.
+    let shown = tracker.inStack.compactMap { tracker.rowOrder[$0] }
+    let up = (tracker.rowOrder[id] ?? 0) < (shown.min() ?? 0)
+    let cover = reduceMotion ? nil : scrollHandle.cover()
     Task { @MainActor in
-      if animated { try? await Task.sleep(for: .milliseconds(360)) }
-      var steady = 0
-      for _ in 0..<20 {
-        try? await Task.sleep(for: .milliseconds(50))
-        guard tracker.jumpToken == token, !tracker.userScrolling else { return }
-        guard let frame = tracker.frame(id) else {
-          reader?.scrollTo(id, anchor: .top)
-          continue
-        }
-        let y = target(frame)
-        let delta = abs(y - (tracker.offset - tracker.topInset))
-        if delta <= 1 {
-          steady += 1
-          if steady >= 3 { return }
+      defer { ScrollViewHandle.fadeAway(cover) }
+      // The row into the lazy stack.
+      if tracker.frame(id) == nil {
+        if let frame = tracker.rows[id] {
+          position.scrollTo(y: place(frame))
         } else {
-          steady = 0
-          scrollHandle.jump(to: y, animated: delta > 60)
+          reader?.scrollTo(id, anchor: .top)
+        }
+        for _ in 0..<20 where tracker.frame(id) == nil {
+          try? await Task.sleep(for: .milliseconds(16))
+          guard tracker.jumpToken == token else { return }
         }
       }
+      guard tracker.jumpToken == token, let frame = tracker.frame(id) else {
+        endJump(token)
+        return
+      }
+      if !reduceMotion {
+        // One screen short, on the side you come from; the rows there
+        // build and measure in the next frames.
+        position.scrollTo(y: max(0, up ? place(frame) + screen : place(frame) - screen))
+        try? await Task.sleep(for: .milliseconds(34))
+        guard tracker.jumpToken == token else { return }
+      }
+      land(id, token: token)
     }
   }
 
+  /// The last part of a jump: one spring to the row's place (at once with
+  /// Reduce Motion). A row whose height changes after it lands (an image
+  /// that loads) gets one short glide back when it moved a little; never a
+  /// snap.
+  private func land(_ id: String, token: UUID) {
+    guard let frame = tracker.frame(id) else { return endJump(token) }
+    withAnimation(reduceMotion ? nil : Self.glide) { position.scrollTo(y: place(frame)) }
+    Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(reduceMotion ? 60 : 450))
+      guard tracker.jumpToken == token, !tracker.userScrolling else { return }
+      if let frame = tracker.frame(id) {
+        let delta = place(frame) - tracker.offset
+        if abs(delta) > 1 && abs(delta) < 80 {
+          withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { position.scrollTo(y: place(frame)) }
+          try? await Task.sleep(for: .milliseconds(250))
+        }
+      }
+      endJump(token)
+    }
+  }
+
+  /// A jump is over: the buttons show the stops from the new place.
+  private func endJump(_ token: UUID) {
+    guard tracker.jumpToken == token else { return }
+    tracker.jumpToken = nil
+    tracker.jumpTarget = nil
+    let next = tracker.jumpState(atBottom: atBottom)
+    if next != jump { jump = next }
+  }
+
+  /// The stop before (`previous`) or after a jump's target: a tap during a
+  /// jump goes on from where that jump goes, not from where the view is.
+  private func nextStop(previous: Bool) -> String? {
+    guard let target = tracker.jumpTarget, let index = tracker.jumpRowIDs.firstIndex(of: target) else {
+      return previous ? jump.previous : jump.next
+    }
+    let next = previous ? index - 1 : index + 1
+    return tracker.jumpRowIDs.indices.contains(next) ? tracker.jumpRowIDs[next] : nil
+  }
+
   /// To the first message, as on the web (`jumpToFirstMessage`): when it
-  /// is loaded, a smooth scroll to the top; else load the first page (the
-  /// head, with a spinner ring; more taps do nothing meanwhile) and show it
-  /// at once. When the load fails, to the top of what is loaded.
+  /// is loaded, to the top as a far jump does it (the top's place is 0,
+  /// whatever the rows on the way measure); else load the first page (the
+  /// head, with a spinner ring; more taps do nothing meanwhile), then the
+  /// same. When the load fails, to the top of what is loaded.
   private func jumpToFirst(_ store: ConversationStore) {
     guard !loadingFirst else { return }
+    #if DEBUG
+      startJumpLog("first")
+    #endif
     tracker.stickToEnd = false
     tracker.lock = nil
     tracker.anchoring = false
     tracker.anchorID = nil
     scrollHandle.stopMoving()
+    let token = UUID()
+    tracker.jumpToken = token
     if store.state.atStart {
-      if !scrollHandle.jump(to: -.greatestFiniteMagnitude, animated: true) {
-        withAnimation { position.scrollTo(edge: .top) }
-      }
+      glideToTop(token)
       return
     }
     loadingFirst = true
     Task { @MainActor in
       _ = await store.loadFirst()
       loadingFirst = false
-      // The head goes in above the rows: place the view at the top, again
-      // while the lazy stack measures the new rows.
-      scrollHandle.stopMoving()
-      for _ in 0..<4 {
-        if !scrollHandle.jump(to: -.greatestFiniteMagnitude, animated: false) { position.scrollTo(edge: .top) }
-        try? await Task.sleep(for: .milliseconds(40))
-        if tracker.userScrolling { return }
+      guard tracker.jumpToken == token, !tracker.userScrolling else { return }
+      glideToTop(token)
+    }
+  }
+
+  private func glideToTop(_ token: UUID) {
+    let screen = max(tracker.visible, 200)
+    let cover = tracker.offset > screen * 1.2 && !reduceMotion ? scrollHandle.cover() : nil
+    Task { @MainActor in
+      if cover != nil {
+        position.scrollTo(y: screen)
+        try? await Task.sleep(for: .milliseconds(34))
+        ScrollViewHandle.fadeAway(cover)
+        guard tracker.jumpToken == token else { return }
       }
+      withAnimation(reduceMotion ? nil : Self.glide) { position.scrollTo(y: 0) }
+      try? await Task.sleep(for: .milliseconds(450))
+      endJump(token)
     }
   }
 
@@ -1231,6 +1414,8 @@ struct ConversationView: View {
         // A scroll of your own ends the hold on a row.
         if phase == .interacting {
           tracker.lock = nil
+          tracker.jumpToken = nil
+          tracker.jumpTarget = nil
           tracker.anchoring = false
           tracker.followAfterPin = false
         }
@@ -1243,6 +1428,9 @@ struct ConversationView: View {
           bottomInset: geometry.contentInsets.bottom)
       } action: { old, geometry in
         tracker.offset = geometry.offset
+        #if DEBUG
+          logJump()
+        #endif
         tracker.topInset = geometry.topInset
         tracker.bottomInset = geometry.bottomInset
         tracker.height = geometry.height
@@ -1285,8 +1473,10 @@ struct ConversationView: View {
             reader?.scrollTo(Self.endID, anchor: .bottom)
           }
         }
+        // During a jump the stops stay as they were, so the buttons do not
+        // show and hide on the way (`endJump` sets them).
         let next = tracker.jumpState(atBottom: bottom)
-        if next != jump { jump = next }
+        if next != jump && tracker.jumpToken == nil { jump = next }
       }
       // A message you just sent goes to the top of the view: a new last
       // user row (the optimistic row, in the frame of the tap; or the
@@ -1501,6 +1691,12 @@ private final class ScrollTracker {
   static let currentStop: CGFloat = 6
   /// The latest jump; a newer jump or a scroll ends its settling.
   var jumpToken: UUID?
+  /// The row the running jump goes to.
+  var jumpTarget: String?
+  #if DEBUG
+    /// `-logJumps YES`: the row of the latest jump and until when to log.
+    var jumpLog: (id: String, until: Date)?
+  #endif
 
   /// The check that brings the view back to the rows (see
   /// `ConversationView.guardTheRows`).

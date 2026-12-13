@@ -10,6 +10,34 @@ final class ScrollViewHandle {
 
   /// Stop a fling (or the bounce) where the content is now. A programmatic
   /// scroll while the content still decelerates did nothing.
+  /// A picture of the scroll view as it shows now, on top of it: the cut
+  /// of a far jump happens under it, and `fadeAway` cross-fades it into
+  /// the new place.
+  func cover() -> UIView? {
+    guard let scrollView, let superview = scrollView.superview,
+      let picture = scrollView.snapshotView(afterScreenUpdates: false)
+    else { return nil }
+    // On the view's background: the picture of a clear scroll view lets
+    // the content under it show through.
+    let cover = UIView(frame: scrollView.frame)
+    cover.backgroundColor = scrollView.backgroundColor ?? .systemBackground
+    if cover.backgroundColor == .clear { cover.backgroundColor = .systemBackground }
+    cover.isUserInteractionEnabled = false
+    picture.frame = cover.bounds
+    cover.addSubview(picture)
+    superview.insertSubview(cover, aboveSubview: scrollView)
+    return cover
+  }
+
+  static func fadeAway(_ cover: UIView?) {
+    guard let cover else { return }
+    UIView.animate(withDuration: 0.12, delay: 0, options: [.curveEaseOut]) {
+      cover.alpha = 0
+    } completion: { _ in
+      cover.removeFromSuperview()
+    }
+  }
+
   func stopMoving() {
     guard let scrollView, scrollView.isDecelerating || scrollView.isDragging else { return }
     scrollView.setContentOffset(scrollView.contentOffset, animated: false)

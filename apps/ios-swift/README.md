@@ -353,6 +353,7 @@ checks and screenshots (they are not saved):
 | `-fakeDevices YES`                        | Sample tailnet devices (`empty`: only the hub has Smith).                             |
 | `-openChangeServer YES`                   | With `-openSheet settings`: open Change Server.                                       |
 | `-logPlacement YES`                       | Log the scroll geometry at opens and checks after them to `Documents/placement.log`.  |
+| `-logJumps YES`                           | Log each scroll change for 4 s after a jump to `Documents/jumps.log` (place, error).  |
 | `-openCycle <path,path>`                  | Open the agents in turn, with a step in each (Agent tab, keyboard, send, scroll up) . |
 | `-openCycle list:<n>`                     | The same with the first n agents of the list (checks on a real hub).                  |
 | `-openRounds <n>`                         | The rounds of `-openCycle` (default 4).                                               |
@@ -541,6 +542,59 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **The jumps go in two steps, as Telegram's do** (`ConversationView.jump`).
+  Before, Previous and Next used UIKit's animated scroll (a fixed 0.3 s for
+  any distance) to a place from the lazy stack's estimates; a row that was
+  never measured had no animation at all (a cut of 40,000 pt over the
+  fake "long" reply, in one frame), and a settle loop (360 ms, then up to
+  20 × 50 ms) corrected the place with more scrolls (a visible 38 pt snap
+  after the cut). Now a near row (in the lazy stack, within about a
+  screen) gets one spring (the Send glide, 0.38 s, no bounce) to its
+  place. A far row first comes into the lazy stack under a picture of
+  the view (`ScrollViewHandle.cover`); the view goes one screen short of
+  the row, on the side you come from; the picture fades away (0.12 s);
+  and the same spring goes the last screen, over measured rows. Jump to
+  First Message does the same to the top (its place is 0, whatever the
+  rows on the way measure), after the first page loads. A tap during a
+  jump goes on from that jump's target; your drag ends it. The stops (and
+  so the buttons) do not change during a jump. One short glide remains
+  for a row that moved by less than 80 pt after it landed (an image that
+  loads); there is no settle loop. With Reduce Motion, straight to the
+  place. Jump to Latest from far away (it scrolled over the estimates:
+  14 to 48 cuts and turns in about 1–3 s, measured with `-logJumps YES`,
+  which writes `Documents/jumps.log`) now does the same with the last row:
+  it comes into the lazy stack by its ID under the picture, the end's
+  place comes from that row's real frame (not from the content's height,
+  which is an estimate), and the glide goes the last screen. Near the
+  end, it is one glide as before.
+- **Later: the conversation on `UICollectionView`** (planned after the
+  App Store release; not started). The SwiftUI `LazyVStack` in a
+  `ScrollView` does not give the app its rows' real heights before they
+  build, nor a stable way to keep a row in place while others above it
+  change. Most of the scroll code exists to work around that: the settle
+  and hold loops (`HeldRow`, the open placement's retries), the room
+  below the end (`reserve`) and its anchors, the guard that brings the view
+  back to the rows after a lazy row measured smaller, and the two-step
+  jumps. A `UICollectionView` with a compositional list layout and a
+  diffable data source would replace them: self-sizing cells with
+  cached heights (`preferredLayoutAttributesFitting`), `scrollToItem`
+  and exact `layoutAttributesForItem` frames, content-offset
+  adjustment for inserts above (`targetContentOffset` and an invalidation
+  context), and a footer or `contentInset` for the room below a sent
+  message. The rows (`ConversationRowView`) would stay SwiftUI, in
+  `UIHostingConfiguration` cells. Risks: the height of a streaming
+  markdown row changes about 10 times a second (each change must
+  invalidate only that cell, without a jump), hosting cells cost more
+  memory per row, text selection and context menus inside cells need
+  checks, and the keyboard and safe-area behavior that SwiftUI gives now
+  must be done by hand. Rough plan: (1) a collection view behind a
+  launch argument, read-only rows, open at the end; (2) streaming
+  updates and inserts above (history pages) with the place kept; (3) Send
+  to the top with the room, the jumps, Scroll to Bottom; (4) the
+  keyboard, Dynamic Type, VoiceOver, iPad; (5) the same placement and
+  jump tests as now (`-logPlacement`, `-logJumps`), then remove the
+  workarounds.
 
 - **The Model sheet's effort pills are as tall as the composer's
   controls** (`ComposerView.controlHeight`, 36 pt, scaled with Dynamic
