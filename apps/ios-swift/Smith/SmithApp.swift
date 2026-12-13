@@ -21,8 +21,9 @@ struct SmithApp: App {
   var body: some Scene {
     WindowGroup {
       Group {
-        if let client = app.client {
-          MainView(client: client, listContext: app.listContext)
+        if let client = app.client, let machines = app.machines {
+          MainView(machines: machines)
+            .defaultAppStorage(AppDefaults.for(client))
             .id(client)
         } else {
           ConnectView()

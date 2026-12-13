@@ -34,7 +34,7 @@ final class MachinesStore {
     self.listContext = listContext
     machines = [MachineInfo(id: SmithClient.localMachine, label: "")]
     collapsedKey = "smith.collapsedMachines." + client.base.absoluteString
-    collapsed = Set(UserDefaults.standard.stringArray(forKey: collapsedKey) ?? [])
+    collapsed = Set(AppDefaults.for(hub).stringArray(forKey: collapsedKey) ?? [])
     let local = AgentsStore(client: hub, context: listContext)
     stores[SmithClient.localMachine] = local
     wire(local)
@@ -158,7 +158,7 @@ final class MachinesStore {
 
   func setCollapsed(_ id: String, _ value: Bool) {
     if value { collapsed.insert(id) } else { collapsed.remove(id) }
-    UserDefaults.standard.set(collapsed.sorted(), forKey: collapsedKey)
+    AppDefaults.for(hub).set(collapsed.sorted(), forKey: collapsedKey)
   }
 
   // MARK: - Stream

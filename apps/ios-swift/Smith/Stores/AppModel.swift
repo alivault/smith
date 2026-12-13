@@ -15,6 +15,11 @@ final class AppModel {
   private(set) var recents: [RecentServer] = []
 
   private(set) var client: SmithClient?
+  /// The agent lists of `client`'s machines and their streams. The app
+  /// owns them, so a change of server (Change Server, Disconnect, Exit
+  /// Demo) stops the old streams; a view that SwiftUI makes again does not
+  /// make new ones.
+  private(set) var machines: MachinesStore?
   private(set) var health: Health?
   let installId: String
 
@@ -47,14 +52,26 @@ final class AppModel {
         }
       }
     #endif
-    // For screenshots and UI tests: `-server http://127.0.0.1:3263`.
-    if let override = defaults.string(forKey: "server"), let url = SmithClient.normalize(override) {
-      client = SmithClient(base: url)
-    }
     #if DEBUG
+      // For screenshots and UI tests: `-server http://127.0.0.1:3263`.
+      if let override = defaults.string(forKey: "server"), let url = SmithClient.normalize(override) {
+        client = SmithClient(base: url)
+      }
       // For screenshots: `-demo YES` opens the demo.
       if defaults.bool(forKey: "demo") { client = SmithClient(base: DemoServer.base) }
     #endif
+    machines = client.map { MachinesStore(client: $0, listContext: listContext) }
+  }
+
+  /// Change the server: stop the old server's streams and notifications,
+  /// and make the lists of the new one.
+  private func setClient(_ next: SmithClient?) {
+    guard next != client else { return }
+    machines?.stop()
+    machines?.onChange = nil
+    Notifier.shared.onOpen = nil
+    client = next
+    machines = next.map { MachinesStore(client: $0, listContext: listContext) }
   }
 
   /// The built-in demo is open (`DemoServer`).
@@ -64,13 +81,13 @@ final class AppModel {
   /// and the settings stay as they are.
   func startDemo() {
     DemoWorld.reset()
-    client = SmithClient(base: DemoServer.base)
+    setClient(SmithClient(base: DemoServer.base))
     health = nil
   }
 
   /// Back to the Connect screen.
   func exitDemo() {
-    client = nil
+    setClient(nil)
     health = nil
     DemoWorld.reset()
   }
@@ -121,7 +138,7 @@ final class AppModel {
     remember(url)
     defaults.set(url.absoluteString, forKey: Self.serverKey)
     self.health = health
-    client = SmithClient(base: url)
+    setClient(SmithClient(base: url))
   }
 
   /// Add a server to the recent ones, or move it to the top.
@@ -150,9 +167,11 @@ final class AppModel {
   }
 
   func disconnect() {
+    // The server you leave stops its pushes to this iPhone (as Forget).
+    if let client, !isDemo { PushManager.shared.forget(hub: client.base) }
     defaults.removeObject(forKey: Self.serverKey)
     defaults.removeObject(forKey: "server")
-    client = nil
+    setClient(nil)
     health = nil
   }
 }

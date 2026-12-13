@@ -52,13 +52,14 @@ final class AgentsStore {
   /// the default (open when a subagent works or waits). Kept on the device.
   private(set) var expandedOverrides: [String: Bool]
   @ObservationIgnored private let expandedKey: String
+  @ObservationIgnored private let defaults: UserDefaults
 
   func setExpanded(_ row: AgentTreeRow, _ expanded: Bool) {
     expandedOverrides[row.agent.id] = expanded
     // Keep the list short: only agents that the server still has.
     let ids = Set(allAgents.map(\.id))
     expandedOverrides = expandedOverrides.filter { ids.contains($0.key) }
-    UserDefaults.standard.set(expandedOverrides, forKey: expandedKey)
+    defaults.set(expandedOverrides, forKey: expandedKey)
   }
 
   /// The direct subagents of an agent.
@@ -99,7 +100,7 @@ final class AgentsStore {
 
   func setCollapsed(_ id: String, _ value: Bool) {
     if value { collapsed.insert(id) } else { collapsed.remove(id) }
-    UserDefaults.standard.set(collapsed.sorted(), forKey: collapsedKey)
+    defaults.set(collapsed.sorted(), forKey: collapsedKey)
   }
 
   // MARK: - Removed projects
@@ -126,7 +127,7 @@ final class AgentsStore {
     setCollapsed(project, false)
     guard sidebarShared else {
       hiddenProjects.insert(project)
-      UserDefaults.standard.set(hiddenProjects.sorted(), forKey: hiddenKey)
+      defaults.set(hiddenProjects.sorted(), forKey: hiddenKey)
       return
     }
     // The list the list shows now (the agents' projects too while the
@@ -193,7 +194,7 @@ final class AgentsStore {
     guard sidebarShared, !hiddenProjects.isEmpty else { return }
     let hidden = hiddenProjects
     hiddenProjects = []
-    UserDefaults.standard.removeObject(forKey: hiddenKey)
+    defaults.removeObject(forKey: hiddenKey)
     let next = projects.filter { !hidden.contains($0) }
     if next != sidebar.projects || !sidebar.initialized { await saveProjects(next) }
   }
@@ -234,15 +235,16 @@ final class AgentsStore {
     self.context = context
     // The keys of the local machine are the ones from before machines.
     let server = client.base.absoluteString + (client.isRemote ? "#" + client.machine : "")
+    // The demo keeps its own (`AppDefaults`).
+    defaults = AppDefaults.for(client)
     collapsedKey = "smith.collapsedSections." + server
-    collapsed = Set(UserDefaults.standard.stringArray(forKey: collapsedKey) ?? [])
+    collapsed = Set(defaults.stringArray(forKey: collapsedKey) ?? [])
     hiddenKey = "smith.hiddenProjects." + server
-    expandedKey = client.isRemote ? "agentTreeExpanded." + client.machine : "agentTreeExpanded"
-    expandedOverrides = (UserDefaults.standard.dictionary(forKey: expandedKey) as? [String: Bool]) ?? [:]
-    hiddenProjects = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
-    // The counts of the old "Show N more" are not used any more.
-    UserDefaults.standard.removeObject(forKey: "projectRenderCounts")
-  }
+    // Per server: agent IDs such as `s2` repeat across servers.
+    expandedKey = "smith.agentTreeExpanded." + server
+    expandedOverrides = (defaults.dictionary(forKey: expandedKey) as? [String: Bool]) ?? [:]
+    hiddenProjects = Set(defaults.stringArray(forKey: hiddenKey) ?? [])
+      }
 
   // MARK: - Derived
 
@@ -493,7 +495,7 @@ final class AgentsStore {
   /// or opened agent's project).
   func ensureProject(_ project: String) async {
     if hiddenProjects.remove(project) != nil {
-      UserDefaults.standard.set(hiddenProjects.sorted(), forKey: hiddenKey)
+      defaults.set(hiddenProjects.sorted(), forKey: hiddenKey)
     }
     guard sidebarShared, sidebar.initialized, !sidebar.projects.contains(project) else { return }
     await saveProjects([project] + sidebar.projects)

@@ -73,7 +73,10 @@ final class DemoWorld: @unchecked Sendable {
   nonisolated(unsafe) private(set) static var shared = DemoWorld()
 
   /// A fresh demo (after Exit Demo).
-  static func reset() { shared = DemoWorld() }
+  static func reset() {
+    shared = DemoWorld()
+    AppDefaults.resetDemo()
+  }
 
   struct Answer {
     var status: Int

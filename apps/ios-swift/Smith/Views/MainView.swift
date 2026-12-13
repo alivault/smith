@@ -7,7 +7,7 @@ struct MainView: View {
   @Environment(AppModel.self) private var app
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.openURL) private var openURL
-  @State private var machines: MachinesStore
+  let machines: MachinesStore
   @State private var selection: AgentRef?
   /// Grows at each open of an agent: the conversation starts on its
   /// Conversation tab also when that agent already shows.
@@ -38,10 +38,6 @@ struct MainView: View {
   @State private var newAgentAfterSettings: String?
   @State private var showArchived = false
 
-  init(client: SmithClient, listContext: String) {
-    _machines = State(initialValue: MachinesStore(client: client, listContext: listContext))
-  }
-
   private var agents: AgentsStore { machines.local }
 
   var body: some View {
@@ -59,7 +55,8 @@ struct MainView: View {
         // machines load: not the local agent with the same path.
         ProgressView()
       } else if let selection {
-        // A stack, so that the conversation can push (a job's output).
+        // A stack, so that the conversation can push (a diff, a file, a
+        // job's output, the browser).
         NavigationStack {
           ConversationView(
             agentPath: selection.path, onArchived: { self.selection = nil },
@@ -131,8 +128,11 @@ struct MainView: View {
         await Notifier.shared.setUp()
         await PushManager.shared.start(client: machines.local.client)
       }
-      machines.onChange = { [machines] ref, agent, status in
-        let name = machines.multiple ? machines.machine(ref.machine)?.name : nil
+      // Weak: the store keeps this closure (`AppModel` stops and clears
+      // it when the server changes).
+      let store = machines
+      store.onChange = { [weak store] ref, agent, status in
+        let name = store?.multiple == true ? store?.machine(ref.machine)?.name : nil
         Notifier.shared.notify(ref, agent, status: status, machineName: name)
       }
       Notifier.shared.onOpen = { ref in open(ref) }
