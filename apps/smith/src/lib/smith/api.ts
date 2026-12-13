@@ -206,6 +206,8 @@ export type ProjectFileReadResponse =
        * viewer loads the bytes from /api/files/raw.
        */
       image?: { mimeType: string; size: number }
+      /** A video or audio file: the viewer plays it from /api/files/raw. */
+      media?: { mimeType: string; size: number; kind: "video" | "audio" }
       /** The real absolute path of the file. */
       resolved?: string
       /** The file is outside `cwd` (an absolute or `~` path). */
