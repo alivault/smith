@@ -36,7 +36,7 @@ import {
   FolderOutputIcon,
   FolderTreeIcon,
   BotIcon,
-  GitCompareIcon,
+  DiffIcon,
   HistoryIcon,
   GlobeIcon,
   LocateFixedIcon,
@@ -2019,7 +2019,7 @@ export function RightSidebarTabStrip({
     review: showReview
       ? renderTab({
           extra: reviewTabExtra,
-          icon: <GitCompareIcon />,
+          icon: <DiffIcon />,
           label: "Changes",
           value: "review",
         })
