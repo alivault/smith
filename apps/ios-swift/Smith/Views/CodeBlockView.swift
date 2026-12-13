@@ -3,11 +3,14 @@ import UIKit
 
 /// A fenced code block: the language, a copy button, and the code with
 /// syntax colors (Xcode's default light and dark themes). The colors come
-/// from a background task and a cache, so a block that streams stays smooth.
+/// from a child task off the main actor and a cache; a block that streams
+/// gets them when it rests.
 struct CodeBlockView: View {
   let language: String
   let code: String
-  @State private var highlighted: AttributedString?
+  /// The colored code, with the code it is of (a block that streams shows
+  /// its plain new code until it rests).
+  @State private var highlighted: (key: CodeKey, text: AttributedString)?
   @State private var copied = 0
   @State private var width: CGFloat = 0
 
@@ -38,7 +41,9 @@ struct CodeBlockView: View {
           if isDiff {
             DiffLines(code: code, minWidth: width)
           } else {
-            Text(highlighted ?? AttributedString(code))
+            Text(
+              highlighted.flatMap { $0.key == CodeKey(language: language, code: code) ? $0.text : nil }
+                ?? AttributedString(code))
               .fixedSize(horizontal: true, vertical: true)
               .padding(12)
           }
@@ -61,13 +66,17 @@ struct CodeBlockView: View {
       guard !isDiff else { return }
       let key = CodeKey(language: language, code: code)
       if let cached = HighlightCache.shared.get(key) {
-        highlighted = cached
+        highlighted = (key, cached)
         return
       }
-      let result = await Task.detached(priority: .userInitiated) {
-        HighlightCache.shared.highlight(key)
-      }.value
-      if !Task.isCancelled { highlighted = result }
+      // A block that streams changes at each token, and each change
+      // cancels this task: color it when it rests for 0.3 s (one highlight,
+      // not one per token). A child task, off the main actor.
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      async let result = HighlightCache.shared.highlight(key)
+      let value = await result
+      if !Task.isCancelled { highlighted = (key, value) }
     }
   }
 
