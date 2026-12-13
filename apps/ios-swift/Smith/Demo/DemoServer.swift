@@ -129,6 +129,21 @@ final class DemoWorld: @unchecked Sendable {
     }
     timer.resume()
     keepAlive = timer
+    // The busy agent's reply streams slowly from the start.
+    if let last = agents["d2"]?.data.items.last, let key = (last["itemKey"] as? String)?.split(separator: ":").last,
+      let itemKey = Int(key)
+    {
+      let words = DemoContent.flakyReply.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+      let start = (last["startedAt"] as? Double) ?? nowMS
+      let first = DemoContent.flakyShown
+      replaceLast(
+        "d2",
+        with: DemoContent.assistant(
+          itemKey, [DemoContent.text(itemKey, words.prefix(first).joined(separator: " "))], start: start, end: nil))
+      queue.asyncAfter(deadline: .now() + 0.5) { [self] in
+        step("d2", turn: 0, itemKey: itemKey, start: start, words: words, count: first + 1, by: 1, every: 0.22)
+      }
+    }
   }
 
   deinit { keepAlive?.cancel() }
@@ -720,7 +735,10 @@ final class DemoWorld: @unchecked Sendable {
     }
   }
 
-  private func step(_ id: String, turn: Int, itemKey: Int, start: Double, words: [String], count: Int) {
+  private func step(
+    _ id: String, turn: Int, itemKey: Int, start: Double, words: [String], count: Int, by: Int = 2,
+    every: Double = 0.09
+  ) {
     guard agents[id]?.turn == turn else { return }
     let shown = words.prefix(count).joined(separator: " ")
     let done = count >= words.count
@@ -734,8 +752,8 @@ final class DemoWorld: @unchecked Sendable {
       return
     }
     broadcast(id, list: false)
-    queue.asyncAfter(deadline: .now() + 0.09) { [self] in
-      step(id, turn: turn, itemKey: itemKey, start: start, words: words, count: count + 2)
+    queue.asyncAfter(deadline: .now() + every) { [self] in
+      step(id, turn: turn, itemKey: itemKey, start: start, words: words, count: count + by, by: by, every: every)
     }
   }
 

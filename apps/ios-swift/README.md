@@ -309,6 +309,7 @@ checks and screenshots (they are not saved):
 | ----------------------------------------- | ------------------------------------------------------------------------------------- |
 | `-server <url>`                           | Use this server (skips Connect).                                                      |
 | `-demo YES`                               | Open the demo (skips Connect).                                                        |
+| `-hideDemoBadge YES`                      | Hide the demo's "Demo" label (for the store screenshots).                             |
 | `-openAgent smith:s18`                    | Open this agent.                                                                      |
 | `-openSheet new\|archived\|settings`      | Open a sheet.                                                                         |
 | `-noNotificationPrompt YES`               | Do not ask for notifications.                                                         |

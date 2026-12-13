@@ -42,7 +42,7 @@ nonisolated enum DemoContent {
         ], contextPercent: 31),
       Agent(
         id: "d2", project: storefront, title: "Fix the flaky checkout test", minutesAgo: 1,
-        items: flakyTestConversation(t), streaming: true, workingMessage: "Running the checkout tests…",
+        items: flakyTestConversation(t), streaming: true, workingMessage: "Working…",
         todo: [
           todo("1", "Run the checkout test 50 times", .active),
           todo("2", "Find the race in the cart total", .pending),
@@ -184,21 +184,83 @@ nonisolated enum DemoContent {
     """
 
   static func flakyTestConversation(_ t: (Double) -> Double) -> [[String: Any]] {
-    let s = t(2)
+    let s = t(14)
     return [
-      user(1, "The checkout test fails about one run in ten on CI. Find out why and fix it."),
+      user(1, "The checkout test fails about one run in ten on CI. Find out why."),
       assistant(
         2,
         [
-          text(2, "I'll run the test many times to see the failure, then look at the cart code."),
           tool(
             2, "c1", "bash", ["command": "pnpm vitest run tests/checkout.test.ts --repeat 50"],
             output:
-              " RUN  v3.2.4 /Users/demo/code/storefront\n\n ✓ checkout.test.ts > adds an item (run 1)\n ✓ checkout.test.ts > applies a coupon (run 1)\n ✓ checkout.test.ts > adds an item (run 2)\n × checkout.test.ts > applies a coupon (run 2)\n   → expected 45 to be 40.5\n ✓ checkout.test.ts > adds an item (run 3)\n",
-            running: true, start: s),
-        ], start: s, end: nil),
+              " × checkout.test.ts > applies a coupon (run 7)\n   → expected 45 to be 40.5\n\n Tests  6 failed | 94 passed (100)\n",
+            start: s),
+          tool(2, "c2", "read", ["path": "src/checkout/cart.ts"], output: cart, start: s + 3000),
+        ], start: s, end: s + 5000),
+      assistant(3, [text(3, flakyFinding)], start: s + 6000, end: t(10)),
+      user(4, "Good find. Fix it and run the test 50 times."),
+      assistant(
+        5,
+        [
+          tool(
+            5, "c3", "edit", ["path": "src/checkout/coupon.ts"], output: "Edited src/checkout/coupon.ts",
+            details: ["patch": DemoDiff.patch(path: "src/checkout/coupon.ts", old: couponOld, new: couponNew)],
+            start: t(1.5))
+        ], start: t(1.5), end: t(1.2)),
+      assistant(6, [text(6, "")], start: t(1), end: nil),
     ]
   }
+
+  static let flakyFinding = """
+    Found it. `applyCoupon` reads the cart total **before** the prices finish loading. When \
+    the price request is slow, the discount applies to a stale total.
+
+    ```ts
+    // src/checkout/coupon.ts
+    export async function applyCoupon(cart: Cart, code: string) {
+      const total = cart.total          // can be stale here
+      cart.discount = total * rate(code)
+    }
+    ```
+
+    It fails only when the price request takes longer than the coupon lookup, which is why \
+    it happens about one run in ten.
+    """
+
+  static let couponOld = """
+    export async function applyCoupon(cart: Cart, code: string) {
+      const total = cart.total
+      cart.discount = total * rate(code)
+    }
+    """
+
+  static let couponNew = """
+    export async function applyCoupon(cart: Cart, code: string) {
+      const total = await cart.loadedTotal()
+      cart.discount = total * rate(code)
+    }
+    """
+
+  /// The reply of the busy agent: it streams slowly from the start of
+  /// the demo, from `flakyShown` words on.
+  static let flakyReply = """
+    I changed `applyCoupon` to wait for `cart.loadedTotal()`, so the discount always uses the \
+    final prices. The fix is one line, and the coupon code no longer reads the cart while it \
+    loads.
+
+    Next, I am running the checkout test 50 times in a row to make sure the race is gone:
+
+    ```sh
+    pnpm vitest run tests/checkout.test.ts --repeat 50
+    ```
+
+    So far, every run passes. When all 50 are done, I will run the whole suite once and \
+    commit the fix with a short note about the cause.
+
+    All 50 runs passed, and the full suite is green. The fix is ready for review in the \
+    Changes tab.
+    """
+  static let flakyShown = 30
 
   static func databaseConversation(_ t: (Double) -> Double) -> [[String: Any]] {
     let s = t(3)
@@ -296,6 +358,9 @@ nonisolated enum DemoContent {
     1. Read the code around the change and keep it small.
     2. Add a test that fails before the fix.
     3. Run the tests, then tell you what changed.
+
+    I will keep the change in one commit, so it is easy to review in the Changes tab, and I \
+    will tell you if anything looks risky along the way.
 
     This is the **demo**, so nothing runs. Connected to your own Smith server, the agent \
     edits files and runs commands on your computer while you watch here.

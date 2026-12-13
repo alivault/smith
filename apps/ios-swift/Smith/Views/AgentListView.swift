@@ -31,6 +31,16 @@ struct AgentListView: View {
 
   private static let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
+  /// The "Demo" label; `-hideDemoBadge YES` hides it, for the store
+  /// screenshots.
+  private static var showsDemoBadge: Bool {
+    #if DEBUG
+      !UserDefaults.standard.bool(forKey: "hideDemoBadge")
+    #else
+      true
+    #endif
+  }
+
   private var demoLabel: some View {
     Text("Demo")
       .font(.subheadline.weight(.semibold))
@@ -151,7 +161,8 @@ struct AgentListView: View {
     .listStyle(.sidebar)
     .scrollEdgeEffectStyle(.soft, for: .all)
     .navigationTitle(project?.project.map(Format.projectName) ?? "Agents")
-    .navigationSubtitle(app.isDemo && project == nil && Self.isPad ? String(localized: "Demo · sample data") : "")
+    .navigationSubtitle(
+      app.isDemo && Self.showsDemoBadge && project == nil && Self.isPad ? String(localized: "Demo · sample data") : "")
     .toolbar {
       // The project's page: its icon before the large title.
       if let folder = project?.project {
@@ -166,7 +177,7 @@ struct AgentListView: View {
           .accessibilityElement(children: .combine)
           .accessibilityAddTraits(.isHeader)
         }
-      } else if app.isDemo && !Self.isPad {
+      } else if app.isDemo && Self.showsDemoBadge && !Self.isPad {
         // The demo's data is made up: say so next to the title (on iPad,
         // where the sidebar's title is inline, as its subtitle).
         ToolbarItem(placement: .largeTitle) {

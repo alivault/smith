@@ -44,7 +44,7 @@ struct ServerForm: View {
               .frame(width: 84, height: 84)
               .clipShape(.rect(cornerRadius: 19))
               .accessibilityHidden(true)
-            Text("Connect to the Smith server on your Mac. Use its Tailscale address on a phone.")
+            Text("Connect to the Smith server on your computer. Use its Tailscale address on a phone.")
               .font(.callout)
               .foregroundStyle(.secondary)
               .multilineTextAlignment(.center)

@@ -5,10 +5,12 @@ import SwiftUI
 struct ConversationRowView: View {
   let row: ConversationView.Row
   let hideThinking: Bool
+  /// The agent's models, for the friendly model names in the footers.
+  var models: [ModelOption] = []
 
   var body: some View {
     if !row.assistants.isEmpty {
-      AssistantTurnView(items: row.assistants, hideThinking: hideThinking)
+      AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
     } else if case .user(let user) = row.item {
       if let notice = AgentNotice.parse(user.text) {
         NoticeView(notice: notice, text: user.text, key: "notice:\(row.id)")
@@ -200,6 +202,7 @@ struct CopyAnswerButton: View {
 struct AssistantTurnView: View {
   let items: [AssistantItem]
   let hideThinking: Bool
+  var models: [ModelOption] = []
 
   /// One block of the turn, with a key that stays while the turn grows.
   struct Entry: Identifiable {
@@ -257,9 +260,15 @@ struct AssistantTurnView: View {
     return "Worked for \(seconds)s"
   }
 
-  /// The model of the turn's last answer, as the web names it.
+  /// The model of the turn's last answer: its short name from the
+  /// agent's models, as the composer shows it ("Opus 4.5"); else as the
+  /// web names it (the name, or the ID).
   private var modelLabel: String? {
     guard let model = items.last(where: { $0.model != nil })?.model else { return nil }
+    if models.contains(where: { $0.id == model.id && ($0.provider == model.provider || model.provider == nil) }) {
+      let short = ModelOption.shortLabel(model, in: models).trimmingCharacters(in: .whitespaces)
+      if !short.isEmpty { return short }
+    }
     let label = model.name?.isEmpty == false ? model.name! : model.id.replacingOccurrences(
       of: "^gpt", with: "GPT", options: [.regularExpression, .caseInsensitive])
     let trimmed = label.trimmingCharacters(in: .whitespaces)

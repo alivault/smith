@@ -988,7 +988,7 @@ struct ConversationView: View {
   }
 
   private func rowView(_ row: Row, state: ConversationState) -> some View {
-    ConversationRowView(row: row, hideThinking: state.hideThinkingBlock)
+    ConversationRowView(row: row, hideThinking: state.hideThinkingBlock, models: state.availableModels)
       .id(row.id)
       .onGeometryChange(for: CGRect.self) { proxy in
         proxy.frame(in: .named(ScrollTracker.space))
