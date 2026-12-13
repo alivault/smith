@@ -58,6 +58,8 @@
  *   keeps them at `GET /fake/browser/log` (`?reset=1` empties it). An
  *   answer to the fake handoff (`/api/agent/answer`) ends it. Streams of
  *   other agents go to the --local Smith (its real browser).
+ * - `POST /fake/slow-prompt?ms=25000&count=1` holds the next prompts back
+ *   (a Send that times out in the app; its retry must not run twice).
  * - APNs push (the hub's `/api/push/apns/status|register|unregister`,
  *   `/api/push/devices`, `/api/push/test`), with `apns-push` added to the
  *   features of `/api/client/manifest`. It never calls APNs: with
@@ -1080,6 +1082,8 @@ async function apns(request, response, url) {
   return false
 }
 
+let slowPrompts = { ms: 0, count: 0 }
+
 function proxy(request, response, target, path) {
   const upstream = httpRequest(
     {
@@ -1286,6 +1290,25 @@ createServer((request, response) => {
     )
     upstream.on("error", () => send(response, 502, { ok: false }))
     upstream.end()
+    return
+  }
+  // `POST /fake/slow-prompt?ms=25000&count=1`: the next prompts reach
+  // Smith only after `ms` (to try a Send that times out in the app).
+  if (url.pathname === "/fake/slow-prompt" && request.method === "POST") {
+    slowPrompts = {
+      ms: Number(url.searchParams.get("ms") ?? 25000),
+      count: Number(url.searchParams.get("count") ?? 1),
+    }
+    send(response, 200, { ok: true, ...slowPrompts })
+    return
+  }
+  if (url.pathname === "/api/prompt" && slowPrompts.count > 0) {
+    slowPrompts.count -= 1
+    console.log(`slow prompt: ${slowPrompts.ms} ms`)
+    setTimeout(
+      () => proxy(request, response, localPort, request.url ?? "/"),
+      slowPrompts.ms
+    )
     return
   }
   // The answer to a fake handoff ends it.

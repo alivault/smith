@@ -407,12 +407,18 @@ struct ConversationView: View {
   private func content(_ store: ConversationStore) -> some View {
     let state = store.state
     ZStack {
-      if state.loaded {
-        messages(store)
-          .opacity(positioned ? 1 : 0)
-      }
-      if !positioned {
-        loading
+      if store.missing {
+        ContentUnavailableView(
+          "Agent Not Found", icon: .agent,
+          description: Text("This agent is not on the server. It was deleted, or it belongs to another server."))
+      } else {
+        if state.loaded {
+          messages(store)
+            .opacity(positioned ? 1 : 0)
+        }
+        if !positioned {
+          loading
+        }
       }
     }
     .onChange(of: state.loaded) { _, loaded in

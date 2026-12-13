@@ -92,7 +92,15 @@ final class ConversationStore {
           self.state.applyDraft(sync)
         case .closed: self.connected = false
         case .connecting: break
+        case .event(.stateSync(let sync)) where sync.draft == true:
+          // The server does not know this agent (deleted, or a path of
+          // another server): it sends its viewer's draft instead. Say so,
+          // and do not wait for ever.
+          streamLog.debug("missing \(self.api.agentPath, privacy: .public)")
+          self.missing = true
+          self.stop()
         case .event(.stateSync(let sync)):
+          self.missing = false
           let wasLoaded = self.state.loaded
           if self.state.apply(sync) == .resync { self.restart() }
           if !wasLoaded {
@@ -359,14 +367,31 @@ final class ConversationStore {
 
   /// When this app last sent a message (the view puts it at the top).
   var lastSendAt: Date?
+  /// The server does not have this agent.
+  private(set) var missing = false
 
   func send(_ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?) async throws {
     lastSendAt = .now
+    // A Send that failed (a timeout: the server may have the prompt) puts
+    // the text back; a second Send of it keeps the request ID, so the
+    // server runs it once (it deduplicates `clientRequestId`).
+    let requestId =
+      unconfirmedSend.flatMap { $0.text == text && $0.images == images.map(\.data) ? $0.requestId : nil }
+      ?? UUID().uuidString.lowercased()
+    unconfirmedSend = UnconfirmedSend(text: text, images: images.map(\.data), requestId: requestId)
     let agent = try await api.prompt(
       text, images: images, behavior: state.streaming ? (behavior ?? .followUp) : nil,
-      thinkingLevel: api.isDraft ? state.thinkingLevel : nil)
+      thinkingLevel: api.isDraft ? state.thinkingLevel : nil, requestId: requestId)
+    unconfirmedSend = nil
     if api.isDraft { startedAgentPath = agent ?? "" }
   }
+
+  private struct UnconfirmedSend {
+    var text: String
+    var images: [Data]
+    var requestId: String
+  }
+  @ObservationIgnored private var unconfirmedSend: UnconfirmedSend?
 
   /// Edit a message of yours, as on the web: the conversation goes back
   /// to before it, and its text goes into the composer.

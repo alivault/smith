@@ -256,7 +256,8 @@ nonisolated struct AgentAPI: Sendable {
   /// Returns the agent that got the prompt (for a draft: the new agent).
   @discardableResult
   func prompt(
-    _ message: String, images: [PromptImage] = [], behavior: StreamingBehavior? = nil, thinkingLevel: String? = nil
+    _ message: String, images: [PromptImage] = [], behavior: StreamingBehavior? = nil, thinkingLevel: String? = nil,
+    requestId: String = UUID().uuidString.lowercased()
   ) async throws -> String? {
     var body: [String: JSONValue] = [
       "message": .string(message),
@@ -264,7 +265,7 @@ nonisolated struct AgentAPI: Sendable {
         images.map {
           .object(["mimeType": .string($0.mimeType), "data": .string($0.data.base64EncodedString())])
         }),
-      "clientRequestId": .string(UUID().uuidString.lowercased()),
+      "clientRequestId": .string(requestId),
     ]
     if let behavior { body["streamingBehavior"] = .string(behavior.rawValue) }
     if isDraft { body["draftCwd"] = .string(String(agentPath.dropFirst("draft:".count))) }
