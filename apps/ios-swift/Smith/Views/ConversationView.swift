@@ -127,7 +127,10 @@ struct ConversationView: View {
     // built again), with no `onAppear` after it: a stop there ended the
     // stream before its first `state_sync`, and the agent showed "Loading
     // agent…" for ever. And a conversation left with the keyboard up got
-    // no `onDisappear` at all, and kept its stream.
+    // no `onDisappear` at all, and kept its stream. A page that the
+    // conversation pushes (a diff, a file, a job's output, the browser)
+    // takes it out of the window too, but its stream goes on: see
+    // `WindowProbe`.
     .background(
       WindowProbe { inWindow in
         if inWindow { store?.start() } else { store?.stop() }
@@ -1679,27 +1682,52 @@ enum ConversationTab: Int, Hashable, CaseIterable {
 /// Tells when a SwiftUI view goes into a window and out of it (an empty
 /// UIKit view in its background). Out of the window counts after 1 s, so a
 /// view that moves between containers does not stop and start.
+/// Tells whether a page is in a window: true when it comes in; false when
+/// it stays out for 1 s, except while a page pushed over it covers it (its
+/// own page is still in the navigation stack, and the stack in a window).
 struct WindowProbe: UIViewRepresentable {
   let changed: (Bool) -> Void
 
   final class Probe: UIView {
     var changed: (Bool) -> Void = { _ in }
     private var pending: Task<Void, Never>?
+    /// The page of the navigation stack that holds this probe.
+    private weak var page: UIViewController?
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
       pending?.cancel()
       if window != nil {
+        page = Self.stackPage(of: self)
         changed(true)
       } else {
         // A probe that is gone (the view was taken down) is out too.
         let changed = changed
         pending = Task { [weak self] in
           try? await Task.sleep(for: .seconds(1))
-          guard !Task.isCancelled, self?.window == nil else { return }
+          guard !Task.isCancelled, self?.window == nil, self?.isCovered != true else { return }
           changed(false)
         }
       }
+    }
+
+    /// A page pushed over this one: this page is still in its stack, and
+    /// the stack shows.
+    private var isCovered: Bool {
+      guard let page, let stack = page.navigationController else { return false }
+      return stack.viewControllers.contains(page) && stack.view.window != nil
+    }
+
+    /// The child of a navigation controller that holds `view`.
+    private static func stackPage(of view: UIView) -> UIViewController? {
+      var responder: UIResponder? = view
+      while let next = responder?.next {
+        if let controller = next as? UIViewController, controller.parent is UINavigationController {
+          return controller
+        }
+        responder = next
+      }
+      return nil
     }
   }
 
