@@ -542,6 +542,13 @@ NOTICE                   third-party licenses (Lucide)
 
 ## Decisions
 
+- **The Model sheet's effort pills are as tall as the composer's
+  controls** (`ComposerView.controlHeight`, 36 pt, scaled with Dynamic
+  Type relative to the body in both places), with 44 pt tap areas. Their
+  widths follow the text, and the row scrolls sideways; when the sheet
+  opens, and after a tap on a pill cut at the edge, the selected level
+  scrolls into view whole.
+
 - **Send shows the message at once and moves it in one spring, as
   Messages does.** Before, the bubble came with the server's stream (one
   round trip: 0.6 s on the fake server's slow prompt, 6 frames on a fast

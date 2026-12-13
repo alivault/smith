@@ -98,6 +98,11 @@ private struct EffortPicker: View {
   let levels: [String]
   let level: String?
   let select: (String) -> Void
+  /// The composer controls' height (`ComposerView.controlHeight`).
+  @ScaledMetric(relativeTo: .body) private var control = ComposerView.controlHeight
+
+  /// The room around a pill for a 44 pt tap area.
+  private var reach: CGFloat { max(0, (44 - control) / 2) }
 
   var body: some View {
     if levels.count <= 4 {
@@ -109,28 +114,47 @@ private struct EffortPicker: View {
       .pickerStyle(.segmented)
       .labelsHidden()
     } else {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 8) {
-          ForEach(levels, id: \.self) { item in
-            let selected = item == level
-            Button {
-              select(item)
-            } label: {
-              Text(ComposerView.effortLabel(item))
-                .font(.subheadline.weight(selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.white : .primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(selected ? Color.accentColor : Color(.tertiarySystemFill), in: .capsule)
-                .contentShape(.capsule)
+      ScrollViewReader { reader in
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+            ForEach(levels, id: \.self) { item in
+              let selected = item == level
+              Button {
+                select(item)
+              } label: {
+                Text(ComposerView.effortLabel(item))
+                  .font(.subheadline.weight(selected ? .semibold : .regular))
+                  .foregroundStyle(selected ? Color.white : .primary)
+                  .padding(.horizontal, 14)
+                  .frame(minHeight: control)
+                  .background(selected ? Color.accentColor : Color(.tertiarySystemFill), in: .capsule)
+                  .contentShape(.capsule.inset(by: -reach))
+              }
+              .buttonStyle(.plain)
+              .accessibilityAddTraits(selected ? .isSelected : [])
+              .id(item)
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
           }
+          // Room for the tap areas inside the scroll view (a touch outside
+          // it does not reach a pill).
+          .padding(.vertical, reach)
+          .padding(.horizontal, reach)
         }
-        .padding(.vertical, 2)
+        // The pills reach the card's edges as before; the room above and
+        // below is part of the row's height.
+        .padding(.horizontal, -reach)
+        .padding(.vertical, -reach / 2)
+        .scrollClipDisabled()
+        // The selected level shows whole when the sheet opens (the row
+        // moves only as far as it must).
+        .onAppear {
+          if let level { reader.scrollTo(level) }
+        }
+        // A tapped level that was cut at the edge comes in whole.
+        .onChange(of: level) { _, level in
+          if let level { withAnimation(.smooth(duration: 0.25)) { reader.scrollTo(level) } }
+        }
       }
-      .scrollClipDisabled()
     }
   }
 }

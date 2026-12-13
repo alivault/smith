@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 /// effort, Send or Stop). The queue sits above it. The context and usage
 /// meters are at the top of the Agent tab.
 struct ComposerView: View {
+  /// The height of the composer's controls and of the Model sheet's
+  /// effort pills (scaled with Dynamic Type, relative to the body), so that
+  /// both follow the text size together. Their tap areas are at least 44 pt.
+  static let controlHeight: CGFloat = 36
+
   @Environment(ConversationStore.self) private var store
   @State private var text = ""
   @State private var images: [PromptImage] = []
@@ -25,7 +30,7 @@ struct ComposerView: View {
   @State private var showModels = false
   /// The controls' size (36 pt, as the Claude app's): "+", the model
   /// pill's height, Send, Stop, Follow-up, Steer. Each taps in 44 pt.
-  @ScaledMetric(relativeTo: .body) private var control: CGFloat = 36
+  @ScaledMetric(relativeTo: .body) private var control = ComposerView.controlHeight
   @Environment(\.dynamicTypeSize) private var typeSize
   /// The New Agent composer's text ("What should the agent do?").
   private let placeholderText: String?
