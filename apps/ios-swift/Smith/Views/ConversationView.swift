@@ -31,6 +31,8 @@ struct ConversationView: View {
   @State private var atBottom = true
   /// Auto-Scroll to Latest (Settings; off by default, as on the web).
   @AppStorage(AutoScroll.key) private var autoScroll = false
+  /// The list engine (`-listEngine`, Debug only; see `ListEngines.swift`).
+  private let engine = ListEngine.selected
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   /// What the jump buttons can do now (see `JumpState`).
   @State private var jump = JumpState()
@@ -482,12 +484,16 @@ struct ConversationView: View {
           "Agent Not Found", icon: .agent,
           description: Text("This agent is not on the server. It was deleted, or it belongs to another server."))
       } else {
-        if state.loaded {
-          messages(store)
-            .opacity(positioned ? 1 : 0)
-        }
-        if !positioned {
-          loading
+        if state.loaded && engine != .current {
+          engineList(store)
+        } else {
+          if state.loaded {
+            messages(store)
+              .opacity(positioned ? 1 : 0)
+          }
+          if !positioned {
+            loading
+          }
         }
       }
     }
@@ -503,6 +509,11 @@ struct ConversationView: View {
   /// frame is the right one (no partial render, no jump).
   private func placeAtEnd() {
     guard !positioned else { return }
+    // A prototype list places itself (`ListEngines.swift`).
+    if engine != .current {
+      positioned = true
+      return
+    }
     Task {
       // The first scroll needs the reader (set when the scroll view appears).
       for _ in 0..<25 where reader == nil {
@@ -519,6 +530,7 @@ struct ConversationView: View {
       }
       logPlacement("placed")
       positioned = true
+      logEngineOpen()
       tracker.stickToEnd = true
       // A late change of the estimate does it too: watch for a short time.
       for _ in 0..<20 {
@@ -706,6 +718,44 @@ struct ConversationView: View {
   /// the next layout pass, the row's real frame corrects the target when it
   /// differs. When all rests, the room shrinks to what the row needs, below
   /// the view (nothing moves).
+  /// The same counters as the prototype lists (`EngineLog`): at open.
+  private func logEngineOpen() {
+    guard EngineLog.enabled else { return }
+    let start = Date.now
+    Task { @MainActor in
+      for time in EngineLog.checkTimes {
+        let wait = time - Date.now.timeIntervalSince(start)
+        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        EngineLog.write(
+          .current,
+          String(
+            format: "open t=%.1f blank=%@ lastVisible=%@ offset=%.1f height=%.0f", time,
+            tracker.anyRowInView() ? "no" : "yes", lastRowInView() ? "yes" : "no", tracker.offset, tracker.height))
+      }
+    }
+  }
+
+  /// The same counters as the prototype lists: after Send.
+  private func logEngineSend(_ id: String) {
+    guard EngineLog.enabled else { return }
+    let start = Date.now
+    Task { @MainActor in
+      for time in EngineLog.checkTimes {
+        let wait = time - Date.now.timeIntervalSince(start)
+        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        let top = tracker.offset - ScrollTracker.padding
+        let frame = tracker.frame(id)
+        let shows = frame.map { $0.maxY > top && $0.minY < top + tracker.visible } ?? false
+        let error = frame.map { place($0) - tracker.offset }
+        EngineLog.write(
+          .current,
+          String(
+            format: "send t=%.1f blank=%@ messageVisible=%@ error=%@", time, tracker.anyRowInView() ? "no" : "yes",
+            shows ? "yes" : "no", error.map { String(format: "%.1f", $0) } ?? "nil"))
+      }
+    }
+  }
+
   private func anchor(_ id: String, retry: Bool = false) {
     // Far from the end (you scrolled up), the end marker is not in the lazy
     // stack, and the lazy stack's estimates put a far target in the wrong
@@ -721,6 +771,7 @@ struct ConversationView: View {
       }
       return
     }
+    logEngineSend(id)
     tracker.stickToEnd = false
     tracker.followAfterPin = autoScroll
     tracker.anchorID = id
@@ -1337,6 +1388,23 @@ struct ConversationView: View {
       // back at the same place does not report it again.
       .onAppear { tracker.inStack.insert(row.id) }
       .onDisappear { tracker.inStack.remove(row.id) }
+  }
+
+  /// A prototype list (`-listEngine`).
+  @ViewBuilder
+  private func engineList(_ store: ConversationStore) -> some View {
+    let state = store.state
+    let rows = Self.rows(state.head) + Self.rows(state.tail, base: state.firstLoadedIndex)
+    switch engine {
+    case .inverted:
+      InvertedConversationList(store: store, rows: rows, autoScroll: autoScroll) { ComposerView() }
+    case .collection:
+      CollectionConversationList(store: store, rows: rows, autoScroll: autoScroll) { ComposerView() }
+    case .window:
+      WindowConversationList(store: store, rows: rows, autoScroll: autoScroll) { ComposerView() }
+    case .current:
+      EmptyView()
+    }
   }
 
   private func messages(_ store: ConversationStore) -> some View {
