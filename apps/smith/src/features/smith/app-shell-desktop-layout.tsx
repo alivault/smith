@@ -2,7 +2,13 @@ import * as React from "react"
 
 import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  BotIcon,
+  DiffIcon,
+  MessageSquareIcon,
+  SquareTerminalIcon,
+} from "lucide-react"
+
 import {
   useLatestRef,
   sameStringArray,
@@ -13,7 +19,14 @@ import {
 } from "@/features/smith/app-shell-agent-content"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import type { AppShellUiState } from "@/features/smith/app-shell-types"
-import { GitTabStatusText } from "@/features/smith/right-sidebar-git-header-actions"
+import { GitChangesTabCount } from "@/features/smith/right-sidebar-git-header-actions"
+import { BrowserTabIcon, PaneTab } from "@/features/smith/pane-tab"
+import {
+  mobileSidebarTab,
+  selectedTabRowItem,
+  type MobileView,
+  type TabRowItem,
+} from "@/features/smith/tab-row"
 import {
   selectRightSidebarHasVisibleFiles,
   selectRightSidebarVisibleFileTabs,
@@ -98,49 +111,90 @@ function draftModelOf(agentState: AgentState) {
   return model?.provider ? `${model.provider}/${model.id}` : undefined
 }
 
-const mobileTabTriggerClassName =
-  "h-8 shrink-0 px-3 data-active:bg-muted dark:data-active:bg-muted"
-
-function AppShellTabsList({
+/**
+ * The one tab row of the mobile layout. It draws the fixed tabs itself, so
+ * they show on the first paint. The strip of the right sidebar (a lazy
+ * component) draws the other tabs and the "+" button into the slot at the
+ * end: Files, GitHub, History, the file tabs and the commit diff tabs.
+ */
+function AppShellMobileTabRow({
   agentStore,
+  currentTab,
+  onSelect,
+  rightSidebarStore,
+  slotRef,
   viewerContextId,
 }: {
   agentStore: SmithStore<AgentState>
+  currentTab: string
+  onSelect: (item: TabRowItem) => void
+  rightSidebarStore: SmithStore<AppShellRightSidebarState>
+  slotRef: (element: HTMLElement | null) => void
   viewerContextId: string
 }) {
   const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
   const agentId = useSelector(agentStore, (agentState) =>
     agentState.draft ? undefined : agentState.agentId
   )
+  const agentPanelAvailable = useMachineFeature("agent-panel")
   const browserAvailable = useMachineFeature("browser")
-  const browserHandoff = useAgentBrowserUse(viewerContextId, agentId).handoff
+  const browserUse = useAgentBrowserUse(viewerContextId, agentId)
+  // The row knows the fixed tabs only. Of the sidebar's tabs, that is
+  // Changes: no file or commit diff is needed to know if it is selected.
+  const selected = useSelector(rightSidebarStore, (state) =>
+    selectedTabRowItem({
+      view: currentTab,
+      sidebarTab: state.activeTab,
+      activeFilePath: state.fileActivePath,
+      activeCommitDiffKey: "",
+    })
+  )
+  const tab = (
+    item: TabRowItem,
+    props: Pick<
+      React.ComponentProps<typeof PaneTab>,
+      "extra" | "icon" | "indicator" | "label"
+    >
+  ) => (
+    <PaneTab
+      {...props}
+      active={selected === item}
+      onSelect={() => onSelect(item)}
+      touch
+    />
+  )
 
   return (
-    <TabsList className="no-scrollbar w-full justify-start gap-2 overflow-x-auto rounded-none border-b border-border/70 bg-background p-2 group-data-horizontal/tabs:h-auto md:hidden">
-      <TabsTrigger value="conversation" className={mobileTabTriggerClassName}>
-        Conversation
-      </TabsTrigger>
-      <TabsTrigger value="git" className={mobileTabTriggerClassName}>
-        <GitTabStatusText viewerContextId={viewerContextId} cwd={cwd} />
-      </TabsTrigger>
-      <TabsTrigger value="agent" className={mobileTabTriggerClassName}>
-        Agent
-      </TabsTrigger>
-      {browserAvailable ? (
-        <TabsTrigger value="browser" className={mobileTabTriggerClassName}>
-          Browser
-          {browserHandoff ? (
-            <span
-              aria-label="The agent needs you in its browser"
-              className="size-1.5 rounded-full bg-primary"
-            />
-          ) : null}
-        </TabsTrigger>
-      ) : null}
-      <TabsTrigger value="terminal" className={mobileTabTriggerClassName}>
-        Terminal
-      </TabsTrigger>
-    </TabsList>
+    <div
+      data-tab-row=""
+      className="relative no-scrollbar flex h-12 w-full shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background pl-2 md:hidden"
+    >
+      {tab("conversation", {
+        icon: <MessageSquareIcon />,
+        label: "Conversation",
+      })}
+      {tab("review", {
+        extra: (
+          <GitChangesTabCount viewerContextId={viewerContextId} cwd={cwd} />
+        ),
+        icon: <DiffIcon />,
+        label: "Changes",
+      })}
+      {agentPanelAvailable
+        ? tab("agent", { icon: <BotIcon />, label: "Agent" })
+        : null}
+      {browserAvailable
+        ? tab("browser", {
+            icon: <BrowserTabIcon favicon={browserUse.favicon} />,
+            indicator: browserUse.handoff
+              ? "The agent needs you in its browser"
+              : undefined,
+            label: "Browser",
+          })
+        : null}
+      {tab("terminal", { icon: <SquareTerminalIcon />, label: "Terminal" })}
+      <div ref={slotRef} className="contents" />
+    </div>
   )
 }
 
@@ -155,8 +209,11 @@ const AppShellGitPanelController = React.memo(
     onCloseOtherFiles,
     onOpenFile,
     onReorderFiles,
+    onViewChange,
     rightSidebarStore,
     agentStore,
+    tabRowSlot,
+    view,
     viewerContextId,
   }: {
     active: boolean
@@ -170,8 +227,13 @@ const AppShellGitPanelController = React.memo(
     onCloseOtherFiles: (path: string) => void
     onOpenFile: (path: string, options?: OpenFileViewTabOptions) => void
     onReorderFiles: (paths: Array<string>) => void
+    onViewChange: (view: MobileView) => void
     rightSidebarStore: SmithStore<AppShellRightSidebarState>
     agentStore: SmithStore<AgentState>
+    /** The element of the mobile tab row for the sidebar's tabs. */
+    tabRowSlot: HTMLElement | null
+    /** The view that the page shows. */
+    view: string
     viewerContextId: string
   }) {
     const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
@@ -183,7 +245,11 @@ const AppShellGitPanelController = React.memo(
       rightSidebarStore,
       (state) => state.fileActivePath
     )
-    const activeTab = useSelector(rightSidebarStore, (state) => state.activeTab)
+    // The Agent panel and the browser are views of the page here, not tabs
+    // of the sidebar.
+    const activeTab = useSelector(rightSidebarStore, (state) =>
+      mobileSidebarTab(state.activeTab)
+    )
     const filePreviewPath = useSelector(
       rightSidebarStore,
       (state) => state.filePreviewPath
@@ -250,6 +316,7 @@ const AppShellGitPanelController = React.memo(
           }}
           onOpenFile={onOpenFile}
           onReorderFiles={onReorderFiles}
+          tabRow={{ slot: tabRowSlot, view, onViewChange }}
         />
       </React.Suspense>
     )
@@ -754,6 +821,8 @@ type AppShellTabsControllerProps = AppShellAgentContentProps & {
   ) => void
   onOpenFileViewTab: (path: string, options?: OpenFileViewTabOptions) => void
   onReorderFileViewTabs: (paths: Array<string>) => void
+  /** A tap on a fixed tab of the mobile tab row. */
+  onSelectMobileTab: (item: TabRowItem) => void
   onValueChange: (value: string) => void
   rightSidebarStore: SmithStore<AppShellRightSidebarState>
 }
@@ -794,6 +863,7 @@ function useAppShellTabsControllerView({
   onAddDiffLineComment,
   onOpenFileViewTab,
   onReorderFileViewTabs,
+  onSelectMobileTab,
   onValueChange,
   rightSidebarStore,
   agentStore,
@@ -802,9 +872,11 @@ function useAppShellTabsControllerView({
   workingStateStore,
 }: AppShellTabsControllerProps) {
   const currentTab = useSelector(appUiStore, (state) => state.currentTab)
-  const [mobileGitMounted, setMobileGitMounted] = React.useState(
-    currentTab === "git"
-  )
+  // The sidebar's strip draws tabs of the mobile tab row, so the sidebar
+  // mounts after the first paint. It does no work until its view shows.
+  const [mobileGitMounted, setMobileGitMounted] = React.useState(false)
+  const [mobileTabRowSlot, setMobileTabRowSlot] =
+    React.useState<HTMLElement | null>(null)
   const [mobileAgentMounted, setMobileAgentMounted] = React.useState(
     currentTab === "agent"
   )
@@ -815,12 +887,13 @@ function useAppShellTabsControllerView({
     currentTab === "browser"
   )
   React.useEffect(() => {
-    if (currentTab === "git") setMobileGitMounted(true)
+    setMobileGitMounted(true)
+  }, [])
+  React.useEffect(() => {
     if (currentTab === "agent") setMobileAgentMounted(true)
     if (currentTab === "browser") setMobileBrowserMounted(true)
     if (currentTab === "terminal") setMobileTerminalMounted(true)
   }, [currentTab])
-  const isDraftAgent = useSelector(agentStore, (agentState) => agentState.draft)
   const terminalAgent = useSelector(
     agentStore,
     (agentState) => ({
@@ -833,7 +906,6 @@ function useAppShellTabsControllerView({
     agentState.draft ? undefined : agentState.agentId
   )
   const draftModel = useSelector(agentStore, draftModelOf)
-  const showTabsList = isMobile || !isDraftAgent || isAgentViewLoading
   const agentVisibleClassName =
     currentTab === "conversation"
       ? "flex min-h-0 flex-1 flex-col"
@@ -1012,6 +1084,9 @@ function useAppShellTabsControllerView({
                 viewerContextId={viewerContextId}
                 agentStore={agentStore}
                 active={currentTab === "git"}
+                view={currentTab}
+                onViewChange={onValueChange}
+                tabRowSlot={mobileTabRowSlot}
                 diffLineComments={diffLineComments}
                 rightSidebarStore={rightSidebarStore}
                 onAddDiffLineComment={onAddDiffLineComment}
@@ -1199,19 +1274,19 @@ function useAppShellTabsControllerView({
   }
 
   return (
-    <Tabs
-      value={currentTab}
-      onValueChange={onValueChange}
-      className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden"
-    >
+    <div className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">
       <JobFocusWatcher
         agentId={agentPaneAgentId}
         viewerContextId={viewerContextId}
       />
       {isMobile ? header : null}
-      {showTabsList ? (
-        <AppShellTabsList
+      {isMobile ? (
+        <AppShellMobileTabRow
           agentStore={agentStore}
+          currentTab={currentTab}
+          onSelect={onSelectMobileTab}
+          rightSidebarStore={rightSidebarStore}
+          slotRef={setMobileTabRowSlot}
           viewerContextId={viewerContextId}
         />
       ) : null}
@@ -1339,6 +1414,6 @@ function useAppShellTabsControllerView({
           ) : null}
         </div>
       )}
-    </Tabs>
+    </div>
   )
 }

@@ -60,27 +60,6 @@ export function GitChangesTabCount({
   return <GitChangedFileCountBadge count={count} />
 }
 
-/** The label of the mobile tab for the git panel, for example "Changes 3". */
-export function GitTabStatusText({
-  viewerContextId,
-  cwd,
-}: {
-  viewerContextId: string
-  cwd?: string
-}) {
-  const count = useGitChangedFileCount(viewerContextId, cwd)
-
-  // Not a git repository: the panel shows the project files.
-  if (count === null) return <span>Files</span>
-
-  return (
-    <>
-      Changes
-      <GitChangedFileCountBadge count={count} />
-    </>
-  )
-}
-
 const headerGitLinkClassName =
   "rounded-sm underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
 
