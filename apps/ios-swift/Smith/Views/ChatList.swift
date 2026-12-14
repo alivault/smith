@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-// The conversation list on `UICollectionView` (branch `ios-list`,
-// `-listEngine collection`). The design, in short:
+// The conversation list on `UICollectionView` (see
+// `docs/list-rebuild.md`). The design, in short:
 //
 // - Segments, not turns: a row of the list is a block of a turn (your
 //   message, the "Worked for" group, a tool line, a part of the answer's
@@ -514,7 +514,7 @@ private struct SegmentEnvironmentModifier: ViewModifier {
     let height = pixel(sizer.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     let took = CACurrentMediaTime() - start
     if took > 0.03 {
-      EngineLog.write(.collection, String(format: "slow measure %.1fms h=%.0f %@", took * 1000, height, segment.id))
+      EngineLog.write(String(format: "slow measure %.1fms h=%.0f %@", took * 1000, height, segment.id))
     }
     measureTime += took
     longest = max(longest, took)
@@ -750,8 +750,7 @@ final class ChatCollectionView: UICollectionView {
   /// would move the offset for 0.3 s, over ours.
   override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
     if animated, EngineLog.enabled {
-      EngineLog.write(
-        .collection, String(format: "ANIMATED setContentOffset to %.1f, set at once, by %@", contentOffset.y, Self.stack()))
+      EngineLog.write(String(format: "ANIMATED setContentOffset to %.1f, set at once, by %@", contentOffset.y, Self.stack()))
     }
     // A scroll that you ask for through the system, outside our passes and
     // outside UIKit's layout (VoiceOver's page, a focused text field or
@@ -759,7 +758,7 @@ final class ChatCollectionView: UICollectionView {
     if animated && cause == nil && !inLayout && !isTracking {
       systemScrollUntil = CACurrentMediaTime() + 0.6
       if EngineLog.enabled {
-        EngineLog.write(.collection, String(format: "system scroll to %.1f, animated", contentOffset.y))
+        EngineLog.write(String(format: "system scroll to %.1f, animated", contentOffset.y))
       }
       super.setContentOffset(contentOffset, animated: true)
       return
@@ -773,16 +772,14 @@ final class ChatCollectionView: UICollectionView {
 
   override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
     if EngineLog.enabled {
-      EngineLog.write(
-        .collection,
-        String(format: "scrollRectToVisible y=%.1f h=%.1f animated=%@ by %@", rect.minY, rect.height, animated ? "yes" : "no", Self.stack()))
+      EngineLog.write(String(format: "scrollRectToVisible y=%.1f h=%.1f animated=%@ by %@", rect.minY, rect.height, animated ? "yes" : "no", Self.stack()))
     }
     super.scrollRectToVisible(rect, animated: animated)
   }
 
   override func scrollToItem(at indexPath: IndexPath, at position: UICollectionView.ScrollPosition, animated: Bool) {
     if EngineLog.enabled {
-      EngineLog.write(.collection, "scrollToItem \(indexPath.item) animated=\(animated) by \(Self.stack())")
+      EngineLog.write("scrollToItem \(indexPath.item) animated=\(animated) by \(Self.stack())")
     }
     super.scrollToItem(at: indexPath, at: position, animated: animated)
   }
@@ -894,7 +891,7 @@ final class ChatCollectionView: UICollectionView {
     view.selfSizingInvalidation = .disabled
     view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "segment")
     view.onChange = { old, new, reason in
-      EngineLog.write(.collection, String(format: "offset %.1f -> %.1f %@", old, new, reason))
+      EngineLog.write(String(format: "offset %.1f -> %.1f %@", old, new, reason))
     }
     layout.controller = self
     view.onResize = { [weak self] before in self?.resized(before: before) }
@@ -932,7 +929,7 @@ final class ChatCollectionView: UICollectionView {
         hold = .free
         glideTarget = { target }
         startGlide()
-        EngineLog.write(.collection, String(format: "debug %@ to %.1f", step ?? "", target))
+        EngineLog.write(String(format: "debug %@ to %.1f", step ?? "", target))
         return
       default: return
       }
@@ -941,7 +938,7 @@ final class ChatCollectionView: UICollectionView {
       setOffset(y)
       view.cause = nil
       scrollViewDidScroll(view)
-      EngineLog.write(.collection, String(format: "debug scroll %@ to %.1f", step ?? "", y))
+      EngineLog.write(String(format: "debug scroll %@ to %.1f", step ?? "", y))
     }
   #endif
 
@@ -1188,9 +1185,7 @@ final class ChatCollectionView: UICollectionView {
     }
     pendingTarget = nil
     view.ruleTarget = nil
-    EngineLog.write(
-      .collection,
-      String(
+    EngineLog.write(String(
         format: "keyboard insets bottom=%.1f offset=%.1f animated=%.3fs", insets.bottom, view.contentOffset.y,
         UIView.inheritedAnimationDuration))
     updateJumpState()
@@ -1330,9 +1325,7 @@ final class ChatCollectionView: UICollectionView {
     // The top's marker stays laid when nothing went in above the first row.
     if laidFrom == 1 && oldLaidFrom == 0 { laidFrom = 0 }
     if old.count != segments.count || oldLaidFrom != laidFrom {
-      EngineLog.write(
-        .collection,
-        "update segments=\(old.count)->\(segments.count) laidFrom=\(oldLaidFrom)->\(laidFrom) atStart=\(newState.atStart) gap=\(newState.hasGap)"
+      EngineLog.write("update segments=\(old.count)->\(segments.count) laidFrom=\(oldLaidFrom)->\(laidFrom) atStart=\(newState.atStart) gap=\(newState.hasGap)"
       )
     }
     let oldIDs = old.map(\.id)
@@ -1433,9 +1426,7 @@ final class ChatCollectionView: UICollectionView {
       }
       if let self, !Task.isCancelled {
         self.loadHistoryIfNear()
-        EngineLog.write(
-          .collection,
-          String(
+        EngineLog.write(String(
             format: "fill done segments=%d measured=%d measureMs=%.0f longestMs=%.1f afterOpenMs=%.0f",
             self.segments.count, self.heights.count, self.heights.measureTime * 1000, self.heights.longest * 1000,
             (CACurrentMediaTime() - self.openedAt) * 1000))
@@ -1483,9 +1474,7 @@ final class ChatCollectionView: UICollectionView {
       view.ruleTarget = resizeTarget?.0
       view.cause = "resize"
       layout.invalidateLayout()
-      EngineLog.write(
-        .collection,
-        String(
+      EngineLog.write(String(
           format: "resize width=%.0f size=%@ measured=%d measureMs=%.1f laid=%d/%d", width, sizeKey, heights.count,
           heights.measureTime * 1000, segments.count - laidFrom, segments.count))
     } else {
@@ -1519,8 +1508,7 @@ final class ChatCollectionView: UICollectionView {
     guard opened, let i = index[id], i >= laidFrom, segments[i].version == version else { return }
     let was = exact(i)
     guard heights.report(segments[i], width: width, size: sizeKey, height: height) else { return }
-    EngineLog.write(
-      .collection, String(format: "cell height %@ measured=%.1f cell=%.1f", id, was ?? -1, height))
+    EngineLog.write(String(format: "cell height %@ measured=%.1f cell=%.1f", id, was ?? -1, height))
     let before = anchor()
     applyLayout(reason: "cell-height", anchor: before, reload: false)
   }
@@ -1574,7 +1562,7 @@ final class ChatCollectionView: UICollectionView {
   func jumpFirst() {
     jumpTarget = nil
     guard let store = environment.store else { return }
-    EngineLog.write(.collection, "jumpFirst atStart=\(state.atStart)")
+    EngineLog.write("jumpFirst atStart=\(state.atStart)")
     if state.atStart {
       glideToTop()
     } else if !pendingFirst {
@@ -1653,7 +1641,7 @@ final class ChatCollectionView: UICollectionView {
       try? await Task.sleep(for: .milliseconds(700))
       if jumpTarget == id { jumpTarget = nil }
       if let y = place(id) {
-        EngineLog.write(.collection, String(format: "jump end error=%.1f", clamp(y) - view.contentOffset.y))
+        EngineLog.write(String(format: "jump end error=%.1f", clamp(y) - view.contentOffset.y))
       }
     }
   }
@@ -1850,15 +1838,13 @@ final class ChatCollectionView: UICollectionView {
       format: "open first-frame atEnd=%@ lastVisible=%@ laid=%d/%d measureMs=%.1f longestMs=%.1f measured=%d",
       abs(view.contentOffset.y - maxOffset) < 0.5 ? "yes" : "no", visibility(of: segments.last?.id).shows ? "yes" : "no",
       segments.count - laidFrom, segments.count, heights.measureTime * 1000, heights.longest * 1000, heights.count)
-    EngineLog.write(.collection, first)
+    EngineLog.write(first)
     Task { @MainActor in
       for time in EngineLog.checkTimes {
         let wait = time - Date.now.timeIntervalSince(start)
         if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
         let v = visibility(of: segments.last?.id)
-        EngineLog.write(
-          .collection,
-          String(
+        EngineLog.write(String(
             format: "open t=%.1f blank=%@ lastVisible=%@ offset=%.1f max=%.1f laid=%d/%d unowned=%d", time,
             v.any ? "no" : "yes", v.shows ? "yes" : "no", view.contentOffset.y, maxOffset, segments.count - laidFrom,
             segments.count, view.unowned))
@@ -1875,9 +1861,7 @@ final class ChatCollectionView: UICollectionView {
         if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
         let v = visibility(of: id)
         let error = frame(id).map { $0.minY - (view.contentOffset.y + view.contentInset.top + Self.gap) }
-        EngineLog.write(
-          .collection,
-          String(
+        EngineLog.write(String(
             format: "send t=%.1f blank=%@ messageVisible=%@ error=%@", time, v.any ? "no" : "yes",
             v.shows ? "yes" : "no", error.map { String(format: "%.1f", $0) } ?? "nil"))
       }

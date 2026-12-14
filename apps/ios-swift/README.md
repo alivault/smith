@@ -555,6 +555,10 @@ Smith/
                          draws with them (scripts/diagram-libs.mjs)
   Views/                 SwiftUI views; ToolRenderers.swift: how each tool
                          call draws (the web's renderer registry)
+  Views/ChatList.swift   the conversation list: a UICollectionView with exact
+                         heights, one row per block of a turn, one owner of
+                         the offset (docs/list-rebuild.md)
+  Views/ListDebug.swift  the list's debug log and probes (-logEngine YES)
 scripts/                 fake Smith and its tool tour, simulator run,
                          screenshots, Lucide symbols, diagram libraries
 NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
@@ -718,6 +722,35 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   accessibility text sizes the header takes the full width and the
   status and Open go to a second line, so the title is not cut.
 
+- **The conversation list is a `UICollectionView` with exact heights**
+  (`Views/ChatList.swift`; the full story, the matrix, and the numbers
+  are in `docs/list-rebuild.md`). The lazy stack placed the view on
+  estimated heights, and a set of timed loops put it back; on a heavy
+  conversation, 12 of 12 opens ended in the middle of a long reply, and
+  the jumps were cuts. Now:
+  - each block of a turn is a row ("segment"): your message, "Worked
+    for", each tool line, parts of 600 characters of an answer, a giant
+    code block in parts of 40 lines and a giant table in parts of 25 rows,
+    the footer;
+  - a segment is laid out only when it is measured (a sizer with the
+    cell's view, rounded to pixels), so the layout has no estimate; the
+    last 2.5 screens are measured before the first frame (14–21 ms on the
+    iPhone, Release), the rest in slices of 6 ms per frame;
+  - one rule sets the offset after every change, in one place: keep the
+    end, keep a sent message under the bar, or keep the first visible
+    segment where it is. UIKit never animates the offset (that animation
+    had moved the view for 0.3 s to an old place, over ours);
+  - the jumps, Latest, First, Send, and the status-bar tap are one glide
+    to a target read on each frame (0.0 pt error); a jump of more than 3
+    screens goes at once to 2 screens before its target, then glides;
+  - Back from a pushed page keeps the place: the conversation keeps its
+    store and its list (before, Back loaded the whole conversation again);
+  - while a reply streams, the list updates at most every 100 ms, and new
+    segments go in without rebuilding the cells on screen.
+    The old lazy stack, its guards and loops (`placeAtEnd`, `guardTheRows`,
+    `ScrollTracker`, `ScrollViewHandle`, the cover of far jumps), and the
+    prototype engines are deleted.
+
 - **The list moves with the keyboard.** The keyboard's insets come inside
   UIKit's keyboard animation block; the conversation sets them, and the
   rule's offset (at the end: keep the end), inside that block, so the
@@ -740,8 +773,7 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   runs per frame, and a cell that is reused or measured again does not
   start it again. The jump buttons' spinner is the same icon 2 pt larger
   than the button with a 1.5 stroke, as on the web. The system keeps
-  pull to refresh. The prototype list engines (Debug only, deleted with
-  the old list) keep `ProgressView`.
+  pull to refresh.
 
 - **The conversation list's soft edges come from UIKit's
   `UIScrollEdgeEffect`.** The list is a `UICollectionView` in a

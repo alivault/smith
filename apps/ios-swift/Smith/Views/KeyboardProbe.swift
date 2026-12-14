@@ -28,9 +28,7 @@ import UIKit
           let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY ?? 0
           let name = note.name.rawValue
           MainActor.assumeIsolated {
-            EngineLog.write(
-              ListEngine.selected,
-              String(format: "keyboard %@ end=%.1f duration=%.3f", name, end, duration))
+            EngineLog.write(String(format: "keyboard %@ end=%.1f duration=%.3f", name, end, duration))
             shared.run(for: duration + 0.3)
           }
         }
@@ -124,9 +122,7 @@ import UIKit
         lastKeyboard.map { abs($0 - keyboard) > 0.05 } ?? true || lastOffset.map { abs($0 - offset) > 0.05 } ?? true
       if moved {
         let step = lastGap.map { gap - $0 } ?? 0
-        EngineLog.write(
-          ListEngine.selected,
-          String(
+        EngineLog.write(String(
             format: "kbframe t=%.3f keyboardTop=%.1f offset=%.1f contentEnd=%.1f composerTop=%.1f gap=%.1f step=%.1f", now,
             keyboard, offset, end, composerTop, gap, step))
       }
