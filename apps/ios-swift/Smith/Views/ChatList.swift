@@ -347,6 +347,7 @@ private struct SegmentEnvironmentModifier: ViewModifier {
   }
   private var cache: [String: Entry] = [:]
   private var sizer: UIHostingController<AnyView>?
+  private var sizerTraits: (category: UIContentSizeCategory, scale: CGFloat)?
   /// For the log.
   private(set) var measureTime: Double = 0
   private(set) var longest: Double = 0
@@ -373,8 +374,19 @@ private struct SegmentEnvironmentModifier: ViewModifier {
     _ segment: ChatSegment, width: CGFloat, size: String, state: ConversationState, environment: SegmentEnvironment
   ) -> CGFloat {
     let start = CACurrentMediaTime()
-    let content = AnyView(SegmentCell(segment: segment, state: state, environment: environment))
+    // The text size as SwiftUI's environment value: the sizer's trait
+    // overrides do not reach SwiftUI while it is not in a window.
+    let content = AnyView(
+      SegmentCell(segment: segment, state: state, environment: environment)
+        .environment(\.dynamicTypeSize, DynamicTypeSize(sizeCategory) ?? .large))
     let sizer = sizer ?? UIHostingController(rootView: content)
+    // Reading an override that is not set is an assertion in UIKit: the
+    // values set are kept here.
+    if sizerTraits?.category != sizeCategory || sizerTraits?.scale != scale {
+      sizer.traitOverrides.preferredContentSizeCategory = sizeCategory
+      sizer.traitOverrides.displayScale = scale
+      sizerTraits = (sizeCategory, scale)
+    }
     sizer.rootView = content
     self.sizer = sizer
     let height = pixel(sizer.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
@@ -402,6 +414,8 @@ private struct SegmentEnvironmentModifier: ViewModifier {
 
   /// The display scale (the controller sets it from its view's traits).
   var scale: CGFloat = 3
+  /// The text size of the list's view: the sizer is not in a window.
+  var sizeCategory: UIContentSizeCategory = .large
 }
 
 // MARK: - SwiftUI
@@ -490,6 +504,54 @@ final class ChatCollectionView: UICollectionView {
   /// The rule's target in this pass (UIKit asks the layout for it).
   var ruleTarget: CGFloat?
   var onChange: ((CGFloat, CGFloat, String) -> Void)?
+
+  /// A new width (rotation, iPad split) or text size: `true` before
+  /// UIKit's layout, `false` after it.
+  var onResize: ((Bool) -> Void)?
+  /// A new height only: the rule after UIKit's layout.
+  var onHeightChange: (() -> Void)?
+  /// Before a new frame size: UIKit adjusts the offset in `setFrame:`,
+  /// so the place to keep is read first.
+  var onFrameWillChange: (() -> Void)?
+  private var laidWidth: CGFloat = 0
+  private var laidHeight: CGFloat = 0
+  private var sizeChanged = false
+
+  override var frame: CGRect {
+    get { super.frame }
+    set {
+      if newValue.size != super.frame.size { onFrameWillChange?() }
+      let outer = cause
+      cause = outer ?? "frame"
+      super.frame = newValue
+      cause = outer
+    }
+  }
+
+  override init(frame: CGRect, collectionViewLayout layout: UICollectionViewLayout) {
+    super.init(frame: frame, collectionViewLayout: layout)
+    registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: ChatCollectionView, _) in
+      view.sizeChanged = true
+      view.setNeedsLayout()
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  override func layoutSubviews() {
+    let resized = (laidWidth > 0 && abs(bounds.width - laidWidth) > 0.5) || sizeChanged
+    let heightChanged = laidHeight > 0 && abs(bounds.height - laidHeight) > 0.5
+    laidWidth = bounds.width
+    laidHeight = bounds.height
+    sizeChanged = false
+    if resized { onResize?(true) }
+    super.layoutSubviews()
+    if resized {
+      onResize?(false)
+    } else if heightChanged {
+      onHeightChange?()
+    }
+  }
 
   override var contentOffset: CGPoint {
     get { super.contentOffset }
@@ -617,6 +679,12 @@ final class ChatCollectionView: UICollectionView {
       EngineLog.write(.collection, String(format: "offset %.1f -> %.1f %@", old, new, reason))
     }
     layout.controller = self
+    view.onResize = { [weak self] before in self?.resized(before: before) }
+    view.onFrameWillChange = { [weak self] in
+      guard let self, self.frameAnchor == nil else { return }
+      self.frameAnchor = self.anchor()
+    }
+    view.onHeightChange = { [weak self] in self?.heightChanged() }
     self.view = view
     #if DEBUG
       // `-autoJumps`: "top" scrolls to the top of what is laid, "gap" brings
@@ -655,6 +723,7 @@ final class ChatCollectionView: UICollectionView {
   private var width: CGFloat { view.bounds.width }
   private var sizeKey: String {
     heights.scale = view.traitCollection.displayScale
+    heights.sizeCategory = view.traitCollection.preferredContentSizeCategory
     return view.traitCollection.preferredContentSizeCategory.rawValue
   }
 
@@ -751,9 +820,11 @@ final class ChatCollectionView: UICollectionView {
       return (pinned, "rule:pinned")
     case .free:
       guard let anchor else { return nil }
-      if let frame = frame(anchor.id) { return (frame.minY - anchor.top, "rule:keep-first-visible") }
+      // Within the offsets the view can have: at the top or the end, the
+      // place stays as close as it can (UIKit clamps it there too).
+      if let frame = frame(anchor.id) { return (clamp(frame.minY - anchor.top), "rule:keep-first-visible") }
       guard let frame = frame(anchor.rowFirstID) else { return nil }
-      return (frame.minY - anchor.rowTop, "rule:keep-first-visible-row")
+      return (clamp(frame.minY - anchor.rowTop), "rule:keep-first-visible-row")
     }
   }
 
@@ -1051,6 +1122,66 @@ final class ChatCollectionView: UICollectionView {
             self.segments.count, self.heights.count, self.heights.measureTime * 1000, self.heights.longest * 1000,
             (CACurrentMediaTime() - self.openedAt) * 1000))
       }
+    }
+  }
+
+  /// A new width or text size: every height has a new key. The view
+  /// keeps its first visible segment (or the end): it and the segments
+  /// below are measured now, inside UIKit's layout pass; those above go in
+  /// by `fill`, as at open. The offset follows the rule after UIKit's
+  /// layout.
+  private var resizeTarget: (CGFloat, String)?
+  /// The place before a new frame size.
+  private var frameAnchor: Anchor?
+
+  private func heightChanged() {
+    let anchor = frameAnchor ?? anchor()
+    frameAnchor = nil
+    guard opened, glideLink == nil, let target = ruleTarget(anchor) else { return }
+    view.cause = "frame \(target.1)"
+    setOffset(target.0)
+    view.cause = nil
+  }
+
+  private func resized(before: Bool) {
+    guard opened, !segments.isEmpty else { return }
+    if before {
+      stopGlide()
+      let anchor = frameAnchor ?? anchor()
+      frameAnchor = nil
+      heights.resetStats()
+      if let anchor, let i = index[anchor.id], i > laidFrom { laidFrom = i }
+      // As at open: at least 2.5 screens, so that the first frame is full.
+      var used = (laidFrom..<segments.count).reduce(CGFloat(0)) { $0 + measure($1) + segments[$1].spacing }
+      while laidFrom > 0 && used < view.bounds.height * 2.5 {
+        laidFrom -= 1
+        used += measure(laidFrom) + segments[laidFrom].spacing
+      }
+      // The top's marker stays laid with the first row.
+      if laidFrom == 1 { laidFrom = 0 }
+      computeFrames()
+      resizeTarget = ruleTarget(anchor)
+      pendingTarget = resizeTarget?.0
+      view.ruleTarget = resizeTarget?.0
+      view.cause = "resize"
+      layout.invalidateLayout()
+      EngineLog.write(
+        .collection,
+        String(
+          format: "resize width=%.0f size=%@ measured=%d measureMs=%.1f laid=%d/%d", width, sizeKey, heights.count,
+          heights.measureTime * 1000, segments.count - laidFrom, segments.count))
+    } else {
+      if let target = resizeTarget {
+        view.cause = "resize \(target.1)"
+        view.settingOffset = true
+        view.contentOffset = CGPoint(x: 0, y: target.0)
+        view.settingOffset = false
+      }
+      view.cause = nil
+      view.ruleTarget = nil
+      pendingTarget = nil
+      resizeTarget = nil
+      if laidFrom > 0 { fill() }
     }
   }
 
