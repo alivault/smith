@@ -408,6 +408,7 @@ function Sidebar({
     setOpenMobileSettled,
     sidebarResizing,
   } = useSidebar()
+  const mobilePopupRef = React.useRef<HTMLDivElement>(null)
 
   if (collapsible === "none") {
     return (
@@ -433,6 +434,11 @@ function Sidebar({
         {...props}
       >
         <SheetContent
+          ref={mobilePopupRef}
+          // Focus the sheet, not its first button. The default does this
+          // only after a tap on a trigger. After a swipe, it would focus
+          // the first button and show its focus ring and tooltip.
+          initialFocus={mobilePopupRef}
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
