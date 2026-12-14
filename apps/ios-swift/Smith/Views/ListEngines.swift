@@ -10,10 +10,12 @@ enum ListEngine: String {
   case current, inverted, collection, window
 
   static var selected: ListEngine {
+    // The collection list is the default; the old list stays behind
+    // `-listEngine current` (Debug) until the switch is final.
     #if DEBUG
-      UserDefaults.standard.string(forKey: "listEngine").flatMap(ListEngine.init(rawValue:)) ?? .current
+      UserDefaults.standard.string(forKey: "listEngine").flatMap(ListEngine.init(rawValue:)) ?? .collection
     #else
-      .current
+      .collection
     #endif
   }
 }
