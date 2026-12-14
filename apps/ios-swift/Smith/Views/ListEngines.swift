@@ -438,8 +438,9 @@ private struct InvertedHistoryEdge: View {
       .collection,
       String(
         format:
-          "stream %@ %@ span=%.1fs mainCPU=%.0f%% frames=%d dropped=%d longestFrame=%.1fms updates=%d updateMs=%.0f longestUpdateMs=%.1f",
-        kind, label, span, span > 0 ? cpu / span * 100 : 0, frames, dropped, longest * 1000, updates, updateTime * 1000,
+          "stream %@ %@ span=%.1fs mainCPU=%.0f%% frames=%d dropped=%d (%.1f%%) longestFrame=%.1fms updates=%d updateMs=%.0f longestUpdateMs=%.1f",
+        kind, label, span, span > 0 ? cpu / span * 100 : 0, frames, dropped,
+        frames + dropped > 0 ? Double(dropped) / Double(frames + dropped) * 100 : 0, longest * 1000, updates, updateTime * 1000,
         longestUpdate * 1000) + " "
         + parts.sorted { $0.key < $1.key }.map { String(format: "%@=%.0fms", $0.key, $0.value * 1000) }.joined(
           separator: " "))

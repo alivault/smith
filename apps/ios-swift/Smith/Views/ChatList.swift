@@ -819,6 +819,15 @@ final class ChatCollectionView: UICollectionView {
       case "gap":
         guard let gap = frame(ChatSegments.gapID) else { return }
         y = gap.minY - view.contentInset.top - visibleHeight * 0.75
+      case "drag", "drag-down":
+        // As your drag would: 1.5 screens in about half a second, by the
+        // glide's motion, with the place free (a stream does not move it).
+        let target = clamp(view.contentOffset.y + (step == "drag" ? -1.5 : 1.5) * visibleHeight)
+        hold = .free
+        glideTarget = { target }
+        startGlide()
+        EngineLog.write(.collection, String(format: "debug %@ to %.1f", step ?? "", target))
+        return
       default: return
       }
       hold = .free
