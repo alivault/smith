@@ -549,7 +549,8 @@ export function itemsFromEntries(
 
 /**
  * Apply the current tool round's running output from `pi.live` to the items,
- * and finish tool blocks that can no longer run: no live slot and no result.
+ * and finish tool blocks that can no longer run: no live slot and no result,
+ * and the agent is idle or has a later assistant message.
  * `startedAt` gives the start of a running call whose message has no time.
  */
 export function applyLiveTools(
@@ -560,6 +561,10 @@ export function applyLiveTools(
 ): ConversationItem[] {
   const slots = new Map((live?.tools ?? []).map((slot) => [slot.callId, slot]))
   let changed = false
+  // Only the calls of the last assistant message can still start. After a
+  // later message, an earlier call without a result never runs: for example
+  // a question that the user closed with a chat message.
+  const lastAssistant = items.findLast((item) => item.kind === "assistant")
   const next = items.map((item) => {
     if (item.kind !== "assistant") return item
     let blocksChanged = false
@@ -586,7 +591,7 @@ export function applyLiveTools(
           ...(start !== undefined ? { startedAt: start } : {}),
         }
       }
-      if (busy) return block
+      if (busy && item === lastAssistant) return block
       // The run ended without a result for this call.
       blocksChanged = true
       return {
