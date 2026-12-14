@@ -341,7 +341,7 @@ struct ToolRow: View {
         ToolBody(block: block)
       }
       if showImages, let images = block.images, !images.isEmpty {
-        ToolImages(images: images)
+        ToolResultImages(images: images)
       }
     }
     .accessibilityElement(children: .combine)
@@ -683,24 +683,6 @@ struct CodeText: View {
       CodeBlockView(language: language, code: code)
     } else {
       PlainOutput(text: code).padding(12)
-    }
-  }
-}
-
-/// The images that a tool returned.
-struct ToolImages: View {
-  @Environment(ConversationStore.self) private var store
-  let images: [ConversationImage]
-
-  var body: some View {
-    HStack(spacing: 8) {
-      ForEach(images, id: \.url) { image in
-        let url = store.client.resource(image.url)
-        RemoteImage(url: url) { _ in Color(.secondarySystemBackground) }
-        .frame(width: 96, height: 96)
-        .clipShape(.rect(cornerRadius: 10))
-        .lightboxSource(url, label: "Tool image")
-      }
     }
   }
 }

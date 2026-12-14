@@ -190,6 +190,7 @@ enum ChatPart: Equatable {
     }
     let turn = AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
     let entries = turn.entries
+    Diagrams.shared.prefetch(entries)
     let working = turn.working
     let split = working ? nil : AssistantTurnView.answerStart(entries)
     var first = true
@@ -319,7 +320,7 @@ enum ChatPart: Equatable {
   private static func length(_ block: MarkdownBlock) -> Int {
     switch block {
     case .heading(_, let text), .paragraph(let text), .quote(let text): text.utf8.count
-    case .code(_, let code): code.utf8.count
+    case .code(_, let code), .diagram(let code): code.utf8.count
     case .listItem(_, _, _, let text): text.utf8.count
     case .table(let header, _, let rows): (header + rows.flatMap { $0 }).reduce(0) { $0 + $1.utf8.count }
     case .rule: 1

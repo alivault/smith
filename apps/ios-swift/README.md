@@ -519,9 +519,13 @@ Smith/
   Support/Perf.swift     debug counters of the streaming work (-perf YES)
   Support/Icons.swift    the icons: each use and its Lucide symbol
   Assets.xcassets/Lucide the Lucide symbols (scripts/lucide-symbols.mjs)
-  Views/                 SwiftUI views
-scripts/                 fake Smith, simulator run, screenshots, Lucide symbols
-NOTICE                   third-party licenses (Lucide)
+  Resources/Diagrams/    the web's Mermaid and Vega builds and the page that
+                         draws with them (scripts/diagram-libs.mjs)
+  Views/                 SwiftUI views; ToolRenderers.swift: how each tool
+                         call draws (the web's renderer registry)
+scripts/                 fake Smith and its tool tour, simulator run,
+                         screenshots, Lucide symbols, diagram libraries
+NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
 ```
 
 ## How it talks to Smith
@@ -559,6 +563,44 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **Diagrams and charts are drawn by the web's own libraries, in one
+  hidden web view, to images** (`Views/Diagrams.swift`,
+  `Resources/Diagrams/diagrams.html`). The `show` tool's Mermaid diagrams
+  and Vega-Lite charts, and closed ```mermaid blocks in messages (with
+  the web's Diagram/Code switch), look as on the web because they are
+  the same code: Mermaid 12.2.0, Vega 6.4.0, Vega-Lite 6.5.0 and
+  vega-embed 7.3.0, copied from `apps/smith/node_modules` by
+  `scripts/diagram-libs.mjs` (run it again when the web updates them;
+  the files are committed, so the app builds without Node). The page
+  draws into a canvas and returns a PNG (a snapshot of the web view is
+  black with the iOS 27 SDK, see `SVGSnapshot`); the list's cells show
+  plain images, so no web view lives in the list. A tap opens the
+  diagram full screen to zoom. Costs: the app is 6.3 MB larger (1.9 MB
+  compressed; Mermaid is 5.5 MB of it). Mermaid loads with the first
+  Mermaid diagram. In the simulator, the web view and Vega load in 3.1 to
+  4.0 s the first time, then a diagram takes 30 to 300 ms. The web view
+  goes away 60 s after the last diagram. The images are kept on disk
+  (Caches), and the list starts to draw a conversation's diagrams, the
+  last first, when it builds its rows, so a diagram seen before has its
+  height when the list measures it (1,604.7 pt measured, 1,604.4 drawn);
+  a new one changes its row's height one time, through the list's rule.
+  The other kinds of `show`: a table that sorts by a column, HTML in a
+  384 pt web view (scripts run, no storage, links go to Safari), Markdown,
+  an image, and a patch (`PatchView`: each file with its counts and line
+  numbers; the web also marks the changed words).
+
+- **Tool results with images show them as the web does**: each image at
+  its own shape, at most 256 pt high, with a border (before: 96 pt
+  squares). The sizes of loaded images are kept in Caches, so on a new
+  launch an image keeps its final place while it loads.
+
+- **The web's dev tool bodies:** `run_tests` (the counts as badges, the
+  runner and the time, the command, each failure in a red box),
+  `gh_checks` (each check with its state, "details" to its page),
+  `git_diff` (the patch, and Open Changes), the browser and preview
+  image results, and `use_user_tab` (the request for a tab of your
+  Chrome: Share a Tab tells how, Deny answers).
 
 - **Tool calls have one table of renderers** (`Views/ToolRenderers.swift`,
   as the web's `tool-renderers/registry.tsx`): for each tool name, an

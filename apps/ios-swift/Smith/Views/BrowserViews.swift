@@ -217,6 +217,83 @@ struct BrowserHandoffCard: View {
   }
 }
 
+/// A `browser` call with `action: use_user_tab`, as the web's
+/// `UserTabCard`: the agent asks for a tab of the user's Chrome. The user
+/// shares one with the Smith extension in Chrome (the server then answers
+/// the question), or denies here.
+struct UserTabCard: View {
+  let block: ToolBlock
+  @Environment(ConversationStore.self) private var store
+  @State private var help = false
+  @State private var sending = false
+  @State private var error: String?
+
+  static func isRequest(_ block: ToolBlock) -> Bool {
+    block.name == "browser" && block.args?["action"]?.string == "use_user_tab"
+  }
+
+  private var questionId: String { block.details?["questionId"]?.string ?? block.callId ?? "" }
+  private var waiting: Bool { block.running && block.details?["status"]?.string != "answered" }
+
+  var body: some View {
+    let waiting = waiting
+    VStack(alignment: .leading, spacing: 10) {
+      Label(
+        waiting ? "The agent asks to use a tab in your Chrome" : "A tab of your Chrome", icon: .browserTabs
+      )
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(waiting ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+      if let text = block.args?["text"]?.string, !text.isEmpty { Text(text) }
+      if waiting {
+        HStack {
+          Button {
+            help.toggle()
+          } label: {
+            Label("Share a Tab", icon: .browserTabs)
+          }
+          .buttonStyle(.borderedProminent)
+          Button("Deny") { answer("Deny") }
+            .buttonStyle(.bordered)
+            .disabled(sending || questionId.isEmpty)
+        }
+        if help {
+          Text(
+            "In Chrome on your computer, go to the tab, click the Smith icon in the toolbar, and choose this agent. The agent then uses that tab with your logins until you stop it. To set up the extension, open Settings → Browser extension on the web."
+          )
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+        }
+      } else if !block.output.isEmpty {
+        Text(block.output.components(separatedBy: "\n").first ?? "")
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+      }
+      if let error {
+        Text(error).font(.footnote).foregroundStyle(.red)
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(.background.secondary, in: .rect(cornerRadius: 12))
+    .overlay {
+      if waiting { RoundedRectangle(cornerRadius: 12).strokeBorder(.tint, lineWidth: 1) }
+    }
+    .accessibilityElement(children: .contain)
+  }
+
+  private func answer(_ value: String) {
+    sending = true
+    Task {
+      do {
+        try await store.answer(questionId: questionId, value: .string(value))
+      } catch {
+        self.error = error.localizedDescription
+      }
+      sending = false
+    }
+  }
+}
+
 /// A `browser` call in the conversation, with Open: the live view.
 struct BrowserToolRow: View {
   let block: ToolBlock

@@ -60,6 +60,8 @@ private struct MarkdownBlockView: View, Equatable {
         .fixedSize(horizontal: false, vertical: true)
     case .code(let language, let code):
       CodeBlockView(language: language, code: code)
+    case .diagram(let code):
+      MermaidCodeBlock(code: code)
     case .listItem(_, let marker, let depth, let text):
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Text(marker)

@@ -82,13 +82,33 @@ enum ToolRenderers {
       return AnyView(OpenFileCard(block: block))
     })
 
-    // agent/browser.tsx: a handoff asks the user; other calls are a row
-    // with Open (the agent's live browser).
+    // agent/browser.tsx: a handoff or a request for a tab of the user's
+    // Chrome asks the user; other calls are a row with Open (the agent's
+    // live browser). The body is the output, or the image of the details;
+    // the header shows the result's images.
     table["browser"] = ToolRenderer(
       card: { block, key in
-        BrowserHandoffCard.isHandoff(block)
-          ? AnyView(BrowserHandoffCard(block: block)) : AnyView(BrowserToolRow(block: block, key: key))
-      }, showImages: true)
+        if BrowserHandoffCard.isHandoff(block) { return AnyView(BrowserHandoffCard(block: block)) }
+        if UserTabCard.isRequest(block) { return AnyView(UserTabCard(block: block)) }
+        return AnyView(BrowserToolRow(block: block, key: key))
+      },
+      body: { AnyView(ImageResultBody(block: $0)) },
+      summary: ToolSummaries.table["browser"], showImages: true)
+    for name in ["preview", "preview_screenshot", "browser_screenshot"] {
+      table[name] = ToolRenderer(
+        body: { AnyView(ImageResultBody(block: $0)) }, summary: ToolSummaries.table[name], showImages: true)
+    }
+
+    // tool-renderers/show.tsx: always open.
+    table["show"] = ToolRenderer(card: { block, _ in AnyView(ShowCard(block: block)) })
+
+    // agent/dev-tools.tsx
+    table["run_tests"] = ToolRenderer(
+      body: { AnyView(RunTestsBody(block: $0)) }, summary: ToolSummaries.table["run_tests"])
+    table["git_diff"] = ToolRenderer(
+      body: { AnyView(GitDiffBody(block: $0)) }, summary: ToolSummaries.table["git_diff"])
+    table["gh_checks"] = ToolRenderer(
+      body: { AnyView(GHChecksBody(block: $0)) }, summary: ToolSummaries.table["gh_checks"])
 
     // agent/terminal-tool.tsx
     table["terminal"] = ToolRenderer(
@@ -99,12 +119,7 @@ enum ToolRenderers {
     // agent/todo.tsx
     table["todo"] = ToolRenderer(
       body: { AnyView(TodoToolBody(block: $0)) },
-      summary: { block in
-        guard let items = TodoToolBody.items(block) else { return nil }
-        let done = items.filter { $0.status == .done }.count
-        let active = items.first { $0.status == .active }
-        return "\(done) of \(items.count) done\(active.map { " · \($0.text)" } ?? "")"
-      })
+      summary: ToolSummaries.table["todo"])
 
     // agent/jobs.tsx: an interactive job's live card while it runs.
     table["job_start"] = ToolRenderer(
@@ -112,11 +127,7 @@ enum ToolRenderers {
         guard JobStartCard.isLive(block) else { return nil }
         return AnyView(JobStartCard(block: block))
       },
-      summary: { block in
-        let id = block.details?["id"]?.string
-        let command = ToolText.args(block)?["command"]?.string
-        return [id, command].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-      })
+      summary: ToolSummaries.table["job_start"])
 
     return table
   }()

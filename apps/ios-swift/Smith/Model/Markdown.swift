@@ -8,6 +8,9 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
   case heading(level: Int, text: String)
   case paragraph(String)
   case code(language: String, code: String)
+  /// A closed ```mermaid fence: drawn as a diagram. While the fence is
+  /// open (the reply streams), it is `code`.
+  case diagram(code: String)
   case listItem(ordered: Bool, marker: String, depth: Int, text: String)
   case quote(String)
   case table(header: [String], alignments: [TableAlignment], rows: [[String]])
@@ -123,8 +126,13 @@ nonisolated enum MarkdownBlock: Sendable, Hashable {
           code.append(lines[index])
           index += 1
         }
+        let closed = index < lines.count
         index += 1
-        blocks.append(.code(language: language, code: code.joined(separator: "\n")))
+        if closed && language.lowercased() == "mermaid" {
+          blocks.append(.diagram(code: code.joined(separator: "\n")))
+        } else {
+          blocks.append(.code(language: language, code: code.joined(separator: "\n")))
+        }
         continue
       }
 

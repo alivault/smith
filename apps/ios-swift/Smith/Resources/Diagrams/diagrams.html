@@ -1,0 +1,131 @@
+<!doctype html>
+<!--
+  The page of the app's hidden diagram web view (Smith/Views/Diagrams.swift).
+  `smithDraw` draws a Mermaid diagram or a Vega-Lite chart, as the web's
+  MermaidView and VegaView do, and returns it as a PNG data URL with its
+  size in points. A canvas, not a snapshot of the web view: a snapshot came
+  back opaque black with the iOS 27 SDK (see SVGSnapshot).
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1200,initial-scale=1" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+        font-family: -apple-system, system-ui, sans-serif;
+      }
+      #stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1200px;
+      }
+    </style>
+    <script src="vega.min.js"></script>
+    <script src="vega-lite.min.js"></script>
+    <script src="vega-embed.min.js"></script>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <script>
+      let counter = 0
+
+      function load(source) {
+        return new Promise((done, fail) => {
+          const image = new Image()
+          image.onload = () => done(image)
+          image.onerror = () => fail(new Error("The image did not load."))
+          image.src = source
+        })
+      }
+
+      // Mermaid is 5.5 MB of script: it loads with its first diagram.
+      let mermaidLoad
+      function loadMermaid() {
+        mermaidLoad ??= new Promise((done, fail) => {
+          const script = document.createElement("script")
+          script.src = "mermaid.min.js"
+          script.onload = done
+          script.onerror = () => fail(new Error("Mermaid did not load."))
+          document.head.appendChild(script)
+        })
+        return mermaidLoad
+      }
+
+      async function mermaidPng(source, dark, scale) {
+        await loadMermaid()
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: dark ? "dark" : "default",
+          fontFamily: "-apple-system, system-ui, sans-serif",
+          // SVG text, not HTML in foreignObject: a canvas with
+          // foreignObject drawn into it can not be read back.
+          htmlLabels: false,
+          flowchart: { htmlLabels: false },
+        })
+        counter += 1
+        const stage = document.getElementById("stage")
+        const { svg } = await mermaid.render(`smith-mermaid-${counter}`, source, stage)
+        const doc = new DOMParser().parseFromString(svg, "image/svg+xml")
+        const root = doc.documentElement
+        const box = (root.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number)
+        const width = Math.ceil(box[2] || parseFloat(root.style.maxWidth) || 400)
+        const height = Math.ceil(box[3] || 300)
+        root.setAttribute("width", String(width))
+        root.setAttribute("height", String(height))
+        root.style.maxWidth = ""
+        const text = new XMLSerializer().serializeToString(root)
+        const image = await load(
+          "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(text)))
+        )
+        const canvas = document.createElement("canvas")
+        canvas.width = Math.round(width * scale)
+        canvas.height = Math.round(height * scale)
+        const context = canvas.getContext("2d")
+        context.scale(scale, scale)
+        context.drawImage(image, 0, 0, width, height)
+        return { png: canvas.toDataURL("image/png"), width, height }
+      }
+
+      async function vegaPng(spec, dark, scale) {
+        const stage = document.getElementById("stage")
+        const element = document.createElement("div")
+        stage.appendChild(element)
+        try {
+          const result = await vegaEmbed(element, spec, {
+            actions: false,
+            renderer: "svg",
+            ...(dark ? { theme: "dark" } : {}),
+          })
+          const png = await result.view.toImageURL("png", scale)
+          result.finalize()
+          const image = await load(png)
+          return {
+            png,
+            width: image.naturalWidth / scale,
+            height: image.naturalHeight / scale,
+          }
+        } finally {
+          element.remove()
+        }
+      }
+
+      /** kind: "mermaid" (source: text) or "chart" (source: a spec as JSON). */
+      window.smithDraw = async (kind, source, dark, scale) => {
+        try {
+          return kind === "mermaid"
+            ? await mermaidPng(source, dark, scale)
+            : await vegaPng(JSON.parse(source), dark, scale)
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : String(error) }
+        } finally {
+          document.getElementById("stage").replaceChildren()
+        }
+      }
+    </script>
+  </body>
+</html>

@@ -88,6 +88,7 @@ struct ConversationView: View {
           .environment(lightbox)
           .environment(\.openAgentPath, OpenAgentPathAction(run: onOpen))
           .environment(\.openSubagent, OpenAgentPathAction { pushedAgent = PushedAgent(path: $0) })
+          .environment(\.openChanges, OpenAgentPathAction { _ in tab = .changes })
           .onAppear { setUpLightbox(store) }
           // A tap on a job's name in a terminal call: its output, pushed
           // over the tab where you are, so Back returns there.
