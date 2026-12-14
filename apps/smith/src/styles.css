@@ -305,20 +305,21 @@
 
 /*
  * The mobile sidebar follows the finger during a swipe. The swipe sets the
- * attribute and the two variables on the root element (sidebar-swipe.ts).
- * When the finger lifts, they go away and the sheet's own transition takes
- * the sidebar to its end.
+ * attribute on the root element, and the place of the sidebar and of its
+ * backdrop in their inline styles (sidebar-swipe.ts). When the finger
+ * lifts, they go away and the sheet's own transition takes the sidebar to
+ * its end. The opening rules hold until the script places the sidebar.
  */
 html[data-sidebar-drag] [data-sidebar="sidebar"][data-mobile="true"] {
   transition: none !important;
+  will-change: translate;
 }
 html[data-sidebar-drag="opening"] [data-sidebar="sidebar"][data-mobile="true"] {
-  translate: clamp(-100%, calc(-100% + var(--sidebar-drag-x, 0px)), 0px) 0 !important;
-}
-html[data-sidebar-drag="closing"] [data-sidebar="sidebar"][data-mobile="true"] {
-  translate: clamp(-100%, var(--sidebar-drag-x, 0px), 0px) 0 !important;
+  translate: -100% 0 !important;
 }
 html[data-sidebar-drag] [data-slot="sheet-overlay"] {
   transition: none !important;
-  opacity: var(--sidebar-drag-progress, 0) !important;
+}
+html[data-sidebar-drag="opening"] [data-slot="sheet-overlay"] {
+  opacity: 0 !important;
 }

@@ -80,25 +80,39 @@ function elementTakesSwipe(target: Element, direction: SwipeDirection) {
 }
 
 const DRAG_ATTRIBUTE = "data-sidebar-drag"
-const DRAG_OFFSET_PROPERTY = "--sidebar-drag-x"
-const DRAG_PROGRESS_PROPERTY = "--sidebar-drag-progress"
 const MOBILE_SIDEBAR_SELECTOR = '[data-sidebar="sidebar"][data-mobile="true"]'
+const OVERLAY_OF_SHEET_SELECTOR = '[data-slot="sheet-overlay"]'
 
 type SidebarDrag = {
   opening: boolean
-  // The finger's x when the drag started.
+  // The finger's x when the drag started, and now.
   originX: number
-  progress: number
+  x: number
+  // The sidebar and its backdrop, and the sidebar's width. Set when the
+  // sidebar is first seen in the page.
+  popup: HTMLElement | null
+  overlay: HTMLElement | null
+  width: number
+  // The pending animation frame, or 0.
+  frame: number
   // The last finger positions, for the speed at the end.
   samples: Array<{ time: number; x: number }>
 }
 
-/** The width of the mobile sidebar. Before it is in the page: its CSS width. */
-function mobileSidebarWidth() {
-  const width = document
-    .querySelector(MOBILE_SIDEBAR_SELECTOR)
-    ?.getBoundingClientRect().width
-  return width || Math.min(window.innerWidth * 0.75, 384)
+/**
+ * How far the sidebar is out, in pixels: 0 to `width` while it opens, and
+ * 0 down to minus `width` while it closes. `progress` is the open part, 0
+ * to 1.
+ */
+export function sidebarDragPosition(
+  opening: boolean,
+  travel: number,
+  width: number
+) {
+  const offset = opening
+    ? Math.min(Math.max(travel, 0), width)
+    : Math.max(Math.min(travel, 0), -width)
+  return { offset, progress: opening ? offset / width : 1 + offset / width }
 }
 
 /**
@@ -108,8 +122,15 @@ function mobileSidebarWidth() {
  * finger lifts. The swipe can start anywhere, not only at the screen edge
  * (Safari uses the edge for Back).
  *
- * During the drag, `styles.css` places the sidebar and its backdrop from two
- * CSS variables on the root element. No React state changes on a move.
+ * A move must cost almost nothing, or the sidebar falls behind the finger:
+ * - One write for each frame, to the inline style of the sidebar and of its
+ *   backdrop only. A CSS variable on the root element makes the browser
+ *   compute the style of the whole page again on each move (40 ms).
+ * - No layout read on a move: the width is read one time.
+ * - No React state change on a move.
+ * - The sidebar stays in the page while it is closed (`keepMounted`), so the
+ *   drag does not wait for React to build it.
+ * `styles.css` stops the sheet's transition during the drag.
  */
 export function useSidebarSwipe() {
   const { isMobile, openMobile, setOpenMobile } = useSidebar()
@@ -124,17 +145,45 @@ export function useSidebarSwipe() {
     let start: { x: number; y: number; target: Element } | null = null
     let drag: SidebarDrag | null = null
 
-    const place = (x: number) => {
+    const position = (current: SidebarDrag) =>
+      sidebarDragPosition(
+        current.opening,
+        current.x - current.originX,
+        current.width || Math.min(window.innerWidth * 0.75, 384)
+      )
+
+    // Put the sidebar and its backdrop at the place of the finger.
+    const place = () => {
       if (!drag) return
-      const width = mobileSidebarWidth()
-      const travel = x - drag.originX
-      // Opening: 0 to the width. Closing: 0 down to minus the width.
-      const offset = drag.opening
-        ? Math.min(Math.max(travel, 0), width)
-        : Math.max(Math.min(travel, 0), -width)
-      drag.progress = drag.opening ? offset / width : 1 + offset / width
-      root.style.setProperty(DRAG_OFFSET_PROPERTY, `${offset}px`)
-      root.style.setProperty(DRAG_PROGRESS_PROPERTY, String(drag.progress))
+      drag.frame = 0
+      if (!drag.popup) {
+        drag.popup = document.querySelector<HTMLElement>(
+          MOBILE_SIDEBAR_SELECTOR
+        )
+        drag.overlay =
+          drag.popup?.parentElement?.querySelector<HTMLElement>(
+            OVERLAY_OF_SHEET_SELECTOR
+          ) ?? null
+      }
+      const { popup, overlay } = drag
+      if (!popup) {
+        // Not in the page yet. Look again in the next frame.
+        drag.frame = requestAnimationFrame(place)
+        return
+      }
+      // The one layout read of the drag. It is 0 while the sheet is hidden.
+      if (!drag.width) drag.width = popup.offsetWidth
+      const { offset, progress } = position(drag)
+      popup.style.setProperty(
+        "translate",
+        drag.opening
+          ? `min(0px, calc(-100% + ${offset}px)) 0`
+          : `${offset}px 0`,
+        "important"
+      )
+      overlay?.style.setProperty("opacity", String(progress), "important")
+      // The sheet was hidden at the first frame: read its width in the next.
+      if (!drag.width) drag.frame = requestAnimationFrame(place)
     }
 
     // True when a swipe from `target` in `direction` moves the sidebar.
@@ -148,7 +197,7 @@ export function useSidebarSwipe() {
         // On the sidebar or on the dimmed page behind it.
         if (
           !target.closest(MOBILE_SIDEBAR_SELECTOR) &&
-          !target.closest('[data-slot="sheet-overlay"]')
+          !target.closest(OVERLAY_OF_SHEET_SELECTOR)
         ) {
           return false
         }
@@ -165,8 +214,10 @@ export function useSidebarSwipe() {
     const end = () => {
       start = null
       if (!drag) return
-      const { progress, samples } = drag
+      const current = drag
       drag = null
+      cancelAnimationFrame(current.frame)
+      const { samples } = current
       const last = samples[samples.length - 1]
       // The speed over about the last 80 ms.
       const earlier =
@@ -175,12 +226,12 @@ export function useSidebarSwipe() {
         last && earlier && last.time > earlier.time
           ? (last.x - earlier.x) / (last.time - earlier.time)
           : 0
-      const open = sidebarSettlesOpen(progress, velocity)
+      const open = sidebarSettlesOpen(position(current).progress, velocity)
       // Give the sidebar back to its CSS transition. It starts at the place
       // of the finger and ends at the open or the closed position.
       root.removeAttribute(DRAG_ATTRIBUTE)
-      root.style.removeProperty(DRAG_OFFSET_PROPERTY)
-      root.style.removeProperty(DRAG_PROGRESS_PROPERTY)
+      current.popup?.style.removeProperty("translate")
+      current.overlay?.style.removeProperty("opacity")
       if (open !== openRef.current) setOpenRef.current(open)
     }
 
@@ -201,9 +252,10 @@ export function useSidebarSwipe() {
       if (drag) {
         // The drag owns this touch: the page must not scroll with it.
         if (event.cancelable) event.preventDefault()
+        drag.x = touch.clientX
         drag.samples.push({ time: event.timeStamp, x: touch.clientX })
         if (drag.samples.length > 8) drag.samples.shift()
-        place(touch.clientX)
+        if (!drag.frame) drag.frame = requestAnimationFrame(place)
         return
       }
       if (!start) return
@@ -220,11 +272,15 @@ export function useSidebarSwipe() {
       drag = {
         opening,
         originX: touch.clientX,
-        progress: opening ? 0 : 1,
+        x: touch.clientX,
+        popup: null,
+        overlay: null,
+        width: 0,
+        frame: 0,
         samples: [{ time: event.timeStamp, x: touch.clientX }],
       }
-      place(touch.clientX)
       root.setAttribute(DRAG_ATTRIBUTE, opening ? "opening" : "closing")
+      place()
       // The sidebar must be in the page to follow the finger.
       if (opening) setOpenRef.current(true)
       if (event.cancelable) event.preventDefault()

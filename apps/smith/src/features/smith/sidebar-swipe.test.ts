@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test"
 
 import {
+  sidebarDragPosition,
   sidebarSettlesOpen,
   swipeAfterMove,
 } from "@/features/smith/sidebar-swipe"
@@ -32,5 +33,37 @@ describe("sidebarSettlesOpen", () => {
   test("a flick decides", () => {
     expect(sidebarSettlesOpen(0.1, 0.8)).toBe(true)
     expect(sidebarSettlesOpen(0.9, -0.8)).toBe(false)
+  })
+})
+
+describe("sidebarDragPosition", () => {
+  test("opening follows the finger from closed to open", () => {
+    expect(sidebarDragPosition(true, -20, 300)).toEqual({
+      offset: 0,
+      progress: 0,
+    })
+    expect(sidebarDragPosition(true, 150, 300)).toEqual({
+      offset: 150,
+      progress: 0.5,
+    })
+    expect(sidebarDragPosition(true, 400, 300)).toEqual({
+      offset: 300,
+      progress: 1,
+    })
+  })
+
+  test("closing follows the finger from open to closed", () => {
+    expect(sidebarDragPosition(false, 30, 300)).toEqual({
+      offset: 0,
+      progress: 1,
+    })
+    expect(sidebarDragPosition(false, -75, 300)).toEqual({
+      offset: -75,
+      progress: 0.75,
+    })
+    expect(sidebarDragPosition(false, -500, 300)).toEqual({
+      offset: -300,
+      progress: 0,
+    })
   })
 })

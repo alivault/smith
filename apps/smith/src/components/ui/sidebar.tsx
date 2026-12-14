@@ -440,6 +440,9 @@ function Sidebar({
           // the first button and show its focus ring and tooltip. The sheet
           // is a container, so it shows no focus ring (outline-none).
           initialFocus={mobilePopupRef}
+          // The sidebar stays in the page while it is closed, so it opens
+          // at once and can follow the finger from the first frame.
+          keepMounted
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
