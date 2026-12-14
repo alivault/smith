@@ -269,6 +269,12 @@ struct ConversationView: View {
       } label: {
         tabLabel("Conversation", icon: .conversation)
       }
+      Tab(value: ConversationTab.agent) {
+        AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) })
+      } label: {
+        tabLabel("Agent", icon: .agent)
+      }
+      .badge(runningCount(store))
       Tab(value: ConversationTab.changes) {
         changesPage
       } label: {
@@ -280,12 +286,6 @@ struct ConversationView: View {
       } label: {
         tabLabel("Files", icon: .filesTab)
       }
-      Tab(value: ConversationTab.agent) {
-        AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) })
-      } label: {
-        tabLabel("Agent", icon: .agent)
-      }
-      .badge(runningCount(store))
     }
     // The Git state of the agent's folder: its branch line at once (the
     // count on Diffs), again on each `git_changed` of the folder.
@@ -2116,7 +2116,8 @@ private struct SpinnerRing: View {
 
 /// The tabs of a conversation, in the tab bar's order.
 enum ConversationTab: Int, Hashable, CaseIterable {
-  case conversation, changes, files, agent
+  // The web's phone layout has the same order.
+  case conversation, agent, changes, files
 }
 
 /// Tells when a SwiftUI view goes into a window and out of it (an empty

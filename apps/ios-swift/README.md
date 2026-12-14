@@ -110,7 +110,7 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Header**: Back (and the parent link) and one More button (…) with
   Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
 - **Tabs**: a system tab bar at the bottom of the conversation, with
-  icons only: Conversation, Changes, Files, and Agent. Changes has a badge with the
+  icons only: Conversation, Agent, Changes, and Files (the web's phone order). Changes has a badge with the
   count of changed files; Agent a badge with the jobs, timers, and
   subagents that run. The tab bar is not on the agent list, and a page
   that a tab pushes (a diff, a commit, a job's output) covers it.
