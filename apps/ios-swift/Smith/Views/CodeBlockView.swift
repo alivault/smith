@@ -8,6 +8,21 @@ import UIKit
 struct CodeBlockView: View {
   let language: String
   let code: String
+  /// Some lines of a giant block (the list shows it in several rows): the
+  /// first has the header, and the corners are round only at the two ends.
+  var part: Part?
+
+  struct Part: Equatable {
+    var first: Bool
+    var last: Bool
+    /// The whole block, for Copy.
+    var whole: String
+    /// The longest line of the whole block: every part is as wide, so the
+    /// parts scroll sideways the same distance.
+    var columns: Int
+  }
+
+  @Environment(\.dynamicTypeSize) private var typeSize
   /// The colored code, with the code it is of (a block that streams shows
   /// its plain new code until it rests).
   @State private var highlighted: (key: CodeKey, text: AttributedString)?
@@ -18,24 +33,7 @@ struct CodeBlockView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        Text(label)
-          .font(.caption.weight(.medium))
-          .foregroundStyle(.secondary)
-        Spacer()
-        Button {
-          UIPasteboard.general.string = code
-          copied += 1
-        } label: {
-          Image(icon: copied > 0 ? .check : .copy)
-            .font(.caption)
-            .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel("Copy Code")
-      }
-      .padding(.horizontal, 12)
-      .padding(.top, 8)
+      if part?.first ?? true { header }
       ScrollView(.horizontal, showsIndicators: false) {
         Group {
           if isDiff {
@@ -45,7 +43,10 @@ struct CodeBlockView: View {
               highlighted.flatMap { $0.key == CodeKey(language: language, code: code) ? $0.text : nil }
                 ?? AttributedString(code))
               .fixedSize(horizontal: true, vertical: true)
-              .padding(12)
+              .frame(minWidth: partWidth, alignment: .leading)
+              .padding(.horizontal, 12)
+              .padding(.top, part.map { $0.first ? 12 : 0 } ?? 12)
+              .padding(.bottom, part.map { $0.last ? 12 : 0 } ?? 12)
           }
         }
         .font(.system(.footnote, design: .monospaced))
@@ -53,7 +54,7 @@ struct CodeBlockView: View {
       }
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
-    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
+    .background(Color(.secondarySystemBackground), in: shape)
     .sensoryFeedback(.success, trigger: copied)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("code-block")
@@ -78,6 +79,44 @@ struct CodeBlockView: View {
       let value = await result
       if !Task.isCancelled { highlighted = (key, value) }
     }
+  }
+
+  private var shape: UnevenRoundedRectangle {
+    let top: CGFloat = part.map { $0.first ? 12 : 0 } ?? 12
+    let bottom: CGFloat = part.map { $0.last ? 12 : 0 } ?? 12
+    return UnevenRoundedRectangle(
+      topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top)
+  }
+
+  /// The width of the whole block's longest line (a part's own lines can
+  /// be shorter).
+  private var partWidth: CGFloat? {
+    guard let part else { return nil }
+    let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+    let size = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).pointSize
+    let font = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    return ceil(("0" as NSString).size(withAttributes: [.font: font]).width * CGFloat(part.columns))
+  }
+
+  private var header: some View {
+    HStack {
+      Text(label)
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+      Spacer()
+      Button {
+        UIPasteboard.general.string = part?.whole ?? code
+        copied += 1
+      } label: {
+        Image(icon: copied > 0 ? .check : .copy)
+          .font(.caption)
+          .contentTransition(.symbolEffect(.replace))
+      }
+      .buttonStyle(.borderless)
+      .accessibilityLabel("Copy Code")
+    }
+    .padding(.horizontal, 12)
+    .padding(.top, 8)
   }
 
   private var label: String {

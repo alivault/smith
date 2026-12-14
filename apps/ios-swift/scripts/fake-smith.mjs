@@ -18,6 +18,8 @@
  *   steps" sets the number), and "short" answers "Done.". "code samples"
  *   answers with a code block in each language that the app colors.
  *   "tables" answers with the kinds of Markdown tables (`TABLES`).
+ *   "giant" answers with one code block of 1,500 lines and one table of
+ *   400 rows, to measure a single block that is too large for one row.
  *   "endless" streams the answer for about 10 minutes, and "long"
  *   streams it 100 times (about 2,000 lines) as fast as it can.
  *   "call <tool> {json}" (several with ";;") calls those tools; `$JOB` in
@@ -104,6 +106,28 @@ export function greet(name: string) {
 See [the docs](https://smith.aliabbas.net) for more.`
 
 /** The answer of a prompt with "tables": the kinds of Markdown tables. */
+/** One code block of 1,500 lines and one table of 400 rows ("giant"). */
+const GIANT = [
+  "A large file and a large table.",
+  "",
+  "```ts",
+  ...Array.from(
+    { length: 1500 },
+    (_, i) =>
+      `export const value${i} = compute(${i}, "line ${i} of the giant file")`
+  ),
+  "```",
+  "",
+  "| File | Lines | Owner |",
+  "| --- | ---: | --- |",
+  ...Array.from(
+    { length: 400 },
+    (_, i) => `| src/module-${i}.ts | ${i * 7} | team ${i % 9} |`
+  ),
+  "",
+  "That is all.",
+].join("\n")
+
 const TABLES = `Here are the open pull requests (the plan is in [NOTES.md](NOTES.md:1)):
 
 | PR | What it does | Preview |
@@ -363,23 +387,25 @@ async function answer(request, response) {
     )
     write(chunk(id, {}, "tool_calls"))
   } else {
-    const answer = /code samples/i.test(userText)
-      ? CODE_SAMPLES
-      : /\btables\b/i.test(userText)
-        ? TABLES
-        : /\bshort\b/i.test(userText)
-          ? "Done."
-          : /diagram/i.test(userText)
-            ? `${ANSWER}${DIAGRAM}`
-            : ANSWER
+    const answer = /\bgiant\b/i.test(userText)
+      ? GIANT
+      : /code samples/i.test(userText)
+        ? CODE_SAMPLES
+        : /\btables\b/i.test(userText)
+          ? TABLES
+          : /\bshort\b/i.test(userText)
+            ? "Done."
+            : /diagram/i.test(userText)
+              ? `${ANSWER}${DIAGRAM}`
+              : ANSWER
     // "endless": the answer 30 times, a word each 120 ms (about 10
     // minutes), to open an agent while it streams.
     const endless = /\bendless\b/i.test(userText)
     // "long": the answer 100 times (about 2,000 lines), a word each
     // millisecond, to measure the app while a long reply streams.
-    const long = /\blong\b/i.test(userText)
+    const long = /\b(long|giant)\b/i.test(userText)
     const words = (
-      endless || long
+      endless || (long && !/\bgiant\b/i.test(userText))
         ? Array(endless ? 30 : 100)
             .fill(answer)
             .join("\n\n")

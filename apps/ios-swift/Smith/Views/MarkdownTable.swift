@@ -13,6 +13,10 @@ struct MarkdownTableView: View {
   let header: [String]
   let alignments: [MarkdownBlock.TableAlignment]
   let rows: [[String]]
+  /// The rows to draw, when the list shows a giant table in several rows:
+  /// the header is in the first part only, and every part has the whole
+  /// table's column widths, so the columns line up.
+  var slice: Range<Int>?
 
   @Environment(\.dynamicTypeSize) private var typeSize
   /// The space between two columns (2 × 1em in `prose-sm`).
@@ -28,38 +32,50 @@ struct MarkdownTableView: View {
       TableScroller { table(scrolls: true) }
     }
     .font(.subheadline)
-    .padding(.vertical, 4)
+    // At the table's own top and bottom (the parts of a giant table touch).
+    .padding(.top, hasHeader ? 4 : 0)
+    .padding(.bottom, (slice?.upperBound ?? rows.count) == rows.count ? 4 : 0)
     .accessibilityRepresentation {
       // A row reads with its column headers: "PR: #1536. What it does: …".
       VStack {
-        Text("Table: \(header.map(Self.plain).joined(separator: ", "))")
-        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+        if hasHeader { Text("Table: \(header.map(Self.plain).joined(separator: ", "))") }
+        ForEach(Array(shown.enumerated()), id: \.offset) { _, row in
           Text(Self.spoken(header: header, row: row))
         }
       }
     }
   }
 
+  private var hasHeader: Bool { (slice?.lowerBound ?? 0) == 0 }
+  private var shown: ArraySlice<[String]> { slice.map { rows[$0] } ?? rows[...] }
+
   private func table(scrolls: Bool) -> some View {
     let columns = header.count
     let identity = Self.identity(header: header, typeSize: typeSize)
+    let shown = shown
+    let hasHeader = hasHeader
     return TableLayout(
       columns: columns, alignments: alignments, gap: gap, padding: padding, narrowest: narrowest,
-      scrolls: scrolls, identity: identity
+      scrolls: scrolls, identity: identity, hasHeader: hasHeader,
+      fixed: slice == nil
+        ? nil : TableWidths.of(header: header, rows: rows, typeSize: typeSize, narrowest: narrowest)
     ) {
-      ForEach(Array(header.enumerated()), id: \.offset) { column, cell in
-        cellView(cell, column: column, header: true)
+      if hasHeader {
+        ForEach(Array(header.enumerated()), id: \.offset) { column, cell in
+          cellView(cell, column: column, header: true)
+        }
       }
-      ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+      ForEach(Array(shown.enumerated()), id: \.offset) { _, row in
         ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
           cellView(cell, column: column, header: false)
         }
       }
       // The lines under the header and between the rows (none under the
-      // last row, as on the web).
-      ForEach(0..<max(rows.count, 1), id: \.self) { index in
+      // last row, as on the web). A part without the header has a line at
+      // its top: the part above has none under its last row.
+      ForEach(0..<max(shown.count, 1), id: \.self) { index in
         Rectangle()
-          .fill(Color.primary.opacity(index == 0 ? 0.28 : 0.13))
+          .fill(Color.primary.opacity(index == 0 && hasHeader ? 0.28 : 0.13))
           .layoutValue(key: TableRole.self, value: .rule)
       }
     }
@@ -142,6 +158,49 @@ struct MarkdownTableView: View {
   }
 }
 
+/// The natural and least widths of a whole table's columns, from its text
+/// (for the parts of a giant table, which draw some rows each). Measured
+/// as one line of the cell's text in its font; cached by table and text
+/// size.
+@MainActor enum TableWidths {
+  private static var cache: [Int: (natural: [CGFloat], least: [CGFloat])] = [:]
+
+  static func of(header: [String], rows: [[String]], typeSize: DynamicTypeSize, narrowest: CGFloat)
+    -> (natural: [CGFloat], least: [CGFloat])
+  {
+    var hasher = Hasher()
+    hasher.combine(header)
+    hasher.combine(rows)
+    hasher.combine(typeSize)
+    hasher.combine(narrowest)
+    let key = hasher.finalize()
+    if let hit = cache[key] { return hit }
+    let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+    let size = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize
+    var natural = Array(repeating: CGFloat(0), count: header.count)
+    var least = natural
+    for (index, row) in ([header] + rows).enumerated() {
+      let isHeader = index == 0
+      let font = UIFont.systemFont(ofSize: size, weight: isHeader ? .semibold : .regular)
+      for (column, cell) in row.enumerated() where column < header.count {
+        // The cell's text without its Markdown marks: close enough for the
+        // widths, and no inline parse of every cell.
+        let plain = cell.filter { $0 != "*" && $0 != "`" && $0 != "_" } as NSString
+        let width = ceil(plain.size(withAttributes: [.font: font]).width)
+        var word: CGFloat = 0
+        for part in (plain as String).split(whereSeparator: \.isWhitespace) {
+          word = max(word, ceil((String(part) as NSString).size(withAttributes: [.font: font]).width))
+        }
+        natural[column] = max(natural[column], width)
+        least[column] = max(least[column], min(width, max(word, narrowest)))
+      }
+    }
+    if cache.count > 64 { cache.removeAll() }
+    cache[key] = (natural, least)
+    return (natural, least)
+  }
+}
+
 /// What a subview of `TableLayout` is.
 private enum TableRole: LayoutValueKey {
   case cell(word: CGFloat)
@@ -177,6 +236,10 @@ private struct TableLayout: Layout {
   let narrowest: CGFloat
   let scrolls: Bool
   let identity: Int
+  /// False for a part of a giant table after the first: no header row.
+  var hasHeader = true
+  /// The whole table's widths (a part of a giant table).
+  var fixed: (natural: [CGFloat], least: [CGFloat])?
 
   struct Cache {
     var identity: Int
@@ -185,10 +248,15 @@ private struct TableLayout: Layout {
   }
 
   func makeCache(subviews: Subviews) -> Cache {
-    measure(subviews, keeping: nil)
+    if let fixed { return Cache(identity: identity, natural: fixed.natural, least: fixed.least) }
+    return measure(subviews, keeping: nil)
   }
 
   func updateCache(_ cache: inout Cache, subviews: Subviews) {
+    if let fixed {
+      cache = Cache(identity: identity, natural: fixed.natural, least: fixed.least)
+      return
+    }
     cache = measure(subviews, keeping: cache)
   }
 
@@ -253,7 +321,7 @@ private struct TableLayout: Layout {
       let column = index % columns
       index += 1
       let height = ceil(subview.sizeThatFits(ProposedViewSize(width: widths[column], height: nil)).height)
-      let padded = height + (row == 0 ? padding : 2 * padding)
+      let padded = height + (row == 0 && hasHeader ? padding : 2 * padding)
       if heights.count <= row { heights.append(padded) } else { heights[row] = max(heights[row], padded) }
     }
     return heights
@@ -302,14 +370,15 @@ private struct TableLayout: Layout {
         }
         // The header sits at the bottom of its row (as `th`), the cells at
         // the top of theirs.
-        let header = row == 0
+        let header = row == 0 && hasHeader
         let y = header ? tops[row] + heights[row] - padding : tops[row] + padding
         let anchor = UnitPoint(
           x: horizontal == .leading ? 0 : horizontal == .center ? 0.5 : 1, y: header ? 1 : 0)
         subview.place(at: CGPoint(x: x, y: y), anchor: anchor, proposal: ProposedViewSize(width: width, height: nil))
       case .rule:
         guard heights.indices.contains(rule) else { continue }
-        let bottom = tops[rule] + heights[rule]
+        // Under each row; in a part without the header, above each row.
+        let bottom = hasHeader ? tops[rule] + heights[rule] : tops[rule] + 1
         subview.place(
           at: CGPoint(x: bounds.minX, y: bottom - 1), anchor: .topLeading,
           proposal: ProposedViewSize(width: bounds.width, height: 1))

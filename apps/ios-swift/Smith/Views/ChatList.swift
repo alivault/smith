@@ -35,6 +35,10 @@ struct ChatSegment {
     case entry(AssistantTurnView.Entry)
     /// A part of a text block: some of its Markdown blocks.
     case text(blocks: [MarkdownBlock], isError: Bool)
+    /// Some lines of a code block too large for one row.
+    case code(ChatPart.Code)
+    /// Some rows of a table too large for one row.
+    case table(ChatPart.Table)
     case footer(copyText: String, model: String?, endedAt: Double?)
     /// The top: "Start of conversation", or a spinner while older pages
     /// are not loaded.
@@ -52,6 +56,52 @@ struct ChatSegment {
   var spacing: CGFloat
   /// What it shows, cheaply: a new value is a new height.
   var version: Int
+}
+
+/// A part of a text: Markdown blocks, or some of a giant block.
+enum ChatPart: Equatable {
+  case blocks([MarkdownBlock])
+  case code(Code)
+  case table(Table)
+
+  struct Code: Equatable {
+    var language: String
+    var code: String
+    /// The whole block: the copy button copies it.
+    var whole: String
+    var first: Bool
+    var last: Bool
+    /// The longest line of the whole block: every part is as wide.
+    var columns: Int
+  }
+
+  struct Table: Equatable {
+    var header: [String]
+    var alignments: [MarkdownBlock.TableAlignment]
+    /// All rows: the column widths are the whole table's.
+    var rows: [[String]]
+    var range: Range<Int>
+  }
+
+  /// What the part's height depends on. A table part: its rows, and the
+  /// longest text of each column of the whole table (its widths).
+  func hashVersion(into hasher: inout Hasher) {
+    switch self {
+    case .blocks(let blocks): hasher.combine(blocks)
+    case .code(let code):
+      hasher.combine(code.code)
+      hasher.combine(code.first)
+      hasher.combine(code.last)
+      hasher.combine(code.columns)
+    case .table(let table):
+      hasher.combine(table.header)
+      hasher.combine(table.range)
+      for row in table.rows[table.range] { hasher.combine(row) }
+      for column in table.header.indices {
+        hasher.combine(table.rows.reduce(0) { max($0, $1.indices.contains(column) ? $1[column].count : 0) })
+      }
+    }
+  }
 }
 
 @MainActor enum ChatSegments {
@@ -76,7 +126,7 @@ struct ChatSegment {
       var segments: [ChatSegment]
     }
     fileprivate var rows: [String: Row] = [:]
-    fileprivate var parts: [String: [(blocks: [MarkdownBlock], version: Int)]] = [:]
+    fileprivate var parts: [String: [(part: ChatPart, version: Int)]] = [:]
   }
 
   static func build(
@@ -155,21 +205,31 @@ struct ChatSegment {
       if case .text(let text) = entry.block {
         let key = "\(row.id)|\(entry.id)|\(text.isError == true)"
         let known = cache.parts[key] ?? []
-        var versions: [(blocks: [MarkdownBlock], version: Int)] = []
+        var versions: [(part: ChatPart, version: Int)] = []
         for (index, part) in parts(text.text).enumerated() {
           let version: Int
-          if index < known.count && known[index].blocks == part {
+          if index < known.count && known[index].part == part {
             version = known[index].version
           } else {
             var hasher = Hasher()
-            hasher.combine(part)
+            part.hashVersion(into: &hasher)
             hasher.combine(text.isError)
             version = hasher.finalize()
           }
           versions.append((part, version))
-          add(
-            "\(entry.id)|\(index)", .text(blocks: part, isError: text.isError == true), version: version,
-            space: index == 0 ? space : 10)
+          let kind: ChatSegment.Kind
+          // The parts of one giant block touch.
+          var gap: CGFloat = index == 0 ? space : 10
+          switch part {
+          case .blocks(let blocks): kind = .text(blocks: blocks, isError: text.isError == true)
+          case .code(let code):
+            kind = .code(code)
+            if !code.first { gap = 0 }
+          case .table(let table):
+            kind = .table(table)
+            if table.range.lowerBound > 0 { gap = 0 }
+          }
+          add("\(entry.id)|\(index)", kind, version: version, space: gap)
         }
         cache.parts[key] = versions
       } else {
@@ -188,23 +248,57 @@ struct ChatSegment {
     }
   }
 
-  /// A text's Markdown blocks in parts of at most `chunk` characters. The
-  /// parts before the last keep their blocks while the text grows.
-  static func parts(_ text: String) -> [[MarkdownBlock]] {
-    var parts: [[MarkdownBlock]] = []
+  /// A code block over this size goes in parts of `codeLines` lines.
+  static let giantCode = 3000
+  static let codeLines = 40
+  /// A table of more rows goes in parts of `tableRows` rows.
+  static let giantTable = 30
+  static let tableRows = 25
+
+  /// A text's Markdown blocks in parts of at most `chunk` characters; a
+  /// giant code block or table in parts of its own (one such block cost
+  /// 350 ms to measure, and a frame of 800 ms when its cell came on the
+  /// screen). The parts before the last keep their content while the text
+  /// grows.
+  static func parts(_ text: String) -> [ChatPart] {
+    var parts: [ChatPart] = []
     var current: [MarkdownBlock] = []
     var size = 0
+    func flush() {
+      if !current.isEmpty { parts.append(.blocks(current)) }
+      current = []
+      size = 0
+    }
     for block in MarkdownBlock.blocks(text) {
-      let length = length(block)
-      if !current.isEmpty && size + length > chunk {
-        parts.append(current)
-        current = []
-        size = 0
+      if case .code(let language, let code) = block, code.utf8.count > giantCode {
+        flush()
+        let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
+        let columns = lines.reduce(0) { max($0, $1.count) }
+        for start in stride(from: 0, to: lines.count, by: codeLines) {
+          let end = min(start + codeLines, lines.count)
+          parts.append(
+            .code(
+              ChatPart.Code(
+                language: language, code: lines[start..<end].joined(separator: "\n"), whole: code, first: start == 0,
+                last: end == lines.count, columns: columns)))
+        }
+        continue
       }
+      if case .table(let header, let alignments, let rows) = block, rows.count > giantTable {
+        flush()
+        for start in stride(from: 0, to: rows.count, by: tableRows) {
+          let end = min(start + tableRows, rows.count)
+          parts.append(
+            .table(ChatPart.Table(header: header, alignments: alignments, rows: rows, range: start..<end)))
+        }
+        continue
+      }
+      let length = length(block)
+      if !current.isEmpty && size + length > chunk { flush() }
       current.append(block)
       size += length
     }
-    if !current.isEmpty { parts.append(current) }
+    flush()
     return parts
   }
 
@@ -263,6 +357,15 @@ struct SegmentView: View {
       case .text(let blocks, let isError):
         MarkdownBlocksView(blocks: blocks)
           .foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+          .textSelection(.enabled)
+      case .code(let part):
+        CodeBlockView(
+          language: part.language, code: part.code,
+          part: CodeBlockView.Part(first: part.first, last: part.last, whole: part.whole, columns: part.columns))
+          .textSelection(.enabled)
+      case .table(let part):
+        MarkdownTableView(header: part.header, alignments: part.alignments, rows: part.rows, slice: part.range)
+          .frame(maxWidth: .infinity, alignment: .leading)
           .textSelection(.enabled)
       case .footer(let copyText, let model, let endedAt):
         TurnFooter(copyText: copyText, model: model, endedAt: endedAt)
@@ -391,6 +494,9 @@ private struct SegmentEnvironmentModifier: ViewModifier {
     self.sizer = sizer
     let height = pixel(sizer.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     let took = CACurrentMediaTime() - start
+    if took > 0.03 {
+      EngineLog.write(.collection, String(format: "slow measure %.1fms h=%.0f %@", took * 1000, height, segment.id))
+    }
     measureTime += took
     longest = max(longest, took)
     count += 1
@@ -1352,6 +1458,19 @@ final class ChatCollectionView: UICollectionView {
       return
     }
     glideLink?.invalidate()
+    // A far jump (more than 3 screens): the view goes at once to 2 screens
+    // before the target, then glides those 2 screens. A glide over tens of
+    // thousands of points draws new cells in each frame and drops frames;
+    // the last 2 screens show the direction and where it lands.
+    if let target = glideTarget() {
+      let screens = max(visibleHeight, 200)
+      let distance = target - view.contentOffset.y
+      if abs(distance) > 3 * screens {
+        view.cause = "glide-skip"
+        setOffset(target - (distance > 0 ? 2 : -2) * screens)
+        view.cause = nil
+      }
+    }
     glideFrom = view.contentOffset.y
     glideStart = CACurrentMediaTime()
     glideMoved = false
