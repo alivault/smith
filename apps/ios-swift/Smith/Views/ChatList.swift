@@ -46,6 +46,9 @@ struct ChatSegment {
     /// Between the first page (the head, after First) and the rest: a
     /// spinner while the pages between are not loaded.
     case gap
+    /// While the agent works: "Working…" (its message), or "Compacting…"
+    /// with its time.
+    case working(message: String?, startedAt: Double?)
   }
 
   var id: String
@@ -111,6 +114,7 @@ enum ChatPart: Equatable {
 
   static let edgeID = "history-edge"
   static let gapID = "history-gap"
+  static let workingID = "working"
 
   /// The segments of each row and the versions of the text parts, from
   /// the last build: a row that did not change costs one comparison (its
@@ -131,7 +135,8 @@ enum ChatPart: Equatable {
 
   static func build(
     _ rows: [ConversationView.Row], headRowCount: Int, hasGap: Bool, atStart: Bool, hideThinking: Bool,
-    models: [ModelOption], streaming: Bool, cache: Cache = Cache()
+    models: [ModelOption], streaming: Bool, working: (message: String?, startedAt: Double?)? = nil,
+    cache: Cache = Cache()
   ) -> [ChatSegment] {
     var result: [ChatSegment] = []
     var edgeVersion = Hasher()
@@ -154,6 +159,15 @@ enum ChatPart: Equatable {
       cache.rows[row.id] = Cache.Row(
         item: row.item, assistants: row.assistants, hideThinking: hideThinking, models: models, streaming: streaming,
         segments: Array(result[start...]))
+    }
+    if let working {
+      var hasher = Hasher()
+      hasher.combine(working.message)
+      hasher.combine(working.startedAt)
+      result.append(
+        ChatSegment(
+          id: workingID, rowID: workingID, kind: .working(message: working.message, startedAt: working.startedAt),
+          spacing: 18, version: hasher.finalize()))
     }
     return result
   }
@@ -373,6 +387,8 @@ struct SegmentView: View {
         HistoryEdge(atStart: atStart, hasItems: true)
       case .gap:
         HistoryGap()
+      case .working(let message, let startedAt):
+        WorkingIndicator(message: message, startedAt: startedAt)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -559,18 +575,37 @@ struct CollectionConversationList<Bar: View>: View {
     }
     .safeAreaBar(edge: .bottom, spacing: 0) {
       VStack(spacing: 0) {
-        HStack(spacing: 8) {
-          engineJumpButton(.jumpFirst, label: "Jump to first message") { controller.jumpFirst() }
-          engineJumpButton(.jumpPrevious, label: "Jump to your previous message") { controller.jump(previous: true) }
-          Spacer(minLength: 0)
-          engineJumpButton(.jumpNext, label: "Jump to your next message") { controller.jump(previous: false) }
-          engineJumpButton(.jumpEnd, label: "Jump to latest message") { controller.jumpLatest() }
+        let jump = controller.jumpState
+        let streaming = store.state.streaming
+        if jump.any {
+          HStack(spacing: 8) {
+            ChatJumpButton(
+              icon: .jumpFirst, label: jump.loadingFirst ? "Jump to first message, loading" : "Jump to first message",
+              shown: jump.first, spinning: jump.loadingFirst
+            ) { controller.jumpFirst() }
+            ChatJumpButton(icon: .jumpPrevious, label: "Jump to your previous message", shown: jump.previous) {
+              controller.jump(previous: true)
+            }
+            Spacer(minLength: 0)
+            ChatJumpButton(icon: .jumpNext, label: "Jump to your next message", shown: jump.next) {
+              controller.jump(previous: false)
+            }
+            ChatJumpButton(
+              icon: .jumpEnd,
+              label: streaming && !jump.atBottom
+                ? "Jump to latest message, response is streaming" : "Jump to latest message",
+              shown: !jump.atBottom, spinning: streaming && !jump.atBottom
+            ) { controller.jumpLatest() }
+          }
+          .padding(.horizontal, 10)
+          .padding(.top, 4)
+          .frame(maxWidth: 760)
+          .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
+          .animation(.easeInOut(duration: 0.2), value: jump.values)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 4)
-        .frame(maxWidth: 760)
         bar()
       }
+      .animation(.easeInOut(duration: 0.2), value: controller.jumpState.any)
     }
     .onChange(of: ConversationView.lastUserRowKey(store.state.shown)) { old, new in
       guard let new, new != old, let sent = store.lastSendAt, Date.now.timeIntervalSince(sent) < 5 else { return }
@@ -1043,6 +1078,7 @@ final class ChatCollectionView: UICollectionView {
     view.cause = outer.cause
     view.ruleTarget = outer.target
     pendingTarget = outer.target
+    updateJumpState()
   }
 
   /// Not animated. While your finger is down or the view decelerates, the
@@ -1132,7 +1168,13 @@ final class ChatCollectionView: UICollectionView {
     segments = ChatSegments.build(
       newRows, headRowCount: headRowCount, hasGap: headReady && newState.hasGap, atStart: headReady && newState.atStart,
       hideThinking: newState.hideThinkingBlock, models: newState.availableModels, streaming: newState.streaming,
+      working: newState.streaming
+        ? (
+          newState.compacting ? "Compacting…" : newState.workingMessage,
+          newState.compacting ? newState.compactionStartedAt : nil
+        ) : nil,
       cache: buildCache)
+    stops = ConversationView.jumpStops(newRows)
     index = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     StreamProbe.shared.add("build", since: buildStart)
     guard view.bounds.width > 0 else { return }
@@ -1402,7 +1444,9 @@ final class ChatCollectionView: UICollectionView {
   }
 
   /// Waiting for the head after First.
-  private var pendingFirst = false
+  private var pendingFirst = false {
+    didSet { updateJumpState() }
+  }
 
   private func glideToTop() {
     layAll()
@@ -1574,6 +1618,39 @@ final class ChatCollectionView: UICollectionView {
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     loadHistoryIfNear()
+    updateJumpState()
+  }
+
+  // MARK: Jump buttons
+
+  /// What the jump buttons can do now.
+  let jumpState = ChatJumpState()
+  /// Your messages: the stops of Previous and Next (`jumpStops`).
+  private var stops: [String] = []
+
+  fileprivate func updateJumpState() {
+    guard opened, view != nil else { return }
+    let y = view.contentOffset.y
+    let atTop = y <= -view.contentInset.top + 1
+    // The end is the last segment, not the room below it.
+    let lastBottom = segments.indices.last.map { tops.indices.contains($0) ? tops[$0] + sizes[$0] : 0 } ?? 0
+    let atBottom = lastBottom <= y + view.bounds.height - view.contentInset.bottom + 2
+    let current = clamp(y)
+    var previous = false
+    var next = false
+    for id in stops {
+      guard let frame = frame(id) else {
+        // Not laid yet: above the laid part.
+        previous = true
+        continue
+      }
+      let place = frame.minY - view.contentInset.top - Self.gap
+      if place < y - 6 && clamp(place) < current - 1 { previous = true }
+      if place > y + 6 && clamp(place) > current + 1 { next = true }
+    }
+    let first = !state.atStart || !atTop || pendingFirst
+    jumpState.set(
+      first: first, previous: previous, next: next && !atBottom, atBottom: atBottom, loadingFirst: pendingFirst)
   }
 
   func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
@@ -1726,5 +1803,84 @@ final class ChatLayout: UICollectionViewLayout {
 
   override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
     newBounds.width != collectionView?.bounds.width
+  }
+}
+
+// MARK: - Jump buttons
+
+/// What the jump buttons can do now (set only when a value changes: it is
+/// read by SwiftUI, and the scroll sets it on each frame).
+@MainActor @Observable final class ChatJumpState {
+  private(set) var first = false
+  private(set) var previous = false
+  private(set) var next = false
+  private(set) var atBottom = true
+  private(set) var loadingFirst = false
+
+  /// Whether a button has something to do (else the row goes away).
+  var any: Bool { first || previous || next || !atBottom }
+  var values: [Bool] { [first, previous, next, atBottom, loadingFirst] }
+
+  func set(first: Bool, previous: Bool, next: Bool, atBottom: Bool, loadingFirst: Bool) {
+    if self.first != first { self.first = first }
+    if self.previous != previous { self.previous = previous }
+    if self.next != next { self.next = next }
+    if self.atBottom != atBottom { self.atBottom = atBottom }
+    if self.loadingFirst != loadingFirst { self.loadingFirst = loadingFirst }
+  }
+}
+
+/// A round jump button, as on the web (`ConversationJumpButtons`). A button
+/// with nothing to do hides but keeps its place, so a button does not move
+/// under your finger when another one comes.
+private struct ChatJumpButton: View {
+  let icon: Icon
+  let label: String
+  let shown: Bool
+  var spinning = false
+  let action: () -> Void
+
+  var body: some View {
+    Button {
+      MotionProbe.mark(label)
+      action()
+    } label: {
+      Image(icon: icon)
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.primary)
+        .frame(width: 38, height: 38)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .overlay {
+          if spinning { ChatSpinnerRing().padding(-1) }
+        }
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        .frame(width: 44, height: 44)
+        .contentShape(.circle)
+    }
+    .buttonStyle(.plain)
+    .scaleEffect(shown ? 1 : 0.6)
+    .opacity(shown ? 1 : 0)
+    .allowsHitTesting(shown)
+    .accessibilityHidden(!shown)
+    .accessibilityLabel(label)
+    .modifier(AutoJumpTarget(label: label) { if shown { action() } })
+  }
+}
+
+/// A turning ring around a jump button: the first page loads, or a reply
+/// streams below.
+private struct ChatSpinnerRing: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    TimelineView(.animation(paused: reduceMotion)) { context in
+      let angle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360
+      Circle()
+        .trim(from: 0, to: 0.3)
+        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        .rotationEffect(.degrees(angle))
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 }
