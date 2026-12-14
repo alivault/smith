@@ -550,6 +550,21 @@ NOTICE                   third-party licenses (Lucide)
 
 ## Decisions
 
+- **The conversation list's soft edges come from UIKit's
+  `UIScrollEdgeEffect`.** The list is a `UICollectionView` in a
+  `UIViewRepresentable`. `scrollEdgeEffectStyle(.soft, for: .all)` on it
+  does nothing (tried: the edges stay hard), so its edges kept UIKit's
+  `.automatic` style, which UIKit draws here as the hard edge: a cut with
+  a line under the navigation bar and above the jump buttons. The system
+  already knew the bars (the navigation bar, and the `safeAreaBar` with the
+  jump buttons and the composer): setting `topEdgeEffect.style` and
+  `bottomEdgeEffect.style` to `.soft` was enough. No gradient or mask of
+  our own. With Reduce Transparency or Increase Contrast, the system
+  draws the edge solid, as for the old list. The view ignores the safe
+  area only at the top and bottom: SwiftUI places it inside the iPad's
+  sidebar and the Dynamic Island in landscape, as the old scroll view's
+  content (before, the rows went under the iPad's sidebar).
+
 - **A page opened from a tab's content does not change the tab.** The
   banner's Open, the `open_file` card's Open, a file link in a message, and
   a job's name in a terminal line push their page over the tab where you
@@ -1677,9 +1692,12 @@ NOTICE                   third-party licenses (Lucide)
   last row is not in view, the view goes to the end again.
 - **Soft scroll edges everywhere**: every vertical list, form, and scroll
   view (agents, Agent tab, job output, settings, new agent, archived,
-  queue and its editor, model and usage sheets, the conversation) has
+  queue and its editor, model and usage sheets) has
   `.scrollEdgeEffectStyle(.soft, for: .all)`, and bars over them are
-  `safeAreaBar`s, so content blurs softly under every bar. Horizontal
+  `safeAreaBar`s, so content blurs softly under every bar. The
+  conversation's `UICollectionView` sets `topEdgeEffect.style` and
+  `bottomEdgeEffect.style` to `.soft` itself: the SwiftUI modifier sets
+  only SwiftUI's own scroll views. Horizontal
   scrolls (code, tables, attachments, effort capsules) and the small output
   boxes in the conversation have no bar over them and keep the default.
 - **The shimmer is the web's** (shadcn `shimmer`): the text keeps its

@@ -570,7 +570,10 @@ struct CollectionConversationList<Bar: View>: View {
           store: store, lightbox: lightbox, openURL: openURL, openAgentPath: openAgentPath),
         reduceMotion: reduceMotion
       )
-      .ignoresSafeArea()
+      // Under the bars, as a scroll view is (the soft edges and the
+      // content under them), but inside the horizontal safe area: the
+      // iPad's sidebar and the Dynamic Island in landscape.
+      .ignoresSafeArea(.all, edges: .vertical)
       .accessibilityIdentifier("conversation")
     }
     .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -660,6 +663,7 @@ final class ChatCollectionView: UICollectionView {
   var onFrameWillChange: (() -> Void)?
   private var laidWidth: CGFloat = 0
   private var laidHeight: CGFloat = 0
+
   private var sizeChanged = false
 
   override var frame: CGRect {
@@ -722,7 +726,12 @@ final class ChatCollectionView: UICollectionView {
       EngineLog.write(
         .collection, String(format: "ANIMATED setContentOffset to %.1f, set at once, by %@", contentOffset.y, Self.stack()))
     }
+    // UIKit's own scroll (VoiceOver's page, a hardware key, a focused
+    // view): set at once, and logged with its cause, not as UNOWNED.
+    let outer = cause
+    if animated { cause = outer ?? "uikit-animated" }
     super.setContentOffset(contentOffset, animated: false)
+    cause = outer
   }
 
   override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
@@ -765,7 +774,9 @@ final class ChatCollectionView: UICollectionView {
 // MARK: - Controller
 
 /// The list's segments, heights, layout, and offset: one owner.
-@MainActor final class ChatController: NSObject, UICollectionViewDataSource, UICollectionViewDelegate {
+@MainActor final class ChatController: NSObject, UICollectionViewDataSource, UICollectionViewDelegate,
+  UIGestureRecognizerDelegate
+{
   private(set) var view: ChatCollectionView!
   private let layout = ChatLayout()
   private let heights = SegmentHeights.shared
@@ -820,6 +831,27 @@ final class ChatCollectionView: UICollectionView {
     view.contentInsetAdjustmentBehavior = .never
     view.keyboardDismissMode = .interactive
     view.alwaysBounceVertical = true
+    // The soft scroll edge, as the app's SwiftUI lists have it
+    // (`scrollEdgeEffectStyle(.soft, for: .all)`). That modifier sets only
+    // SwiftUI's own scroll views: this one keeps `.automatic`, which UIKit
+    // draws as the hard edge (a cut and a line) under the navigation bar
+    // and above the jump buttons. The bars are known already (the system
+    // registers the navigation bar and the `safeAreaBar` content).
+    for edge in [view.topEdgeEffect, view.bottomEdgeEffect, view.leftEdgeEffect, view.rightEdgeEffect] {
+      edge.style = .soft
+    }
+    #if DEBUG
+      // Measurements of the soft edge: `-noTopEdge YES` turns it off.
+      view.topEdgeEffect.isHidden = UserDefaults.standard.bool(forKey: "noTopEdge")
+    #endif
+    // A tap on the conversation hides the keyboard, as in Messages (the
+    // old list had it as a simultaneous tap gesture). It does not take the
+    // tap from the rows: their buttons, links, and text selection still get
+    // it.
+    let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+    tap.cancelsTouchesInView = false
+    tap.delegate = self
+    view.addGestureRecognizer(tap)
     view.selfSizingInvalidation = .disabled
     view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "segment")
     view.onChange = { old, new, reason in
@@ -1652,6 +1684,15 @@ final class ChatCollectionView: UICollectionView {
     jumpState.set(
       first: first, previous: previous, next: next && !atBottom, atBottom: atBottom, loadingFirst: pendingFirst)
   }
+
+  @objc private func tapped() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool { true }
 
   func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
     // The status bar: to the first message, by the same glide.

@@ -226,6 +226,44 @@ measured on the device yet.
   `ListEngine` flag. Its debug tools (`EngineLog`, `StreamProbe`,
   `MotionProbe`, `AutoJumps`) move to `ListDebug.swift`.
 
+## Soft edges, and what a SwiftUI scroll view gave for free
+
+The user's check of the new list on the iPhone found the soft scroll
+edges missing (iOS 26 and later). The cause: `scrollEdgeEffectStyle(.soft,
+for: .all)` sets only SwiftUI's own scroll views (tried on the
+representable: no change). The collection view kept UIKit's `.automatic`
+style, which UIKit drew as the hard edge: a cut and a line under the
+navigation bar and above the jump buttons. The bars were known already
+(the navigation bar, and the `safeAreaBar` with the jump buttons and the
+composer), so `topEdgeEffect.style = .soft` and `bottomEdgeEffect.style =
+.soft` are the whole fix. Screenshots: `~/.smith/scratch/list/edges/`
+(`before-current-*` the old list, `before-collection-*` the new list
+before, `after-collection-*` after; light and dark; top and bottom).
+
+The audit, on the simulator (iPhone 18 Pro and iPad Pro, iOS 27.2):
+
+| What                                         | Result                                                                                                                                                         |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Soft edges, top and bottom, light and dark   | **fixed**: as the old list; at "Start of conversation" nothing shows under the bar; during a stream the reply blurs under the jump buttons and the composer    |
+| Reduce Transparency, Increase Contrast       | same: the system draws the edges solid in both lists                                                                                                           |
+| A sent message under the top bar             | same: 38 pt below the bar's inset, under the soft edge and readable; 0.0 pt at 1 s                                                                             |
+| Scroll indicator                             | same: between the bars, visible while scrolling                                                                                                                |
+| The bars' look at the scroll edge            | same: in iOS 26 the edge effect is the bars' background                                                                                                        |
+| Keyboard: dismiss by drag, composer          | same: interactive dismiss; the composer follows (a `safeAreaBar`); the end stays (`insets rule:end`)                                                           |
+| Keyboard: a tap on the conversation          | **fixed**: the old list hid the keyboard on a tap (as Messages); the new one did not. A tap gesture that does not take the tap from the rows                   |
+| Bounce at both ends                          | same: UIKit's rubber band (`alwaysBounceVertical`)                                                                                                             |
+| Status-bar tap                               | same: one glide to the first message                                                                                                                           |
+| iPad width, iPhone landscape                 | **fixed**: the rows went under the iPad's sidebar, and 5 pt into the landscape safe area; the view now ignores the safe area only at the top and bottom        |
+| Hardware keyboard (arrows, Page, Space, ⌘↑↓) | same: in the simulator, neither list scrolls by keys (XCUITest `typeKey`); not tried with a real keyboard                                                      |
+| Pointer and trackpad on iPad                 | not tried (XCUITest has no trackpad scroll); UIKit's default for a scroll view                                                                                 |
+| Context menus, drag previews                 | same: text selection (Copy, Look Up, Translate) and your message's menu (Copy, Edit); no row is draggable in either list                                       |
+| VoiceOver three-finger scroll                | not tried (needs VoiceOver on). UIKit scrolls the page; its animated offset is set at once (logged "uikit-animated", not UNOWNED), so the page change is a cut |
+| Auto-Scroll, the jump buttons' glass         | same                                                                                                                                                           |
+
+Regression after the change: 3 heavy cold opens at the end in the first
+frame, Send 0.0 pt at 1 s, jumps 0.0 pt, the keyboard (`insets rule:end`),
+the status bar, 0 UNOWNED.
+
 ## Risks
 
 - **Cells are UIKit's.** SwiftUI's environment does not reach them: the
