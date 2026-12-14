@@ -40,6 +40,7 @@ import {
   DiffIcon,
   HistoryIcon,
   GlobeIcon,
+  SquareTerminalIcon,
   LocateFixedIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
@@ -1805,6 +1806,8 @@ export function RightSidebarTabStrip({
   onCloseOtherFiles,
   onCloseBrowser,
   onOpenBrowser,
+  onCloseTerminal,
+  onOpenTerminal,
   onCloseIssues,
   onOpenIssues,
   onCloseFiles,
@@ -1827,6 +1830,7 @@ export function RightSidebarTabStrip({
   showHistory = false,
   showIssues = false,
   showReview = false,
+  showTerminal = false,
 }: {
   commitDiffTabs?: Array<GitCommitDiffTab>
   /** The directory of the file tabs. It finds files with unsaved changes. */
@@ -1845,6 +1849,10 @@ export function RightSidebarTabStrip({
   onCloseBrowser?: () => void
   /** Add the Browser tab again; set while it is not shown. */
   onOpenBrowser?: () => void
+  /** Close the Terminal tab. The terminals keep running. */
+  onCloseTerminal?: () => void
+  /** Add the Terminal tab again; set while it is not shown. */
+  onOpenTerminal?: () => void
   onCloseIssues?: () => void
   /** Add the GitHub tab; set while it is not shown. */
   onOpenIssues?: () => void
@@ -1885,6 +1893,8 @@ export function RightSidebarTabStrip({
   /** The GitHub tab: the issues and pull requests of the project. */
   showIssues?: boolean
   showReview?: boolean
+  /** The Terminal tab. Only the mobile row has one. */
+  showTerminal?: boolean
 }) {
   const inRow = rowSlot !== undefined
   const renderTab = ({
@@ -1901,7 +1911,7 @@ export function RightSidebarTabStrip({
     label: string
     /** A close button, as on file tabs. */
     onClose?: () => void
-    value: PaneTabValue
+    value: ClosablePaneValue
   }) => {
     const tab = (
       <PaneTab
@@ -1917,16 +1927,17 @@ export function RightSidebarTabStrip({
       />
     )
     if (!onClose) return tab
-    const closeOthers = (keep: PaneTabValue | null) => {
+    const closeOthers = (keep: ClosablePaneValue | null) => {
       if (keep !== "issues" && showIssues) onCloseIssues?.()
       if (keep !== "browser" && showBrowser) onCloseBrowser?.()
+      if (keep !== "terminal" && showTerminal) onCloseTerminal?.()
       if (keep !== "files" && showFiles) onCloseFiles?.()
       if (hasOpenFiles) onCloseAllFiles?.()
       if (hasOpenCommitDiffs) onCloseAllCommitDiffs?.()
       if (keep) onSelect(keep)
     }
     // The same menu as on file tabs. "Others" are the other tabs that
-    // close: GitHub, Browser, Files, and the file and diff tabs.
+    // close: GitHub, Browser, Terminal, Files, and the file and diff tabs.
     return (
       <ContextMenu key={value}>
         <ContextMenuTrigger render={tab} />
@@ -2039,6 +2050,20 @@ export function RightSidebarTabStrip({
     const node = paneTabNodes[value]
     return node ? [{ value, node }] : []
   })
+  // The mobile row has no stored order. Browser and Terminal are views of
+  // the page there, so they come first, after the row's fixed tabs.
+  const rowTabNodes = [
+    paneTabNodes.browser,
+    showTerminal
+      ? renderTab({
+          icon: <SquareTerminalIcon />,
+          label: "Terminal",
+          onClose: onCloseTerminal,
+          value: "terminal",
+        })
+      : null,
+    ...paneTabs.flatMap((tab) => (tab.value === "browser" ? [] : [tab.node])),
+  ]
   const handlePaneTabDragEnd = (event: DragEndEvent) => {
     const activeId = String(event.active.id) as PaneTabValue
     const overId = event.over ? (String(event.over.id) as PaneTabValue) : null
@@ -2149,7 +2174,7 @@ export function RightSidebarTabStrip({
     <>
       {hasFileTypeIconTabs ? <ProjectFileIconSprite /> : null}
       {inRow ? (
-        paneTabs.map((tab) => tab.node)
+        rowTabNodes
       ) : (
         <DndContext
           sensors={sensors}
@@ -2219,7 +2244,7 @@ export function RightSidebarTabStrip({
           </DragOverlay>
         </DndContext>
       )}
-      {onOpenBrowser || onOpenFiles || onOpenIssues ? (
+      {onOpenBrowser || onOpenTerminal || onOpenFiles || onOpenIssues ? (
         <DropdownMenu>
           <TitleTooltip title="Add a tab">
             <DropdownMenuTrigger
@@ -2245,6 +2270,12 @@ export function RightSidebarTabStrip({
               <DropdownMenuItem onClick={onOpenBrowser}>
                 <GlobeIcon />
                 Browser
+              </DropdownMenuItem>
+            ) : null}
+            {onOpenTerminal ? (
+              <DropdownMenuItem onClick={onOpenTerminal}>
+                <SquareTerminalIcon />
+                Terminal
               </DropdownMenuItem>
             ) : null}
             {onOpenFiles ? (
@@ -2351,6 +2382,8 @@ const PANE_TAB_VALUES = [
 ] as const satisfies ReadonlyArray<RightSidebarTabValue>
 
 type PaneTabValue = (typeof PANE_TAB_VALUES)[number]
+// The tabs that `renderTab` draws: the panes, and Terminal in the mobile row.
+type ClosablePaneValue = PaneTabValue | "terminal"
 
 const PANE_TAB_ORDER_STORAGE_KEY = "smith-right-sidebar-tab-order"
 

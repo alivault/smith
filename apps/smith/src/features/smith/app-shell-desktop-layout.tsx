@@ -2,12 +2,7 @@ import * as React from "react"
 
 import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
-import {
-  BotIcon,
-  DiffIcon,
-  MessageSquareIcon,
-  SquareTerminalIcon,
-} from "lucide-react"
+import { BotIcon, DiffIcon, MessageSquareIcon } from "lucide-react"
 
 import {
   useLatestRef,
@@ -20,7 +15,7 @@ import {
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import type { AppShellUiState } from "@/features/smith/app-shell-types"
 import { GitChangesTabCount } from "@/features/smith/right-sidebar-git-header-actions"
-import { BrowserTabIcon, PaneTab } from "@/features/smith/pane-tab"
+import { PaneTab } from "@/features/smith/pane-tab"
 import {
   mobileSidebarTab,
   selectedTabRowItem,
@@ -66,7 +61,6 @@ import {
   safeLocalStorageSetItem,
 } from "@/lib/smith"
 import type { AgentState } from "@/lib/smith"
-import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
 import { useMachineFeature } from "@/features/smith/machine-store"
 
 const RightSidebar = React.lazy(async () => {
@@ -112,10 +106,11 @@ function draftModelOf(agentState: AgentState) {
 }
 
 /**
- * The one tab row of the mobile layout. It draws the fixed tabs itself, so
- * they show on the first paint. The strip of the right sidebar (a lazy
- * component) draws the other tabs and the "+" button into the slot at the
- * end: Files, GitHub, History, the file tabs and the commit diff tabs.
+ * The one tab row of the mobile layout. It draws the fixed tabs itself
+ * (Conversation, Changes, Agent), so they show on the first paint. The
+ * strip of the right sidebar (a lazy component) draws the tabs that close
+ * and the "+" button into the slot at the end: Browser, Terminal, Files,
+ * GitHub, History, the file tabs and the commit diff tabs.
  */
 function AppShellMobileTabRow({
   agentStore,
@@ -133,12 +128,7 @@ function AppShellMobileTabRow({
   viewerContextId: string
 }) {
   const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
-  const agentId = useSelector(agentStore, (agentState) =>
-    agentState.draft ? undefined : agentState.agentId
-  )
   const agentPanelAvailable = useMachineFeature("agent-panel")
-  const browserAvailable = useMachineFeature("browser")
-  const browserUse = useAgentBrowserUse(viewerContextId, agentId)
   // The row knows the fixed tabs only. Of the sidebar's tabs, that is
   // Changes: no file or commit diff is needed to know if it is selected.
   const selected = useSelector(rightSidebarStore, (state) =>
@@ -183,16 +173,8 @@ function AppShellMobileTabRow({
       {agentPanelAvailable
         ? tab("agent", { icon: <BotIcon />, label: "Agent" })
         : null}
-      {browserAvailable
-        ? tab("browser", {
-            icon: <BrowserTabIcon favicon={browserUse.favicon} />,
-            indicator: browserUse.handoff
-              ? "The agent needs you in its browser"
-              : undefined,
-            label: "Browser",
-          })
-        : null}
-      {tab("terminal", { icon: <SquareTerminalIcon />, label: "Terminal" })}
+      {/* The sidebar's strip draws the tabs that close (Browser, Terminal,
+          Files, …) and the "+" button here. */}
       <div ref={slotRef} className="contents" />
     </div>
   )
