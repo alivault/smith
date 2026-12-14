@@ -129,6 +129,16 @@ nonisolated enum DemoContent {
         2,
         [
           tool(
+            2, "c0", "todo",
+            ["op": "set", "items": darkModePlan.map { ["text": $0.text] }],
+            output: "Plan: 0 of 4 done.",
+            details: [
+              "items": darkModePlan.enumerated().map { index, item in
+                ["id": "\(index + 1)", "text": item.text, "status": item.status]
+              }
+            ],
+            start: s - 1000),
+          tool(
             2, "c1", "bash", ["command": "rg -n \"theme\" src --type tsx | head"],
             output:
               "src/app/settings/page.tsx:4:import { useTheme } from \"@/lib/theme\"\nsrc/lib/theme.ts:1:export type Theme = \"light\" | \"system\"\n",
@@ -161,6 +171,14 @@ nonisolated enum DemoContent {
     ]
   }
 
+  /// The plan of the dark mode turn, as the agent set it at the start.
+  static let darkModePlan: [(text: String, status: String)] = [
+    ("Find where the theme is set", "active"),
+    ("Add dark to the theme type", "pending"),
+    ("Add the toggle to Settings", "pending"),
+    ("Run the settings tests", "pending"),
+  ]
+
   static let darkModeReply = """
     Dark mode is in. Settings now has an **Appearance** row with three choices, and the default \
     follows the system.
@@ -176,6 +194,12 @@ nonisolated enum DemoContent {
     ```
 
     The choice is saved in `localStorage`, so it stays after a reload. All 7 tests pass.
+
+    ```mermaid
+    flowchart LR
+      Saved{Saved choice?} -->|yes| Use[Use it]
+      Saved -->|no| System[Follow the system]
+    ```
 
     | Theme | Text contrast |
     | --- | --- |

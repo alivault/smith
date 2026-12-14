@@ -129,6 +129,15 @@ enum ToolRenderers {
       },
       summary: ToolSummaries.table["job_start"])
 
+    // The tools with only a summary (and `open_file`'s row): the web's
+    // summary functions, in `ToolSummaries`.
+    for (name, summary) in ToolSummaries.table {
+      if table[name] == nil {
+        table[name] = ToolRenderer(summary: summary)
+      } else if table[name]?.summary == nil {
+        table[name]?.summary = summary
+      }
+    }
     return table
   }()
 }

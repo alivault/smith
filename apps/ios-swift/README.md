@@ -564,6 +564,16 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
 
 ## Decisions
 
+- **Each tool call reads as on the web** (`Model/ToolSummaries.swift`):
+  the summaries of the web's renderers, ported function by function
+  (the same type checks, empty parts dropped, numbers written as
+  JavaScript writes them), for `agents`, `schedule`, `watch`, `notify`,
+  the git, GitHub, test, LSP, scratchpad, job, browser and preview
+  tools, `todo` and `open_file`. All 59 rows of the fake tool tour read
+  the same in the app (VoiceOver labels) as on the web (the headers'
+  text). A tool with a web renderer and no images of its own does not
+  show the result's images in its header, as on the web.
+
 - **Diagrams and charts are drawn by the web's own libraries, in one
   hidden web view, to images** (`Views/Diagrams.swift`,
   `Resources/Diagrams/diagrams.html`). The `show` tool's Mermaid diagrams

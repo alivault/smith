@@ -161,6 +161,19 @@ nonisolated enum ToolSummaries {
     table["browser_act"] = { browserAct(args($0)) }
     table["notify"] = { args($0)["title"]?.string ?? "" }
 
+    // agent/open-file.tsx: the row of a failed call (`formatFileReference`).
+    table["open_file"] = { block in
+      let details = details(block)
+      let args = args(block)
+      guard let path = details["path"]?.string ?? args["path"]?.string, !path.isEmpty else { return "" }
+      var line: JSONValue? = details["line"]
+      if line == nil, case .number = args["line"] { line = args["line"] }
+      var end: JSONValue? = details["endLine"]
+      if end == nil, case .number = args["end_line"] { end = args["end_line"] }
+      guard truthy(line) else { return path }
+      return truthy(end) ? "\(path):\(jsText(line))-\(jsText(end))" : "\(path):\(jsText(line))"
+    }
+
     // agent/todo.tsx
     table["todo"] = { block in
       guard let items = block.details?["items"]?.array else { return nil }
