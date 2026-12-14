@@ -437,7 +437,8 @@ function Sidebar({
           ref={mobilePopupRef}
           // Focus the sheet, not its first button. The default does this
           // only after a tap on a trigger. After a swipe, it would focus
-          // the first button and show its focus ring and tooltip.
+          // the first button and show its focus ring and tooltip. The sheet
+          // is a container, so it shows no focus ring (outline-none).
           initialFocus={mobilePopupRef}
           dir={dir}
           data-sidebar="sidebar"
@@ -445,7 +446,7 @@ function Sidebar({
           data-mobile="true"
           // The sheet slides in over its full width, and follows the finger
           // during a swipe (sidebar-swipe.ts and styles.css).
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:opacity-100 data-starting-style:opacity-100 data-[side=left]:data-ending-style:-translate-x-full data-[side=left]:data-starting-style:-translate-x-full data-[side=right]:data-ending-style:translate-x-full data-[side=right]:data-starting-style:translate-x-full [&>button]:hidden"
+          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] outline-none data-ending-style:opacity-100 data-starting-style:opacity-100 data-[side=left]:data-ending-style:-translate-x-full data-[side=left]:data-starting-style:-translate-x-full data-[side=right]:data-ending-style:translate-x-full data-[side=right]:data-starting-style:translate-x-full [&>button]:hidden"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
