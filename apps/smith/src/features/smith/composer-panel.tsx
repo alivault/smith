@@ -44,6 +44,7 @@ import {
 import type { PendingQueueSaveRow } from "@/features/smith/pending-queue"
 import {
   appShortcut,
+  enterAddsLine,
   matchesShortcutEvent,
 } from "@/features/smith/keyboard-shortcuts"
 import {
@@ -963,6 +964,9 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
         applyCompletion(selectedCompletionItem)
         return
       }
+
+      // A touch keyboard's Return key adds a line; the Send button sends.
+      if (enterAddsLine(event)) return
 
       if (
         !event.altKey &&
