@@ -63,6 +63,14 @@ import type {
   RightSidebarProps,
   RightSidebarTabValue,
 } from "@/features/smith/right-sidebar-types"
+import {
+  applyTabRowChange,
+  selectedSidebarItem,
+  selectedTabRowItem,
+  sidebarItemChange,
+  tabRowItemChange,
+  type TabRowItem,
+} from "@/features/smith/tab-row"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
@@ -1053,6 +1061,7 @@ export function RightSidebar({
   onReorderFiles,
   onRevealFileInTree,
   showToolbar = true,
+  tabRow,
 }: RightSidebarProps) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
@@ -1115,7 +1124,9 @@ export function RightSidebar({
       cwd: normalizedCwd,
     }),
     enabled: Boolean(
-      active && hasOpenFileTabs && viewerContextId && normalizedCwd
+      ((active && hasOpenFileTabs) || localState.openFileDialogOpen) &&
+      viewerContextId &&
+      normalizedCwd
     ),
     select: (data) => data.paths,
     notifyOnChangeProps: ["data"],
@@ -1174,40 +1185,51 @@ export function RightSidebar({
     dispatchLocal({ type: "reorder-commit-diffs", keys })
   }
 
-  const handleTabStripActiveTabChange = (tab: RightSidebarTabValue) => {
-    if (isMobile && tab === "files") {
-      onActiveFileChange?.("")
-    }
-    setActiveTab(tab)
+  // The selected tab of the strip, and a tap on one of its tabs. In the
+  // mobile row, a tab of the sidebar is selected only while the page shows
+  // the sidebar, and a tap also shows the sidebar.
+  const sidebarSelection = {
+    sidebarTab: activeTab,
+    activeFilePath: currentFilePath,
+    activeCommitDiffKey: activeCommitDiffTab?.key || "",
+  }
+  const selectedTab = tabRow
+    ? selectedTabRowItem({ view: tabRow.view, ...sidebarSelection })
+    : selectedSidebarItem(sidebarSelection)
+  const selectTab = (item: TabRowItem) => {
+    applyTabRowChange(
+      tabRow ? tabRowItemChange(item) : sidebarItemChange(item),
+      {
+        setView: tabRow?.onViewChange,
+        setSidebarTab: setActiveTab,
+        setActiveFile: onActiveFileChange,
+        setActiveCommitDiff: (key) =>
+          dispatchLocal({ type: "set-active-commit-diff-key", key }),
+      }
+    )
   }
 
   const agentBusy = useAgentBusy(viewerContextId, agentId)
 
-  // On mobile, the Agent panel and the browser have their own top-level tabs.
+  // The mobile row draws the Changes, Agent and Browser tabs itself: they
+  // are fixed there, and must show before this lazy component loads.
   const showBrowser =
-    !isMobile &&
+    !tabRow &&
     browserAvailable &&
     (activeTab === "browser" ||
       Boolean(browserUse.handoff) ||
       (!browserClosed && (browserUse.used || Boolean(previewAddress))))
 
-  // The Files tab (the tree). On desktop it shows after the user adds it,
-  // or while the tree is the shown pane (for example from its shortcut).
-  const showFilesTab = isMobile
-    ? hasOpenFileTabs
-    : !hasOpenFileTabs && (filesTabOpen || activeTab === "files")
+  // The Files tab (the tree). It shows after the user adds it, or while the
+  // tree is the shown pane (for example from its shortcut). On desktop, the
+  // tree shows next to an open file, so there is no Files tab then.
+  const treeIsPane = isMobile || !hasOpenFileTabs
+  const treeShown = activeTab === "files" && !currentFilePath
+  const showFilesTab = treeIsPane && (filesTabOpen || treeShown)
   const githubTabAvailable =
     issuesAvailable && githubRepo.data?.available === true
   const showGithubTab =
     activeTab === "issues" || (githubTabAvailable && githubTabOpen)
-
-  const leaveAgentTabEffectEvent = React.useEffectEvent(() => {
-    setActiveTab("review")
-  })
-  React.useEffect(() => {
-    if (isMobile && (activeTab === "agent" || activeTab === "browser"))
-      leaveAgentTabEffectEvent()
-  }, [activeTab, isMobile])
 
   React.useEffect(() => {
     dispatchLocal({
@@ -1233,18 +1255,13 @@ export function RightSidebar({
         )}
       >
         <RightSidebarTabStrip
-          activeCommitDiffKey={activeCommitDiffTab?.key || ""}
           cwd={normalizedCwd}
-          activeFilePath={currentFilePath}
-          activeTab={activeTab}
           commitDiffTabs={localState.commitDiffTabs}
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
-          onActiveCommitDiffChange={(key) =>
-            dispatchLocal({ type: "set-active-commit-diff-key", key })
-          }
-          onActiveFileChange={onActiveFileChange}
-          onActiveTabChange={handleTabStripActiveTabChange}
+          rowSlot={tabRow?.slot}
+          selected={selectedTab}
+          onSelect={selectTab}
           onCloseAllCommitDiffs={closeAllCommitDiffs}
           onCloseAllFiles={onCloseAllFiles}
           onCloseCommitDiff={closeCommitDiff}
@@ -1275,7 +1292,7 @@ export function RightSidebar({
               cwd={normalizedCwd}
             />
           }
-          showAgent={!isMobile && agentPanelAvailable}
+          showAgent={!tabRow && agentPanelAvailable}
           showBrowser={showBrowser}
           onCloseBrowser={() => {
             setBrowserClosedFor((current) =>
@@ -1284,14 +1301,14 @@ export function RightSidebar({
             if (activeTab === "browser") setActiveTab("review")
           }}
           onOpenBrowser={
-            !isMobile && browserAvailable && !showBrowser
+            !tabRow && browserAvailable && !showBrowser
               ? () => {
                   setBrowserClosedFor((current) => {
                     const next = new Set(current)
                     next.delete(agentId ?? "")
                     return next
                   })
-                  setActiveTab("browser")
+                  selectTab("browser")
                 }
               : undefined
           }
@@ -1302,16 +1319,15 @@ export function RightSidebar({
               : undefined
           }
           showFiles={showFilesTab}
-          filesClosable={!isMobile}
           onCloseFiles={() => {
             setFilesTabOpen(false)
-            if (activeTab === "files") setActiveTab("review")
+            if (treeShown) setActiveTab("review")
           }}
           onOpenFiles={
-            !isMobile && !hasOpenFileTabs && !showFilesTab
+            treeIsPane && !showFilesTab
               ? () => {
                   setFilesTabOpen(true)
-                  setActiveTab("files")
+                  selectTab("files")
                 }
               : undefined
           }
@@ -1325,28 +1341,31 @@ export function RightSidebar({
             githubTabAvailable && !showGithubTab
               ? () => {
                   setGithubTabOpen(true)
-                  setActiveTab("issues")
+                  selectTab("issues")
                 }
               : undefined
           }
-          showReview
+          showReview={!tabRow}
         />
-        <div
-          className={
-            activeTab === "agent"
-              ? "min-h-0 flex-1 overflow-hidden bg-background"
-              : "hidden"
-          }
-        >
-          <AgentPanel
-            active={active && activeTab === "agent"}
-            cwd={normalizedCwd}
-            onOpenFile={(path) => openFile(path, { pin: true })}
-            agentId={agentId}
-            draftModel={draftModel}
-            viewerContextId={viewerContextId}
-          />
-        </div>
+        {tabRow ? null : (
+          // In the mobile layout, the Agent panel is a view of the page.
+          <div
+            className={
+              activeTab === "agent"
+                ? "min-h-0 flex-1 overflow-hidden bg-background"
+                : "hidden"
+            }
+          >
+            <AgentPanel
+              active={active && activeTab === "agent"}
+              cwd={normalizedCwd}
+              onOpenFile={(path) => openFile(path, { pin: true })}
+              agentId={agentId}
+              draftModel={draftModel}
+              viewerContextId={viewerContextId}
+            />
+          </div>
+        )}
         {activeTab === "issues" ? (
           <div className="min-h-0 flex-1 overflow-hidden bg-background">
             <GitHubPanel

@@ -124,6 +124,11 @@ import {
 } from "@/features/smith/project-file-edits"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import {
+  selectedTabRowItem,
+  selectTabRowItem,
+  type TabRowActions,
+} from "@/features/smith/tab-row"
+import {
   createAppShellSidebarStore,
   mergeSidebarAgentStatusMap,
   bindOptimisticSidebarAgentEntries,
@@ -1159,21 +1164,30 @@ function useAppShellAgentWorkspaceView({
     reorderRightSidebarFiles(rightSidebarStore, paths)
   }
 
+  // The stores that a tab of the mobile tab row changes (see tab-row.ts).
+  const mobileTabRowActions: TabRowActions = {
+    setView: setCurrentTab,
+    setSidebarTab: (tab) => setRightSidebarActiveTab(rightSidebarStore, tab),
+    setActiveFile: (path) =>
+      setStoreField(rightSidebarStore, "fileActivePath", path),
+  }
+
   const openRightSidebarTab = (
     tab: "agent" | "review" | "history" | "browser" | "issues"
   ) => {
-    // On mobile, the Agent panel and the browser have their own tabs.
-    if (isMobile && (tab === "agent" || tab === "browser")) {
-      setCurrentTab(tab)
+    if (isMobile) {
+      batch(() => {
+        // The desktop layout shows the sidebar after a change to it.
+        if (tab !== "agent" && tab !== "browser") setGitPanelOpen(true)
+        selectTabRowItem(tab, mobileTabRowActions)
+      })
       return
     }
     // The sidebar is open but hidden because the window is too narrow.
-    if (!isMobile && gitPanelOpen && !getShellLayout().rightShown)
-      focusShellSide("right")
+    if (gitPanelOpen && !getShellLayout().rightShown) focusShellSide("right")
     batch(() => {
       setRightSidebarActiveTab(rightSidebarStore, tab)
       setGitPanelOpen(true)
-      if (isMobile) setCurrentTab("git")
     })
   }
 
@@ -1186,17 +1200,15 @@ function useAppShellAgentWorkspaceView({
   const toggleRightSidebarPane = (pane: RightSidebarShortcutPane) => {
     const activeTab = rightSidebarStore.state.activeTab
     if (isMobile) {
-      // On mobile, the Agent panel has its own top-level tab.
-      if (pane === "agent") {
-        setCurrentTab((tab) => (tab === "agent" ? "conversation" : "agent"))
-        return
-      }
-      if (pane === "files")
-        setStoreField(rightSidebarStore, "fileActivePath", "")
-      setRightSidebarActiveTab(rightSidebarStore, pane)
-      setCurrentTab((tab) =>
-        tab === "git" && activeTab === pane ? "conversation" : "git"
-      )
+      // The pane is a tab of the mobile tab row.
+      const shown =
+        selectedTabRowItem({
+          view: appUiStore.state.currentTab,
+          sidebarTab: activeTab,
+          activeFilePath: rightSidebarStore.state.fileActivePath,
+          activeCommitDiffKey: "",
+        }) === pane
+      selectTabRowItem(shown ? "conversation" : pane, mobileTabRowActions)
       return
     }
 
@@ -3916,6 +3928,9 @@ function useAppShellAgentWorkspaceView({
             workingStateStore={workingStateStore}
             awaitingFirstTurn={awaitingFirstTurn}
             onValueChange={setCurrentTab}
+            onSelectMobileTab={(item) =>
+              selectTabRowItem(item, mobileTabRowActions)
+            }
           />
         </SidebarInset>
       </div>
