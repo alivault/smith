@@ -20,6 +20,21 @@ struct MarkdownView: View {
   }
 }
 
+/// Some blocks of a Markdown text, with `MarkdownView`'s spacing: a part
+/// of a long text that the conversation list shows as one row.
+struct MarkdownBlocksView: View {
+  let blocks: [MarkdownBlock]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+        MarkdownBlockView(block: block).equatable()
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
 /// One block. Equatable: while a reply streams, only its last block
 /// changes, and SwiftUI skips the others.
 private struct MarkdownBlockView: View, Equatable {

@@ -100,7 +100,7 @@ struct UserMessageView: View {
 
 /// The footer of a finished turn, as on the web: the copy button, the
 /// model, and when the agent stopped ("claude-opus-5-5 · 11:30 AM").
-private struct TurnFooter: View {
+struct TurnFooter: View {
   let copyText: String
   let model: String?
   let endedAt: Double?
@@ -219,7 +219,7 @@ struct AssistantTurnView: View {
     var streaming: Bool
   }
 
-  private var entries: [Entry] {
+  var entries: [Entry] {
     var result: [Entry] = []
     for (itemIndex, item) in items.enumerated() {
       for (blockIndex, block) in item.blocks.enumerated() {
@@ -242,7 +242,7 @@ struct AssistantTurnView: View {
     }
   }
 
-  private var working: Bool {
+  var working: Bool {
     items.contains { item in
       item.isStreaming || item.done == false
         || item.blocks.contains { if case .tool(let tool) = $0 { tool.running } else { false } }
@@ -250,7 +250,7 @@ struct AssistantTurnView: View {
   }
 
   /// "Worked for 4m 3s", from the first start to the last end.
-  private var workLabel: String {
+  var workLabel: String {
     var start: Double?
     var end: Double?
     for item in items {
@@ -271,7 +271,7 @@ struct AssistantTurnView: View {
   /// The model of the turn's last answer: its short name from the
   /// agent's models, as the composer shows it ("Opus 4.5"); else as the
   /// web names it (the name, or the ID).
-  private var modelLabel: String? {
+  var modelLabel: String? {
     guard let model = items.last(where: { $0.model != nil })?.model else { return nil }
     if models.contains(where: { $0.id == model.id && ($0.provider == model.provider || model.provider == nil) }) {
       let short = ModelOption.shortLabel(model, in: models).trimmingCharacters(in: .whitespaces)
@@ -284,13 +284,13 @@ struct AssistantTurnView: View {
   }
 
   /// When the agent stopped: the latest end of the turn's items (epoch ms).
-  private var endedAt: Double? {
+  var endedAt: Double? {
     items.compactMap(\.endedAt).filter { $0 > 0 }.max()
   }
 
   /// The text the web's copy button copies: every text block of the turn
   /// (and compaction summaries), without the tools.
-  private var copyText: String {
+  var copyText: String {
     items.flatMap { item in
       item.blocks.compactMap { block -> String? in
         let text: String
@@ -308,7 +308,7 @@ struct AssistantTurnView: View {
 
   /// The first entry of the final answer (the text blocks at the end), or
   /// nil when there is no answer or nothing before it.
-  private static func answerStart(_ entries: [Entry]) -> Int? {
+  static func answerStart(_ entries: [Entry]) -> Int? {
     var index = entries.count
     while index > 0, case .text = entries[index - 1].block { index -= 1 }
     return index > 0 && index < entries.count ? index : nil
@@ -340,9 +340,17 @@ struct AssistantTurnView: View {
 
 /// Blocks with the web's spacing: 16 pt, and 8 pt between two lines (tool,
 /// thinking) in a row.
-private struct BlockList: View {
+struct BlockList: View {
   let entries: [AssistantTurnView.Entry]
   let hideThinking: Bool
+
+  static func isLine(_ block: AssistantBlock, hideThinking: Bool) -> Bool {
+    switch block {
+    case .tool(let tool): tool.name != "ask_user"
+    case .thinking: hideThinking
+    default: false
+    }
+  }
 
   private func isLine(_ block: AssistantBlock) -> Bool {
     switch block {
@@ -364,7 +372,7 @@ private struct BlockList: View {
   }
 }
 
-private struct BlockView: View {
+struct BlockView: View {
   let entry: AssistantTurnView.Entry
   let hideThinking: Bool
 

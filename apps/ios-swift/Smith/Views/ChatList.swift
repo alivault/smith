@@ -1,0 +1,1106 @@
+import SwiftUI
+import UIKit
+
+// The conversation list on `UICollectionView` (branch `ios-list`,
+// `-listEngine collection`). The design, in short:
+//
+// - Segments, not turns: a row of the list is a block of a turn (your
+//   message, the "Worked for" group, a tool line, a part of the answer's
+//   Markdown, the footer). A long answer is many small rows, each cheap to
+//   measure and to draw.
+// - Exact heights only. A segment is in the layout only once it is
+//   measured (`SegmentHeights`: by ID, content version, width, and text
+//   size). At open, the segments of the last screens are measured at once;
+//   the older ones are measured in the background, from the end up, and
+//   go in above as older pages do. Nothing is estimated, so UIKit has
+//   nothing to correct.
+// - One owner of the offset. Every change of the layout goes through
+//   `ChatController.applyLayout`, which sets the offset by one rule: at the
+//   end, keep the end; a sent message under the bar, keep it there; else
+//   keep the first visible segment where it is. A jump or a Send is one
+//   glide that reads its target on each frame. `ChatCollectionView` logs
+//   every offset change with its cause (`-logEngine YES`); a change that
+//   is not ours is logged as UNOWNED, with UIKit's stack.
+
+// MARK: - Segments
+
+/// One row of the list.
+struct ChatSegment {
+  enum Kind {
+    case user(ConversationView.Row)
+    /// The "Worked for" group of a finished turn: the work before the
+    /// answer.
+    case work(label: String, entries: [AssistantTurnView.Entry])
+    /// A tool line, thinking, a question, a compaction.
+    case entry(AssistantTurnView.Entry)
+    /// A part of a text block: some of its Markdown blocks.
+    case text(blocks: [MarkdownBlock], isError: Bool)
+    case footer(copyText: String, model: String?, endedAt: Double?)
+  }
+
+  var id: String
+  /// The turn (`ConversationView.Row`) of the segment.
+  var rowID: String
+  var kind: Kind
+  /// The space above it.
+  var spacing: CGFloat
+  /// What it shows, cheaply: a new value is a new height.
+  var version: Int
+}
+
+@MainActor enum ChatSegments {
+  /// The most characters of Markdown in one text segment (a single larger
+  /// block stays whole).
+  static let chunk = 1200
+
+  static func build(_ rows: [ConversationView.Row], hideThinking: Bool, models: [ModelOption], streaming: Bool)
+    -> [ChatSegment]
+  {
+    var result: [ChatSegment] = []
+    for (rowIndex, row) in rows.enumerated() {
+      let gap: CGFloat = rowIndex == 0 ? 0 : 18
+      if row.assistants.isEmpty {
+        var hasher = Hasher()
+        if case .user(let user) = row.item {
+          hasher.combine(user.text.utf8.count)
+          hasher.combine(user.images?.count ?? 0)
+          hasher.combine(user.queued)
+        }
+        hasher.combine(streaming)
+        result.append(ChatSegment(id: row.id, rowID: row.id, kind: .user(row), spacing: gap, version: hasher.finalize()))
+        continue
+      }
+      let turn = AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
+      let entries = turn.entries
+      let working = turn.working
+      let split = working ? nil : AssistantTurnView.answerStart(entries)
+      var first = true
+      var spacing = gap
+      func add(_ id: String, _ kind: ChatSegment.Kind, version: Int, space: CGFloat) {
+        result.append(
+          ChatSegment(id: "\(row.id)|\(id)", rowID: row.id, kind: kind, spacing: first ? gap : space, version: version))
+        first = false
+      }
+      var listed = entries[...]
+      if let split {
+        var hasher = Hasher()
+        hasher.combine(turn.workLabel)
+        for entry in entries[..<split] { hasher.combine(entry.id) }
+        add("work", .work(label: turn.workLabel, entries: Array(entries[..<split])), version: hasher.finalize(), space: 0)
+        listed = entries[split...]
+        spacing = 16
+      }
+      var previous: AssistantBlock?
+      for entry in listed {
+        let space: CGFloat =
+          previous == nil
+          ? spacing
+          : (BlockList.isLine(entry.block, hideThinking: hideThinking)
+            && BlockList.isLine(previous!, hideThinking: hideThinking) ? 8 : 16)
+        previous = entry.block
+        if case .text(let text) = entry.block {
+          for (index, part) in parts(text.text).enumerated() {
+            var hasher = Hasher()
+            hasher.combine(part)
+            hasher.combine(text.isError)
+            add(
+              "\(entry.id)|\(index)", .text(blocks: part, isError: text.isError == true), version: hasher.finalize(),
+              space: index == 0 ? space : 10)
+          }
+        } else {
+          add(entry.id, .entry(entry), version: version(entry, hideThinking: hideThinking), space: space)
+        }
+      }
+      if !working {
+        var hasher = Hasher()
+        let copy = turn.copyText
+        hasher.combine(copy.utf8.count)
+        hasher.combine(turn.modelLabel)
+        hasher.combine(turn.endedAt)
+        add(
+          "footer", .footer(copyText: copy, model: turn.modelLabel, endedAt: turn.endedAt), version: hasher.finalize(),
+          space: 4)
+      }
+    }
+    return result
+  }
+
+  /// A text's Markdown blocks in parts of at most `chunk` characters. The
+  /// parts before the last keep their blocks while the text grows.
+  static func parts(_ text: String) -> [[MarkdownBlock]] {
+    var parts: [[MarkdownBlock]] = []
+    var current: [MarkdownBlock] = []
+    var size = 0
+    for block in MarkdownBlock.blocks(text) {
+      let length = length(block)
+      if !current.isEmpty && size + length > chunk {
+        parts.append(current)
+        current = []
+        size = 0
+      }
+      current.append(block)
+      size += length
+    }
+    if !current.isEmpty { parts.append(current) }
+    return parts
+  }
+
+  private static func length(_ block: MarkdownBlock) -> Int {
+    switch block {
+    case .heading(_, let text), .paragraph(let text), .quote(let text): text.utf8.count
+    case .code(_, let code): code.utf8.count
+    case .listItem(_, _, _, let text): text.utf8.count
+    case .table(let header, _, let rows): (header + rows.flatMap { $0 }).reduce(0) { $0 + $1.utf8.count }
+    case .rule: 1
+    case .image: 200
+    }
+  }
+
+  private static func version(_ entry: AssistantTurnView.Entry, hideThinking: Bool) -> Int {
+    var hasher = Hasher()
+    hasher.combine(hideThinking)
+    hasher.combine(entry.streaming)
+    switch entry.block {
+    case .tool(let tool):
+      hasher.combine(tool.name)
+      hasher.combine(tool.output.utf8.count)
+      hasher.combine(tool.running)
+      hasher.combine(tool.isError)
+    case .thinking(let thinking):
+      hasher.combine(thinking.text.utf8.count)
+      hasher.combine(thinking.endedAt)
+    case .compaction(let block):
+      hasher.combine(block.summary.utf8.count)
+    default: break
+    }
+    return hasher.finalize()
+  }
+}
+
+/// A segment's view, as the turn's view draws that part.
+struct SegmentView: View {
+  let segment: ChatSegment
+  let hideThinking: Bool
+  let models: [ModelOption]
+  let streaming: Bool
+
+  var body: some View {
+    Group {
+      switch segment.kind {
+      case .user(let row):
+        ConversationRowView(row: row, hideThinking: hideThinking, models: models, streaming: streaming)
+      case .work(let label, let entries):
+        TraceRow(key: "work:\(entries.first?.id ?? segment.rowID)") {
+          Text(label).lineLimit(1)
+        } content: {
+          BlockList(entries: entries, hideThinking: hideThinking)
+        }
+      case .entry(let entry):
+        BlockView(entry: entry, hideThinking: hideThinking)
+      case .text(let blocks, let isError):
+        MarkdownBlocksView(blocks: blocks)
+          .foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+          .textSelection(.enabled)
+      case .footer(let copyText, let model, let endedAt):
+        TurnFooter(copyText: copyText, model: model, endedAt: endedAt)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 16)
+    .frame(maxWidth: 760)
+    .frame(maxWidth: .infinity)
+  }
+}
+
+/// What the segments' views read from the environment, passed into the
+/// cells and the sizer (UIKit's cells do not get SwiftUI's environment).
+struct SegmentEnvironment {
+  var store: ConversationStore?
+  var lightbox: Lightbox?
+  var openURL: OpenURLAction?
+  var openAgentPath: OpenAgentPathAction?
+}
+
+private struct SegmentCell: View {
+  let segment: ChatSegment
+  let state: ConversationState
+  let environment: SegmentEnvironment
+  /// In a cell: its own height, when it changes (an image that loaded, a
+  /// group that opened).
+  var report: ((CGFloat) -> Void)?
+
+  var body: some View {
+    let view = SegmentView(
+      segment: segment, hideThinking: state.hideThinkingBlock, models: state.availableModels,
+      streaming: state.streaming)
+    Group {
+      if let report {
+        view
+          .fixedSize(horizontal: false, vertical: true)
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { report($0) }
+          .frame(maxHeight: .infinity, alignment: .top)
+      } else {
+        view
+      }
+    }
+    .modifier(SegmentEnvironmentModifier(environment: environment))
+  }
+}
+
+private struct SegmentEnvironmentModifier: ViewModifier {
+  let environment: SegmentEnvironment
+
+  func body(content: Content) -> some View {
+    let base = content
+      .environment(environment.lightbox)
+      .environment(\.openAgentPath, environment.openAgentPath ?? OpenAgentPathAction())
+    if let store = environment.store {
+      if let openURL = environment.openURL {
+        base.environment(store).environment(\.openURL, openURL)
+      } else {
+        base.environment(store)
+      }
+    } else {
+      base
+    }
+  }
+}
+
+// MARK: - Heights
+
+/// Segment heights by ID, width, text size, and content version: shared by
+/// every list, so an agent opened again measures only what changed. Exact
+/// only: a segment without a height is not in the layout.
+@MainActor final class SegmentHeights {
+  static let shared = SegmentHeights()
+
+  private struct Entry {
+    var version: Int
+    var height: CGFloat
+  }
+  private var cache: [String: Entry] = [:]
+  private var sizer: UIHostingController<AnyView>?
+  /// For the log.
+  private(set) var measureTime: Double = 0
+  private(set) var longest: Double = 0
+  private(set) var count = 0
+
+  func resetStats() {
+    measureTime = 0
+    longest = 0
+    count = 0
+  }
+
+  private static func key(_ id: String, width: CGFloat, size: String) -> String {
+    "\(id)|\(Int(width.rounded()))|\(size)"
+  }
+
+  func height(_ segment: ChatSegment, width: CGFloat, size: String) -> CGFloat? {
+    guard let entry = cache[Self.key(segment.id, width: width, size: size)], entry.version == segment.version else {
+      return nil
+    }
+    return entry.height
+  }
+
+  func measure(
+    _ segment: ChatSegment, width: CGFloat, size: String, state: ConversationState, environment: SegmentEnvironment
+  ) -> CGFloat {
+    let start = CACurrentMediaTime()
+    let content = AnyView(SegmentCell(segment: segment, state: state, environment: environment))
+    let sizer = sizer ?? UIHostingController(rootView: content)
+    sizer.rootView = content
+    self.sizer = sizer
+    let height = pixel(sizer.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+    let took = CACurrentMediaTime() - start
+    measureTime += took
+    longest = max(longest, took)
+    count += 1
+    cache[Self.key(segment.id, width: width, size: size)] = Entry(version: segment.version, height: height)
+    return height
+  }
+
+  /// A cell's own height: true when it differs from the cache.
+  func report(_ segment: ChatSegment, width: CGFloat, size: String, height: CGFloat) -> Bool {
+    let key = Self.key(segment.id, width: width, size: size)
+    let height = pixel(height)
+    if let entry = cache[key], entry.version == segment.version, abs(entry.height - height) < 0.01 { return false }
+    cache[key] = Entry(version: segment.version, height: height)
+    return true
+  }
+
+  /// On the screen's pixel grid, the same for the sizer and the cells.
+  private func pixel(_ value: CGFloat) -> CGFloat {
+    (value * scale).rounded() / scale
+  }
+
+  /// The display scale (the controller sets it from its view's traits).
+  var scale: CGFloat = 3
+}
+
+// MARK: - SwiftUI
+
+/// The list, with the jump buttons and the composer in its bottom bar.
+struct CollectionConversationList<Bar: View>: View {
+  let store: ConversationStore
+  let rows: [ConversationView.Row]
+  let autoScroll: Bool
+  @ViewBuilder let bar: () -> Bar
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(Lightbox.self) private var lightbox: Lightbox?
+  @Environment(\.openURL) private var openURL
+  @Environment(\.openAgentPath) private var openAgentPath
+  @State private var controller = ChatController()
+
+  var body: some View {
+    GeometryReader { proxy in
+      ChatRepresentable(
+        controller: controller, rows: rows, insets: proxy.safeAreaInsets, state: store.state,
+        environment: SegmentEnvironment(
+          store: store, lightbox: lightbox, openURL: openURL, openAgentPath: openAgentPath),
+        reduceMotion: reduceMotion
+      )
+      .ignoresSafeArea()
+      .accessibilityIdentifier("conversation")
+    }
+    .safeAreaBar(edge: .bottom, spacing: 0) {
+      VStack(spacing: 0) {
+        HStack(spacing: 8) {
+          engineJumpButton(.jumpFirst, label: "Jump to first message") { controller.jumpFirst() }
+          engineJumpButton(.jumpPrevious, label: "Jump to your previous message") { controller.jump(previous: true) }
+          Spacer(minLength: 0)
+          engineJumpButton(.jumpNext, label: "Jump to your next message") { controller.jump(previous: false) }
+          engineJumpButton(.jumpEnd, label: "Jump to latest message") { controller.jumpLatest() }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .frame(maxWidth: 760)
+        bar()
+      }
+    }
+    .onChange(of: ConversationView.lastUserRowKey(store.state.shown)) { old, new in
+      guard let new, new != old, let sent = store.lastSendAt, Date.now.timeIntervalSince(sent) < 5 else { return }
+      controller.pin(ConversationView.lastUserRowID(store.state.shown) ?? new)
+    }
+  }
+}
+
+private struct ChatRepresentable: UIViewRepresentable {
+  let controller: ChatController
+  let rows: [ConversationView.Row]
+  let insets: EdgeInsets
+  let state: ConversationState
+  let environment: SegmentEnvironment
+  let reduceMotion: Bool
+
+  func makeUIView(context: Context) -> ChatCollectionView {
+    controller.make()
+  }
+
+  func updateUIView(_ view: ChatCollectionView, context: Context) {
+    controller.reduceMotion = reduceMotion
+    controller.update(rows: rows, state: state, environment: environment, insets: insets)
+  }
+}
+
+// MARK: - Collection view
+
+/// The collection view, with a log of each offset change and its cause.
+final class ChatCollectionView: UICollectionView {
+  /// The cause of the offset changes that our code makes now.
+  var cause: String?
+  /// For the log: the changes that were not ours.
+  private(set) var unowned = 0
+  var onChange: ((CGFloat, CGFloat, String) -> Void)?
+
+  override var contentOffset: CGPoint {
+    get { super.contentOffset }
+    set {
+      let old = super.contentOffset.y
+      super.contentOffset = newValue
+      changed(from: old, to: newValue.y)
+    }
+  }
+
+  private static func stack() -> String {
+    Thread.callStackSymbols.dropFirst(2).prefix(16).map { line in
+      line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).dropLast(2).joined(separator: " ")
+    }.joined(separator: " < ")
+  }
+
+  override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+    if animated, EngineLog.enabled {
+      EngineLog.write(
+        .collection, String(format: "ANIMATED setContentOffset to %.1f by %@", contentOffset.y, Self.stack()))
+    }
+    super.setContentOffset(contentOffset, animated: animated)
+  }
+
+  override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+    if EngineLog.enabled {
+      EngineLog.write(
+        .collection,
+        String(format: "scrollRectToVisible y=%.1f h=%.1f animated=%@ by %@", rect.minY, rect.height, animated ? "yes" : "no", Self.stack()))
+    }
+    super.scrollRectToVisible(rect, animated: animated)
+  }
+
+  override func scrollToItem(at indexPath: IndexPath, at position: UICollectionView.ScrollPosition, animated: Bool) {
+    if EngineLog.enabled {
+      EngineLog.write(.collection, "scrollToItem \(indexPath.item) animated=\(animated) by \(Self.stack())")
+    }
+    super.scrollToItem(at: indexPath, at: position, animated: animated)
+  }
+
+  private func changed(from old: CGFloat, to new: CGFloat) {
+    guard abs(new - old) > 0.01, EngineLog.enabled else { return }
+    let reason: String
+    let stack = Self.stack()
+    if let cause {
+      // UIKit's own adjustment for a new content size, inside our pass
+      // (our offset follows in the same pass).
+      reason = stack.contains("_adjustContentOffsetIfNecessary") ? "uikit-clamp in \(cause)" : cause
+    } else if isTracking || isDecelerating || isDragging {
+      reason = "user"
+    } else {
+      unowned += 1
+      reason = "UNOWNED " + stack
+    }
+    onChange?(old, new, reason)
+  }
+}
+
+// MARK: - Controller
+
+/// The list's segments, heights, layout, and offset: one owner.
+@MainActor final class ChatController: NSObject, UICollectionViewDataSource, UICollectionViewDelegate {
+  private(set) var view: ChatCollectionView!
+  private let layout = ChatLayout()
+  private let heights = SegmentHeights.shared
+  private var segments: [ChatSegment] = []
+  private var index: [String: Int] = [:]
+  private var rows: [ConversationView.Row] = []
+  private var state = ConversationState()
+  private var environment = SegmentEnvironment()
+  var reduceMotion = false
+
+  /// The first segment in the layout: those above are not measured yet.
+  private(set) var laidFrom = 0
+  /// The layout: each laid segment's frame (y and height).
+  private(set) var tops: [CGFloat] = []
+  private(set) var sizes: [CGFloat] = []
+  private(set) var contentHeight: CGFloat = 0
+
+  /// What holds the view when the layout changes.
+  enum Hold: Equatable {
+    /// At the end: the end stays.
+    case end
+    /// A sent message under the bar, with room below.
+    case pinned(String)
+    /// Reading: the first visible segment stays where it is.
+    case free
+  }
+  private var hold: Hold = .end
+  private(set) var opened = false
+  private var openedAt: CFTimeInterval = 0
+  private var loadingOlder = false
+  private var fillTask: Task<Void, Never>?
+  /// The sent message that the room below the end is for (it stays after
+  /// Previous and Next, until Latest).
+  private var roomFor: String?
+  private var jumpTarget: String?
+  private var dragged = false
+
+  static let gap: CGFloat = 38
+  static let edge: CGFloat = 16
+
+  func make() -> ChatCollectionView {
+    let view = ChatCollectionView(frame: .zero, collectionViewLayout: layout)
+    view.dataSource = self
+    view.delegate = self
+    view.backgroundColor = .clear
+    view.contentInsetAdjustmentBehavior = .never
+    view.keyboardDismissMode = .interactive
+    view.alwaysBounceVertical = true
+    view.selfSizingInvalidation = .disabled
+    view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "segment")
+    view.onChange = { old, new, reason in
+      EngineLog.write(.collection, String(format: "offset %.1f -> %.1f %@", old, new, reason))
+    }
+    layout.controller = self
+    self.view = view
+    return view
+  }
+
+  // MARK: Model
+
+  private var width: CGFloat { view.bounds.width }
+  private var sizeKey: String {
+    heights.scale = view.traitCollection.displayScale
+    return view.traitCollection.preferredContentSizeCategory.rawValue
+  }
+
+  private func exact(_ index: Int) -> CGFloat? {
+    heights.height(segments[index], width: width, size: sizeKey)
+  }
+
+  @discardableResult
+  private func measure(_ index: Int) -> CGFloat {
+    exact(index)
+      ?? heights.measure(segments[index], width: width, size: sizeKey, state: state, environment: environment)
+  }
+
+  /// The frames of the laid segments, from their heights.
+  private func computeFrames() {
+    tops = Array(repeating: 0, count: segments.count)
+    sizes = Array(repeating: 0, count: segments.count)
+    var y = Self.edge
+    for index in laidFrom..<segments.count {
+      if index > laidFrom { y += segments[index].spacing }
+      tops[index] = y
+      sizes[index] = measure(index)
+      y += sizes[index]
+    }
+    contentHeight = y + Self.edge + room
+  }
+
+  func frame(_ id: String) -> CGRect? {
+    guard let i = index[id], i >= laidFrom, i < tops.count else { return nil }
+    return CGRect(x: 0, y: tops[i], width: width, height: sizes[i])
+  }
+
+  func frame(at i: Int) -> CGRect {
+    guard i >= laidFrom, i < tops.count, i < sizes.count else { return .zero }
+    return CGRect(x: 0, y: tops[i], width: width, height: sizes[i])
+  }
+
+  var count: Int { segments.count }
+
+  /// The room below the end for a sent message under the bar.
+  private var room: CGFloat {
+    guard let id = roomFor, let i = index[id], i >= laidFrom, i < tops.count, tops[i] > 0 else { return 0 }
+    let lastBottom = tops[segments.count - 1] + sizes[segments.count - 1]
+    let used = lastBottom - tops[i] + Self.edge
+    return max(0, visibleHeight - Self.gap - used)
+  }
+
+  private var visibleHeight: CGFloat { view.bounds.height - view.contentInset.top - view.contentInset.bottom }
+
+  private var maxOffset: CGFloat {
+    max(-view.contentInset.top, contentHeight + view.contentInset.bottom - view.bounds.height)
+  }
+
+  // MARK: The one rule
+
+  /// Where the view is now, for the rule: the first visible segment and
+  /// its distance from the top of the view.
+  private struct Anchor {
+    var id: String
+    var top: CGFloat
+  }
+
+  private func anchor() -> Anchor? {
+    guard opened, tops.count == segments.count, laidFrom < segments.count else { return nil }
+    let line = view.contentOffset.y + view.contentInset.top
+    for i in laidFrom..<segments.count where tops[i] + sizes[i] > line {
+      return Anchor(id: segments[i].id, top: tops[i] - view.contentOffset.y)
+    }
+    return nil
+  }
+
+  /// The offset that the rule asks for after a change of the layout.
+  private func ruleTarget(_ anchor: Anchor?) -> (CGFloat, String)? {
+    switch hold {
+    case .end:
+      return (maxOffset, "rule:end")
+    case .pinned(let id):
+      guard let frame = frame(id) else { return nil }
+      return (clamp(frame.minY - view.contentInset.top - Self.gap), "rule:pinned")
+    case .free:
+      guard let anchor, let frame = frame(anchor.id) else { return nil }
+      return (frame.minY - anchor.top, "rule:keep-first-visible")
+    }
+  }
+
+  private func clamp(_ y: CGFloat) -> CGFloat { min(max(y, -view.contentInset.top), maxOffset) }
+
+  /// The target that `targetContentOffset(forProposedContentOffset:)`
+  /// gives UIKit while a layout change is applied.
+  private(set) var pendingTarget: CGFloat?
+
+  /// Apply a change of the model (segments, heights, insets): new frames,
+  /// then the offset by the rule, in the same pass (no frame shows the
+  /// old offset with the new layout).
+  private func applyLayout(reason: String, anchor before: Anchor?, reload: Bool, changed: [IndexPath] = []) {
+    // Never animated: the pass can run inside an animated SwiftUI
+    // transaction, and UIKit then animates its own adjustment of the offset
+    // for the new content size (`_adjustContentOffsetIfNecessary` in
+    // `performWhileAnimatingAutomaticContentOffsetAdjustments`): that scroll
+    // animation went on for 0.3 s to an old place, over our offset.
+    UIView.performWithoutAnimation {
+      applyLayoutNow(reason: reason, anchor: before, reload: reload, changed: changed)
+    }
+  }
+
+  private func applyLayoutNow(reason: String, anchor before: Anchor?, reload: Bool, changed: [IndexPath]) {
+    computeFrames()
+    let target = glideLink == nil ? ruleTarget(before) : nil
+    pendingTarget = target?.0
+    view.cause = target.map { "\(reason) \($0.1)" } ?? "\(reason) layout"
+    if reload {
+      view.reloadData()
+    } else if !changed.isEmpty {
+      view.reconfigureItems(at: changed)
+    }
+    layout.invalidateLayout()
+    view.layoutIfNeeded()
+    if let target {
+      setOffset(target.0)
+    } else if glideLink != nil, let before, let frame = frame(before.id) {
+      // A glide goes on to its target; the view keeps what it shows now.
+      let delta = (frame.minY - before.top) - view.contentOffset.y
+      glideFrom += delta
+      setOffset(view.contentOffset.y + delta)
+    }
+    view.cause = nil
+    pendingTarget = nil
+  }
+
+  /// Not animated, which also stops a scroll animation of UIKit's.
+  private func setOffset(_ y: CGFloat) {
+    guard abs(y - view.contentOffset.y) > 0.25 else { return }
+    view.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+    view.layoutIfNeeded()
+  }
+
+  // MARK: Updates
+
+  func update(
+    rows newRows: [ConversationView.Row], state newState: ConversationState, environment newEnvironment: SegmentEnvironment,
+    insets: EdgeInsets
+  ) {
+    guard view != nil else { return }
+    let before = anchor()
+    rows = newRows
+    state = newState
+    environment = newEnvironment
+    let old = segments
+    let oldFirstLaid = laidFrom < old.count ? old[laidFrom].id : nil
+    segments = ChatSegments.build(
+      newRows, hideThinking: newState.hideThinkingBlock, models: newState.availableModels, streaming: newState.streaming)
+    index = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+    guard view.bounds.width > 0 else { return }
+    let insetsChanged =
+      abs(view.contentInset.top - insets.top) > 0.5 || abs(view.contentInset.bottom - insets.bottom) > 0.5
+    if insetsChanged {
+      view.cause = "insets"
+      UIView.performWithoutAnimation {
+        view.contentInset = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
+        view.verticalScrollIndicatorInsets = view.contentInset
+      }
+      view.cause = nil
+    }
+    if !opened {
+      guard !segments.isEmpty else { return }
+      open()
+      return
+    }
+    // The laid part starts at the same segment (a page of older rows above
+    // it goes in later, by `fill`).
+    laidFrom = oldFirstLaid.flatMap { index[$0] } ?? 0
+    let sameIDs = old.map(\.id) == segments.map(\.id)
+    let changed =
+      sameIDs
+      ? view.indexPathsForVisibleItems.filter { old[$0.item].version != segments[$0.item].version } : []
+    applyLayout(reason: insetsChanged ? "insets" : "update", anchor: before, reload: !sameIDs, changed: changed)
+    if laidFrom > 0 { fill() }
+    if let id = pendingPin, frame(id) != nil { pin(id) }
+  }
+
+  /// The open: the segments of the last 2.5 screens, measured now; the
+  /// rest by `fill`. The first frame shows the end.
+  private func open() {
+    openedAt = CACurrentMediaTime()
+    heights.resetStats()
+    var used: CGFloat = 0
+    var first = segments.count
+    while first > 0 && used < view.bounds.height * 2.5 {
+      first -= 1
+      used += measure(first) + segments[first].spacing
+    }
+    laidFrom = first
+    opened = true
+    hold = .end
+    applyLayout(reason: "open", anchor: nil, reload: true)
+    logOpen()
+    fill()
+  }
+
+  /// The older segments, measured a few at a time (about 6 ms in each
+  /// frame), from the end up; each batch goes in above with its exact
+  /// height, by the rule.
+  private func fill() {
+    fillTask?.cancel()
+    fillTask = Task { @MainActor [weak self] in
+      while let self, !Task.isCancelled, self.laidFrom > 0 {
+        let start = CACurrentMediaTime()
+        var first = self.laidFrom
+        while first > 0 && CACurrentMediaTime() - start < 0.006 {
+          first -= 1
+          self.measure(first)
+        }
+        let before = self.anchor()
+        self.laidFrom = first
+        self.applyLayout(reason: "fill", anchor: before, reload: false)
+        try? await Task.sleep(for: .milliseconds(16))
+      }
+      if let self {
+        EngineLog.write(
+          .collection,
+          String(
+            format: "fill done segments=%d measured=%d measureMs=%.0f longestMs=%.1f afterOpenMs=%.0f",
+            self.segments.count, self.heights.count, self.heights.measureTime * 1000, self.heights.longest * 1000,
+            (CACurrentMediaTime() - self.openedAt) * 1000))
+      }
+    }
+  }
+
+  /// Lay out everything now (a jump to a segment that is not laid yet).
+  private func layAll() {
+    guard laidFrom > 0 else { return }
+    let before = anchor()
+    laidFrom = 0
+    applyLayout(reason: "lay-all", anchor: before, reload: false)
+  }
+
+  /// A cell's real height changed.
+  fileprivate func reported(_ id: String, height: CGFloat) {
+    guard opened, let i = index[id], i >= laidFrom else { return }
+    let was = exact(i)
+    guard heights.report(segments[i], width: width, size: sizeKey, height: height) else { return }
+    EngineLog.write(
+      .collection, String(format: "cell height %@ measured=%.1f cell=%.1f", id, was ?? -1, height))
+    let before = anchor()
+    applyLayout(reason: "cell-height", anchor: before, reload: false)
+  }
+
+  // MARK: Send, jumps
+
+  /// A sent message that is not in the segments yet (SwiftUI's change
+  /// comes before the update with its row): pinned at that update.
+  private var pendingPin: String?
+
+  func pin(_ id: String) {
+    guard frame(id) != nil else {
+      pendingPin = id
+      return
+    }
+    pendingPin = nil
+    // The room grows in this pass, with the view kept; then one glide to
+    // the message, and the hold keeps it there.
+    roomFor = id
+    hold = .free
+    applyLayout(reason: "pin", anchor: anchor(), reload: false)
+    hold = .pinned(id)
+    glide(to: id)
+    logSend(id)
+  }
+
+  func jumpLatest() {
+    jumpTarget = nil
+    roomFor = nil
+    hold = .free
+    applyLayout(reason: "latest", anchor: anchor(), reload: false)
+    hold = .end
+    glide(to: nil)
+  }
+
+  func jumpFirst() {
+    layAll()
+    guard let first = segments.first else { return }
+    jumpTarget = nil
+    hold = .free
+    glideTarget = { [weak self] in
+      guard let self, self.frame(first.id) != nil else { return nil }
+      return -self.view.contentInset.top
+    }
+    startGlide()
+  }
+
+  /// To the previous or next message of yours, as on the web: Previous is
+  /// the last one above the line under the bar, Next the first below it,
+  /// each one that the view can move to.
+  func jump(previous: Bool) {
+    let ids = ConversationView.jumpStops(rows)
+    if ids.contains(where: { frame($0) == nil }) { layAll() }
+    let place = { (id: String) -> CGFloat? in
+      self.frame(id).map { $0.minY - self.view.contentInset.top - Self.gap }
+    }
+    let from = jumpTarget.flatMap(place) ?? view.contentOffset.y
+    let current = clamp(from)
+    let candidates = previous ? Array(ids.reversed()) : ids
+    guard
+      let id = candidates.first(where: { id in
+        guard let y = place(id) else { return false }
+        let target = clamp(y)
+        return previous ? y < from - 6 && target < current - 1 : y > from + 6 && target > current + 1
+      })
+    else { return }
+    jumpTarget = id
+    hold = .free
+    glide(to: id)
+    Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(700))
+      if jumpTarget == id { jumpTarget = nil }
+      if let y = place(id) {
+        EngineLog.write(.collection, String(format: "jump end error=%.1f", clamp(y) - view.contentOffset.y))
+      }
+    }
+  }
+
+  // MARK: Glide
+
+  /// One animated scroll: a critically damped spring (0.38 s, no bounce)
+  /// toward a target that is read again on each frame, so it ends on it.
+  private var glideLink: CADisplayLink?
+  private var glideStart: CFTimeInterval = 0
+  private var glideFrom: CGFloat = 0
+  private var glideMoved = false
+  private var glideTarget: () -> CGFloat? = { nil }
+
+  /// To a message under the bar, or to the end (nil).
+  private func glide(to id: String?) {
+    glideTarget = { [weak self] in
+      guard let self else { return nil }
+      guard let id else { return self.maxOffset }
+      return self.frame(id).map { self.clamp($0.minY - self.view.contentInset.top - Self.gap) }
+    }
+    startGlide()
+  }
+
+  private func startGlide() {
+    if reduceMotion {
+      if let target = glideTarget() {
+        view.cause = "jump (reduce motion)"
+        setOffset(target)
+        view.cause = nil
+      }
+      return
+    }
+    glideLink?.invalidate()
+    glideFrom = view.contentOffset.y
+    glideStart = CACurrentMediaTime()
+    glideMoved = false
+    let link = CADisplayLink(target: ChatGlideTarget(self), selector: #selector(ChatGlideTarget.step))
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+    link.add(to: .main, forMode: .common)
+    glideLink = link
+  }
+
+  fileprivate func step(_ link: CADisplayLink) {
+    guard let target = glideTarget() else { return stopGlide() }
+    if !glideMoved {
+      glideStart = link.timestamp
+      glideMoved = true
+    }
+    let t = link.targetTimestamp - glideStart
+    let omega = 2 * Double.pi / 0.38
+    let k = (1 + omega * t) * exp(-omega * t)
+    let y = target + (glideFrom - target) * k
+    view.cause = "glide"
+    if k < 0.001 || abs(y - target) < 0.2 {
+      view.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+      stopGlide()
+    } else {
+      view.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+    }
+    view.cause = nil
+  }
+
+  private func stopGlide() {
+    glideLink?.invalidate()
+    glideLink = nil
+  }
+
+  // MARK: Scrolling
+
+  func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    dragged = true
+    stopGlide()
+    jumpTarget = nil
+    hold = .free
+  }
+
+  func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settle() }
+  func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
+    if !willDecelerate { settle() }
+  }
+
+  /// After your scroll: at the end, the end holds again.
+  private func settle() {
+    guard dragged else { return }
+    dragged = false
+    if view.contentOffset.y >= maxOffset - 2 { hold = .end }
+  }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    // Near the top of what is loaded: the next page of older rows.
+    guard opened, laidFrom == 0, !loadingOlder, (environment.store?.state.olderToLoad ?? 0) > 0,
+      scrollView.contentOffset.y + view.contentInset.top < view.bounds.height
+    else { return }
+    loadingOlder = true
+    Task { @MainActor in
+      await environment.store?.loadOlder()
+      loadingOlder = false
+    }
+  }
+
+  func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+    // The status bar: to the first message, by the same glide.
+    jumpFirst()
+    return false
+  }
+
+  // MARK: Data source
+
+  func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+    segments.count
+  }
+
+  func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+    let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "segment", for: indexPath)
+    let segment = segments[indexPath.item]
+    let state = state
+    let environment = environment
+    cell.contentConfiguration = UIHostingConfiguration {
+      SegmentCell(segment: segment, state: state, environment: environment) { [weak self] height in
+        self?.reported(segment.id, height: height)
+      }
+    }
+    .margins(.all, 0)
+    return cell
+  }
+
+  // MARK: Log
+
+  private func visibility(of id: String?) -> (any: Bool, shows: Bool) {
+    let low = view.contentOffset.y + view.contentInset.top
+    let high = view.contentOffset.y + view.bounds.height - view.contentInset.bottom
+    let any = view.visibleCells.contains { $0.frame.maxY > low && $0.frame.minY < high }
+    let shows = id.flatMap(frame).map { $0.maxY > low && $0.minY < high } ?? false
+    return (any, shows)
+  }
+
+  private func logOpen() {
+    guard EngineLog.enabled else { return }
+    let start = Date.now
+    let first = String(
+      format: "open first-frame atEnd=%@ lastVisible=%@ laid=%d/%d measureMs=%.1f longestMs=%.1f measured=%d",
+      abs(view.contentOffset.y - maxOffset) < 0.5 ? "yes" : "no", visibility(of: segments.last?.id).shows ? "yes" : "no",
+      segments.count - laidFrom, segments.count, heights.measureTime * 1000, heights.longest * 1000, heights.count)
+    EngineLog.write(.collection, first)
+    Task { @MainActor in
+      for time in EngineLog.checkTimes {
+        let wait = time - Date.now.timeIntervalSince(start)
+        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        let v = visibility(of: segments.last?.id)
+        EngineLog.write(
+          .collection,
+          String(
+            format: "open t=%.1f blank=%@ lastVisible=%@ offset=%.1f max=%.1f laid=%d/%d unowned=%d", time,
+            v.any ? "no" : "yes", v.shows ? "yes" : "no", view.contentOffset.y, maxOffset, segments.count - laidFrom,
+            segments.count, view.unowned))
+      }
+    }
+  }
+
+  private func logSend(_ id: String) {
+    guard EngineLog.enabled else { return }
+    let start = Date.now
+    Task { @MainActor in
+      for time in EngineLog.checkTimes {
+        let wait = time - Date.now.timeIntervalSince(start)
+        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        let v = visibility(of: id)
+        let error = frame(id).map { $0.minY - (view.contentOffset.y + view.contentInset.top + Self.gap) }
+        EngineLog.write(
+          .collection,
+          String(
+            format: "send t=%.1f blank=%@ messageVisible=%@ error=%@", time, v.any ? "no" : "yes",
+            v.shows ? "yes" : "no", error.map { String(format: "%.1f", $0) } ?? "nil"))
+      }
+    }
+  }
+}
+
+/// The display link's target (it keeps the controller weakly).
+@MainActor private final class ChatGlideTarget: NSObject {
+  weak var controller: ChatController?
+  init(_ controller: ChatController) { self.controller = controller }
+  @objc func step(_ link: CADisplayLink) {
+    guard let controller else { return link.invalidate() }
+    controller.step(link)
+  }
+}
+
+// MARK: - Layout
+
+/// The frames of the laid segments, from the controller: exact, so the
+/// content size and every frame are final when UIKit asks.
+final class ChatLayout: UICollectionViewLayout {
+  weak var controller: ChatController?
+
+  override var collectionViewContentSize: CGSize {
+    MainActor.assumeIsolated {
+      CGSize(
+        width: collectionView?.bounds.width ?? 0, height: controller?.opened == true ? controller?.contentHeight ?? 0 : 0)
+    }
+  }
+
+  override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
+    MainActor.assumeIsolated {
+      guard let controller, controller.opened, controller.laidFrom < controller.count else { return [] }
+      // The segments are in order: the first that reaches the rect.
+      var low = controller.laidFrom
+      var high = controller.count - 1
+      while low < high {
+        let mid = (low + high) / 2
+        if controller.frame(at: mid).maxY < rect.minY { low = mid + 1 } else { high = mid }
+      }
+      var result: [UICollectionViewLayoutAttributes] = []
+      var i = low
+      while i < controller.count && controller.frame(at: i).minY <= rect.maxY {
+        let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: i, section: 0))
+        attributes.frame = controller.frame(at: i)
+        result.append(attributes)
+        i += 1
+      }
+      return result
+    }
+  }
+
+  override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+    MainActor.assumeIsolated {
+      let attributes = UICollectionViewLayoutAttributes(forCellWith: indexPath)
+      guard let controller, indexPath.item >= controller.laidFrom, indexPath.item < controller.count else {
+        attributes.isHidden = true
+        return attributes
+      }
+      attributes.frame = controller.frame(at: indexPath.item)
+      return attributes
+    }
+  }
+
+  /// UIKit's own offset changes during a layout update go to the rule's
+  /// target.
+  override func targetContentOffset(forProposedContentOffset proposed: CGPoint) -> CGPoint {
+    MainActor.assumeIsolated {
+      guard let target = controller?.pendingTarget else { return proposed }
+      return CGPoint(x: proposed.x, y: target)
+    }
+  }
+
+  override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
+    newBounds.width != collectionView?.bounds.width
+  }
+}
