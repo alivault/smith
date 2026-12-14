@@ -353,6 +353,114 @@ private struct InvertedHistoryEdge: View {
 /// from the tap, each display frame reads the list's scroll view. It logs
 /// the time to the first frame that moved, the motion's length, the frames
 /// that took longer than 25 ms (dropped frames), and the longest frame.
+/// The cost of a stream, for the log: the main thread's CPU time over the
+/// stream's span (its share of the wall time), the frames and dropped
+/// frames of a display link, and the time in the list's updates.
+@MainActor final class StreamProbe: NSObject {
+  static let shared = StreamProbe()
+  private var link: CADisplayLink?
+  private var start: CFTimeInterval = 0
+  private var cpuStart: Double = 0
+  private var last: CFTimeInterval = 0
+  private var frames = 0
+  private var dropped = 0
+  private var longest: CFTimeInterval = 0
+  private var updates = 0
+  private var updateTime: CFTimeInterval = 0
+  private var longestUpdate: CFTimeInterval = 0
+  private var label = ""
+
+  var running: Bool { link != nil }
+
+  func begin(_ label: String) {
+    guard EngineLog.enabled, link == nil else { return }
+    self.label = label
+    start = CACurrentMediaTime()
+    lastReport = start
+    cpuStart = Self.mainCPU()
+    last = 0
+    frames = 0
+    dropped = 0
+    longest = 0
+    updates = 0
+    parts = [:]
+    updateTime = 0
+    longestUpdate = 0
+    let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+    link.add(to: .main, forMode: .common)
+    self.link = link
+  }
+
+  private var parts: [String: CFTimeInterval] = [:]
+
+  /// Time of one part of the work, by name.
+  func add(_ name: String, since start: CFTimeInterval) {
+    guard link != nil else { return }
+    parts[name, default: 0] += CACurrentMediaTime() - start
+  }
+
+  func update(_ time: CFTimeInterval) {
+    guard link != nil else { return }
+    updates += 1
+    updateTime += time
+    longestUpdate = max(longestUpdate, time)
+  }
+
+  @objc private func tick(_ link: CADisplayLink) {
+    let now = link.timestamp
+    if last > 0 {
+      let gap = now - last
+      let frame = link.targetTimestamp - link.timestamp
+      if gap > max(frame, 1.0 / 120) * 1.5 { dropped += Int((gap / max(frame, 1.0 / 120)).rounded()) - 1 }
+      longest = max(longest, gap)
+    }
+    frames += 1
+    last = now
+    if now - lastReport > 10 {
+      lastReport = now
+      write("so-far")
+    }
+  }
+
+  private var lastReport: CFTimeInterval = 0
+
+  func end() {
+    guard let link else { return }
+    link.invalidate()
+    self.link = nil
+    write("end")
+  }
+
+  private func write(_ kind: String) {
+    let span = CACurrentMediaTime() - start
+    let cpu = Self.mainCPU() - cpuStart
+    EngineLog.write(
+      .collection,
+      String(
+        format:
+          "stream %@ %@ span=%.1fs mainCPU=%.0f%% frames=%d dropped=%d longestFrame=%.1fms updates=%d updateMs=%.0f longestUpdateMs=%.1f",
+        kind, label, span, span > 0 ? cpu / span * 100 : 0, frames, dropped, longest * 1000, updates, updateTime * 1000,
+        longestUpdate * 1000) + " "
+        + parts.sorted { $0.key < $1.key }.map { String(format: "%@=%.0fms", $0.key, $0.value * 1000) }.joined(
+          separator: " "))
+  }
+
+  /// The main thread's CPU time (user and system), in seconds.
+  private static func mainCPU() -> Double {
+    let thread = pthread_mach_thread_np(pthread_self())
+    var info = thread_basic_info()
+    var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+      }
+    }
+    guard result == KERN_SUCCESS else { return 0 }
+    return Double(info.user_time.seconds + info.system_time.seconds)
+      + Double(info.user_time.microseconds + info.system_time.microseconds) / 1e6
+  }
+}
+
 @MainActor enum MotionProbe {
   private static var link: CADisplayLink?
   private static var target: ProbeTarget?
