@@ -73,6 +73,7 @@ import {
 } from "@/features/smith/tab-row"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
+  MOBILE_BROWSER_TAB_STORAGE_KEY,
   MOBILE_TERMINAL_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
@@ -118,11 +119,10 @@ type CommitDiffLineAnnotationMetadata =
 
 // The Files and GitHub tabs are closed until the user adds them with the +
 // button. The choice is for the window, not for one agent.
-function useStoredTabOpen(key: string, initial = false) {
-  const [open, setOpenState] = React.useState(() => {
-    const stored = safeLocalStorageGetItem(key)
-    return stored === null ? initial : stored === "1"
-  })
+function useStoredTabOpen(key: string) {
+  const [open, setOpenState] = React.useState(
+    () => safeLocalStorageGetItem(key) === "1"
+  )
   const setOpen = (next: boolean) => {
     setOpenState(next)
     safeLocalStorageSetItem(key, next ? "1" : "0")
@@ -1084,10 +1084,13 @@ export function RightSidebar({
   const [githubTabOpen, setGithubTabOpen] = useStoredTabOpen(
     RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY
   )
-  // The Terminal tab of the mobile row. It shows until the user closes it.
+  // The Terminal and Browser tabs of the mobile row. They show after the
+  // user adds them from the + menu.
   const [terminalTabOpen, setTerminalTabOpen] = useStoredTabOpen(
-    MOBILE_TERMINAL_TAB_STORAGE_KEY,
-    true
+    MOBILE_TERMINAL_TAB_STORAGE_KEY
+  )
+  const [mobileBrowserTabOpen, setMobileBrowserTabOpen] = useStoredTabOpen(
+    MOBILE_BROWSER_TAB_STORAGE_KEY
   )
   const issuesAvailable = useMachineFeature("github-issues")
   const githubRepo = useGitHubRepo({
@@ -1221,11 +1224,16 @@ export function RightSidebar({
   // The mobile row draws the Conversation, Changes and Agent tabs itself:
   // they are fixed there, and must show before this lazy component loads.
   // Browser and Terminal close, so the strip draws them, also in the row.
+  // On desktop, the Browser tab comes by itself when the agent uses its
+  // browser or the project has a preview. In the mobile row, it comes only
+  // from the + menu, or when the agent needs the user in its browser.
   const showBrowser =
     browserAvailable &&
     (selectedTab === "browser" ||
       Boolean(browserUse.handoff) ||
-      (!browserClosed && (browserUse.used || Boolean(previewAddress))))
+      (tabRow
+        ? mobileBrowserTabOpen
+        : !browserClosed && (browserUse.used || Boolean(previewAddress))))
   // The terminal is a view of the page in the mobile layout only. Its tab
   // shows also while the view is shown, for example from the header button.
   const showTerminal =
@@ -1310,19 +1318,25 @@ export function RightSidebar({
           showAgent={!tabRow && agentPanelAvailable}
           showBrowser={showBrowser}
           onCloseBrowser={() => {
-            setBrowserClosedFor((current) =>
-              new Set(current).add(agentId ?? "")
-            )
+            if (tabRow) setMobileBrowserTabOpen(false)
+            else {
+              setBrowserClosedFor((current) =>
+                new Set(current).add(agentId ?? "")
+              )
+            }
             leaveClosedTab("browser")
           }}
           onOpenBrowser={
             browserAvailable && !showBrowser
               ? () => {
-                  setBrowserClosedFor((current) => {
-                    const next = new Set(current)
-                    next.delete(agentId ?? "")
-                    return next
-                  })
+                  if (tabRow) setMobileBrowserTabOpen(true)
+                  else {
+                    setBrowserClosedFor((current) => {
+                      const next = new Set(current)
+                      next.delete(agentId ?? "")
+                      return next
+                    })
+                  }
                   selectTab("browser")
                 }
               : undefined

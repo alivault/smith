@@ -107,7 +107,7 @@ function draftModelOf(agentState: AgentState) {
 
 /**
  * The one tab row of the mobile layout. It draws the fixed tabs itself
- * (Conversation, Changes, Agent), so they show on the first paint. The
+ * (Conversation, Agent, Changes), so they show on the first paint. The
  * strip of the right sidebar (a lazy component) draws the tabs that close
  * and the "+" button into the slot at the end: Browser, Terminal, Files,
  * GitHub, History, the file tabs and the commit diff tabs.
@@ -163,6 +163,9 @@ function AppShellMobileTabRow({
         icon: <MessageSquareIcon />,
         label: "Conversation",
       })}
+      {agentPanelAvailable
+        ? tab("agent", { icon: <BotIcon />, label: "Agent" })
+        : null}
       {tab("review", {
         extra: (
           <GitChangesTabCount viewerContextId={viewerContextId} cwd={cwd} />
@@ -170,9 +173,6 @@ function AppShellMobileTabRow({
         icon: <DiffIcon />,
         label: "Changes",
       })}
-      {agentPanelAvailable
-        ? tab("agent", { icon: <BotIcon />, label: "Agent" })
-        : null}
       {/* The sidebar's strip draws the tabs that close (Browser, Terminal,
           Files, …) and the "+" button here. */}
       <div ref={slotRef} className="contents" />

@@ -45,6 +45,7 @@ export const RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY =
 export const RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY =
   "smith-right-sidebar-github-tab"
 export const MOBILE_TERMINAL_TAB_STORAGE_KEY = "smith-mobile-terminal-tab"
+export const MOBILE_BROWSER_TAB_STORAGE_KEY = "smith-mobile-browser-tab"
 export const AGENT_SECTIONS_OPEN_STORAGE_KEY = "smith-agent-sections-open"
 export const TERMINAL_PANEL_OPEN_STORAGE_KEY = "smith-terminal-panel-open"
 export const TERMINAL_PANEL_HEIGHT_STORAGE_KEY = "smith-terminal-panel-height"
