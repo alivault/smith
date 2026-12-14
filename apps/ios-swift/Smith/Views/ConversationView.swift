@@ -401,7 +401,7 @@ struct ConversationView: View {
     if let files {
       FilesTab(files: files, status: gitStatus, visible: tab == .files)
     } else {
-      ProgressView()
+      SmithLoader()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
@@ -410,7 +410,7 @@ struct ConversationView: View {
     if let changes {
       ChangesView(changes: changes, visible: tab == .changes, startAtHistory: startAtHistory) { changesRoute = $0 }
     } else {
-      ProgressView()
+      SmithLoader()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
@@ -478,7 +478,7 @@ struct ConversationView: View {
   }
 
   private var loading: some View {
-    ProgressView("Loading agent…")
+    SmithLoader(text: "Loading agent…")
       .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
@@ -1987,8 +1987,7 @@ private final class ScrollTracker {
 /// that loads them when it comes into view.
 struct HistoryGap: View {
   var body: some View {
-    ProgressView()
-      .controlSize(.small)
+    SmithSpinner(size: .sm, label: "Loading earlier messages")
       .frame(maxWidth: .infinity)
       .padding(.vertical, 16)
       .accessibilityLabel("Loading messages")
@@ -2018,9 +2017,7 @@ struct HistoryEdge: View {
           .accessibilityIdentifier("conversation-start")
         }
       } else {
-        ProgressView()
-          .controlSize(.small)
-          .accessibilityLabel("Loading earlier messages")
+        SmithSpinner(size: .sm, label: "Loading earlier messages")
           .accessibilityIdentifier("history-loading")
       }
     }
@@ -2040,7 +2037,7 @@ struct WorkingIndicator: View {
 
   var body: some View {
     HStack(spacing: 8) {
-      ProgressView().controlSize(.small)
+      SmithSpinner(size: .sm, label: message ?? "Working")
       Text(message ?? "Working…")
         .font(.subheadline)
         .foregroundStyle(.secondary)

@@ -216,7 +216,7 @@ struct AgentListView: View {
     .refreshable { await machines.refresh() }
     .overlay {
       if !machines.local.loaded {
-        ProgressView("Loading agents…")
+        SmithLoader(text: "Loading agents…")
       } else if !machines.multiple && groups.allSatisfy(\.sections.isEmpty) && search.isEmpty && project == nil {
         ContentUnavailableView {
           Label("No Agents", icon: .agent)
@@ -342,7 +342,7 @@ private struct MachineHeader: View {
         MachineStateDot(machine: machine)
         if machine.updating {
           HStack(spacing: 4) {
-            ProgressView().controlSize(.mini)
+            SmithSpinner(size: .xs, label: "Updating")
             Text(machine.updateStepText)
           }
           .font(.caption)
@@ -794,7 +794,7 @@ private struct Disclosure: View {
         if row.hiddenStatus == .waiting {
           Circle().fill(.orange).frame(width: 7, height: 7)
         } else if row.hiddenStatus == .working {
-          ProgressView().controlSize(.mini)
+          SmithSpinner(size: .xs, label: "Working")
         }
         Text("\(row.descendantCount)")
           .monospacedDigit()
@@ -844,8 +844,7 @@ struct StatusIndicator: View {
   var body: some View {
     switch status {
     case .working:
-      ProgressView()
-        .controlSize(.mini)
+      SmithSpinner(size: .xs, label: "Working")
     case .waiting:
       Image(icon: .waitingForYou)
         .foregroundStyle(.orange)
@@ -874,8 +873,7 @@ private struct FoldedActivity: View {
     HStack(spacing: 6) {
       if working > 0 {
         HStack(spacing: 3) {
-          ProgressView()
-            .controlSize(.mini)
+          SmithSpinner(size: .xs, label: "Working")
           Text("\(working)")
         }
       }

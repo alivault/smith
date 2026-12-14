@@ -100,7 +100,8 @@ struct ServerForm: View {
           HStack {
             Spacer()
             if checking {
-              ProgressView()
+              // A disabled button: muted, as the web's.
+              SmithSpinner(size: .md, color: .secondary, label: "Connecting")
             } else {
               Text("Connect").bold()
             }
@@ -360,7 +361,7 @@ struct SettingsView: View {
             if let health = app.health {
               Text(health.version)
             } else {
-              ProgressView()
+              SmithSpinner(size: .md)
             }
           }
           LabeledContent("Status") {

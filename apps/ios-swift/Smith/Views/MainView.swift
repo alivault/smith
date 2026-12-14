@@ -54,7 +54,7 @@ struct MainView: View {
       if let selection, !machines.hasStore(selection.machine) {
         // A remote agent (a notification, a launch argument) before the
         // machines load: not the local agent with the same path.
-        ProgressView()
+        SmithLoader()
       } else if let selection {
         // A stack, so that the conversation can push (a diff, a file, a
         // job's output, the browser).

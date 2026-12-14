@@ -82,7 +82,7 @@ struct MachineSetupView: View {
         } else {
           Section {
             HStack(spacing: 8) {
-              ProgressView()
+              SmithSpinner(size: .md, label: "Starting")
               Text("Starting…").foregroundStyle(.secondary)
             }
           }
@@ -375,7 +375,7 @@ struct MachineSetupView: View {
     ToolbarItem(placement: .confirmationAction) {
       if showForm {
         if starting {
-          ProgressView()
+          SmithSpinner(size: .md, label: "Starting")
         } else {
           Button("Add") { Task { await start() } }
             .disabled(MachineSetup.targetProblem(target) != nil)
@@ -511,7 +511,7 @@ private struct StepRowView: View {
   @ViewBuilder
   private var icon: some View {
     switch row.state {
-    case "running": ProgressView().controlSize(.small)
+    case "running": SmithSpinner(size: .sm, label: "Running")
     case "done": Image(icon: .done).foregroundStyle(.green)
     case "failed": Image(icon: .failed).foregroundStyle(.red)
     case "skipped": Image(icon: .skipped).foregroundStyle(.secondary)

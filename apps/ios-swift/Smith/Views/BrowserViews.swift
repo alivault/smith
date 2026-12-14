@@ -338,10 +338,10 @@ struct BrowserLiveView: View {
           onTap: { session?.click($0) },
           onScroll: { point, dx, dy in session?.wheel(at: point, dx: dx, dy: dy) })
       } else {
-        ProgressView()
+        SmithLoader()
       }
     } else {
-      ProgressView("Connecting…")
+      SmithLoader(text: "Connecting…")
     }
   }
 

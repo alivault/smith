@@ -69,7 +69,7 @@ struct MachineDetailView: View {
       LabeledContent("Version", value: machine.shownVersion.map { "Smith \($0)" } ?? "Unknown")
       if machine.updating {
         HStack(spacing: 10) {
-          ProgressView()
+          SmithSpinner(size: .md, label: "Updating")
           Text(machine.updateStepText)
             .foregroundStyle(.secondary)
         }

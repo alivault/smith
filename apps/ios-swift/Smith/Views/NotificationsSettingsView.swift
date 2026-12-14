@@ -123,7 +123,7 @@ struct NotificationsSettingsView: View {
             Text("Not Set").foregroundStyle(.red)
           }
         } else {
-          ProgressView()
+          SmithSpinner(size: .md)
         }
       }
       .accessibilityIdentifier("push-key")
@@ -162,7 +162,7 @@ struct NotificationsSettingsView: View {
         HStack {
           Text("Send Test Notification")
           Spacer()
-          if testing { ProgressView() }
+          if testing { SmithSpinner(size: .md, label: "Sending") }
         }
       }
       .disabled(testing)

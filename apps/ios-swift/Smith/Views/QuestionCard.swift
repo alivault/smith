@@ -19,7 +19,7 @@ struct QuestionCard: View {
       }
       // An overlay, so the header keeps its height while it sends.
       .overlay(alignment: .trailing) {
-        if sending { ProgressView().controlSize(.small) }
+        if sending { SmithSpinner(size: .sm, label: "Sending") }
       }
       .font(.subheadline.weight(.semibold))
       .foregroundStyle(waiting ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))

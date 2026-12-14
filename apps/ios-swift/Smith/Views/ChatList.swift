@@ -1908,20 +1908,15 @@ private struct ChatJumpButton: View {
   }
 }
 
-/// A turning ring around a jump button: the first page loads, or a reply
-/// streams below.
+/// The web's spinner on a jump button (`app-shell-conversation.tsx`): the
+/// `loader-circle` icon 2 pt larger than the button, with a 1.5 stroke, in
+/// the accent color. The first page loads, or a reply streams below.
 private struct ChatSpinnerRing: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    TimelineView(.animation(paused: reduceMotion)) { context in
-      let angle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360
-      Circle()
-        .trim(from: 0, to: 0.3)
-        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-        .rotationEffect(.degrees(angle))
-    }
-    .allowsHitTesting(false)
-    .accessibilityHidden(true)
+    SpinnerArc(color: UIColor(Color.accentColor), turning: !reduceMotion, stroke: 1.5)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 }

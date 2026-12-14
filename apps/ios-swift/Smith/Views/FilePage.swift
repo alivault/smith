@@ -41,7 +41,7 @@ struct FilePage: View {
               .accessibilityLabel(target.name)
               .accessibilityAddTraits(.isImage)
           } else {
-            ProgressView()
+            SmithLoader()
           }
         } else if FilePaths.isMarkdown(target.path) && !source {
           ScrollView {
@@ -55,7 +55,7 @@ struct FilePage: View {
           FileTextView(text: content.content ?? "", line: target.line, endLine: target.endLine)
         }
       } else {
-        ProgressView()
+        SmithLoader()
       }
     }
     .navigationTitle(target.name)
@@ -231,7 +231,7 @@ private struct FileEditor: View {
           }
           ToolbarItem(placement: .confirmationAction) {
             if saving {
-              ProgressView()
+              SmithSpinner(size: .md, label: "Saving")
             } else {
               Button("Save") { Task { await save(version: version) } }
             }

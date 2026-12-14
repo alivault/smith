@@ -53,7 +53,7 @@ struct DevServerPreview: View {
             if case .failed(let message) = forwarder.state {
               ContentUnavailableView("Could Not Listen", icon: .warning, description: Text(message))
             } else {
-              ProgressView("Connecting…")
+              SmithLoader(text: "Connecting…")
             }
           }
         }

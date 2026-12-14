@@ -66,7 +66,7 @@ struct AgentPanelView: View {
           list(panel)
         }
       } else {
-        ProgressView("Loading…")
+        SmithLoader(text: "Loading…")
           .frame(maxHeight: .infinity)
       }
     }
@@ -461,7 +461,7 @@ struct AgentPanelView: View {
 
   @ViewBuilder private func headerStatus(_ summary: String?, agentWaiting: Bool) -> some View {
     if agentWaiting {
-      ProgressView().controlSize(.mini).tint(.accentColor)
+      SmithSpinner(size: .xs, label: "Waiting")
       AgentWaitingBadge()
     }
     if let summary {
@@ -650,7 +650,7 @@ private struct OtherJobWaitRow: View {
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
-      ProgressView().controlSize(.small).tint(.accentColor).frame(width: 20)
+      SmithSpinner(size: .sm, label: "Waiting").frame(width: 20)
       VStack(alignment: .leading, spacing: 3) {
         Text(wait.name ?? wait.jobId)
           .fontWeight(.medium)
@@ -701,9 +701,9 @@ private struct JobRow: View {
 
   @ViewBuilder private var icon: some View {
     if wait != nil {
-      ProgressView().controlSize(.small).tint(.accentColor)
+      SmithSpinner(size: .sm, label: "Waiting")
     } else if job.isRunning {
-      ProgressView().controlSize(.small)
+      SmithSpinner(size: .sm, label: "Running")
     } else if job.succeeded {
       Image(icon: .done).foregroundStyle(.green)
     } else if job.status == .stopped {
@@ -845,14 +845,14 @@ struct JobOutputView: View {
       atBottom = bottom
     }
     .overlay {
-      if !loaded { ProgressView() }
+      if !loaded { SmithLoader() }
     }
     .navigationTitle(job?.name ?? "Output")
     .navigationBarTitleDisplayMode(.inline)
     .safeAreaBar(edge: .top, spacing: 0) {
       if let job {
         HStack(spacing: 8) {
-          if job.isRunning { ProgressView().controlSize(.mini) }
+          if job.isRunning { SmithSpinner(size: .xs, label: "Running") }
           Text(job.stateText)
           Spacer()
           Text(job.command).lineLimit(1).monospaced()

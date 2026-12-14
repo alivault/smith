@@ -550,6 +550,21 @@ NOTICE                   third-party licenses (Lucide)
 
 ## Decisions
 
+- **The spinner is the web's** (`Views/SmithSpinner.swift`, as
+  `components/ui/spinner.tsx`): Lucide's `loader-circle` (an arc of 288°,
+  round caps, a 2 pt stroke on a 24 pt box) in the accent color, one turn
+  a second, linear; 12, 14, 16 pt (the web's sizes, for the system's mini,
+  small, and regular indicators) and 24 pt for a page's loader, all scaled
+  with Dynamic Type. White on a filled button and on the image viewer,
+  muted in a disabled button. With Reduce Motion it does not turn;
+  VoiceOver reads "Loading" or the place's label. The turn is a Core
+  Animation rotation with its phase from the clock, so no SwiftUI body
+  runs per frame, and a cell that is reused or measured again does not
+  start it again. The jump buttons' spinner is the same icon 2 pt larger
+  than the button with a 1.5 stroke, as on the web. The system keeps
+  pull to refresh. The prototype list engines (Debug only, deleted with
+  the old list) keep `ProgressView`.
+
 - **The conversation list's soft edges come from UIKit's
   `UIScrollEdgeEffect`.** The list is a `UICollectionView` in a
   `UIViewRepresentable`. `scrollEdgeEffectStyle(.soft, for: .all)` on it

@@ -243,7 +243,7 @@ struct ArchivedView: View {
       }
       .overlay {
         if archived == nil {
-          ProgressView()
+          SmithLoader()
         } else if shown.isEmpty {
           if search.isEmpty {
             ContentUnavailableView("No Archived Agents", icon: .archive)

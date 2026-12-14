@@ -62,7 +62,7 @@ struct AttachPanel: View, Equatable {
             add()
           } label: {
             HStack {
-              if adding { ProgressView().tint(.white) }
+              if adding { SmithSpinner(size: .md, color: .white) }
               Text(selected.count == 1 ? "Add 1 Photo" : "Add \(selected.count) Photos")
             }
             .frame(maxWidth: .infinity, minHeight: 30)
@@ -108,7 +108,7 @@ struct AttachPanel: View, Equatable {
         case .denied:
           deniedTile
         case .unknown:
-          ProgressView().frame(width: Self.tile, height: Self.tile)
+          SmithSpinner(size: .md).frame(width: Self.tile, height: Self.tile)
         case .full, .limited:
           ForEach(library.assets, id: \.localIdentifier) { asset in
             PhotoTile(

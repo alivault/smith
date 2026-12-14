@@ -258,7 +258,7 @@ private struct LightboxPage: View {
       } else if failed {
         ContentUnavailableView("Could Not Load the Image", icon: .imageError)
       } else {
-        ProgressView().tint(.white)
+        SmithSpinner(size: .large, color: .white)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)

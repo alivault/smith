@@ -167,7 +167,7 @@ private struct FolderContent: View {
     if folder.outside {
       outside
     } else if !files.loaded {
-      Section { ProgressView().frame(maxWidth: .infinity) }
+      Section { SmithSpinner(size: .md).frame(maxWidth: .infinity) }
     } else {
       inside
     }
@@ -237,7 +237,7 @@ private struct FolderContent: View {
         }
       }
     } else {
-      Section { ProgressView().frame(maxWidth: .infinity) }
+      Section { SmithSpinner(size: .md).frame(maxWidth: .infinity) }
         .task { await loadOutside() }
     }
   }

@@ -21,6 +21,7 @@
 		20FA4FC19E6F11496825C8DA /* Browser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75B40B5EA42D6F7363875E75 /* Browser.swift */; };
 		23AB6FD97C1BCD90ED5F8F50 /* MachineSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1258E58D1EDC5D5C55A66A4 /* MachineSetup.swift */; };
 		24A2C54E23F592F06D78CC80 /* Files.swift in Sources */ = {isa = PBXBuildFile; fileRef = 319A3793AEE12D55FFD9908F /* Files.swift */; };
+		2F57D00E9CFB2260CD7E2AFC /* SmithSpinner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9502A3B120103E1445CEA29E /* SmithSpinner.swift */; };
 		336A408ADA134B892FFC4F25 /* DevServerPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A9FF27EBF6E2B83814AF700 /* DevServerPreview.swift */; };
 		34B3816749E5D5BECD262C46 /* ComposerTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56CE9671CBE595DE599B59AD /* ComposerTextView.swift */; };
 		34D762429A3256CD62FC8D10 /* ScrollViewHandle.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7EC88DD02B8A97B510C37E /* ScrollViewHandle.swift */; };
@@ -137,6 +138,7 @@
 		901AEDA0E3802A4581BA6FDB /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
 		94024FB9633CAF7F05751280 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		9451866288241AE47A40845A /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
+		9502A3B120103E1445CEA29E /* SmithSpinner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmithSpinner.swift; sourceTree = "<group>"; };
 		9B82360B8E33F9554F66A686 /* DemoContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoContent.swift; sourceTree = "<group>"; };
 		9F8BD149F2F387234FC074AA /* BrowserSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSession.swift; sourceTree = "<group>"; };
 		A1DC802F89CF9389BEA26DF7 /* Smith.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Smith.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -289,6 +291,7 @@
 				F43F9EC6D17A9EC07D4028E7 /* QuestionCard.swift */,
 				62E71AE421C3E94A9FB60638 /* QueueView.swift */,
 				DD7EC88DD02B8A97B510C37E /* ScrollViewHandle.swift */,
+				9502A3B120103E1445CEA29E /* SmithSpinner.swift */,
 				8ADBA81AC753252541A159E7 /* TraceViews.swift */,
 				11FEAD30713C936B731C14CD /* UsageViews.swift */,
 			);
@@ -469,6 +472,7 @@
 				F989A031AFBF7A32960585CE /* ServerAddress.swift in Sources */,
 				CB8D3DF4D1DC6F0A7CE29A2D /* SmithApp.swift in Sources */,
 				5D5336C3CFC1C4E9B41D3EDB /* SmithClient.swift in Sources */,
+				2F57D00E9CFB2260CD7E2AFC /* SmithSpinner.swift in Sources */,
 				47C50D9D0399FDE9D98E1CBD /* SyntaxHighlighter.swift in Sources */,
 				69EDD88CCD2836BB38921508 /* Tailnet.swift in Sources */,
 				1555387119228E45ECF37542 /* TerminalCall.swift in Sources */,

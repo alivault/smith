@@ -206,7 +206,7 @@ struct ChangesView: View {
   }
 
   private var loadingRow: some View {
-    ProgressView()
+    SmithSpinner(size: .md)
       .frame(maxWidth: .infinity)
       .listRowBackground(Color.clear)
   }
@@ -238,7 +238,7 @@ struct HistoryPage: View {
   var body: some View {
     List {
       if !changes.commitsLoaded {
-        ProgressView().frame(maxWidth: .infinity)
+        SmithSpinner(size: .md).frame(maxWidth: .infinity)
       } else if changes.commits.isEmpty {
         ContentUnavailableView("No Commits", icon: .history, description: Text("This branch has no commits yet."))
           .listRowBackground(Color.clear)
@@ -248,7 +248,7 @@ struct HistoryPage: View {
             CommitButton(commit: commit) { route = .commit(commit) }
           }
           if changes.hasMoreCommits {
-            ProgressView()
+            SmithSpinner(size: .md, label: "Loading more commits")
               .frame(maxWidth: .infinity)
               .task { await changes.loadMoreCommits() }
           }
@@ -532,7 +532,7 @@ struct CommitPage: View {
         }
       } else if error == nil {
         Section {
-          ProgressView().frame(maxWidth: .infinity)
+          SmithSpinner(size: .md).frame(maxWidth: .infinity)
         }
       }
     }
@@ -591,7 +591,7 @@ struct DiffPage: View {
             .id(file.path)
         }
       } else {
-        ProgressView()
+        SmithLoader()
       }
     }
     .navigationTitle(file.name)
