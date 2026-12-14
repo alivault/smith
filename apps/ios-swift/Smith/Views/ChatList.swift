@@ -533,13 +533,17 @@ struct CollectionConversationList<Bar: View>: View {
   /// The rows of the head (the first page, after First), before the gap.
   let headRowCount: Int
   let autoScroll: Bool
+  /// Kept by the conversation, not by this view: a page pushed over the
+  /// tabs takes the tab's content away, and SwiftUI builds it again on
+  /// Back. The controller gives the same collection view back, with its
+  /// offset.
+  let controller: ChatController
   @ViewBuilder let bar: () -> Bar
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(Lightbox.self) private var lightbox: Lightbox?
   @Environment(\.openURL) private var openURL
   @Environment(\.openAgentPath) private var openAgentPath
-  @State private var controller = ChatController()
 
   var body: some View {
     GeometryReader { proxy in
@@ -772,6 +776,8 @@ final class ChatCollectionView: UICollectionView {
   static let edge: CGFloat = 16
 
   func make() -> ChatCollectionView {
+    // Built again (Back from a pushed page): the same view, where it was.
+    if let view { return view }
     let view = ChatCollectionView(frame: .zero, collectionViewLayout: layout)
     view.dataSource = self
     view.delegate = self
@@ -915,7 +921,20 @@ final class ChatCollectionView: UICollectionView {
     switch hold {
     case .end:
       return (maxOffset, "rule:end")
-    case .pinned(let id):
+    case .pinned(var id):
+      // The sent message's row changed its ID (the server's copy replaced
+      // the pending one): the pin moves to your last message.
+      if frame(id) == nil, let last = lastUser(before: segments.count) {
+        if last == pinPrevious {
+          // The sent message is gone (the Send failed): the end again.
+          hold = .end
+          roomFor = nil
+          return (maxOffset, "rule:end-after-failed-send")
+        }
+        id = last
+        hold = .pinned(id)
+        if roomFor != nil { roomFor = id }
+      }
       guard let frame = frame(id) else { return nil }
       let pinned = clamp(frame.minY - view.contentInset.top - Self.gap)
       // Auto-Scroll: the reply filled the room; from now on the end holds.
@@ -1300,8 +1319,11 @@ final class ChatCollectionView: UICollectionView {
   }
 
   /// A cell's real height changed.
-  fileprivate func reported(_ id: String, height: CGFloat) {
-    guard opened, let i = index[id], i >= laidFrom else { return }
+  /// A cell's height, for the version of the segment that it drew (a
+  /// report of an older version, while a reply streams, is not the height
+  /// of the new one).
+  fileprivate func reported(_ id: String, version: Int, height: CGFloat) {
+    guard opened, let i = index[id], i >= laidFrom, segments[i].version == version else { return }
     let was = exact(i)
     guard heights.report(segments[i], width: width, size: sizeKey, height: height) else { return }
     EngineLog.write(
@@ -1316,12 +1338,25 @@ final class ChatCollectionView: UICollectionView {
   /// comes before the update with its row): pinned at that update.
   private var pendingPin: String?
 
+  /// Your message before the pinned one: when the pin would move to it,
+  /// the sent message is gone (a failed Send puts its text back in the
+  /// composer).
+  private var pinPrevious: String?
+
+  private func lastUser(before index: Int) -> String? {
+    segments[..<min(index, segments.count)].last { if case .user = $0.kind { true } else { false } }?.id
+  }
+
   func pin(_ id: String) {
+    // The message before a failed Send became your last one again: not a
+    // new message.
+    if id == pinPrevious, case .end = hold { return }
     guard frame(id) != nil else {
       pendingPin = id
       return
     }
     pendingPin = nil
+    pinPrevious = index[id].flatMap { lastUser(before: $0) }
     // The room grows in this pass, with the view kept; then one glide to
     // the message, and the hold keeps it there.
     roomFor = id
@@ -1551,10 +1586,13 @@ final class ChatCollectionView: UICollectionView {
     let environment = environment
     cell.contentConfiguration = UIHostingConfiguration {
       SegmentCell(segment: segment, state: state, environment: environment) { [weak self] height in
-        self?.reported(segment.id, height: height)
+        self?.reported(segment.id, version: segment.version, height: height)
       }
     }
     .margins(.all, 0)
+    // VoiceOver reads a segment's elements together, in order (a code
+    // block's sideways scroller came after the other segments).
+    cell.shouldGroupAccessibilityChildren = true
     return cell
   }
 

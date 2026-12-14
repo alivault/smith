@@ -68,6 +68,9 @@ struct ConversationView: View {
   @State private var startAtHistory = false
   /// The full-screen image viewer, and the namespace of its zoom.
   @State private var lightbox = Lightbox()
+  /// The collection list's controller, one per agent (see
+  /// `CollectionConversationList.controller`).
+  @State private var chat = ChatController()
   @Namespace private var imageSpace
 
   var body: some View {
@@ -151,9 +154,14 @@ struct ConversationView: View {
         if inWindow { store?.start() } else { store?.stop() }
       })
     .task(id: agentPath) {
+      // Back from a pushed page runs this task again (a covered page's
+      // tasks end): the same conversation keeps its store and its list
+      // (the stream follows the window, see `WindowProbe`).
+      if let store, store.api.agentPath == agentPath { return }
       let store = ConversationStore(
         client: agents.client, context: app.context(for: agentPath), agentPath: agentPath)
       self.store = store
+      if chat.opened { chat = ChatController() }
       store.start()
       // A job of this agent that a terminal call of another agent showed.
       if let pending = ConversationStore.pendingReveal, pending.agentPath == agentPath {
@@ -1405,7 +1413,9 @@ struct ConversationView: View {
     case .inverted:
       InvertedConversationList(store: store, rows: rows, autoScroll: autoScroll) { ComposerView() }
     case .collection:
-      CollectionConversationList(store: store, rows: rows, headRowCount: headRows.count, autoScroll: autoScroll) {
+      CollectionConversationList(
+        store: store, rows: rows, headRowCount: headRows.count, autoScroll: autoScroll, controller: chat
+      ) {
         ComposerView()
       }
     case .window:
