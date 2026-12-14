@@ -330,53 +330,54 @@ scripts/run-sim.sh "iPhone 17 Pro" -server http://127.0.0.1:3263
 The script builds, installs, and starts the app. Launch arguments for
 checks and screenshots (they are not saved):
 
-| Argument                                  | Effect                                                                                |
-| ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| `-server <url>`                           | Use this server (skips Connect).                                                      |
-| `-demo YES`                               | Open the demo (skips Connect).                                                        |
-| `-hideDemoBadge YES`                      | Hide the demo's "Demo" label (for the store screenshots).                             |
-| `-openAgent smith:s18`                    | Open this agent.                                                                      |
-| `-openSheet new\|archived\|settings`      | Open a sheet.                                                                         |
-| `-noNotificationPrompt YES`               | Do not ask for notifications.                                                         |
-| `-openPanel YES`                          | Open the Agent tab.                                                                   |
-| `-openTab changes\|history\|files\|agent` | Open that tab (`history` scrolls Changes to History).                                 |
-| `-smith.autoScroll YES`                   | Turn on Auto-Scroll to Latest.                                                        |
-| `-autoTabs YES`                           | Go through the tabs twice, 2.5 s apart.                                               |
-| `-logPager YES`                           | Print the Agent page's frames and the list's margins at each display frame.           |
-| `-revealJob <id>`                         | After 3 s, do what a tap on the job's name in a terminal line does.                   |
-| `-openAttach YES`                         | After 2 s, open the attach panel of the opened agent's composer.                      |
-| `-openDevServer <port>`                   | With `-openTab agent`, open the Preview of that dev server.                           |
-| `-logCamera YES`                          | Print the camera tile's steps (access, session, first frame) to the console.          |
-| `-historyDelay <seconds>`                 | Hold back each earlier page.                                                          |
-| `-openRows all\|work`                     | Open all rows, or "Worked for".                                                       |
-| `-keyboardCycle YES\|fast`                | Show and hide the keyboard.                                                           |
-| `-editLast YES`                           | Edit your last message.                                                               |
-| `-openQueue YES`                          | Open the queue drawer.                                                                |
-| `-autoJump first,next,latest`             | Tap the jump buttons in turn.                                                         |
-| `-fakeUsage YES`                          | Show 5h and weekly usage.                                                             |
-| `-prefill <text>`                         | Put this text in the composer.                                                        |
-| `-openImage <n>`                          | Open the n-th image full screen.                                                      |
-| `-seedRecents <url,url>`                  | Remember these servers.                                                               |
-| `-fakeDevices YES`                        | Sample tailnet devices (`empty`: only the hub has Smith).                             |
-| `-openChangeServer YES`                   | With `-openSheet settings`: open Change Server.                                       |
-| `-logPlacement YES`                       | Log the scroll geometry at opens and checks after them to `Documents/placement.log`.  |
-| `-logJumps YES`                           | Log each scroll change for 4 s after a jump to `Documents/jumps.log` (place, error).  |
-| `-openCycle <path,path>`                  | Open the agents in turn, with a step in each (Agent tab, keyboard, send, scroll up) . |
-| `-openCycle list:<n>`                     | The same with the first n agents of the list (checks on a real hub).                  |
-| `-openRounds <n>`                         | The rounds of `-openCycle` (default 4).                                               |
-| `-openSteps none\|<step,step>`            | The steps of `-openCycle` (`none`: only opens; leave out `send` on a real hub).       |
-| `-debugShrink <pt>`                       | Extra height above the end, taken away after the open (a late shrink).                |
-| `-debugBarGrow <pt>`                      | The bottom bar grows by this after the open.                                          |
-| `-debugKick YES`                          | Put the view 1500 pt below the end after the open.                                    |
-| `-perf YES`                               | Count and time the streaming work; log a summary (category `perf`) when a reply ends. |
-| `-browserReadOnly YES`                    | The agent's browser is view only (as for a machine that is not online).               |
-| `-autoSend <text>`                        | Send this text after 6 s.                                                             |
-| `-noTopEdge YES`                          | No soft edge under the top bar.                                                       |
-| `-openUsage YES`                          | Open the usage sheet (with `-openTab agent`).                                         |
-| `-openModels YES`                         | Open the model sheet.                                                                 |
-| `-openProject <folder>`                   | Open a project's Show All page.                                                       |
-| `-openMachine m_…`                        | The machine of `-openAgent` and `-openProject` (default: the local one).              |
-| `-settingsPath machines,machine:m_…`      | With `-openSheet settings`: open these pages of Settings (also `notifications`).      |
+| Argument                                  | Effect                                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `-server <url>`                           | Use this server (skips Connect).                                                                                     |
+| `-demo YES`                               | Open the demo (skips Connect).                                                                                       |
+| `-hideDemoBadge YES`                      | Hide the demo's "Demo" label (for the store screenshots).                                                            |
+| `-openAgent smith:s18`                    | Open this agent.                                                                                                     |
+| `-openSheet new\|archived\|settings`      | Open a sheet.                                                                                                        |
+| `-noNotificationPrompt YES`               | Do not ask for notifications.                                                                                        |
+| `-openPanel YES`                          | Open the Agent tab.                                                                                                  |
+| `-openTab changes\|history\|files\|agent` | Open that tab (`history` scrolls Changes to History).                                                                |
+| `-smith.autoScroll YES`                   | Turn on Auto-Scroll to Latest.                                                                                       |
+| `-autoTabs YES`                           | Go through the tabs twice, 2.5 s apart.                                                                              |
+| `-logPager YES`                           | Print the Agent page's frames and the list's margins at each display frame.                                          |
+| `-revealJob <id>`                         | After 3 s, do what a tap on the job's name in a terminal line does.                                                  |
+| `-openAttach YES`                         | After 2 s, open the attach panel of the opened agent's composer.                                                     |
+| `-openDevServer <port>`                   | With `-openTab agent`, open the Preview of that dev server.                                                          |
+| `-logCamera YES`                          | Print the camera tile's steps (access, session, first frame) to the console.                                         |
+| `-historyDelay <seconds>`                 | Hold back each earlier page.                                                                                         |
+| `-openRows all\|work`                     | Open all rows, or "Worked for".                                                                                      |
+| `-keyboardCycle YES\|fast`                | Show and hide the keyboard.                                                                                          |
+| `-editLast YES`                           | Edit your last message.                                                                                              |
+| `-openQueue YES`                          | Open the queue drawer.                                                                                               |
+| `-autoJump first,next,latest`             | Tap the jump buttons in turn.                                                                                        |
+| `-fakeUsage YES`                          | Show 5h and weekly usage.                                                                                            |
+| `-prefill <text>`                         | Put this text in the composer.                                                                                       |
+| `-openImage <n>`                          | Open the n-th image full screen.                                                                                     |
+| `-seedRecents <url,url>`                  | Remember these servers.                                                                                              |
+| `-fakeDevices YES`                        | Sample tailnet devices (`empty`: only the hub has Smith).                                                            |
+| `-openChangeServer YES`                   | With `-openSheet settings`: open Change Server.                                                                      |
+| `-logPlacement YES`                       | Log the scroll geometry at opens and checks after them to `Documents/placement.log`.                                 |
+| `-logJumps YES`                           | Log each scroll change for 4 s after a jump to `Documents/jumps.log` (place, error).                                 |
+| `-openCycle <path,path>`                  | Open the agents in turn, with a step in each (Agent tab, keyboard, send, scroll up) .                                |
+| `-openCycle list:<n>`                     | The same with the first n agents of the list (checks on a real hub).                                                 |
+| `-openRounds <n>`                         | The rounds of `-openCycle` (default 4).                                                                              |
+| `-openSteps none\|<step,step>`            | The steps of `-openCycle` (`none`: only opens; leave out `send` on a real hub).                                      |
+| `-debugShrink <pt>`                       | Extra height above the end, taken away after the open (a late shrink).                                               |
+| `-debugBarGrow <pt>`                      | The bottom bar grows by this after the open.                                                                         |
+| `-debugKick YES`                          | Put the view 1500 pt below the end after the open.                                                                   |
+| `-logKeyboard YES`                        | Log each frame of the keyboard's motion (the keyboard, the composer, the end of the list) to `Documents/engine.log`. |
+| `-perf YES`                               | Count and time the streaming work; log a summary (category `perf`) when a reply ends.                                |
+| `-browserReadOnly YES`                    | The agent's browser is view only (as for a machine that is not online).                                              |
+| `-autoSend <text>`                        | Send this text after 6 s.                                                                                            |
+| `-noTopEdge YES`                          | No soft edge under the top bar.                                                                                      |
+| `-openUsage YES`                          | Open the usage sheet (with `-openTab agent`).                                                                        |
+| `-openModels YES`                         | Open the model sheet.                                                                                                |
+| `-openProject <folder>`                   | Open a project's Show All page.                                                                                      |
+| `-openMachine m_…`                        | The machine of `-openAgent` and `-openProject` (default: the local one).                                             |
+| `-settingsPath machines,machine:m_…`      | With `-openSheet settings`: open these pages of Settings (also `notifications`).                                     |
 
 Or open `Smith.xcodeproj` in Xcode and Run.
 
@@ -549,6 +550,16 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **The list moves with the keyboard.** The keyboard's insets come inside
+  UIKit's keyboard animation block; the conversation sets them, and the
+  rule's offset (at the end: keep the end), inside that block, so the
+  text rides up and down with the composer in the same motion (0.0 pt of
+  difference on every frame in the simulator; before, a snap). Every
+  other change of the offset stays unanimated, as phase 1 needs (UIKit's
+  own animated adjustment ran against us). A scroll that the system asks
+  for outside our passes (VoiceOver, a focused field) animates as UIKit
+  does. Details: `docs/list-rebuild.md`, "The keyboard's motion".
 
 - **The spinner is the web's** (`Views/SmithSpinner.swift`, as
   `components/ui/spinner.tsx`): Lucide's `loader-circle` (an arc of 288°,

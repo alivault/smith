@@ -264,6 +264,60 @@ Regression after the change: 3 heavy cold opens at the end in the first
 frame, Send 0.0 pt at 1 s, jumps 0.0 pt, the keyboard (`insets rule:end`),
 the status bar, 0 UNOWNED.
 
+## The keyboard's motion
+
+The user's second check on the iPhone: at the end of a conversation, the
+text snapped up when the keyboard opened, and down when it closed, while
+the composer slid with the keyboard. The cause: the keyboard's new insets
+come inside UIKit's keyboard animation block (0.383 s), and the list
+applied them, and the rule's offset, in `performWithoutAnimation` (the
+phase 1 rule against UIKit's own animated adjustment). The probe
+(`-logKeyboard YES`) showed the offset at its new value before the first
+frame of the keyboard: the gap between the composer's top and the end of
+the conversation went from 296 to 70 pt over the motion (a snap).
+
+The fix: the rule still sets the target; when the insets change inside an
+animation (the keyboard's block, or an animated SwiftUI transaction through
+`context.animate`) and no row changed in the same update, the insets and
+the rule's offset are set inside that animation (cause "keyboard"). The
+layout then lays the cells for the new offset without animation, with the
+rule's target given to UIKit's layout. A content change during the motion
+goes through the rule as before, at once. Not animated: a new size in the
+same pass (a rotation with the keyboard up).
+
+Per frame (simulator, 60 fps, the gap between the composer's top and the
+end of the conversation on screen, from the presentation layers;
+`~/.smith/scratch/list/keyboard/gap-table.md`, with the recordings):
+
+| Case                                       | Old list                   | New, before        | New, after                                                                      |
+| ------------------------------------------ | -------------------------- | ------------------ | ------------------------------------------------------------------------------- |
+| Open at the end (heavy agent)              | gap range 64 pt (18 steps) | 226 pt (a snap)    | **0.0 pt** on all 23 frames                                                     |
+| Close at the end                           | 0.0 pt                     | 229 pt (a snap)    | **0.0 pt**                                                                      |
+| iPad, docked keyboard, open and close      | —                          | —                  | 0.0 pt                                                                          |
+| During a stream, Auto-Scroll on            | —                          | —                  | 0.0–0.1 pt                                                                      |
+| Interactive dismiss (a drag on the list)   | steps up to 15 pt          | steps up to 6.3 pt | steps up to 6.3 pt (the finger moves the list)                                  |
+| Short conversation (less than a screen)    | nothing moves              | nothing moves      | nothing moves                                                                   |
+| Scrolled up                                | the place stays            | the place stays    | the place stays (offset unchanged)                                              |
+| Pinned message after Send, keyboard closes | —                          | —                  | the message stays under the bar                                                 |
+| Rotation with the keyboard up              | —                          | —                  | **fixed**: before, the end stayed 390 pt above the composer after rotating back |
+| Reduce Motion (set in the simulator)       | —                          | —                  | 0.0 pt (the simulator's keyboard still slid)                                    |
+
+Not tried: the hardware keyboard toggle and the dictation bar (the
+simulator has neither in a UI test), iPad floating and split keyboards; the
+emoji keyboard has the same height here (no motion). Regression after the
+fix: 3 heavy cold opens at the end in the first frame, Send 0.0 pt at 1 s,
+jumps 0.0 pt, the status bar, 0 UNOWNED in every run.
+
+Other animated system behaviors that the "never animate the offset" rule
+could flatten:
+
+| What                                                                    | Result                                                                                                                                                          |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status-bar tap                                                          | animates as before (one glide)                                                                                                                                  |
+| VoiceOver, Full Keyboard Access, a focused text field (a Question card) | **fixed**: UIKit's animated scroll outside our passes and outside UIKit's layout now animates (logged "system scroll"); before, a cut. Not tried with VoiceOver |
+| Dynamic Type, rotation                                                  | same: both lists lay again at once                                                                                                                              |
+| Find or search in the conversation                                      | none in either list                                                                                                                                             |
+
 ## Risks
 
 - **Cells are UIKit's.** SwiftUI's environment does not reach them: the

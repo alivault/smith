@@ -634,8 +634,17 @@ private struct ChatRepresentable: UIViewRepresentable {
   func updateUIView(_ view: ChatCollectionView, context: Context) {
     controller.reduceMotion = reduceMotion
     controller.autoScroll = autoScroll
+    // The keyboard (and the bar's height) changes the insets inside
+    // SwiftUI's animated transaction: the list then moves in the same
+    // animation as the composer (`context.animate` takes the transaction's
+    // curve and duration).
+    let transaction = context.transaction
+    let animate: ((@escaping () -> Void) -> Void)? =
+      transaction.animation != nil && !transaction.disablesAnimations
+      ? { changes in context.animate(changes: changes) } : nil
     controller.update(
-      rows: rows, headRowCount: headRowCount, state: state, environment: environment, insets: insets)
+      rows: rows, headRowCount: headRowCount, state: state, environment: environment, insets: insets,
+      animate: animate)
   }
 }
 
@@ -663,6 +672,17 @@ final class ChatCollectionView: UICollectionView {
   var onFrameWillChange: (() -> Void)?
   private var laidWidth: CGFloat = 0
   private var laidHeight: CGFloat = 0
+  /// In UIKit's layout pass: its own animated adjustment of the offset for
+  /// a new content size runs here, and must not animate.
+  private var inLayout = false
+  /// Until then, the offset changes are a system scroll's (below).
+  private var systemScrollUntil: CFTimeInterval = 0
+
+  /// A new size that the next layout pass lays out (a rotation).
+  var resizePending: Bool {
+    sizeChanged || (laidWidth > 0 && abs(bounds.width - laidWidth) > 0.5)
+      || (laidHeight > 0 && abs(bounds.height - laidHeight) > 0.5)
+  }
 
   private var sizeChanged = false
 
@@ -688,6 +708,8 @@ final class ChatCollectionView: UICollectionView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
   override func layoutSubviews() {
+    inLayout = true
+    defer { inLayout = false }
     let resized = (laidWidth > 0 && abs(bounds.width - laidWidth) > 0.5) || sizeChanged
     let heightChanged = laidHeight > 0 && abs(bounds.height - laidHeight) > 0.5
     laidWidth = bounds.width
@@ -726,8 +748,18 @@ final class ChatCollectionView: UICollectionView {
       EngineLog.write(
         .collection, String(format: "ANIMATED setContentOffset to %.1f, set at once, by %@", contentOffset.y, Self.stack()))
     }
-    // UIKit's own scroll (VoiceOver's page, a hardware key, a focused
-    // view): set at once, and logged with its cause, not as UNOWNED.
+    // A scroll that you ask for through the system, outside our passes and
+    // outside UIKit's layout (VoiceOver's page, a focused text field or
+    // control, Full Keyboard Access): animated as UIKit does it.
+    if animated && cause == nil && !inLayout && !isTracking {
+      systemScrollUntil = CACurrentMediaTime() + 0.6
+      if EngineLog.enabled {
+        EngineLog.write(.collection, String(format: "system scroll to %.1f, animated", contentOffset.y))
+      }
+      super.setContentOffset(contentOffset, animated: true)
+      return
+    }
+    // UIKit's own adjustment in a layout pass or in ours: at once.
     let outer = cause
     if animated { cause = outer ?? "uikit-animated" }
     super.setContentOffset(contentOffset, animated: false)
@@ -763,6 +795,8 @@ final class ChatCollectionView: UICollectionView {
         : ruleTarget.map { abs($0 - new) < 0.5 } == true ? "\(cause) via layout" : "uikit-clamp in \(cause)"
     } else if isTracking || isDecelerating || isDragging {
       reason = "user"
+    } else if CACurrentMediaTime() < systemScrollUntil {
+      reason = "system"
     } else {
       unowned += 1
       reason = "UNOWNED " + Self.stack()
@@ -1113,6 +1147,50 @@ final class ChatCollectionView: UICollectionView {
     updateJumpState()
   }
 
+  /// The insets of the keyboard (or of the bar) and the rule's offset, in
+  /// the transaction's animation: the list moves as one piece with the
+  /// composer. The rule still sets the target (at the end: keep the end;
+  /// else the first visible segment stays, which needs no offset change).
+  /// Only this change animates: the frames are the same (no row changed),
+  /// so UIKit has no content-size adjustment to animate against us.
+  private func animateInsets(_ insets: UIEdgeInsets, anchor before: Anchor?, animate: (@escaping () -> Void) -> Void) {
+    var target: (CGFloat, String)?
+    animate { [self] in
+      view.cause = "keyboard"
+      view.contentInset = insets
+      view.verticalScrollIndicatorInsets = insets
+      target = ruleTarget(before)
+      view.cause = target.map { "keyboard \($0.1)" } ?? "keyboard"
+      if let target, abs(target.0 - view.contentOffset.y) > 0.25 {
+        view.settingOffset = true
+        view.contentOffset = CGPoint(x: 0, y: target.0)
+        view.settingOffset = false
+      }
+      view.cause = nil
+    }
+    // The cells that the new offset needs, without animation (none comes
+    // in from a zero frame). UIKit's layout asks for the target: the rule's.
+    pendingTarget = target?.0
+    view.ruleTarget = target?.0
+    UIView.performWithoutAnimation {
+      view.cause = "keyboard layout"
+      view.layoutIfNeeded()
+      if let target, abs(view.contentOffset.y - target.0) > 0.5 {
+        // Something moved it in the pass: the rule's place, at once.
+        setOffset(target.0)
+      }
+      view.cause = nil
+    }
+    pendingTarget = nil
+    view.ruleTarget = nil
+    EngineLog.write(
+      .collection,
+      String(
+        format: "keyboard insets bottom=%.1f offset=%.1f animated=%.3fs", insets.bottom, view.contentOffset.y,
+        UIView.inheritedAnimationDuration))
+    updateJumpState()
+  }
+
   /// Not animated. While your finger is down or the view decelerates, the
   /// offset is set without stopping that scroll: it goes on from the new
   /// place.
@@ -1142,7 +1220,8 @@ final class ChatCollectionView: UICollectionView {
 
   func update(
     rows newRows: [ConversationView.Row], headRowCount: Int, state newState: ConversationState,
-    environment newEnvironment: SegmentEnvironment, insets: EdgeInsets
+    environment newEnvironment: SegmentEnvironment, insets: EdgeInsets,
+    animate: ((@escaping () -> Void) -> Void)? = nil
   ) {
     guard view != nil else { return }
     // While a reply streams, at most one update in 100 ms: the reply's
@@ -1212,11 +1291,24 @@ final class ChatCollectionView: UICollectionView {
     guard view.bounds.width > 0 else { return }
     let insetsChanged =
       abs(view.contentInset.top - insets.top) > 0.5 || abs(view.contentInset.bottom - insets.bottom) > 0.5
-    if insetsChanged {
+    let newInsets = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
+    // The keyboard's motion: the insets and the rule's offset go into the
+    // keyboard's animation together (below), when nothing else changes in
+    // this update.
+    // The keyboard's change comes inside UIKit's keyboard animation block
+    // (its duration and curve); a bar's change can come in an animated
+    // SwiftUI transaction.
+    let inKeyboardBlock = UIView.inheritedAnimationDuration > 0
+    let animate: ((@escaping () -> Void) -> Void)? = inKeyboardBlock ? { $0() } : animate
+    // Not with a new size (a rotation with the keyboard up): the resize
+    // lays the list again, and the rule follows it, at once.
+    let animatesInsets =
+      insetsChanged && animate != nil && opened && glideLink == nil && !view.isTracking && !view.resizePending
+    if insetsChanged && !animatesInsets {
       view.cause = "insets"
       UIView.performWithoutAnimation {
-        view.contentInset = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
-        view.verticalScrollIndicatorInsets = view.contentInset
+        view.contentInset = newInsets
+        view.verticalScrollIndicatorInsets = newInsets
       }
       view.cause = nil
     }
@@ -1270,8 +1362,21 @@ final class ChatCollectionView: UICollectionView {
     // holds again when nothing grew). The keyboard keeps the end.
     let follows = autoScroll || insetsChanged
     if hold == .end && !follows { hold = .free }
-    applyLayout(
-      reason: insetsChanged ? "insets" : "update", anchor: before, reload: false, changed: changed, items: items)
+    if animatesInsets, let animate, case .none = items, changed.isEmpty {
+      animateInsets(newInsets, anchor: before, animate: animate)
+    } else {
+      if animatesInsets {
+        // Rows changed in the same update: as before, at once.
+        view.cause = "insets"
+        UIView.performWithoutAnimation {
+          view.contentInset = newInsets
+          view.verticalScrollIndicatorInsets = newInsets
+        }
+        view.cause = nil
+      }
+      applyLayout(
+        reason: insetsChanged ? "insets" : "update", anchor: before, reload: false, changed: changed, items: items)
+    }
     if hold == .free && !follows && !dragged && glideLink == nil && view.contentOffset.y >= maxOffset - 0.5 {
       hold = .end
     }

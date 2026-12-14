@@ -8,6 +8,9 @@ struct SmithApp: App {
   init() {
     // The demo's images load with the shared session.
     URLProtocol.registerClass(DemoServer.self)
+    #if DEBUG
+      KeyboardProbe.install()
+    #endif
   }
 
   private static var appearance: ColorScheme? {
