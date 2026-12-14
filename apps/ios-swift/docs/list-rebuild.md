@@ -3,15 +3,20 @@
 The conversation list of the app is a SwiftUI `LazyVStack` with estimated
 heights, steered by timed loops. Four bugs come from that design: the
 flying copy, the Send animation, the jumps, and the blank or wrong view at
-open. This note compares four replacements, picks one, and plans the
-migration. The prototypes are on the branch `ios-list` (Debug only:
-`-listEngine current|inverted|collection|window`, `-logEngine YES`).
+open. This note compares four replacements, picks one, and records the
+migration: its design, the matrix of checks on the simulator and the
+iPhone, what it deletes, and the risks. The work is on the branch
+`ios-list` (the new list is the default there; the old one stays behind
+`-listEngine current` in Debug), and the deletion of the old list is one
+commit on `ios-list-delete`.
 
 ## Summary
 
 - **Choice: a `UICollectionView` with exact heights** (`ChatList.swift`),
   one row per block of a turn ("segment"). The user chose it after the
-  prototype; phase 1 below makes it pass the open test at the root.
+  prototype; phase 1 made it pass the open test at the root, and phase 2
+  (6 steps) brought it to the old list's features and passed the matrix
+  below.
 - **Why the old list fails:** a page loads at open with a short first part;
   the long replies go in above with estimated heights, and the timed loops
   place the view on estimates. On a heavy agent (two replies of 35,000
@@ -36,37 +41,58 @@ migration. The prototypes are on the branch `ios-list` (Debug only:
 
 - **Segments.** A turn is several rows: your message; the "Worked for"
   group of a finished turn; each tool line, thinking block, or question;
-  each part of an answer's Markdown (blocks of up to 1,200 characters; a
-  single larger block stays whole); the footer. The spacing is the turn
-  view's (18 pt between turns, 16 or 8 pt between blocks, 10 pt between
-  parts of a text, 4 pt above the footer).
+  each part of an answer's Markdown (blocks of up to 600 characters); the
+  footer; "Working…" at the end while the agent works. A code block of
+  more than 3,000 characters goes in parts of 40 lines (the header and
+  Copy of the whole code on the first, every part as wide as the longest
+  line), and a table of more than 30 rows in parts of 25 rows (the
+  header on the first, the whole table's column widths on every part).
+  The top's marker ("Start of conversation", or the spinner of older
+  pages) and the gap after the first page are segments too.
 - **Exact heights only.** `SegmentHeights` keeps each segment's height by
   ID, content version, width, and text size, for all lists of the app (an
   agent opened again measures nothing). The sizer is a
-  `UIHostingController` with the same view as the cell; both round to the
-  pixel grid. A cell reports its own height when it changes (an image that
-  loads, a group that opens).
+  `UIHostingController` with the same view as the cell, with the view's
+  text size as SwiftUI's `dynamicTypeSize`; both round to the pixel grid.
+  A cell reports its own height when it changes (an image that loads, a
+  group that opens), for the content version it drew.
 - **Open.** The segments of the last 2.5 screens are measured before the
   first layout; the view is at the end in the first frame. The older
   segments are measured from the end up, about 6 ms in each frame, and go
-  in above with their exact height (as a page of older rows does). A jump
-  to a segment that is not laid yet lays all of them first.
-- **One rule, in one place** (`ChatController.applyLayout`). Every change
-  (an update, the fill, a cell's height, the insets, rotation) computes the
-  frames, then the offset: at the end, keep the end; a sent message under
-  the bar, keep it there; else keep the first visible segment where it is.
-  The layout's `targetContentOffset(forProposedContentOffset:)` returns the
-  same target. During a glide, the glide's start moves with the content,
-  and the target is read again on each frame.
+  in above with their exact height, as an older page does. A new width or
+  text size lays again from the first visible segment (at least 2.5
+  screens), and the rest by the same fill.
+- **One rule, in one place** (`ChatController.ruleTarget`). Every change
+  (an update, the fill, a cell's height, the insets, the frame, a resize)
+  computes the frames, then the offset: at the end, keep the end; a sent
+  message under the bar, keep it there (with Auto-Scroll, the end holds
+  once the reply fills the room); else keep the first visible segment
+  where it is (its row's first segment when it went away, as when a
+  finished turn folds its tool lines). The layout's
+  `targetContentOffset(forProposedContentOffset:)` gives UIKit the same
+  target. UIKit never animates the offset (`ChatCollectionView` turns an
+  animated `setContentOffset` into a direct one).
 - **Motion.** A jump, Latest, First, the status-bar tap, and Send are one
   glide: a display link steps a critically damped spring (0.38 s) to a
-  target that it reads on each frame, so it ends on it. No cover, no cut,
-  no settle loop. Reduce Motion sets the offset at once.
+  target that it reads on each frame, so it ends on it. A jump of more
+  than 3 screens first goes at once to 2 screens before its target, then
+  glides those 2 screens. Reduce Motion sets the offset at once.
+- **Streaming.** While a reply streams, the list updates at most every
+  100 ms; a row's segments come from a cache when the row did not change;
+  new segments go in as inserts (no `reloadData`), so the cells on screen
+  stay.
+- **The conversation keeps its list.** A page pushed over the tabs ends
+  the tab's content, and SwiftUI builds it again on Back. The controller
+  belongs to `ConversationView`, and the same collection view comes back
+  with its offset; the store stays too (before, Back made a new store and
+  loaded the whole conversation again).
 - **Log** (`-logEngine YES`, `Documents/engine.log`). `ChatCollectionView`
   logs every offset change with its cause. A change that is not ours is
-  "UNOWNED", with UIKit's stack. UIKit's clamp for a new content size
-  inside our pass is "uikit-clamp in <cause>" (our offset follows in the
-  same pass, before the frame shows).
+  "UNOWNED", with UIKit's stack. UIKit's own adjustment inside our pass
+  is "uikit-clamp in <cause>", or "<cause> via layout" when it lands on
+  our target. `StreamProbe` logs a stream's main-thread CPU (from
+  `thread_info`), dropped frames, and update times; `MotionProbe` the
+  frames of each glide.
 
 ## Results
 
@@ -102,23 +128,69 @@ What the user felt as "the jump back button is worse" is in the first
 column: on the device, Previous was a cut of two frames, or did nothing;
 Latest was a cut.
 
-### Simulator, the collection engine after phase 1
+### Device, the four prototypes (iPhone, Debug, s313345, read only)
 
-| Scenario                                       | Result                                                                                                |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Open heavy, 20 cold opens (a new process each) | end in the first frame 20 of 20; last segment visible at every check to 4 s; 0 UNOWNED                |
-| Open short (s389), 20 cold opens               | the same: 20 of 20, 0 UNOWNED                                                                         |
-| Warm opens (`-openCycle`, both agents ×10)     | the same: 20 of 20, 0 UNOWNED; measuring at open: 0 ms (the cache)                                    |
-| Measuring at open (cold, Debug)                | 131–218 ms for the last 2.5 screens; longest segment 36–141 ms                                        |
-| Background fill (cold)                         | all segments in 1.3–2.7 s after the open (330–420 ms of measuring)                                    |
-| Send (s2, 3 runs)                              | message visible at every check; on its place by 1 s (0.0 pt)                                          |
-| Jumps (s2 and heavy, 15 jumps)                 | every one ends at 0.0 pt                                                                              |
-| Glides of 41,000–87,000 pt (heavy)             | animated, but 4–6 dropped frames (longest 117–134 ms): each frame needs a new screen of cells         |
-| Cell versus sizer                              | equal on the pixel grid, but for 2 text segments of about 890 pt (0.4 pt; the cell's value wins once) |
+One open of each, then Previous ×3, Next ×2, Latest, First, Latest,
+Previous, Latest.
 
-Not run yet: the device after phase 1 (the iPhone locked before the run;
-the Release build of `ios-swift` is back on it), keyboard, 2,000-line
-streaming, images, Dynamic Type, rotation, iPad, VoiceOver, 500 rows.
+| Scenario                          | Current                               | Inverted              | Window                | Collection (prototype)       |
+| --------------------------------- | ------------------------------------- | --------------------- | --------------------- | ---------------------------- |
+| Open: end at t ≤ 2 s              | yes                                   | yes                   | yes                   | **no** (the UIKit animation) |
+| Tap to first moving frame         | 33–65 ms, First 586 ms                | 28–58 ms              | 43–58 ms              | 18–65 ms                     |
+| Previous / Next                   | cuts (2 frames) or no motion (2 of 3) | 440–620 ms glides     | about 600 ms          | 550 ms glides, 0–3 dropped   |
+| First / Latest (10,000–29,000 pt) | Latest: a cut of 26,141 pt in 95 ms   | animated, 0–5 dropped | animated, 0–2 dropped | animated, 1–8 dropped        |
+| Jump error at the end             | not logged                            | not logged            | 4–12 pt               | 0 pt                         |
+
+What the user felt as "the jump back button is worse" is in the first
+column: on the device, Previous was a cut of two frames, or did nothing;
+Latest was a cut.
+
+### The matrix: simulator (iPhone 18 Pro and iPad, Debug, fake hub)
+
+Fake agents: s1808 ("heavy": two replies of 35,000 characters), s389
+(short), s2 (many 2,000-line replies, 390,000 pt), s1905 (213 items, 5
+pages), s3154 ("giant": a code block of 1,500 lines and a table of 400
+rows), s3203 (783 items).
+
+| Case                                         | Result                                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Open heavy, cold                             | end in the first frame in 35 of 35 opens; last segment visible at every check to 4 s; 0 blank; 0 UNOWNED             |
+| Open short, cold; warm opens                 | 20 of 20 and 20 of 20; warm opens measure 0 ms (the cache)                                                           |
+| Open during a stream, Auto-Scroll on and off | 6 of 6 at the end; last segment visible at every check                                                               |
+| Measuring before the first frame (Debug)     | 69–190 ms; the slowest segment 62 ms (the first part of the giant table)                                             |
+| Send                                         | bubble at once; under the bar by 1 s (0.0 pt); one glide                                                             |
+| Send held back 6 s; a failed Send            | stays under the bar, the late reply moves nothing; after a failure the end again, the text back in the composer      |
+| Auto-Scroll on / off                         | on: the message stays until the reply fills the room, then the end follows; off: the message stays (0.0 pt at 1–4 s) |
+| Your scroll during a stream                  | after the drag, only your offset changes; the rule never moves the view                                              |
+| Stop while reading in the reply              | the turn folds (586 → 588 segments), 0 offset change                                                                 |
+| Keyboard                                     | the end stays (`insets rule:end`); no flying copy in the screenshots                                                 |
+| Previous / Next / Latest / First             | every jump ends at 0.0 pt; far jumps skip to 2 screens before, then glide: 1–4 dropped frames over 42,000–86,000 pt  |
+| History: older pages, the gap, First         | 4 pages and 2 gap pages go in by the fill or below the screen: no visible move; First loads the head, then one glide |
+| Row height changes                           | "Worked for" opens (18 → 58 pt): the rule keeps the end; a stale report of an older version is ignored               |
+| Back from a pushed file                      | the same place (screenshots equal), no reload                                                                        |
+| Rotation (iPhone, iPad), Dynamic Type L→XXL  | the place is kept; 6–15 segments measured at once (11–40 ms); 0 cell corrections                                     |
+| Text selection, menus, status bar, VoiceOver | Copy/Look Up/Translate; Copy/Edit; the status bar glides to the start; the accessibility tree is in list order       |
+| 783 items (1,045 segments)                   | all pages by the fill; First/Latest drop 1 frame; memory 56 → 61 MB                                                  |
+| Giant blocks                                 | longest frame 873 → 117 ms (parts), 33 ms with the far-jump skip; 0 seams in the screenshots                         |
+| Stream "long" (2,000 lines in 10 s)          | main-thread CPU 71% at first → 45–46% (also at the end of the 783-item conversation); 195 dropped frames in 10 s     |
+| Stream "endless" (a word every 120 ms)       | 22–24% main-thread CPU; 3.9–5.6% dropped frames with drags up and down (Debug)                                       |
+
+### The matrix: device (iPhone, Release with the debug checks, read only)
+
+The conversation of s313345 (104 segments, about 20,000 pt).
+
+| Case                                          | Result                                                                                        |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Opens: 5 first in a process, 2 warm           | end in the first frame 7 of 7; 0 UNOWNED                                                      |
+| Measuring before the first frame              | cold 14–21 ms (16–24 segments; slowest 4.4 ms); warm 0 ms; fill done 71–525 ms after the open |
+| Previous ×2, Next                             | 0.0 pt; 18–33 ms to the first moving frame; 550 ms glides, 1–2 dropped frames                 |
+| Latest, First (15,934 pt), Latest (20,258 pt) | 31–141 ms to the first moving frame (First: the skip); 0 dropped frames                       |
+| A working agent, 30 s, with drags             | 0.4–0.8% dropped frames (5–9 of 1,800), 4–5% main-thread CPU                                  |
+
+The working agent of the device run was this conversation's builder (a
+turn of shell commands, 14 list updates in 30 s), not a fast text stream:
+the 1% target is met for it, but a reply that streams text fast is not
+measured on the device yet.
 
 ## The blank view
 
@@ -127,82 +199,58 @@ streaming, images, Dynamic Type, rotation, iPad, VoiceOver, 500 rows.
   25,000 to 113,000 pt. Later sends pushed that reply out of the first
   page, and s2 had only short turns: 0 of 48. On the device, the
   conversation of s313345 has no giant reply: the open was right.
-- **The test that fails on the current list now:** the heavy agent s1808
+- **The test that fails on the old list:** the heavy agent s1808
   (`TEST_RUNNER_AGENT=smith:s1808`, 12 opens): the view ends in the middle
   of a long reply in 12 of 12 opens (3 of 12 already at 2 s). The blank
   counter does not see it: the giant row's frame covers the screen, so
   "a row is in view" is true, though the screen shows the wrong place (or
-  nothing, while that row draws). A candidate passes only this test.
+  nothing, while that row draws). The new list passes it 35 of 35.
 
-## What the migration deletes
+## What the migration deletes (commit on `ios-list-delete`)
 
-In `ConversationView.swift`:
+`git diff --stat`: 7 files, 406 insertions, 2,431 deletions.
 
-- the placement: `placeAtEnd()`, `settleAtEnd()`, `scrollToBottom()`,
-  `jumpToRealEnd()`, `lastRowInView()`, the `positioned` gate and the
-  loading cover at open;
-- the guards: `offTheRows()`, `guardTheRows()`, `covered` and
-  `coveredOffset` (the restore after a pushed page);
-- Send: `anchor(_:retry:)`, `updateReserve()` and `reserve`, the room
-  spacer, `keepsEndAsKeyboardMoves()`, and `follow()` (its rule moves into
-  the controller);
-- the jumps: `jump(to:)`, `land(_:token:)`, `endJump(_:)`,
-  `nextStop(previous:)`, `place(_:)`, `glide`, the far `scrollToEnd()`
-  path with its cover, `jumpToFirst` / `glideToTop`;
-- history: `loadOlder(_:)` and `loadGap(_:)` that keep the place by
-  tracker frames, `HistoryGap` and `HistoryEdge` (the controller pages);
-- `ScrollTracker` (its `Lock`, `holding`, `anchorID`, `anchoring`,
-  `stickToEnd`, `jumpToken`, `jumpTarget`, `jumpRowIDs`, `inStack`, the row
-  frames, `overshoot`, `endTop`, `guardTask`), and `ScrollViewHandle.swift`
-  (`cover()`, `jump`, `follow`, `stopMoving`);
-- the debug logs of the old list: `logPlacement`, `logJump`,
-  `startJumpLog`, `-logPlacement`, `-logJumps`;
-- the prototypes: `InvertedConversationList`, `WindowConversationList`, and
-  the `-listEngine` flag (`EngineLog`, `MotionProbe`, and `-autoJumps` stay
-  as debug tools of the new list).
+- In `ConversationView.swift` (−1,435 lines): `placeAtEnd`,
+  `settleAtEnd`, `scrollToBottom`, `jumpToRealEnd`, `lastRowInView`, the
+  `positioned` gate; `offTheRows`, `guardTheRows`, `covered` and
+  `coveredOffset`; `anchor(_:retry:)`, `updateReserve` and `reserve`,
+  `keepsEndAsKeyboardMoves`, `follow`; `jump(to:)`, `land`, `endJump`,
+  `nextStop`, `place`, `glide`, `scrollToEnd` with its cover,
+  `jumpToFirst`, `glideToTop`, the jump buttons; `loadOlder` and
+  `loadGap`; the lazy stack (`messages`, `rowView`); `ScrollTracker`,
+  `JumpState`, `SpinnerRing`; `logPlacement`, `logJump`, `startJumpLog`,
+  `debugChecks`, and `-logPlacement`, `-logJumps`, `-debugShrink`,
+  `-debugBarGrow`, `-debugKick`.
+- `ScrollViewHandle.swift` (all).
+- `ListEngines.swift` (all): the inverted and window engines, the
+  `ListEngine` flag. Its debug tools (`EngineLog`, `StreamProbe`,
+  `MotionProbe`, `AutoJumps`) move to `ListDebug.swift`.
 
 ## Risks
 
 - **Cells are UIKit's.** SwiftUI's environment does not reach them: the
   controller passes the store, the lightbox, `openURL`, and
   `openAgentPath`. A row view that reads another required value would
-  crash in a cell; each row kind needs a check.
-- **Text selection and context menus** in `UIHostingConfiguration` cells
-  (the bubble's Copy and Edit preview), VoiceOver order across segments,
-  and selection across two parts of one answer (it stops at a part's end).
-- **Measuring cost.** About 0.13–0.22 s before the first frame of a cold
-  open in Debug on the simulator (Release and the device are faster: the
-  prototype measured 28 rows in 83 ms on the iPhone). A single giant block
-  (a code block or a table of 30,000 characters) is still one segment.
-- **Long glides** of 40,000+ pt drop 4–6 frames on the simulator.
-- **Sizer versus cell** must stay equal (same view, same environment, same
-  pixel rounding); a difference is corrected by the cell's report, by the
-  rule.
+  crash in a cell (each row kind is checked; `MachinesStore` is read only
+  by pushed pages).
+- **A fast text stream on the device** is not measured yet (see above).
+  On the simulator in Debug, "endless" with drags drops 3.9–5.6% of the
+  frames. If the device misses 1%, the next levers, in order: measure and
+  redraw only the growing last part; fewer list updates while the finger
+  is down; plain paragraphs drawn by TextKit in a UIKit cell.
+- **Far jumps** show a cut to 2 screens before the target, then the glide
+  (a choice: a glide over 40,000 pt dropped frames).
+- **Selection** stops at the end of a segment (a long answer is several
+  segments).
+- **The sizer and the cell** must stay equal (the same view, the same
+  text size, the same pixel rounding); a difference is corrected by the
+  cell's report, by the rule.
 
-## Plan (phase 2), in steps that each leave the app working
+## Plan
 
-The old list stays the default until step 6; the new one is behind the
-flag (Debug `-listEngine collection`).
-
-1. **History and gaps** in the controller: older pages at the top of what
-   is laid, the gap between head and tail, First when the head is not
-   loaded. (0.5 day)
-2. **Streaming and Auto-Scroll**: the end follows a growing reply when
-   Auto-Scroll is on; the pinned message stays when it is off; the room
-   shrinks as the reply fills it; Stop and the queue. (0.5 day)
-3. **System behavior**: text selection, the bubble's context menu, links
-   and file links, VoiceOver (a turn reads in order), the status-bar tap,
-   Reduce Motion, Dynamic Type and rotation (the cache's keys), iPad split,
-   the keyboard (interactive dismiss keeps the end). (0.75 day)
-4. **Giant blocks and long glides**: split a code block or a table over
-   about 3,000 characters into parts; cap a glide's visible distance at a
-   few screens (the target stays exact). (0.5 day)
-5. **The matrix**, on the simulator and the device: opens (cold, warm,
-   during a stream), Send (slow, failed), keyboard, a 2,000-line stream,
-   jumps, history, row height changes, system behavior, 500 rows
-   (hitches, memory). (0.75 day)
-6. **Switch and delete**: the new list in all builds; delete the old path
-   and the prototypes (the list above); README decisions; a Release build
-   on the device. (0.5 day)
-
-About 3.5 days.
+Done: phase 1 and steps 1–5 of phase 2 (history, streaming and
+Auto-Scroll, system behavior, giant blocks and long glides, the matrix).
+Step 6 is ready: the new list is the default on `ios-list`, and the
+deletion is one commit on `ios-list-delete`. The user tries the new list
+on the iPhone by hand (opens, Send, jumps, streaming); then
+`ios-list-delete` goes into `ios-list`, and `ios-list` into `ios-swift`.
