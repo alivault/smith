@@ -302,3 +302,23 @@
   background-color: var(--background);
   color: var(--foreground);
 }
+
+/*
+ * The mobile sidebar follows the finger during a swipe. The swipe sets the
+ * attribute and the two variables on the root element (sidebar-swipe.ts).
+ * When the finger lifts, they go away and the sheet's own transition takes
+ * the sidebar to its end.
+ */
+html[data-sidebar-drag] [data-sidebar="sidebar"][data-mobile="true"] {
+  transition: none !important;
+}
+html[data-sidebar-drag="opening"] [data-sidebar="sidebar"][data-mobile="true"] {
+  translate: clamp(-100%, calc(-100% + var(--sidebar-drag-x, 0px)), 0px) 0 !important;
+}
+html[data-sidebar-drag="closing"] [data-sidebar="sidebar"][data-mobile="true"] {
+  translate: clamp(-100%, var(--sidebar-drag-x, 0px), 0px) 0 !important;
+}
+html[data-sidebar-drag] [data-slot="sheet-overlay"] {
+  transition: none !important;
+  opacity: var(--sidebar-drag-progress, 0) !important;
+}

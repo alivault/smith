@@ -437,7 +437,9 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          // The sheet slides in over its full width, and follows the finger
+          // during a swipe (sidebar-swipe.ts and styles.css).
+          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:opacity-100 data-starting-style:opacity-100 data-[side=left]:data-ending-style:-translate-x-full data-[side=left]:data-starting-style:-translate-x-full data-[side=right]:data-ending-style:translate-x-full data-[side=right]:data-starting-style:translate-x-full [&>button]:hidden"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
