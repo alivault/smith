@@ -1399,12 +1399,15 @@ struct ConversationView: View {
   @ViewBuilder
   private func engineList(_ store: ConversationStore) -> some View {
     let state = store.state
-    let rows = Self.rows(state.head) + Self.rows(state.tail, base: state.firstLoadedIndex)
+    let headRows = Self.rows(state.head)
+    let rows = headRows + Self.rows(state.tail, base: state.firstLoadedIndex)
     switch engine {
     case .inverted:
       InvertedConversationList(store: store, rows: rows, autoScroll: autoScroll) { ComposerView() }
     case .collection:
-      CollectionConversationList(store: store, rows: rows, autoScroll: autoScroll) { ComposerView() }
+      CollectionConversationList(store: store, rows: rows, headRowCount: headRows.count, autoScroll: autoScroll) {
+        ComposerView()
+      }
     case .window:
       WindowConversationList(store: store, rows: rows, autoScroll: autoScroll) { ComposerView() }
     case .current:
@@ -1972,7 +1975,7 @@ private final class ScrollTracker {
 
 /// The items between the head and the tail that are not loaded: a spinner
 /// that loads them when it comes into view.
-private struct HistoryGap: View {
+struct HistoryGap: View {
   var body: some View {
     ProgressView()
       .controlSize(.small)
@@ -1985,7 +1988,7 @@ private struct HistoryGap: View {
 
 /// The top of the conversation: a spinner while older messages load (it
 /// starts the load when it shows), or the start of the conversation.
-private struct HistoryEdge: View {
+struct HistoryEdge: View {
   let atStart: Bool
   let hasItems: Bool
 

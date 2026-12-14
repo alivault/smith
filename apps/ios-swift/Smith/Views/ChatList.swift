@@ -36,6 +36,12 @@ struct ChatSegment {
     /// A part of a text block: some of its Markdown blocks.
     case text(blocks: [MarkdownBlock], isError: Bool)
     case footer(copyText: String, model: String?, endedAt: Double?)
+    /// The top: "Start of conversation", or a spinner while older pages
+    /// are not loaded.
+    case edge(atStart: Bool)
+    /// Between the first page (the head, after First) and the rest: a
+    /// spinner while the pages between are not loaded.
+    case gap
   }
 
   var id: String
@@ -53,12 +59,24 @@ struct ChatSegment {
   /// block stays whole).
   static let chunk = 1200
 
-  static func build(_ rows: [ConversationView.Row], hideThinking: Bool, models: [ModelOption], streaming: Bool)
-    -> [ChatSegment]
-  {
+  static let edgeID = "history-edge"
+  static let gapID = "history-gap"
+
+  static func build(
+    _ rows: [ConversationView.Row], headRowCount: Int, hasGap: Bool, atStart: Bool, hideThinking: Bool,
+    models: [ModelOption], streaming: Bool
+  ) -> [ChatSegment] {
     var result: [ChatSegment] = []
+    var edgeVersion = Hasher()
+    edgeVersion.combine(atStart)
+    edgeVersion.combine(rows.isEmpty)
+    result.append(
+      ChatSegment(id: edgeID, rowID: edgeID, kind: .edge(atStart: atStart), spacing: 0, version: edgeVersion.finalize()))
     for (rowIndex, row) in rows.enumerated() {
-      let gap: CGFloat = rowIndex == 0 ? 0 : 18
+      if hasGap && rowIndex == headRowCount {
+        result.append(ChatSegment(id: gapID, rowID: gapID, kind: .gap, spacing: 18, version: 1))
+      }
+      let gap: CGFloat = 18
       if row.assistants.isEmpty {
         var hasher = Hasher()
         if case .user(let user) = row.item {
@@ -203,6 +221,10 @@ struct SegmentView: View {
           .textSelection(.enabled)
       case .footer(let copyText, let model, let endedAt):
         TurnFooter(copyText: copyText, model: model, endedAt: endedAt)
+      case .edge(let atStart):
+        HistoryEdge(atStart: atStart, hasItems: true)
+      case .gap:
+        HistoryGap()
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,6 +365,8 @@ private struct SegmentEnvironmentModifier: ViewModifier {
 struct CollectionConversationList<Bar: View>: View {
   let store: ConversationStore
   let rows: [ConversationView.Row]
+  /// The rows of the head (the first page, after First), before the gap.
+  let headRowCount: Int
   let autoScroll: Bool
   @ViewBuilder let bar: () -> Bar
 
@@ -355,7 +379,8 @@ struct CollectionConversationList<Bar: View>: View {
   var body: some View {
     GeometryReader { proxy in
       ChatRepresentable(
-        controller: controller, rows: rows, insets: proxy.safeAreaInsets, state: store.state,
+        controller: controller, rows: rows, headRowCount: headRowCount, insets: proxy.safeAreaInsets,
+        state: store.state,
         environment: SegmentEnvironment(
           store: store, lightbox: lightbox, openURL: openURL, openAgentPath: openAgentPath),
         reduceMotion: reduceMotion
@@ -388,6 +413,7 @@ struct CollectionConversationList<Bar: View>: View {
 private struct ChatRepresentable: UIViewRepresentable {
   let controller: ChatController
   let rows: [ConversationView.Row]
+  let headRowCount: Int
   let insets: EdgeInsets
   let state: ConversationState
   let environment: SegmentEnvironment
@@ -399,7 +425,8 @@ private struct ChatRepresentable: UIViewRepresentable {
 
   func updateUIView(_ view: ChatCollectionView, context: Context) {
     controller.reduceMotion = reduceMotion
-    controller.update(rows: rows, state: state, environment: environment, insets: insets)
+    controller.update(
+      rows: rows, headRowCount: headRowCount, state: state, environment: environment, insets: insets)
   }
 }
 
@@ -428,12 +455,16 @@ final class ChatCollectionView: UICollectionView {
     }.joined(separator: " < ")
   }
 
+  /// Never animated: our motion is the controller's glide, which sets the
+  /// offset on each frame. UIKit animates its own adjustment for a new
+  /// content size when it runs in an animated transaction; that animation
+  /// would move the offset for 0.3 s, over ours.
   override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
     if animated, EngineLog.enabled {
       EngineLog.write(
-        .collection, String(format: "ANIMATED setContentOffset to %.1f by %@", contentOffset.y, Self.stack()))
+        .collection, String(format: "ANIMATED setContentOffset to %.1f, set at once, by %@", contentOffset.y, Self.stack()))
     }
-    super.setContentOffset(contentOffset, animated: animated)
+    super.setContentOffset(contentOffset, animated: false)
   }
 
   override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
@@ -503,7 +534,6 @@ final class ChatCollectionView: UICollectionView {
   private var hold: Hold = .end
   private(set) var opened = false
   private var openedAt: CFTimeInterval = 0
-  private var loadingOlder = false
   private var fillTask: Task<Void, Never>?
   /// The sent message that the room below the end is for (it stays after
   /// Previous and Next, until Latest).
@@ -529,8 +559,37 @@ final class ChatCollectionView: UICollectionView {
     }
     layout.controller = self
     self.view = view
+    #if DEBUG
+      // `-autoJumps`: "top" scrolls to the top of what is laid, "gap" brings
+      // the gap into the lower half from above, as your own scroll would.
+      NotificationCenter.default.addObserver(forName: .engineJump, object: nil, queue: .main) { [weak self] note in
+        let step = note.object as? String
+        MainActor.assumeIsolated { self?.debugScroll(step) }
+      }
+    #endif
     return view
   }
+
+  #if DEBUG
+    private func debugScroll(_ step: String?) {
+      let y: CGFloat
+      switch step {
+      case "top":
+        guard let first = frame(segments[laidFrom].id) else { return }
+        y = first.minY - view.contentInset.top
+      case "gap":
+        guard let gap = frame(ChatSegments.gapID) else { return }
+        y = gap.minY - view.contentInset.top - visibleHeight * 0.75
+      default: return
+      }
+      hold = .free
+      view.cause = "user"
+      setOffset(y)
+      view.cause = nil
+      scrollViewDidScroll(view)
+      EngineLog.write(.collection, String(format: "debug scroll %@ to %.1f", step ?? "", y))
+    }
+  #endif
 
   // MARK: Model
 
@@ -676,8 +735,8 @@ final class ChatCollectionView: UICollectionView {
   // MARK: Updates
 
   func update(
-    rows newRows: [ConversationView.Row], state newState: ConversationState, environment newEnvironment: SegmentEnvironment,
-    insets: EdgeInsets
+    rows newRows: [ConversationView.Row], headRowCount: Int, state newState: ConversationState,
+    environment newEnvironment: SegmentEnvironment, insets: EdgeInsets
   ) {
     guard view != nil else { return }
     let before = anchor()
@@ -685,9 +744,18 @@ final class ChatCollectionView: UICollectionView {
     state = newState
     environment = newEnvironment
     let old = segments
-    let oldFirstLaid = laidFrom < old.count ? old[laidFrom].id : nil
+    // The first laid segment that is a row (not the top's marker): the
+    // laid part starts there again. An older page goes in above it, and
+    // `fill` measures and lays it, as at open (no wait, nothing moves).
+    let oldLaidFrom = laidFrom
+    // The state can be a step ahead of the rows of this update (the head is
+    // in the state, not yet in the rows): the head's gap, the top, and First
+    // wait for the rows.
+    let headReady = newState.head.isEmpty || headRowCount > 0
+    let oldFirstLaid = old.indices.dropFirst(laidFrom).first { old[$0].id != ChatSegments.edgeID }.map { old[$0].id }
     segments = ChatSegments.build(
-      newRows, hideThinking: newState.hideThinkingBlock, models: newState.availableModels, streaming: newState.streaming)
+      newRows, headRowCount: headRowCount, hasGap: headReady && newState.hasGap, atStart: headReady && newState.atStart,
+      hideThinking: newState.hideThinkingBlock, models: newState.availableModels, streaming: newState.streaming)
     index = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     guard view.bounds.width > 0 else { return }
     let insetsChanged =
@@ -708,6 +776,14 @@ final class ChatCollectionView: UICollectionView {
     // The laid part starts at the same segment (a page of older rows above
     // it goes in later, by `fill`).
     laidFrom = oldFirstLaid.flatMap { index[$0] } ?? 0
+    // The top's marker stays laid when nothing went in above the first row.
+    if laidFrom == 1 && oldLaidFrom == 0 { laidFrom = 0 }
+    if old.count != segments.count || oldLaidFrom != laidFrom {
+      EngineLog.write(
+        .collection,
+        "update segments=\(old.count)->\(segments.count) laidFrom=\(oldLaidFrom)->\(laidFrom) atStart=\(newState.atStart) gap=\(newState.hasGap)"
+      )
+    }
     let sameIDs = old.map(\.id) == segments.map(\.id)
     let changed =
       sameIDs
@@ -715,6 +791,11 @@ final class ChatCollectionView: UICollectionView {
     applyLayout(reason: insetsChanged ? "insets" : "update", anchor: before, reload: !sameIDs, changed: changed)
     if laidFrom > 0 { fill() }
     if let id = pendingPin, frame(id) != nil { pin(id) }
+    if pendingFirst && newState.atStart && headReady {
+      pendingFirst = false
+      glideToTop()
+    }
+    loadHistoryIfNear()
   }
 
   /// The open: the segments of the last 2.5 screens, measured now; the
@@ -754,7 +835,8 @@ final class ChatCollectionView: UICollectionView {
         self.applyLayout(reason: "fill", anchor: before, reload: false)
         try? await Task.sleep(for: .milliseconds(16))
       }
-      if let self {
+      if let self, !Task.isCancelled {
+        self.loadHistoryIfNear()
         EngineLog.write(
           .collection,
           String(
@@ -815,16 +897,60 @@ final class ChatCollectionView: UICollectionView {
     glide(to: nil)
   }
 
+  /// First: when the first message is loaded, one glide to the top;
+  /// else the first page (the head) loads, then the same.
   func jumpFirst() {
-    layAll()
-    guard let first = segments.first else { return }
     jumpTarget = nil
+    guard let store = environment.store else { return }
+    EngineLog.write(.collection, "jumpFirst atStart=\(state.atStart)")
+    if state.atStart {
+      glideToTop()
+    } else if !pendingFirst {
+      pendingFirst = true
+      Task { @MainActor in
+        if !(await store.loadFirst()) { pendingFirst = false }
+      }
+    }
+  }
+
+  /// Waiting for the head after First.
+  private var pendingFirst = false
+
+  private func glideToTop() {
+    layAll()
     hold = .free
     glideTarget = { [weak self] in
-      guard let self, self.frame(first.id) != nil else { return nil }
+      guard let self, self.frame(ChatSegments.edgeID) != nil else { return nil }
       return -self.view.contentInset.top
     }
     startGlide()
+  }
+
+  // MARK: History
+
+  /// The top's marker or the gap within a screen of the view: load the
+  /// page there. The gap loads from the side it came from: from above (it
+  /// is in the lower half of the view), the next page of the head goes in
+  /// below the rows on screen; from below, an older page goes in above
+  /// them. The rule keeps the first visible segment in both.
+  private func loadHistoryIfNear() {
+    guard opened, glideLink == nil, let store = environment.store, !store.loadingOlder, !store.loadingForward else {
+      return
+    }
+    let low = view.contentOffset.y - view.bounds.height
+    let high = view.contentOffset.y + 2 * view.bounds.height
+    func near(_ id: String) -> CGRect? {
+      guard let frame = frame(id), frame.maxY > low, frame.minY < high else { return nil }
+      return frame
+    }
+    if state.hasGap, let gap = near(ChatSegments.gapID) {
+      let top = gap.minY - view.contentOffset.y - view.contentInset.top
+      Task { @MainActor in
+        if top > visibleHeight / 2 { await store.loadForward() } else { await store.loadOlder() }
+      }
+    } else if !state.atStart, state.head.isEmpty, near(ChatSegments.edgeID) != nil {
+      Task { @MainActor in await store.loadOlder() }
+    }
   }
 
   /// To the previous or next message of yours, as on the web: Previous is
@@ -944,15 +1070,7 @@ final class ChatCollectionView: UICollectionView {
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    // Near the top of what is loaded: the next page of older rows.
-    guard opened, laidFrom == 0, !loadingOlder, (environment.store?.state.olderToLoad ?? 0) > 0,
-      scrollView.contentOffset.y + view.contentInset.top < view.bounds.height
-    else { return }
-    loadingOlder = true
-    Task { @MainActor in
-      await environment.store?.loadOlder()
-      loadingOlder = false
-    }
+    loadHistoryIfNear()
   }
 
   func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
