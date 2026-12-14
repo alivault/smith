@@ -320,142 +320,75 @@ nonisolated enum ToolText {
 
 /// A tool call: "Bash  npm test  ›", red when it failed, shimmering while it
 /// runs; open, the command and output (or the diff, the file, the call).
+/// Its renderer (`ToolRenderers`) can change the name, the summary, and
+/// the open content.
 struct ToolRow: View {
   let block: ToolBlock
   var key: String
   @Environment(ConversationStore.self) private var store: ConversationStore?
-  @Environment(\.openAgentPath) private var openAgentPath
 
-  /// The call of a `terminal` tool, else nil.
-  private var terminal: TerminalCall? { block.name == "terminal" ? TerminalCall(block) : nil }
+  private var renderer: ToolRenderer? { ToolRenderers.renderer(block.name) }
 
   var body: some View {
     let status: TraceStatus = block.running ? .running : block.isError ? .error : .normal
+    // The web hides the header images of a tool with a renderer, unless
+    // the renderer asks for them.
+    let showImages = renderer.map(\.showImages) ?? true
     VStack(alignment: .leading, spacing: 8) {
       TraceRow(key: key, status: status) {
         header
       } content: {
         ToolBody(block: block)
       }
-      if let images = block.images, !images.isEmpty {
+      if showImages, let images = block.images, !images.isEmpty {
         ToolImages(images: images)
       }
     }
     .accessibilityElement(children: .combine)
     .accessibilityLabel("\(title): \(spokenSummary)\(ToolDuration.spokenSuffix(block))")
     .accessibilityValue(block.running ? "Running" : block.isError ? "Failed" : "Done")
-    .modifier(TerminalJobLink(call: terminal, job: terminalJob, reveal: reveal))
-    .task(id: terminal?.id) {
-      // An older call without the job's name: look it up.
-      if let terminal, terminal.id != nil, terminal.name == nil { store?.loadJobNames() }
-    }
   }
 
-  private var title: String { TerminalCall.label(block) ?? ToolText.displayName(block.name) }
+  private var title: String { renderer?.label?(block) ?? ToolText.displayName(block.name) }
 
-  private var summary: String {
-    guard terminal != nil else { return ToolText.summary(block) }
-    return TerminalCall.summary(block) { store?.job($0)?.name }
-  }
+  private var summary: String { renderer?.summary?(block) ?? ToolText.summary(block) }
 
-  private var spokenSummary: String {
-    guard let terminal, let deadline = waitDeadline(terminal) else { return summary }
-    let end = Date(timeIntervalSince1970: deadline / 1000).formatted(date: .omitted, time: .shortened)
-    return "\(summary), at most until \(end)"
-  }
-
-  /// The job of a terminal call, as the app knows it: its name, its agent
-  /// (another agent's job), and whether a tap can show it.
-  private var terminalJob: (label: String, agentId: String?, known: Bool)? {
-    guard let terminal, let id = terminal.id else { return nil }
-    let found = terminal.name == nil ? store?.job(id) : nil
-    let label = terminal.jobLabel { _ in found?.name } ?? id
-    let known = (terminal.name != nil || found != nil) && !id.hasPrefix("u-")
-    return (label, terminal.agentId ?? found?.agentId, known)
-  }
-
-  /// When a running wait ends at the latest.
-  private func waitDeadline(_ call: TerminalCall) -> Double? {
-    guard call.isWait, block.running else { return nil }
-    return call.deadline(startedAt: block.startedAt ?? block.callStartedAt)
-  }
-
-  /// Show the job's output: of this agent, or of the agent that started it.
-  private func reveal() {
-    guard let id = terminal?.id, let job = terminalJob, job.known else { return }
-    if let agentId = job.agentId {
-      let path = agentId.contains(":") ? agentId : "smith:\(agentId)"
-      ConversationStore.pendingReveal = (path, id)
-      openAgentPath(path)
-    } else {
-      store?.revealJob = id
-    }
-  }
+  private var spokenSummary: String { renderer?.spoken?(block, store) ?? summary }
 
   private var header: some View {
-    let summary = summary
-    let file = ToolText.filePath(block)
-    let stats = block.name == "edit" && !block.running ? ToolText.diffStats(ToolText.patch(block)) : nil
-    return HStack(spacing: 8) {
+    HStack(spacing: 8) {
       Text(title)
         .fontWeight(.medium)
         .lineLimit(1)
         .fixedSize()
         .modifier(Shimmer(active: block.running))
-      Group {
-        if let terminal, let job = terminalJob {
-          terminalText(terminal, job: job)
-        } else {
-          summaryText(summary, file: file)
-        }
-      }
-      .lineLimit(1)
-      .truncationMode(.tail)
-      .monospacedDigit()
-      // A wait's time left or outcome: never cut off, as the time.
-      if let terminal, terminal.isWait, terminalJob != nil {
-        if let deadline = waitDeadline(terminal) {
-          TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text("· " + TerminalCall.timeLeft(deadline - context.date.timeIntervalSince1970 * 1000))
-          }
-          .monospacedDigit()
-          .fixedSize()
-          .layoutPriority(1)
-          .accessibilityHidden(true)
-        } else if !block.running, let outcome = TerminalCall.outcome(terminal.result, output: block.output) {
-          Text("· " + outcome).fixedSize().layoutPriority(1)
-        }
-      }
-      if let stats, stats.added + stats.removed > 0 {
-        HStack(spacing: 8) {
-          Text("+\(stats.added)").foregroundStyle(.green)
-          Text("−\(stats.removed)").foregroundStyle(.red)
-        }
-        .font(.system(.subheadline, design: .monospaced))
-        .fixedSize()
-        .accessibilityLabel("\(stats.added) lines added, \(stats.removed) lines removed")
-      }
-      // Never compressed: the summary truncates first. A running wait
-      // shows its time left instead.
-      if let span = ToolDuration.span(block), terminal.flatMap(waitDeadline) == nil {
-        Elapsed(start: span.start, end: span.end, title: ToolDuration.title(block))
+      if let summaryView = renderer?.summaryView {
+        summaryView(block)
+      } else {
+        defaultSummary
       }
     }
   }
 
-  /// A terminal call on a job: "read · engine builder", or for a wait
-  /// "engine builder until ready" (the time left or the outcome follow).
-  /// The name is a link that shows the job in the Agent tab.
-  private func terminalText(_ call: TerminalCall, job: (label: String, agentId: String?, known: Bool)) -> Text {
-    var name = AttributedString(job.label)
-    if job.known, let id = call.id, let url = URL(string: "smith-job:\(id)") {
-      name.link = url
-      name.underlineStyle = .single
+  @ViewBuilder private var defaultSummary: some View {
+    let stats = block.name == "edit" && !block.running ? ToolText.diffStats(ToolText.patch(block)) : nil
+    summaryText(summary, file: ToolText.filePath(block))
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .monospacedDigit()
+    if let stats, stats.added + stats.removed > 0 {
+      HStack(spacing: 8) {
+        Text("+\(stats.added)").foregroundStyle(.green)
+        Text("−\(stats.removed)").foregroundStyle(.red)
+      }
+      .font(.system(.subheadline, design: .monospaced))
+      .fixedSize()
+      .accessibilityLabel("\(stats.added) lines added, \(stats.removed) lines removed")
     }
-    let nameText = Text(name).foregroundStyle(Color.primary.opacity(0.85))
-    guard call.isWait else { return Text("\(call.action) · \(nameText)") }
-    let until = call.pattern.map { " until \($0)" } ?? ""
-    return Text("\(nameText)\(until)")
+    // Never compressed: the summary truncates first.
+    if let span = ToolDuration.span(block) {
+      Elapsed(start: span.start, end: span.end, title: ToolDuration.title(block))
+    }
   }
 
   /// The file part of the summary shows as a link (the web links it to the
@@ -615,56 +548,16 @@ final class SecondClock {
   }
 }
 
-/// The open content of a tool line, by tool.
+/// The open content of a tool line: its renderer's body, else the call
+/// and the output.
 struct ToolBody: View {
   let block: ToolBlock
 
   var body: some View {
-    switch block.name {
-    case "bash":
-      TerminalBox(text: terminalText, isError: block.isError)
-    case "edit" where !ToolText.patch(block).isEmpty:
-      VStack(alignment: .leading, spacing: 12) {
-        CappedBox { DiffText(patch: ToolText.patch(block)) }
-        if let extra = editExtra { PlainOutput(text: extra, isError: block.isError).boxed() }
-      }
-    case "write" where !block.isError && ToolText.args(block)?["content"]?.string != nil:
-      CappedBox {
-        CodeText(code: ToolText.args(block)?["content"]?.string ?? "", path: ToolText.path(ToolText.args(block)))
-      }
-    case "read" where !block.running && !block.isError && !block.output.isEmpty:
-      CappedBox { CodeText(code: ToolText.clip(block.output), path: ToolText.path(ToolText.args(block))) }
-    default:
-      VStack(alignment: .leading, spacing: 16) {
-        let call = ToolText.callText(block)
-        if !call.isEmpty { section("Call", call, isError: false) }
-        section(block.running ? "Output (streaming)" : "Output", ToolText.outputText(block), isError: block.isError)
-      }
-      .boxed()
-    }
-  }
-
-  private var terminalText: String {
-    let call = ToolText.callText(block)
-    let output = block.output.trimmingCharacters(in: .whitespacesAndNewlines)
-    let joined = [call, output].filter { !$0.isEmpty }.joined(separator: "\n\n")
-    return ToolText.clip(joined.isEmpty ? ToolText.outputText(block) : joined)
-  }
-
-  private var editExtra: String? {
-    let output = block.output.split(separator: "\n", omittingEmptySubsequences: false)
-      .filter { $0.firstMatch(of: #/^Successfully replaced \d+ block\(s\) in .+\.$/#) == nil }
-      .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-    return output.isEmpty || output == ToolText.patch(block) ? nil : output
-  }
-
-  private func section(_ title: String, _ text: String, isError: Bool) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(title.uppercased())
-        .font(.system(size: 11, weight: .medium))
-        .tracking(0.4)
-        .foregroundStyle(.secondary)
-      PlainOutput(text: ToolText.clip(text), isError: isError)
+    if let body = ToolRenderers.renderer(block.name)?.body {
+      body(block)
+    } else {
+      DefaultToolBody(block: block)
     }
   }
 }
@@ -693,23 +586,41 @@ extension View {
 }
 
 /// A rounded box at most 384 pt high (the web's `max-h-96`); a taller
-/// content scrolls inside it.
+/// content scrolls inside it. The height comes from the content in the
+/// same layout pass (`CappedHeight`), so the list measures the row's final
+/// height the first time.
 struct CappedBox<Content: View>: View {
   var padding: CGFloat = 0
+  var maxHeight: CGFloat = 384
   @ViewBuilder let content: () -> Content
-  @State private var height: CGFloat = 0
 
   var body: some View {
-    ScrollView(.vertical) {
-      content()
-        .padding(padding)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+    CappedHeight(maxHeight: maxHeight) {
+      ScrollView(.vertical) {
+        content().padding(padding)
+      }
+      .defaultScrollAnchor(.topLeading)
+      .scrollBounceBehavior(.basedOnSize)
     }
-    .defaultScrollAnchor(.topLeading)
-    .scrollBounceBehavior(.basedOnSize)
-    .frame(height: min(max(height, 1), 384))
     .background(Color(.systemBackground).opacity(0.8), in: .rect(cornerRadius: 10))
     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator), lineWidth: 0.5))
+  }
+}
+
+/// A scroll view's height from its content, in the same layout pass: the
+/// layout asks the scroll view for its ideal height (its content's height
+/// at the proposed width) and caps it at `maxHeight`.
+struct CappedHeight: Layout {
+  let maxHeight: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let scroll = subviews.first else { return .zero }
+    let ideal = scroll.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+    return CGSize(width: proposal.width ?? ideal.width, height: min(max(ideal.height, 1), maxHeight))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
   }
 }
 
@@ -790,31 +701,6 @@ struct ToolImages: View {
         .clipShape(.rect(cornerRadius: 10))
         .lightboxSource(url, label: "Tool image")
       }
-    }
-  }
-}
-
-/// The job name in a terminal call opens the job's output: a tap on the
-/// link (its own URL, caught here), or the VoiceOver action.
-private struct TerminalJobLink: ViewModifier {
-  let call: TerminalCall?
-  let job: (label: String, agentId: String?, known: Bool)?
-  let reveal: () -> Void
-
-  func body(content: Content) -> some View {
-    if let job, job.known {
-      content
-        .environment(
-          \.openURL,
-          OpenURLAction { url in
-            guard url.scheme == "smith-job" else { return .systemAction }
-            reveal()
-            return .handled
-          }
-        )
-        .accessibilityAction(named: "Show Output of \(job.label)") { reveal() }
-    } else {
-      content
     }
   }
 }

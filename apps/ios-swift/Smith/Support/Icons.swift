@@ -124,6 +124,10 @@ struct Icon: Hashable, Sendable {
 
   // Git.
   static let branch = Icon("lucide.git-branch")
+  /// A subagent's worktree (the web's spawn card).
+  static let worktree = Icon("lucide.git-fork")
+  /// A subagent that waits on a job (the web's hourglass).
+  static let waitingOnJob = Icon("lucide.hourglass")
   static let noChanges = Icon("lucide.circle-check")
   static let notARepository = Icon("lucide.folder-x")
   static let file = Icon("lucide.file")

@@ -31,6 +31,8 @@
  *   server first with `pnpm --filter @smith/server build`), with its own
  *   temporary data folder and Pi agent folder. It does not touch ~/.smith
  *   or ~/.pi.
+ * - "Tool tour" (seeded) has one finished call of each tool that the
+ *   clients draw in their own way, some failed (`fake-tools.mjs`).
  * - Two demo projects get a few agents (unless --no-seed). smith-demo is
  *   a Git repository with three commits (two authors, one with a GitHub
  *   noreply email) and changes in the work tree: a staged edit, an edit in
@@ -49,6 +51,8 @@ import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+
+import { writeToolTour } from "./fake-tools.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const smithBin = resolve(here, "../../smith/bin/smith.mjs")
@@ -571,6 +575,26 @@ function makeRepository(dir) {
 
 // ---------------------------------------------------------------------------
 // Smith
+
+// The "Tool tour" agent: one finished call of each tool that the clients
+// draw in their own way (`fake-tools.mjs`), imported before Smith starts.
+if (seed) {
+  const sessions = join(root, "pi-sessions")
+  mkdirSync(sessions, { recursive: true })
+  writeToolTour(sessions, projects[0])
+  execFileSync(
+    process.execPath,
+    [smithBin, "import-pi", "--data-dir", dataDir, "--source-dir", sessions],
+    {
+      stdio: ["ignore", "ignore", "inherit"],
+      env: {
+        ...process.env,
+        PI_CODING_AGENT_DIR: agentDir,
+        SMITH_HOME: dataDir,
+      },
+    }
+  )
+}
 
 /** The exit code that asks a launcher to start Smith again. */
 const RESTART_EXIT_CODE = 75

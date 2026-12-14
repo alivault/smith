@@ -178,7 +178,12 @@ nonisolated enum TodoChange: Sendable, Equatable {
 
 nonisolated struct AgentJob: Decodable, Sendable, Equatable, Identifiable {
   enum Status: String, Decodable, Sendable { case running, exited, stopped, lost, failed }
-  struct Waiting: Decodable, Sendable, Equatable { var prompt: String? }
+  struct Waiting: Decodable, Sendable, Equatable {
+    var prompt: String?
+    /// The job waits for a password (its echo is off).
+    var secret: Bool?
+  }
+  struct Focus: Decodable, Sendable, Equatable { var prompt: String? }
 
   var id: String
   var name: String
@@ -189,6 +194,10 @@ nonisolated struct AgentJob: Decodable, Sendable, Equatable, Identifiable {
   var startedAt: Double?
   var endedAt: Double?
   var waiting: Waiting?
+  /// The agent asked the user to type into the job.
+  var focus: Focus?
+  /// The tool call that started the job.
+  var callId: String?
 
   var isRunning: Bool { status == .running }
   var started: Date? { startedAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
@@ -248,9 +257,11 @@ nonisolated struct Subagent: Decodable, Sendable, Equatable, Identifiable {
   var unread: Bool
   var waiting: String?
   var lastMessagePreview: String?
+  /// When it last wrote, in epoch ms: the web's "Done" (its dot).
+  var lastMessageAt: Double?
 
   private enum CodingKeys: String, CodingKey {
-    case id, title, busy, needsInput, unread, waiting, lastMessagePreview
+    case id, title, busy, needsInput, unread, waiting, lastMessagePreview, lastMessageAt
   }
 
   init(
@@ -276,6 +287,7 @@ nonisolated struct Subagent: Decodable, Sendable, Equatable, Identifiable {
     // `waiting` is text in some versions and an object in others.
     waiting = try? container.decodeIfPresent(String.self, forKey: .waiting)
     lastMessagePreview = try? container.decodeIfPresent(String.self, forKey: .lastMessagePreview)
+    lastMessageAt = try? container.decodeIfPresent(Double.self, forKey: .lastMessageAt)
   }
 
   var path: String { "smith:\(id)" }

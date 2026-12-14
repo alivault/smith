@@ -59,6 +59,13 @@ struct ConversationView: View {
   @State private var tab = ConversationTab.conversation
   /// The job whose output is pushed from the Agent tab (iPhone).
   @State private var pushedJob: AgentPanelView.JobRef?
+  /// A subagent opened from its `spawn_subagent` row: pushed over this
+  /// conversation, so Back returns to the same place.
+  @State private var pushedAgent: PushedAgent?
+  struct PushedAgent: Identifiable, Hashable {
+    let path: String
+    var id: String { path }
+  }
   /// The Git state of the agent's folder (the Changes tab), and its page.
   @State private var changes: GitChanges?
   /// The Files tab: the agent's folder and the pushed file pages.
@@ -80,6 +87,7 @@ struct ConversationView: View {
           .environment(store)
           .environment(lightbox)
           .environment(\.openAgentPath, OpenAgentPathAction(run: onOpen))
+          .environment(\.openSubagent, OpenAgentPathAction { pushedAgent = PushedAgent(path: $0) })
           .onAppear { setUpLightbox(store) }
           // A tap on a job's name in a terminal call: its output, pushed
           // over the tab where you are, so Back returns there.
@@ -222,6 +230,7 @@ struct ConversationView: View {
     .onChange(of: openRequest) {
       changesRoute = nil
       pushedJob = nil
+      pushedAgent = nil
       files?.path = []
       tab = .conversation
     }
@@ -381,6 +390,9 @@ struct ConversationView: View {
     .navigationDestination(item: $pushedJob) { job in
       JobOutputView(jobId: job.id)
         .environment(store)
+    }
+    .navigationDestination(item: $pushedAgent) { pushed in
+      ConversationView(agentPath: pushed.path, onArchived: { pushedAgent = nil }, onOpen: onOpen)
     }
     // The agent's browser, live: from the Agent tab, a handoff, or a
     // `browser` call.
@@ -1019,7 +1031,8 @@ struct ConversationView: View {
   /// browser): the conversation's rows leave the stack (`onDisappear`),
   /// which is not a blank view. Back shows them where they were.
   private var covered: Bool {
-    files?.path.isEmpty == false || changesRoute != nil || pushedJob != nil || store?.browserRequest != nil
+    files?.path.isEmpty == false || changesRoute != nil || pushedJob != nil || pushedAgent != nil
+      || store?.browserRequest != nil
   }
 
   /// The view shows no row, or it is below the end of the rows, and

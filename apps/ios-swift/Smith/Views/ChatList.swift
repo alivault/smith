@@ -405,6 +405,7 @@ struct SegmentEnvironment {
   var lightbox: Lightbox?
   var openURL: OpenURLAction?
   var openAgentPath: OpenAgentPathAction?
+  var openSubagent: OpenAgentPathAction?
 }
 
 private struct SegmentCell: View {
@@ -440,6 +441,7 @@ private struct SegmentEnvironmentModifier: ViewModifier {
     let base = content
       .environment(environment.lightbox)
       .environment(\.openAgentPath, environment.openAgentPath ?? OpenAgentPathAction())
+      .environment(\.openSubagent, environment.openSubagent ?? OpenAgentPathAction())
     if let store = environment.store {
       if let openURL = environment.openURL {
         base.environment(store).environment(\.openURL, openURL)
@@ -560,6 +562,7 @@ struct CollectionConversationList<Bar: View>: View {
   @Environment(Lightbox.self) private var lightbox: Lightbox?
   @Environment(\.openURL) private var openURL
   @Environment(\.openAgentPath) private var openAgentPath
+  @Environment(\.openSubagent) private var openSubagent
 
   var body: some View {
     GeometryReader { proxy in
@@ -567,7 +570,8 @@ struct CollectionConversationList<Bar: View>: View {
         controller: controller, rows: rows, headRowCount: headRowCount, insets: proxy.safeAreaInsets,
         state: store.state, autoScroll: autoScroll,
         environment: SegmentEnvironment(
-          store: store, lightbox: lightbox, openURL: openURL, openAgentPath: openAgentPath),
+          store: store, lightbox: lightbox, openURL: openURL, openAgentPath: openAgentPath,
+          openSubagent: openSubagent),
         reduceMotion: reduceMotion
       )
       // Under the bars, as a scroll view is (the soft edges and the

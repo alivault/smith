@@ -368,6 +368,22 @@ nonisolated struct AgentAPI: Sendable {
     return result.text ?? ""
   }
 
+  /// The terminal of a running job, for its input (the web's
+  /// `POST /api/terminal` with the key `job:<id>`). No size: the job keeps
+  /// the size of the terminal that shows it.
+  func jobTerminal(_ jobId: String) async throws -> String {
+    struct Result: Decodable { var id: String }
+    return try await client.post(
+      "/api/terminal", ["clientKey": .string("job:\(jobId)")], query: query, as: Result.self
+    ).id
+  }
+
+  /// Type into a terminal: the text and keys, as the terminal sends them.
+  func terminalInput(_ terminalId: String, data: String) async throws {
+    let path = "/api/terminal/\(terminalId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? terminalId)/input"
+    try await client.post(path, ["data": .string(data)], query: query)
+  }
+
   func stopJob(_ jobId: String) async throws {
     try await client.post("/api/agent/job/stop", ["jobId": .string(jobId)], query: query)
   }

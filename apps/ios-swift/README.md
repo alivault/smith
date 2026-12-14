@@ -407,6 +407,15 @@ lines) as fast as it can (to measure with `-perf YES`). "call <tool> {json}" (se
 makes a running wait. It is adapted from `apps/ios/scripts/fake-smith.mjs`
 on the `ios-app` branch, without its fake GitHub.
 
+The seed also makes "Tool tour": one finished call of each tool that the
+web draws in its own way, some failed (`scripts/fake-tools.mjs`). Smith's
+tools today make only some of these calls, so the script writes a Pi
+session file with the results in the tools' recorded shapes, and `smith
+import-pi` imports it before Smith starts. With `--root` (no new seed),
+import it by hand while that Smith is stopped:
+`node -e "import('./apps/ios-swift/scripts/fake-tools.mjs').then(m => m.writeToolTour('<root>/pi-sessions', '<root>/projects/smith-demo'))"`,
+then `node apps/smith/bin/smith.mjs import-pi --data-dir <root>/data --source-dir <root>/pi-sessions`.
+
 To try machines, start two fake Smiths and the fake hub in front of them:
 
 ```sh
@@ -550,6 +559,43 @@ NOTICE                   third-party licenses (Lucide)
   comes back to the foreground.
 
 ## Decisions
+
+- **Tool calls have one table of renderers** (`Views/ToolRenderers.swift`,
+  as the web's `tool-renderers/registry.tsx`): for each tool name, an
+  optional card (the whole row, always open; nil draws the default row),
+  body, summary, summary view, label, and whether the row shows the
+  result's images. `ToolCallView` and `ToolRow` read it; no other view
+  picks a tool by name. The default bodies of bash, edit, write and read
+  are in it too. The web's renderers that iOS has: `ask_user`,
+  `spawn_subagent`, `open_file`, `browser`, `terminal`, `todo` (the plan
+  in the body: emerald done, amber active, red blocked) and `job_start`
+  (summary "id · command"; an interactive job that runs is a sky card
+  with its output and a field that types into the job through
+  `POST /api/terminal/:id/input`; the web shows a live xterm there, the
+  app the job's plain-text log, read each second, in a box of a fixed
+  height).
+
+- **A box of tool output knows its height in the first layout pass**
+  (`CappedBox`, `CappedHeight`): the layout asks the scroll view for its
+  content's height at the row's width and caps it at 384 pt. Before, the
+  height was state that the first layout set, so a row that opened before
+  it showed (a remembered open row) measured short and then grew (1,051
+  pt measured, 3,057 pt drawn in the tool tour).
+
+- **A subagent call is the web's card** (`Views/SubagentToolRow.swift`,
+  as `subagents.tsx`): muted "Subagent", the title, a chevron, the live
+  status, and an outlined Open button; under it, open by default as on
+  the web, the goal (three lines with a rule at the left; all of it on a
+  tap), the worktree's branch, and a refused spawn's error. The chevron
+  folds them. The status is the Agent
+  panel's list of subagents, which the server sends again on each
+  change, so it is live: nothing while the subagent works ("Subagent"
+  shimmers), a dot in the accent color when it has answered, the
+  question icon when it waits for an answer, the hourglass when it waits
+  on a job. Open pushes the subagent's conversation over this one, so
+  Back returns to the same place (the web selects the agent instead). At
+  accessibility text sizes the header takes the full width and the
+  status and Open go to a second line, so the title is not cut.
 
 - **The list moves with the keyboard.** The keyboard's insets come inside
   UIKit's keyboard animation block; the conversation sets them, and the
