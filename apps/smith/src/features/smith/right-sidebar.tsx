@@ -72,6 +72,7 @@ import {
   type TabRowItem,
 } from "@/features/smith/tab-row"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useElementWidth } from "@/hooks/use-element-width"
 import {
   MOBILE_BROWSER_TAB_STORAGE_KEY,
   MOBILE_TERMINAL_TAB_STORAGE_KEY,
@@ -119,6 +120,9 @@ type CommitDiffLineAnnotationMetadata =
 
 // The Files and GitHub tabs are closed until the user adds them with the +
 // button. The choice is for the window, not for one agent.
+// The narrowest file view next to the narrowest tree (220 px).
+const FILE_WITH_TREE_MIN_WIDTH = 280 + 220
+
 function useStoredTabOpen(key: string) {
   const [open, setOpenState] = React.useState(
     () => safeLocalStorageGetItem(key) === "1"
@@ -1220,6 +1224,10 @@ export function RightSidebar({
   }
 
   const agentBusy = useAgentBusy(viewerContextId, agentId)
+  // The tree shows next to an open file only where both fit. A narrow
+  // sidebar shows the file alone, and has no tree toggle.
+  const { ref: fileRowRef, width: fileRowWidth } = useElementWidth()
+  const fileTreeFits = fileRowWidth >= FILE_WITH_TREE_MIN_WIDTH
 
   // The mobile row draws the Conversation, Changes and Agent tabs itself:
   // they are fixed there, and must show before this lazy component loads.
@@ -1520,11 +1528,16 @@ export function RightSidebar({
                 <FilePathBreadcrumb
                   path={currentFilePath}
                   fileTreeCollapsed={fileTreeCollapsed}
-                  onFileTreeCollapsedChange={onFileTreeCollapsedChange}
+                  onFileTreeCollapsedChange={
+                    fileTreeFits ? onFileTreeCollapsedChange : undefined
+                  }
                   onRevealInTree={onRevealFileInTree}
                 />
               ) : null}
-              <div className="flex min-h-0 flex-1 overflow-hidden">
+              <div
+                ref={fileRowRef}
+                className="flex min-h-0 flex-1 overflow-hidden"
+              >
                 {currentFilePath ? (
                   <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ProjectFileContent
@@ -1535,7 +1548,7 @@ export function RightSidebar({
                     />
                   </div>
                 ) : null}
-                {fileTreeCollapsed ? null : (
+                {fileTreeCollapsed || !fileTreeFits ? null : (
                   <ProjectFileTreePane
                     viewerContextId={viewerContextId}
                     cwd={normalizedCwd}

@@ -425,6 +425,9 @@ function AppShellDesktopGitPanel({
 
 const DESKTOP_DEFAULT_FILE_VIEW_WIDTH = 520
 const DESKTOP_DEFAULT_GIT_PANEL_WIDTH = 320
+// With an open file, the sidebar starts wide enough for the file and the tree.
+const DESKTOP_DEFAULT_FILE_SIDEBAR_WIDTH =
+  DESKTOP_DEFAULT_FILE_VIEW_WIDTH + DESKTOP_DEFAULT_GIT_PANEL_WIDTH
 // The Browser tab shows a web page, so it starts as wide as open files.
 const DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH =
   DESKTOP_DEFAULT_FILE_VIEW_WIDTH + DESKTOP_DEFAULT_GIT_PANEL_WIDTH
@@ -439,6 +442,9 @@ const DESKTOP_MIN_TOP_PANEL_HEIGHT = 220
 const DESKTOP_MAX_STORED_TERMINAL_PANEL_HEIGHT = 1200
 
 type DesktopSidePanelWidths = {
+  // The width of the whole right sidebar while it shows an open file. The
+  // user sets it apart from the width without files, but it has the same
+  // minimum: an open file does not force a wider sidebar.
   fileViewWidth: number
   gitPanelWidth: number
   browserPanelWidth: number
@@ -446,7 +452,7 @@ type DesktopSidePanelWidths = {
 
 function defaultDesktopSidePanelWidths(): DesktopSidePanelWidths {
   return {
-    fileViewWidth: DESKTOP_DEFAULT_FILE_VIEW_WIDTH,
+    fileViewWidth: DESKTOP_DEFAULT_FILE_SIDEBAR_WIDTH,
     gitPanelWidth: DESKTOP_DEFAULT_GIT_PANEL_WIDTH,
     browserPanelWidth: DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH,
   }
@@ -471,16 +477,25 @@ function normalizeDesktopSidePanelWidths(
   if (!value || typeof value !== "object")
     return defaultDesktopSidePanelWidths()
 
-  const widths = value as Partial<Record<keyof DesktopSidePanelWidths, unknown>>
+  const widths = value as Partial<
+    Record<keyof DesktopSidePanelWidths | "fileSidebarVersion", unknown>
+  >
+  const gitPanelWidth = clampStoredDesktopPanelWidth(
+    widths.gitPanelWidth,
+    DESKTOP_DEFAULT_GIT_PANEL_WIDTH
+  )
+  // Before version 2, fileViewWidth was the file's part only, next to the
+  // git panel's width.
+  const storedFileWidth = clampStoredDesktopPanelWidth(
+    widths.fileViewWidth,
+    DESKTOP_DEFAULT_FILE_VIEW_WIDTH
+  )
   return {
-    fileViewWidth: clampStoredDesktopPanelWidth(
-      widths.fileViewWidth,
-      DESKTOP_DEFAULT_FILE_VIEW_WIDTH
-    ),
-    gitPanelWidth: clampStoredDesktopPanelWidth(
-      widths.gitPanelWidth,
-      DESKTOP_DEFAULT_GIT_PANEL_WIDTH
-    ),
+    fileViewWidth:
+      widths.fileSidebarVersion === 2
+        ? storedFileWidth
+        : storedFileWidth + gitPanelWidth,
+    gitPanelWidth,
     browserPanelWidth: clampStoredDesktopPanelWidth(
       widths.browserPanelWidth,
       DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH,
@@ -503,7 +518,7 @@ function readStoredDesktopSidePanelWidths(): DesktopSidePanelWidths {
 function storeDesktopSidePanelWidths(widths: DesktopSidePanelWidths) {
   safeLocalStorageSetItem(
     RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY,
-    JSON.stringify(normalizeDesktopSidePanelWidths(widths))
+    JSON.stringify({ ...widths, fileSidebarVersion: 2 })
   )
 }
 
@@ -950,9 +965,7 @@ function useAppShellTabsControllerView({
     action: React.SetStateAction<DesktopSidePanelWidths>
   ) => {
     const current = desktopSidePanelWidthsRef.current
-    const next = normalizeDesktopSidePanelWidths(
-      applyStoreAction(current, action)
-    )
+    const next = applyStoreAction(current, action)
     if (sameDesktopSidePanelWidths(current, next)) return
 
     desktopSidePanelWidthsRef.current = next
@@ -966,7 +979,7 @@ function useAppShellTabsControllerView({
       ...current,
       fileViewWidth: clampStoredDesktopPanelWidth(
         applyStoreAction(current.fileViewWidth, action),
-        DESKTOP_DEFAULT_FILE_VIEW_WIDTH
+        DESKTOP_DEFAULT_FILE_SIDEBAR_WIDTH
       ),
     }))
   }
@@ -1173,20 +1186,19 @@ function useAppShellTabsControllerView({
     (typeof window === "undefined" ? 800 : window.innerHeight)
   const desktopGitPanelRendered =
     desktopSideWorkspaceOpen || desktopGitPanelMounted || desktopGitPanelOpen
-  // Tell the layout solver what the right sidebar wants. With open files, the
-  // right sidebar shows the file view and the git panel side by side. The
-  // Browser tab keeps the sidebar's width, so opening it does not resize.
+  // Tell the layout solver what the right sidebar wants. With an open file,
+  // the sidebar has its own width (the file and the tree). The Browser tab
+  // keeps the sidebar's width, so opening it does not resize. Neither sets
+  // a larger minimum: the user can make the sidebar as narrow as without them.
   React.useLayoutEffect(() => {
     updateShellLayout({
       rightOpen: desktopGitPanelRequested,
       rightWidth: desktopBrowserRequested
         ? desktopGitPanelWidth
         : desktopFileViewRequested
-          ? desktopFileViewWidth + desktopGitPanelWidth
+          ? desktopFileViewWidth
           : desktopGitPanelWidth,
-      rightMinWidth: desktopFileViewRequested
-        ? SHELL_RIGHT_MIN_WIDTH * 2
-        : SHELL_RIGHT_MIN_WIDTH,
+      rightMinWidth: SHELL_RIGHT_MIN_WIDTH,
     })
   }, [
     desktopBrowserRequested,
@@ -1241,9 +1253,7 @@ function useAppShellTabsControllerView({
       return
     }
 
-    setDesktopFileViewWidth(
-      Math.max(DESKTOP_MIN_SIDE_PANEL_WIDTH, nextSize - desktopGitPanelWidth)
-    )
+    setDesktopFileViewWidth(nextSize)
   }
   const setDesktopTerminalHeight = (nextSize: number) => {
     setDesktopTerminalPanelHeight(
