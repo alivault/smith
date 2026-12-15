@@ -2307,11 +2307,13 @@ export function RightSidebarTabStrip({
       )}
       {/* The "+" sticks to the right end. On desktop it sits in a backing
           that reaches the strip's edge, and the tabs fade out under a
-          gradient at its left, so no tab shows beside or behind it. */}
+          gradient at its left, so no tab shows beside or behind it. A
+          sticky inset counts from inside the strip's padding, so the
+          backing sticks at -right-2 to cover the padding too. */}
       {inRow ? (
         addTabButton
       ) : addTabButton ? (
-        <div className="sticky right-0 -mr-2 flex shrink-0 items-center self-stretch bg-background pr-2 pl-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent">
+        <div className="sticky -right-2 -mr-2 flex shrink-0 items-center self-stretch bg-background pr-2 pl-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent">
           {addTabButton}
         </div>
       ) : null}
