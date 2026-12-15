@@ -2170,6 +2170,67 @@ export function RightSidebarTabStrip({
     ADD_TAB_BUTTON_CLASS,
     inRow && ADD_TAB_BUTTON_TOUCH_CLASS
   )
+  const addTabButton =
+    onOpenBrowser || onOpenTerminal || onOpenFiles || onOpenIssues ? (
+      <DropdownMenu>
+        <TitleTooltip title="Add a tab">
+          <DropdownMenuTrigger
+            render={
+              <button
+                type="button"
+                aria-label="Add a tab"
+                className={addTabButtonClass}
+              />
+            }
+          >
+            +
+          </DropdownMenuTrigger>
+        </TitleTooltip>
+        <DropdownMenuContent align="end" className="w-44">
+          {onOpenIssues ? (
+            <DropdownMenuItem onClick={onOpenIssues}>
+              <GitHubMarkIcon />
+              GitHub
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenBrowser ? (
+            <DropdownMenuItem onClick={onOpenBrowser}>
+              <GlobeIcon />
+              Browser
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenTerminal ? (
+            <DropdownMenuItem onClick={onOpenTerminal}>
+              <SquareTerminalIcon />
+              Terminal
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenFiles ? (
+            <DropdownMenuItem onClick={onOpenFiles}>
+              <FolderTreeIcon />
+              Files
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenFileDialog ? (
+            <DropdownMenuItem onClick={onOpenFileDialog}>
+              <FileIcon />
+              Open File…
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : onOpenFileDialog ? (
+      <TitleTooltip title="Open a file">
+        <button
+          type="button"
+          aria-label="Open a file"
+          className={addTabButtonClass}
+          onClick={onOpenFileDialog}
+        >
+          +
+        </button>
+      </TitleTooltip>
+    ) : null
   const tabs = (
     <>
       {hasFileTypeIconTabs ? <ProjectFileIconSprite /> : null}
@@ -2244,65 +2305,15 @@ export function RightSidebarTabStrip({
           </DragOverlay>
         </DndContext>
       )}
-      {onOpenBrowser || onOpenTerminal || onOpenFiles || onOpenIssues ? (
-        <DropdownMenu>
-          <TitleTooltip title="Add a tab">
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label="Add a tab"
-                  className={addTabButtonClass}
-                />
-              }
-            >
-              +
-            </DropdownMenuTrigger>
-          </TitleTooltip>
-          <DropdownMenuContent align="end" className="w-44">
-            {onOpenIssues ? (
-              <DropdownMenuItem onClick={onOpenIssues}>
-                <GitHubMarkIcon />
-                GitHub
-              </DropdownMenuItem>
-            ) : null}
-            {onOpenBrowser ? (
-              <DropdownMenuItem onClick={onOpenBrowser}>
-                <GlobeIcon />
-                Browser
-              </DropdownMenuItem>
-            ) : null}
-            {onOpenTerminal ? (
-              <DropdownMenuItem onClick={onOpenTerminal}>
-                <SquareTerminalIcon />
-                Terminal
-              </DropdownMenuItem>
-            ) : null}
-            {onOpenFiles ? (
-              <DropdownMenuItem onClick={onOpenFiles}>
-                <FolderTreeIcon />
-                Files
-              </DropdownMenuItem>
-            ) : null}
-            {onOpenFileDialog ? (
-              <DropdownMenuItem onClick={onOpenFileDialog}>
-                <FileIcon />
-                Open File…
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : onOpenFileDialog ? (
-        <TitleTooltip title="Open a file">
-          <button
-            type="button"
-            aria-label="Open a file"
-            className={addTabButtonClass}
-            onClick={onOpenFileDialog}
-          >
-            +
-          </button>
-        </TitleTooltip>
+      {/* The "+" sticks to the right end. On desktop it sits in a backing
+          that reaches the strip's edge, and the tabs fade out under a
+          gradient at its left, so no tab shows beside or behind it. */}
+      {inRow ? (
+        addTabButton
+      ) : addTabButton ? (
+        <div className="sticky right-0 -mr-2 flex shrink-0 items-center self-stretch bg-background pr-2 pl-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent">
+          {addTabButton}
+        </div>
       ) : null}
     </>
   )
@@ -2444,17 +2455,14 @@ function SortablePaneTab({
 }
 
 // It sticks to the right edge when the tabs scroll, so it is always there.
-// The "+" sticks to the right end of the strip. The tabs fade out under its
-// left edge (the first shadow), and the second shadow covers the strip's
-// right padding, so no tab shows to the right of it.
 const ADD_TAB_BUTTON_CLASS =
-  "sticky right-0 inline-flex size-7 shrink-0 bg-background items-center justify-center rounded-md border border-transparent text-muted-foreground shadow-[-12px_0_8px_-2px_var(--background),8px_0_0_0_var(--background)] transition-colors hover:bg-muted hover:text-foreground"
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 
 // In the mobile row, it reaches the right edge of the screen (the row has
 // no padding there), the tabs fade out under its left edge, and its tap
 // area is 44 px high.
 const ADD_TAB_BUTTON_TOUCH_CLASS =
-  "w-10 rounded-none shadow-[-8px_0_8px_-2px_var(--background)] before:absolute before:inset-x-0 before:-inset-y-2.5"
+  "sticky right-0 w-10 rounded-none bg-background shadow-[-8px_0_8px_-2px_var(--background)] before:absolute before:inset-x-0 before:-inset-y-2.5"
 
 function clampProjectFileTreeWidth(width: number) {
   if (!Number.isFinite(width)) return PROJECT_FILE_TREE_DEFAULT_WIDTH
