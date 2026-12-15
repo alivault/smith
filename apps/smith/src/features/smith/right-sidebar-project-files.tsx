@@ -2444,8 +2444,11 @@ function SortablePaneTab({
 }
 
 // It sticks to the right edge when the tabs scroll, so it is always there.
+// The "+" sticks to the right end of the strip. The tabs fade out under its
+// left edge (the first shadow), and the second shadow covers the strip's
+// right padding, so no tab shows to the right of it.
 const ADD_TAB_BUTTON_CLASS =
-  "sticky right-0 inline-flex size-7 shrink-0 bg-background items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+  "sticky right-0 inline-flex size-7 shrink-0 bg-background items-center justify-center rounded-md border border-transparent text-muted-foreground shadow-[-12px_0_8px_-2px_var(--background),8px_0_0_0_var(--background)] transition-colors hover:bg-muted hover:text-foreground"
 
 // In the mobile row, it reaches the right edge of the screen (the row has
 // no padding there), the tabs fade out under its left edge, and its tap
