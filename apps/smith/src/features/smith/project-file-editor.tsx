@@ -7,6 +7,8 @@
  * example after a reload, or when the file changes on disk).
  */
 import * as React from "react"
+// First: it changes how CodeMirror mounts its styles.
+import "@/features/smith/codemirror-styles"
 import { indentWithTab } from "@codemirror/commands"
 import {
   HighlightStyle,

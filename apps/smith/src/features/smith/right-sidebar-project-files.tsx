@@ -1,4 +1,5 @@
 import * as React from "react"
+import { preloadableLazy } from "@/lib/preloadable-lazy"
 import { createPortal } from "react-dom"
 import {
   type FileTreeDirectoryHandle,
@@ -188,9 +189,16 @@ const EMPTY_GIT_STATUS: Array<GitStatusEntry> = []
 const EMPTY_RIGHT_SIDEBAR_FILE_TABS: Array<string> = []
 const EMPTY_COMMIT_DIFF_TABS: Array<GitCommitDiffTab> = []
 
-const ProjectFileEditor = React.lazy(
-  () => import("@/features/smith/project-file-editor")
-)
+const projectFileEditor = preloadableLazy(async () => {
+  const module = await import("@/features/smith/project-file-editor")
+  return module.default
+})
+const ProjectFileEditor = projectFileEditor.Component
+
+/** Load the file editor's code (CodeMirror) before the first file opens. */
+export function preloadProjectFileEditor() {
+  return projectFileEditor.preload()
+}
 const SAVE_SHORTCUT_LABEL = formatShortcutLabel("Mod+S")
 
 const PROJECT_FILE_QUERY_STALE_TIME_MS = 1000 * 30

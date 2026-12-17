@@ -94,6 +94,7 @@ import type { GitCommitDiffMode, GitCommitDiffResponse } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { forgetRightSidebarTab } from "@/features/smith/right-sidebar-agent-state"
+export { preloadProjectFileEditor } from "@/features/smith/right-sidebar-project-files"
 
 type GitCommitDiffData = Extract<GitCommitDiffResponse, { ok: true }>
 type CommitDiffStyle = "unified" | "split"

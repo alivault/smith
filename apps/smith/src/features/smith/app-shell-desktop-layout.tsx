@@ -62,11 +62,44 @@ import {
 } from "@/lib/smith"
 import type { AgentState } from "@/lib/smith"
 import { useMachineFeature } from "@/features/smith/machine-store"
+import { preloadableLazy } from "@/lib/preloadable-lazy"
 
-const RightSidebar = React.lazy(async () => {
-  const module = await import("@/features/smith/right-sidebar")
-  return { default: module.RightSidebar }
+const loadRightSidebar = () => import("@/features/smith/right-sidebar")
+const rightSidebar = preloadableLazy(async () => {
+  const module = await loadRightSidebar()
+  return module.RightSidebar
 })
+const RightSidebar = rightSidebar.Component
+
+let rightSidebarPreloaded = false
+
+/**
+ * Load the code of the right sidebar and of its file editor when the page
+ * is idle, one time. Without this, the first file that opens waits for
+ * three chunks in a row (the sidebar, the editor, CodeMirror), runs them in
+ * the frames of the click, and each lazy component shows its fallback for
+ * at least 300 ms (React's Suspense throttle). Preloaded, they render at
+ * once (see preloadable-lazy.tsx).
+ */
+function preloadRightSidebarWhenIdle() {
+  if (rightSidebarPreloaded || typeof window === "undefined") return
+  rightSidebarPreloaded = true
+  const load = () => {
+    void rightSidebar
+      .preload()
+      .then(() => loadRightSidebar())
+      .then((module) => module.preloadProjectFileEditor())
+      .catch(() => {
+        // The lazy components load the code again when they show.
+      })
+  }
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(load, { timeout: 5000 })
+  } else {
+    // Safari has no requestIdleCallback: load after the current task.
+    setTimeout(load, 0)
+  }
+}
 
 const AgentPanel = React.lazy(async () => {
   const module = await import("@/features/smith/agent/agent-panel")
@@ -1175,6 +1208,10 @@ function useAppShellTabsControllerView({
     }
   }, [desktopSideWorkspaceOpen, isMobile, terminalPanelOpen])
 
+  React.useEffect(() => {
+    if (!isMobile) preloadRightSidebarWhenIdle()
+  }, [isMobile])
+
   React.useLayoutEffect(() => {
     if (isMobile) return
 
@@ -1327,84 +1364,87 @@ function useAppShellTabsControllerView({
               {agentPane}
             </div>
 
-            {desktopSideWorkspaceRendered ? (
-              <aside
-                aria-label="Desktop side workspace"
-                aria-hidden={!desktopSideWorkspaceOpen}
-                data-state={desktopSideWorkspaceOpen ? "open" : "closed"}
-                data-desktop-panel="side-workspace"
-                className={`hidden h-full min-h-0 min-w-0 shrink-0 overflow-visible bg-background pt-[env(safe-area-inset-top)] data-[state=closed]:pointer-events-none md:flex ${desktopTransitionClassName}`}
-                style={{ width: `${desktopSideWorkspaceWidth}px` }}
-              >
-                {desktopGitPanelRendered ? (
-                  <div
-                    data-desktop-panel="git"
-                    className={`relative h-full min-h-0 min-w-0 shrink-0 overflow-visible ${desktopTransitionClassName}`}
-                    style={{ width: `${desktopSideWorkspaceWidth}px` }}
-                  >
-                    {desktopGitPanelOpen ? (
-                      <AppShellDesktopResizeHandle
-                        label="Resize right sidebar"
-                        min={Math.min(
-                          desktopBrowserRequested
-                            ? DESKTOP_MIN_BROWSER_PANEL_WIDTH
-                            : DESKTOP_MIN_SIDE_PANEL_WIDTH,
-                          desktopSideWorkspaceMaxWidth
-                        )}
-                        max={desktopSideWorkspaceMaxWidth}
-                        size={desktopSideWorkspaceWidth}
-                        onResize={setDesktopSideWorkspaceWidth}
-                        onResizeStart={desktopResizeStart}
-                        onResizeEnd={desktopResizeEnd}
+            {/* The aside is always in the page, also while it is empty and
+                closed: in WebKit, adding or removing this sibling of the
+                conversation made the browser lay out the whole conversation
+                again (about 500 ms for a long one). Its width only changes. */}
+            <aside
+              aria-label="Desktop side workspace"
+              aria-hidden={!desktopSideWorkspaceOpen}
+              data-state={desktopSideWorkspaceOpen ? "open" : "closed"}
+              data-desktop-panel="side-workspace"
+              className={`hidden h-full min-h-0 min-w-0 shrink-0 overflow-visible bg-background pt-[env(safe-area-inset-top)] data-[state=closed]:pointer-events-none md:flex ${desktopTransitionClassName}`}
+              style={{ width: `${desktopSideWorkspaceWidth}px` }}
+            >
+              {desktopSideWorkspaceRendered && desktopGitPanelRendered ? (
+                <div
+                  data-desktop-panel="git"
+                  className={`relative h-full min-h-0 min-w-0 shrink-0 overflow-visible ${desktopTransitionClassName}`}
+                  style={{ width: `${desktopSideWorkspaceWidth}px` }}
+                >
+                  {desktopGitPanelOpen ? (
+                    <AppShellDesktopResizeHandle
+                      label="Resize right sidebar"
+                      min={Math.min(
+                        desktopBrowserRequested
+                          ? DESKTOP_MIN_BROWSER_PANEL_WIDTH
+                          : DESKTOP_MIN_SIDE_PANEL_WIDTH,
+                        desktopSideWorkspaceMaxWidth
+                      )}
+                      max={desktopSideWorkspaceMaxWidth}
+                      size={desktopSideWorkspaceWidth}
+                      onResize={setDesktopSideWorkspaceWidth}
+                      onResizeStart={desktopResizeStart}
+                      onResizeEnd={desktopResizeEnd}
+                    />
+                  ) : null}
+                  <div className="h-full min-h-0 min-w-0 overflow-hidden">
+                    {desktopGitPanelRendered ? (
+                      <AppShellDesktopGitPanel
+                        viewerContextId={viewerContextId}
+                        agentStore={agentStore}
+                        active={desktopGitPanelOpen}
+                        diffLineComments={diffLineComments}
+                        rightSidebarStore={rightSidebarStore}
+                        onAddDiffLineComment={onAddDiffLineComment}
+                        onCloseAllFiles={onCloseAllFileViewTabs}
+                        onCloseFile={onCloseFileViewTab}
+                        onCloseFilesToRight={onCloseFileViewTabsToRight}
+                        onCloseOtherFiles={onCloseOtherFileViewTabs}
+                        onOpenFile={onOpenFileViewTab}
+                        onReorderFiles={onReorderFileViewTabs}
                       />
                     ) : null}
-                    <div className="h-full min-h-0 min-w-0 overflow-hidden">
-                      {desktopGitPanelRendered ? (
-                        <AppShellDesktopGitPanel
-                          viewerContextId={viewerContextId}
-                          agentStore={agentStore}
-                          active={desktopGitPanelOpen}
-                          diffLineComments={diffLineComments}
-                          rightSidebarStore={rightSidebarStore}
-                          onAddDiffLineComment={onAddDiffLineComment}
-                          onCloseAllFiles={onCloseAllFileViewTabs}
-                          onCloseFile={onCloseFileViewTab}
-                          onCloseFilesToRight={onCloseFileViewTabsToRight}
-                          onCloseOtherFiles={onCloseOtherFileViewTabs}
-                          onOpenFile={onOpenFileViewTab}
-                          onReorderFiles={onReorderFileViewTabs}
-                        />
-                      ) : null}
-                    </div>
                   </div>
-                ) : null}
-              </aside>
-            ) : null}
+                </div>
+              ) : null}
+            </aside>
           </div>
 
-          {desktopTerminalRendered ? (
-            <aside
-              aria-label="Terminal"
-              aria-hidden={!desktopTerminalOpen}
-              data-state={desktopTerminalOpen ? "open" : "closed"}
-              data-desktop-panel="terminal"
-              className={`relative hidden min-h-0 w-full shrink-0 overflow-visible border-t border-border/70 bg-background data-[state=closed]:pointer-events-none data-[state=closed]:border-transparent md:flex ${desktopTransitionClassName}`}
-              style={{ height: `${desktopTerminalVisibleHeight}px` }}
-            >
-              {desktopTerminalOpen ? (
-                <AppShellDesktopVerticalResizeHandle
-                  label="Resize terminal"
-                  min={Math.min(
-                    DESKTOP_MIN_TERMINAL_PANEL_HEIGHT,
-                    desktopTerminalMaxHeight
-                  )}
-                  max={desktopTerminalMaxHeight}
-                  size={desktopTerminalVisibleHeight}
-                  onResize={setDesktopTerminalHeight}
-                  onResizeStart={desktopTerminalResizeStart}
-                  onResizeEnd={desktopTerminalResizeEnd}
-                />
-              ) : null}
+          {/* Always in the page, for the same reason as the side workspace. */}
+          <aside
+            aria-label="Terminal"
+            aria-hidden={!desktopTerminalOpen}
+            data-state={desktopTerminalOpen ? "open" : "closed"}
+            data-desktop-panel="terminal"
+            className={`relative hidden min-h-0 w-full shrink-0 overflow-visible border-t border-border/70 bg-background data-[state=closed]:pointer-events-none data-[state=closed]:border-transparent md:flex ${desktopTransitionClassName}`}
+            style={{ height: `${desktopTerminalVisibleHeight}px` }}
+          >
+            {desktopTerminalRendered && desktopTerminalOpen ? (
+              <AppShellDesktopVerticalResizeHandle
+                label="Resize terminal"
+                min={Math.min(
+                  DESKTOP_MIN_TERMINAL_PANEL_HEIGHT,
+                  desktopTerminalMaxHeight
+                )}
+                max={desktopTerminalMaxHeight}
+                size={desktopTerminalVisibleHeight}
+                onResize={setDesktopTerminalHeight}
+                onResizeStart={desktopTerminalResizeStart}
+                onResizeEnd={desktopTerminalResizeEnd}
+              />
+            ) : null}
+            {desktopTerminalRendered ? (
               <div className="h-full min-h-0 w-full min-w-0 overflow-hidden">
                 <React.Suspense
                   fallback={<PanelLoadingFallback label="Loading terminal…" />}
@@ -1418,8 +1458,8 @@ function useAppShellTabsControllerView({
                   />
                 </React.Suspense>
               </div>
-            </aside>
-          ) : null}
+            ) : null}
+          </aside>
         </div>
       )}
     </div>
