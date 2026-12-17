@@ -70,12 +70,15 @@ import { saveUpload } from "./services/uploads.ts"
 import { serverUpdate, webBuildId } from "./services/build-info.ts"
 import type { Updater } from "./services/self-update.ts"
 import { TailscaleDevices } from "./services/tailscale-devices.ts"
+import type { Presence } from "./services/presence.ts"
 
 export type ApiContext = {
   runtime: Runtime
   dataDir: string
   host: HostBridge
   notifier: Notifier
+  /** Whether the user works at a computer now (services/presence.ts). */
+  presence: Presence
   agents: Agents
   viewers: Viewers
   hub: EventHub
@@ -2474,12 +2477,14 @@ export function createApi(api: ApiContext) {
       label?: unknown
       origin?: unknown
       userAgent?: unknown
+      mobile?: unknown
     }>()
     try {
       api.notifier.subscribe(body.subscription as never, {
         label: stringField(body.label)?.slice(0, 80),
         origin: stringField(body.origin)?.slice(0, 200),
         userAgent: stringField(body.userAgent)?.slice(0, 400),
+        ...(typeof body.mobile === "boolean" ? { mobile: body.mobile } : {}),
       })
     } catch (error) {
       throw badRequest(error instanceof Error ? error.message : String(error))
@@ -2495,13 +2500,32 @@ export function createApi(api: ApiContext) {
     return { ok: true, devices: api.notifier.subscriptionCount }
   })
 
+  // Presence: a desktop page reports whether the user works in it
+  // (src/features/smith/desk-presence.ts). Only counts leave the hub.
+  router.get("/api/presence", () => ({ ok: true, ...api.presence.status() }))
+
+  router.post("/api/presence", async (request) => {
+    const body = await request.body<{ clientId?: unknown; active?: unknown }>()
+    const clientId = stringField(body.clientId)
+    if (!clientId || clientId.length > 100)
+      throw badRequest("clientId is required")
+    if (typeof body.active !== "boolean")
+      throw badRequest("active must be true or false")
+    api.presence.report(clientId, body.active)
+    return { ok: true, ...api.presence.status() }
+  })
+
   router.post("/api/push/test", async () => {
-    const result = await api.notifier.sendDetailed({
-      title: "Smith",
-      body: "Notifications work on this device.",
-      url: "/",
-      tag: "test",
-    })
+    const result = await api.notifier.sendDetailed(
+      {
+        title: "Smith",
+        body: "Notifications work on this device.",
+        url: "/",
+        tag: "test",
+      },
+      // A test goes to every device, also while a computer is active.
+      { phones: true }
+    )
     return { ok: true, ...result }
   })
 
@@ -2609,6 +2633,7 @@ export function createApi(api: ApiContext) {
     }
     flag("notifyTurnDone")
     flag("notifyNeedsInput")
+    flag("silencePhoneAtComputer")
     flag("browserHeadless")
     number("scratchSpillKb", 0, 10_000)
     number("maxSubagents", 0, 50)
@@ -3035,6 +3060,7 @@ function agentSettings(runtime: Runtime) {
   return {
     notifyTurnDone: data.notifyTurnDone,
     notifyNeedsInput: data.notifyNeedsInput,
+    silencePhoneAtComputer: data.silencePhoneAtComputer,
     ntfyUrl: data.ntfyUrl,
     publicUrl: data.publicUrl,
     browserHeadless: data.browserHeadless,

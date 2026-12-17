@@ -13,11 +13,13 @@ import {
   disablePush,
   enablePush,
   listPushDevices,
+  presenceStatus,
   pushEnabled,
   pushSupported,
   removeApnsDevice,
   removePushDevice,
   sendTestPush,
+  type PresenceStatus,
   type PushTestResult,
 } from "@/features/smith/agent/push"
 import { errorText } from "@/features/smith/agent/shared"
@@ -30,11 +32,14 @@ import {
   useOpenSettingsPage,
   type SettingsPageProps,
 } from "@/features/smith/settings-pages"
+import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
 
 export type AgentSettings = {
   notifyTurnDone: boolean
   notifyNeedsInput: boolean
+  /** Only on the hub: no phone notifications while a computer is active. */
+  silencePhoneAtComputer: boolean
   ntfyUrl: string
   publicUrl: string
   browserHeadless: boolean
@@ -64,8 +69,10 @@ function formatTokenCount(value: number) {
   return String(value)
 }
 
-function useAgentSettings(viewerContextId: string) {
-  const machineId = useMachineId()
+/** The settings of the shown machine, or of `machine` (the hub: "local"). */
+function useAgentSettings(viewerContextId: string, machine?: string) {
+  const shownMachineId = useMachineId()
+  const machineId = machine ?? shownMachineId
   const queryClient = useQueryClient()
   const queryKey = ["smith", "agent-settings", machineId, viewerContextId]
   const url = buildRequestUrl("/api/settings/agent", {
@@ -282,6 +289,18 @@ function testResultText(result: PushTestResult) {
   return `Sent a test notification: ${parts.join(", ")}`
 }
 
+/** The status line of the presence setting. */
+function presenceText(status: PresenceStatus | undefined) {
+  if (!status) return "Checking for an active computer…"
+  if (status.active > 0) return "A computer is active now."
+  if (!status.lastActiveAt) return "No computer active."
+  const at = new Date(status.lastActiveAt).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+  return `No computer active. Last active at ${at}.`
+}
+
 /** A short name for a device. Older entries keep the user agent as label. */
 function deviceLabel(label: string | undefined) {
   if (!label) return "Unknown browser"
@@ -291,6 +310,13 @@ function deviceLabel(label: string | undefined) {
 function NotificationsPage({ viewerContextId }: SettingsPageProps) {
   const open = useOpenSettingsPage()
   const { settings, save } = useAgentSettings(viewerContextId)
+  // The hub sends the notifications, so the presence setting is the hub's.
+  const hub = useAgentSettings(viewerContextId, LOCAL_MACHINE_ID)
+  const presence = useQuery({
+    queryKey: ["smith", "presence", viewerContextId],
+    queryFn: () => presenceStatus(viewerContextId),
+    refetchInterval: 5_000,
+  })
   const textItem = useTextItem(settings)
   const { status, devices, apns, refresh } = usePushState(viewerContextId)
   const [busy, setBusy] = React.useState<"push" | "test">()
@@ -423,7 +449,27 @@ function NotificationsPage({ viewerContextId }: SettingsPageProps) {
               },
               {
                 heading: "Delivery",
-                items: [textItem("ntfyUrl", "Off"), textItem("publicUrl")],
+                items: [
+                  ...(hub.settings
+                    ? [
+                        {
+                          id: "silence-phone",
+                          title:
+                            "Silence phone while I use Smith on a computer",
+                          description: presenceText(presence.data),
+                          keywords: ["presence", "desktop", "iPhone", "focus"],
+                          checked: hub.settings.silencePhoneAtComputer,
+                          onSelect: () =>
+                            hub.save({
+                              silencePhoneAtComputer:
+                                !hub.settings!.silencePhoneAtComputer,
+                            }),
+                        },
+                      ]
+                    : []),
+                  textItem("ntfyUrl", "Off"),
+                  textItem("publicUrl"),
+                ],
               },
             ]
           : []
