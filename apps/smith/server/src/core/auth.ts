@@ -122,6 +122,17 @@ type UsageWindow = {
   resetsIn?: string
   /** How much of the window passed: the pace marker on its bar. */
   elapsedPercent?: number
+  /** A limit for one model only, for example "Fable". */
+  model?: string
+}
+
+/** A limit of `limits` in Anthropic's usage answer. */
+type AnthropicLimit = {
+  kind?: string
+  percent?: number
+  percent_precise?: number
+  resets_at?: string
+  scope?: { model?: { display_name?: string | null } | null } | null
 }
 
 export class Auth {
@@ -439,7 +450,11 @@ export class Auth {
           },
           signal: AbortSignal.timeout(5000),
         })
-      )) as Record<string, { utilization?: number; resets_at?: string }> | null
+      )) as
+        | (Record<string, { utilization?: number; resets_at?: string }> & {
+            limits?: AnthropicLimit[]
+          })
+        | null
       if (!value) return { ok: true, windows }
       for (const [key, label] of [
         ["five_hour", "5h"],
@@ -456,6 +471,27 @@ export class Auth {
             ? {
                 resetsIn: formatResetTime(usage.resets_at),
                 ...elapsedPercent(usage.resets_at, seconds),
+              }
+            : {}),
+        })
+      }
+      // Limits for one model (for example a weekly limit of "Fable"), next
+      // to the limits of all models above.
+      for (const limit of Array.isArray(value.limits) ? value.limits : []) {
+        const model = limit.scope?.model?.display_name?.trim()
+        const percent = limit.percent_precise ?? limit.percent
+        if (!model || typeof percent !== "number") continue
+        const weekly = limit.kind?.startsWith("weekly")
+        windows.push({
+          label: `${model} ${weekly ? "week" : "limit"}`,
+          usedPercent: clampPercent(percent),
+          model,
+          ...(limit.resets_at
+            ? {
+                resetsIn: formatResetTime(limit.resets_at),
+                ...(weekly
+                  ? elapsedPercent(limit.resets_at, 7 * 24 * 3600)
+                  : {}),
               }
             : {}),
         })
