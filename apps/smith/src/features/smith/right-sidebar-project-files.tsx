@@ -1810,6 +1810,9 @@ export function RightSidebarTabStrip({
   onOpenTerminal,
   onCloseIssues,
   onOpenIssues,
+  onCloseLinear,
+  onOpenLinear,
+  linearIcon,
   onCloseFiles,
   onOpenFiles,
   onOpenFileDialog,
@@ -1829,6 +1832,7 @@ export function RightSidebarTabStrip({
   showFiles = false,
   showHistory = false,
   showIssues = false,
+  showLinear = false,
   showReview = false,
   showTerminal = false,
 }: {
@@ -1856,6 +1860,11 @@ export function RightSidebarTabStrip({
   onCloseIssues?: () => void
   /** Add the GitHub tab; set while it is not shown. */
   onOpenIssues?: () => void
+  onCloseLinear?: () => void
+  /** Add the Linear tab; set while it is not shown. */
+  onOpenLinear?: () => void
+  /** The icon of the Linear tab (its module loads with the sidebar). */
+  linearIcon?: React.ReactNode
   onCloseFiles?: () => void
   /** Add the Files tab; set while it is not shown. */
   onOpenFiles?: () => void
@@ -1892,6 +1901,8 @@ export function RightSidebarTabStrip({
   showHistory?: boolean
   /** The GitHub tab: the issues and pull requests of the project. */
   showIssues?: boolean
+  /** The Linear tab: the user's Linear issues. */
+  showLinear?: boolean
   showReview?: boolean
   /** The Terminal tab. Only the mobile row has one. */
   showTerminal?: boolean
@@ -1929,6 +1940,7 @@ export function RightSidebarTabStrip({
     if (!onClose) return tab
     const closeOthers = (keep: ClosablePaneValue | null) => {
       if (keep !== "issues" && showIssues) onCloseIssues?.()
+      if (keep !== "linear" && showLinear) onCloseLinear?.()
       if (keep !== "browser" && showBrowser) onCloseBrowser?.()
       if (keep !== "terminal" && showTerminal) onCloseTerminal?.()
       if (keep !== "files" && showFiles) onCloseFiles?.()
@@ -2026,6 +2038,14 @@ export function RightSidebarTabStrip({
           label: "GitHub",
           onClose: onCloseIssues,
           value: "issues",
+        })
+      : null,
+    linear: showLinear
+      ? renderTab({
+          icon: linearIcon,
+          label: "Linear",
+          onClose: onCloseLinear,
+          value: "linear",
         })
       : null,
     browser: showBrowser
@@ -2173,7 +2193,11 @@ export function RightSidebarTabStrip({
     inRow && ADD_TAB_BUTTON_TOUCH_CLASS
   )
   const addTabButton =
-    onOpenBrowser || onOpenTerminal || onOpenFiles || onOpenIssues ? (
+    onOpenBrowser ||
+    onOpenTerminal ||
+    onOpenFiles ||
+    onOpenIssues ||
+    onOpenLinear ? (
       <DropdownMenu>
         <TitleTooltip title="Add a tab">
           <DropdownMenuTrigger
@@ -2193,6 +2217,12 @@ export function RightSidebarTabStrip({
             <DropdownMenuItem onClick={onOpenIssues}>
               <GitHubMarkIcon />
               GitHub
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenLinear ? (
+            <DropdownMenuItem onClick={onOpenLinear}>
+              {linearIcon}
+              Linear
             </DropdownMenuItem>
           ) : null}
           {onOpenBrowser ? (
@@ -2427,6 +2457,7 @@ const PANE_TAB_VALUES = [
   "review",
   "history",
   "issues",
+  "linear",
   "browser",
   "files",
 ] as const satisfies ReadonlyArray<RightSidebarTabValue>

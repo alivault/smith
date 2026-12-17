@@ -32,6 +32,11 @@ import {
   transcriptText,
   waitingOn,
 } from "../extensions/agents.ts"
+import {
+  pendingQuestions,
+  QuestionsDoc,
+  type QuestionsState,
+} from "../extensions/ask.ts"
 import { badRequest, notFound } from "../http.ts"
 import { findProfile } from "../core/profiles.ts"
 import * as files from "../services/files.ts"
@@ -42,6 +47,7 @@ import {
   type AgentBackend,
   type AgentInfo,
   type AgentListItem,
+  type OpenQuestion,
   type PromptInput,
   type RunInfo,
   type RunState,
@@ -258,6 +264,7 @@ export class LocalAgentOps implements AgentBackend {
           ...(thinking ? { thinkingLevel: thinking } : {}),
           ...(profile ? { profile } : {}),
           ...(input.name?.trim() ? { name: input.name.trim() } : {}),
+          ...(input.linearIssue ? { linearIssue: input.linearIssue } : {}),
           ...(worktree
             ? {
                 worktree: {
@@ -412,14 +419,37 @@ export class LocalAgentOps implements AgentBackend {
       : undefined
     const waiting =
       idle || state === "waiting" ? await this.#waitingOf(id) : undefined
+    const question =
+      state === "needs_input" ? await this.#openQuestion(id) : undefined
     const result: WaitResult = {
       ...info,
       idle,
+      ...(question ? { question } : {}),
       ...(answer !== undefined ? { answer: answer.text } : {}),
       ...(answer?.id !== undefined ? { answerId: Number(answer.id) } : {}),
       ...(waiting ? { waiting } : {}),
     }
     return { ...result, state: state ?? stateOf(result) }
+  }
+
+  /** The oldest open `ask_user` question of an agent. */
+  async #openQuestion(id: string): Promise<OpenQuestion | undefined> {
+    const state = (await this.#runtime.harness.snapshot(
+      QuestionsDoc,
+      conversationIdOf(id),
+      BACKGROUND_CONTEXT
+    )) as QuestionsState | undefined
+    const question = pendingQuestions(state)[0]
+    if (!question) return undefined
+    const options = [
+      ...(question.options ?? []).map((option) => option.label),
+      ...(question.fields ?? []).map((field) => field.label ?? field.name),
+    ]
+    return {
+      id: question.id,
+      prompt: question.prompt,
+      ...(options.length > 0 ? { options } : {}),
+    }
   }
 
   async stop(id: string) {

@@ -28,6 +28,8 @@ const HUB_PATHS = [
   "/api/preview/",
   // The Chrome extension pairs with the hub (browser-extension.ts).
   "/api/browser/extensions",
+  // Linear is connected to the hub (services/linear-routes.ts).
+  "/api/linear/",
 ]
 
 /** A machine ID from the URL; `local` for a missing or bad value. */

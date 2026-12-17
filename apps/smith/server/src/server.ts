@@ -96,6 +96,11 @@ import { AgentSearch } from "./core/agent-search.ts"
 import { loginPath } from "./services/child-env.ts"
 import { SearchIndex } from "./services/search-index.ts"
 import { addMcpRoutes } from "./control/mcp.ts"
+import {
+  addLinearRoutes,
+  LinearIntegration,
+  machineBackends,
+} from "./services/linear-routes.ts"
 import { isUpdateChannel, isVersion, Updater } from "./services/self-update.ts"
 import {
   addSidebarRoutes,
@@ -447,6 +452,14 @@ export async function startServer(options: {
   })
   addMcpRoutes(router, { ops, machines })
   addSidebarRoutes(router, sidebar)
+  // Linear: Smith as an app user of the user's workspace
+  // (services/linear-routes.ts).
+  const linear = new LinearIntegration({
+    file: join(options.paths.dataDir, "linear.json"),
+    backendFor: machineBackends(ops, machines),
+    publicUrl: () => runtime.settings.data.publicUrl,
+  })
+  addLinearRoutes(router, linear)
   // "Open dev servers at localhost on this computer", per machine.
   const localhostForward = new LocalhostForwardSetting(
     join(options.paths.dataDir, "localhost-forward.json")

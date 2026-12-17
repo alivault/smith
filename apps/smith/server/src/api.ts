@@ -298,6 +298,7 @@ export function createApi(api: ApiContext) {
         "machine-setup",
         "tailscale-devices",
         "apns-push",
+        "linear",
       ],
     },
   }))

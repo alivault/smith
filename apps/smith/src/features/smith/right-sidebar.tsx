@@ -79,6 +79,7 @@ import {
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY,
+  RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
 } from "@/lib/smith"
@@ -89,6 +90,10 @@ import { BrowserPanel } from "@/features/smith/agent/browser-panel"
 import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
 import { usePreviewAddress } from "@/features/smith/agent/browser-preview"
 import { GitHubPanel } from "@/features/smith/right-sidebar-github"
+import {
+  LinearMarkIcon,
+  LinearPanel,
+} from "@/features/smith/right-sidebar-linear"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import type { GitCommitDiffMode, GitCommitDiffResponse } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
@@ -1088,6 +1093,10 @@ export function RightSidebar({
   const [githubTabOpen, setGithubTabOpen] = useStoredTabOpen(
     RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY
   )
+  const [linearTabOpen, setLinearTabOpen] = useStoredTabOpen(
+    RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY
+  )
+  const linearAvailable = useMachineFeature("linear")
   // The Terminal and Browser tabs of the mobile row. They show after the
   // user adds them from the + menu.
   const [terminalTabOpen, setTerminalTabOpen] = useStoredTabOpen(
@@ -1261,6 +1270,8 @@ export function RightSidebar({
     issuesAvailable && githubRepo.data?.available === true
   const showGithubTab =
     activeTab === "issues" || (githubTabAvailable && githubTabOpen)
+  const showLinearTab =
+    activeTab === "linear" || (linearAvailable && linearTabOpen)
 
   React.useEffect(() => {
     dispatchLocal({
@@ -1395,6 +1406,20 @@ export function RightSidebar({
                 }
               : undefined
           }
+          showLinear={showLinearTab}
+          linearIcon={<LinearMarkIcon />}
+          onCloseLinear={() => {
+            setLinearTabOpen(false)
+            leaveClosedTab("linear")
+          }}
+          onOpenLinear={
+            linearAvailable && !showLinearTab
+              ? () => {
+                  setLinearTabOpen(true)
+                  selectTab("linear")
+                }
+              : undefined
+          }
           showReview={!tabRow}
         />
         {tabRow ? null : (
@@ -1423,6 +1448,11 @@ export function RightSidebar({
               cwd={normalizedCwd}
               active={active}
             />
+          </div>
+        ) : null}
+        {activeTab === "linear" ? (
+          <div className="min-h-0 flex-1 overflow-hidden bg-background">
+            <LinearPanel viewerContextId={viewerContextId} active={active} />
           </div>
         ) : null}
         {activeTab === "browser" ? (

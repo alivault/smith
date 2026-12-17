@@ -14,6 +14,8 @@
  */
 import { getHeapStatistics } from "node:v8"
 import type { JsonValue } from "@earendil-works/chord/json"
+
+import type { LinearIssueLink } from "../control/agent-route.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import {
   getSupportedThinkingLevels,
@@ -172,6 +174,8 @@ export type AgentMeta = {
   group?: string
   /** The git worktree that this agent made and works in. */
   worktree?: { repoRoot: string; path: string; branch: string }
+  /** The Linear issue that the agent works on. */
+  linearIssue?: LinearIssueLink
 }
 
 export const AgentMetaDoc = defineDoc<AgentMeta>({
@@ -208,6 +212,8 @@ export type AgentListEntry = {
   unread: boolean
   parent?: string
   worktreeBranch?: string
+  /** The identifier of the agent's Linear issue, such as ABC-123. */
+  linearIssue?: string
   /** The agent waits for an answer from the user. */
   needsInput?: boolean
   /** What an idle agent waits on: jobs that report their exit. */
@@ -1055,12 +1061,13 @@ export class Agents implements HostAgents {
     if (instructions.length > 0)
       state.instructions = { cwd: meta.cwd, files: instructions }
     state.profile = meta.profile ?? "full"
-    if (meta.parent || meta.worktree) {
+    if (meta.parent || meta.worktree || meta.linearIssue) {
       state.agent = {
         ...(meta.parent && this.#metas.has(meta.parent)
           ? { parent: { id: meta.parent, title: this.#title(meta.parent) } }
           : {}),
         ...(meta.worktree ? { worktree: meta.worktree } : {}),
+        ...(meta.linearIssue ? { linearIssue: meta.linearIssue } : {}),
       }
     }
     return state
@@ -1687,6 +1694,7 @@ export class Agents implements HostAgents {
       unread: unread.has(id),
       ...(meta.parent ? { parent: meta.parent } : {}),
       ...(meta.worktree ? { worktreeBranch: meta.worktree.branch } : {}),
+      ...(meta.linearIssue ? { linearIssue: meta.linearIssue.identifier } : {}),
       ...(this.#needsInput.has(id) ? { needsInput: true } : {}),
       ...(this.#waiting.has(id) ? { waiting: this.#waiting.get(id) } : {}),
       ...(this.#jobs.has(id) ? { jobs: this.#jobs.get(id) } : {}),
@@ -2122,6 +2130,7 @@ export class Agents implements HostAgents {
         ? { group: options.group }
         : {}),
       ...(options.worktree ? { worktree: options.worktree } : {}),
+      ...(options.linearIssue ? { linearIssue: options.linearIssue } : {}),
     }
     const conversation = await this.#harness.createConversation(
       {

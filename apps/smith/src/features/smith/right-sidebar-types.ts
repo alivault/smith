@@ -38,6 +38,7 @@ export type RightSidebarTabValue =
   | "agent"
   | "browser"
   | "issues"
+  | "linear"
 
 export type RightSidebarProps = {
   viewerContextId: string

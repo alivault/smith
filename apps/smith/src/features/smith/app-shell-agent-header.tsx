@@ -38,6 +38,7 @@ import {
 } from "@/features/smith/keyboard-shortcuts"
 import { HeaderGitStatusText } from "@/features/smith/right-sidebar-git-header-actions"
 import { HeaderPrChip } from "@/features/smith/header-pr-chip"
+import { HeaderLinearChip } from "@/features/smith/linear-issue-link"
 import {
   useSelector,
   type SmithStore,
@@ -234,6 +235,11 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               viewerContextId={viewerContextId}
               cwd={displayAgentCwd}
               worktreeBranch={agentInfo?.worktree?.branch}
+              agentId={agentHeaderState.agentId}
+              className="before:content-['·']"
+            />
+            <HeaderLinearChip
+              viewerContextId={viewerContextId}
               agentId={agentHeaderState.agentId}
               className="before:content-['·']"
             />

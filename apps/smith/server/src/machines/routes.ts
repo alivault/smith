@@ -199,6 +199,22 @@ export function addMachineServerRoutes(
       const value = stringField(body[key])
       return value ? { [key]: value } : {}
     }
+    const issue =
+      body.linearIssue && typeof body.linearIssue === "object"
+        ? (body.linearIssue as Record<string, unknown>)
+        : undefined
+    const linearIssue =
+      issue &&
+      stringField(issue.id) &&
+      stringField(issue.identifier) &&
+      typeof issue.url === "string"
+        ? {
+            id: String(issue.id),
+            identifier: String(issue.identifier),
+            title: typeof issue.title === "string" ? issue.title : "",
+            url: issue.url,
+          }
+        : undefined
     return {
       ok: true,
       ...(await ops.spawn({
@@ -210,6 +226,7 @@ export function addMachineServerRoutes(
         ...optional("thinking"),
         ...optional("profile"),
         ...(worktree ? { worktree } : {}),
+        ...(linearIssue ? { linearIssue } : {}),
       })),
     }
   })
