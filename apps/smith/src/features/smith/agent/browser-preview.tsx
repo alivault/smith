@@ -457,11 +457,15 @@ export function directPreviewUrl(
   address: { port: number; path: string }
 ) {
   const loadFrom = readLoadFrom(machineId)
+  const client = previewClientAnswer()
+  // Without the hub's answer, the route can be wrong: "helper" in place of
+  // the hub's forward to this computer. The caller then asks the hub.
+  if (!client) return undefined
   const route = tabRoute({
     targetMachineId: machineId,
     pageHostname: window.location.hostname,
     loadFrom,
-    client: previewClientAnswer(),
+    client,
   })
   if (route === "localhost") return localhostUrl(address)
   if (route === "helper")
