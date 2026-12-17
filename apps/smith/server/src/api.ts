@@ -22,6 +22,7 @@ import { ClientItems } from "./core/client-items.ts"
 import { PromptTokenCounter } from "./core/prompt-tokens.ts"
 import { scopeText } from "./core/system-prompt.ts"
 import type { Runtime } from "./core/runtime.ts"
+import type { SidebarStateChange } from "./core/sidebar-state.ts"
 import {
   conversationIdOf,
   parseAgentId,
@@ -739,6 +740,8 @@ export function createApi(api: ApiContext) {
 
   // The sidebar layout that all devices share. `clientId` comes back in the
   // event, so the page that made the change can skip its own event.
+  // `POST /api/sidebar-state` takes `base`, the values that the page made
+  // its change from: then only the page's own operations go in.
   router.get("/api/sidebar-state", () => ({
     ok: true,
     ...runtime.sidebar.snapshot(),
@@ -751,7 +754,12 @@ export function createApi(api: ApiContext) {
         projects?: unknown
         pinnedAgentKeys?: unknown
         collapsedProjects?: unknown
+        base?: unknown
       }>()
+      const base =
+        body.base && typeof body.base === "object" && !Array.isArray(body.base)
+          ? (body.base as SidebarStateChange)
+          : undefined
       const change = {
         ...(body.projects !== undefined ? { projects: body.projects } : {}),
         ...(body.pinnedAgentKeys !== undefined
@@ -764,7 +772,7 @@ export function createApi(api: ApiContext) {
       const state =
         mode === "merge"
           ? runtime.sidebar.merge(change)
-          : runtime.sidebar.update(change)
+          : runtime.sidebar.update(change, base)
       hub.push({
         type: "sidebar_state",
         ...state,
