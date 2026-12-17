@@ -709,11 +709,8 @@ export function useAppShellPromptMutations({
     return true
   }
 
-  const queuePendingDraftPrompt = (
-    streamingBehavior?: StreamingBehavior,
-    ownerKeyOverride?: string
-  ) => {
-    const ownerKey = ownerKeyOverride || draftAgentLoadingOwnerKeyRef.current
+  const queuePendingDraftPrompt = (streamingBehavior?: StreamingBehavior) => {
+    const ownerKey = draftAgentLoadingOwnerKeyRef.current
     if (!ownerKey) return false
 
     const message = buildComposerPromptMessage({
@@ -955,11 +952,12 @@ export function useAppShellPromptMutations({
       currentAgentState.agentKey?.startsWith("optimistic:") &&
       !targetAgentKey
     ) {
-      if (!draftAgentLoadingOwnerKeyRef.current && currentDraftOwnerKey) {
-        draftAgentLoadingOwnerKeyRef.current = currentDraftOwnerKey
-        setDraftAgentLoadingOwnerKey(currentDraftOwnerKey)
-      }
-      return queuePendingDraftPrompt(streamingBehavior, currentDraftOwnerKey)
+      // The server does not know this draft yet, and no request for it
+      // runs (the check above). Request it: the request holds the prompt,
+      // sends it when the draft is ready, or puts it back into the
+      // composer when it fails.
+      void createAgent(currentAgentState.cwd)
+      return queuePendingDraftPrompt(streamingBehavior)
     }
 
     const treatAsQueuedPrompt = options?.forceFirstPrompt

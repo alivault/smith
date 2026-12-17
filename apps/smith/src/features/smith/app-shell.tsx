@@ -2568,32 +2568,16 @@ function useAppShellAgentWorkspaceView({
     const previousState = agentStateRef.current
     if (!previousState.draft || previousState.items.length > 0) return
 
-    machineLocalStorageSetItem(
-      machineId,
-      DRAFT_PROJECT_STORAGE_KEY,
-      nextProject
-    )
-    setStoredDraftProject(nextProject)
-    rememberRecentProject(nextProject)
-
-    const ownerKey = promptDraftKey({ cwd: nextProject })
-    const nextState = createOptimisticDraftAgentState({
-      previous: previousState,
-      cwd: nextProject,
-      ownerKey,
+    const promptText = serializeComposerDraft({
+      text: composerTextRef.current,
+      skillName: composerSkillRef.current,
     })
-    agentStateRef.current = nextState
-    conversationItemsStore.setItems(nextState.items)
-    setAgentState(nextState)
-
-    rememberStoredPromptDraft(
-      machineId,
-      nextState,
-      serializeComposerDraft({
-        text: composerTextRef.current,
-        skillName: composerSkillRef.current,
-      })
-    )
+    // Ask the server for the draft, as for a new agent. A draft that only
+    // this tab knows never gets ready, and a prompt sent to it waits
+    // forever.
+    void createAgent(nextProject)
+    // Keep the text that the user typed in the composer of the new draft.
+    rememberStoredPromptDraft(machineId, agentStateRef.current, promptText)
   }
 
   const addProjectPathForDialog = async (
