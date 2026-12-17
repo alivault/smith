@@ -242,10 +242,15 @@ function usePreviewClient() {
 }
 
 /** Load a URL in a tab that the click opened, or open a new one. */
-function navigateTab(tab: Window | null, url: string) {
+/**
+ * Send a tab that the click opened (blank) to its URL. Navigate first, then
+ * cut the link back to this page: Chrome does not navigate a tab whose
+ * `opener` was set to null before.
+ */
+export function navigateTab(tab: Window | null, url: string) {
   if (tab) {
-    tab.opener = null
     tab.location.href = url
+    tab.opener = null
   } else window.open(url, "_blank", "noopener,noreferrer")
 }
 
