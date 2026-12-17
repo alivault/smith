@@ -53,6 +53,14 @@ export type AgentListItem = {
   running?: string[]
 }
 
+/** The Linear issue of an agent; the agent header links to it. */
+export type LinearIssueLink = {
+  id: string
+  identifier: string
+  title: string
+  url: string
+}
+
 export type SpawnInput = {
   goal: string
   requestId: string
@@ -62,6 +70,7 @@ export type SpawnInput = {
   thinking?: string
   profile?: string
   worktree?: boolean | { branch?: string; base?: string }
+  linearIssue?: LinearIssueLink
 }
 
 export type PromptInput = {
@@ -74,8 +83,17 @@ export type PromptInput = {
 /** A started run: the agent, and the request ID of its message. */
 export type RunInfo = AgentInfo & { request?: string }
 
+/** The open `ask_user` question of an agent that needs input. */
+export type OpenQuestion = {
+  id: string
+  prompt: string
+  options?: string[]
+}
+
 export type WaitResult = AgentInfo & {
   idle: boolean
+  /** With state `needs_input`: the question, when the agent asks one. */
+  question?: OpenQuestion
   state?: RunState
   answer?: string
   answerId?: number

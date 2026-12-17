@@ -31,7 +31,8 @@ function readStoredRightSidebarActiveTab(): RightSidebarTabValue {
     stored === "review" ||
     stored === "agent" ||
     stored === "browser" ||
-    stored === "issues"
+    stored === "issues" ||
+    stored === "linear"
     ? stored
     : "review"
 }
