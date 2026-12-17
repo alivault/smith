@@ -2166,6 +2166,8 @@ export function RightSidebarTabStrip({
     )
   }
 
+  // The fade at the left of the "+" shows only while tabs hide under it.
+  const { ref: stripRef, hidesEnd: stripHidesTabs } = useScrollEndHidden()
   const addTabButtonClass = cn(
     ADD_TAB_BUTTON_CLASS,
     inRow && ADD_TAB_BUTTON_TOUCH_CLASS
@@ -2313,7 +2315,10 @@ export function RightSidebarTabStrip({
       {inRow ? (
         addTabButton
       ) : addTabButton ? (
-        <div className="sticky -right-2 -mr-2 flex shrink-0 items-center self-stretch bg-background pr-2 pl-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent">
+        <div
+          data-fade={stripHidesTabs ? "" : undefined}
+          className="sticky -right-2 -mr-2 flex shrink-0 items-center self-stretch bg-background pr-2 pl-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
+        >
           {addTabButton}
         </div>
       ) : null}
@@ -2323,10 +2328,42 @@ export function RightSidebarTabStrip({
   if (inRow) return rowSlot ? createPortal(tabs, rowSlot) : null
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2">
+    <div
+      ref={stripRef}
+      className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2"
+    >
       {tabs}
     </div>
   )
+}
+
+/**
+ * Whether a sideways scroller hides content past its right end: it
+ * overflows and is not scrolled to the end.
+ */
+function useScrollEndHidden() {
+  const [element, setElement] = React.useState<HTMLElement | null>(null)
+  const [hidesEnd, setHidesEnd] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (!element) return
+    const update = () =>
+      setHidesEnd(
+        element.scrollLeft + element.clientWidth < element.scrollWidth - 1
+      )
+    update()
+    const resize = new ResizeObserver(update)
+    resize.observe(element)
+    // The tabs change without a size change of the strip.
+    const mutation = new MutationObserver(update)
+    mutation.observe(element, { childList: true, subtree: true })
+    element.addEventListener("scroll", update, { passive: true })
+    return () => {
+      resize.disconnect()
+      mutation.disconnect()
+      element.removeEventListener("scroll", update)
+    }
+  }, [element])
+  return { ref: setElement, hidesEnd }
 }
 
 /** A video or audio file, played with the browser's own controls. */
