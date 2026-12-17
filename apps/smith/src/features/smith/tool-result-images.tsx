@@ -3,7 +3,11 @@ import * as React from "react"
 import type { ConversationImage } from "@/lib/smith"
 import { machineApiUrl } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
-import { ImageLightbox } from "@/features/smith/image-lightbox"
+import { useConversationImageOpener } from "@/features/smith/conversation-image-gallery"
+import {
+  toolImageId,
+  toolImageLabel,
+} from "@/features/smith/conversation-images"
 
 /** The `src` of a conversation image on the machine of the conversation. */
 export function useConversationImageSrc() {
@@ -11,15 +15,21 @@ export function useConversationImageSrc() {
   return (image: ConversationImage) => machineApiUrl(machineId, image.url)
 }
 
-/** Images from tool results, shown below the tool card header. */
+/**
+ * Images from tool results, shown below the tool card header. A click opens
+ * the conversation's image gallery at the image.
+ */
 export const ToolResultImages = React.memo(function ToolResultImages({
+  callId,
   images,
+  toolName,
 }: {
+  callId: string | undefined
   images: ConversationImage[]
+  toolName: string | undefined
 }) {
   const imageSrc = useConversationImageSrc()
-  const [selectedIndex, setSelectedIndex] = React.useState<number | null>(null)
-  const selected = selectedIndex === null ? null : images[selectedIndex]
+  const openerProps = useConversationImageOpener()
 
   if (images.length === 0) return null
 
@@ -30,7 +40,13 @@ export const ToolResultImages = React.memo(function ToolResultImages({
           key={`${image.url}:${index}`}
           type="button"
           className="max-w-full cursor-zoom-in overflow-hidden rounded-lg border bg-background/80 p-0 transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-          onClick={() => setSelectedIndex(index)}
+          {...openerProps({
+            // Without a call ID, the gallery finds the image by its URL.
+            id: callId ? toolImageId(callId, index) : `url:${image.url}`,
+            url: image.url,
+            alt: "Tool result",
+            label: toolImageLabel(toolName),
+          })}
         >
           <img
             src={imageSrc(image)}
@@ -42,21 +58,6 @@ export const ToolResultImages = React.memo(function ToolResultImages({
           <span className="sr-only">Open image</span>
         </button>
       ))}
-      {selected ? (
-        <ImageLightbox
-          open={true}
-          onOpenChange={(open) => {
-            if (!open) setSelectedIndex(null)
-          }}
-          imageSrc={imageSrc(selected)}
-          imageAlt="Tool result"
-          index={selectedIndex ?? 0}
-          count={images.length}
-          onIndexChange={setSelectedIndex}
-          title="Tool result image"
-          description="Expanded preview of an image from a tool result."
-        />
-      ) : null}
     </div>
   )
 })

@@ -870,7 +870,11 @@ export function QuestionCardView({
             </div>
           ) : null}
           {block.images?.length ? (
-            <ToolResultImages images={block.images} />
+            <ToolResultImages
+              callId={block.callId}
+              images={block.images}
+              toolName={block.name}
+            />
           ) : null}
         </div>
       ) : (

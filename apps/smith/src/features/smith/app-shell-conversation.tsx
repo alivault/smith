@@ -79,6 +79,13 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
 import { parseAgentNotice } from "@/lib/smith/agent-notice"
+import {
+  ConversationImageGalleryProvider,
+  ConversationImageGalleryView,
+  createConversationImageGalleryStore,
+  type ConversationImageGalleryStore,
+} from "@/features/smith/conversation-image-gallery"
+import { collectConversationImages } from "@/features/smith/conversation-images"
 
 export type AppShellConversationFrameHandle = {
   jumpToNextMessage: () => void
@@ -1398,55 +1405,73 @@ export const AppShellAgentConversation = React.memo(
       headItemsStore.setItems(headItems)
     }, [headItems, headItemsStore, hideThinking, hideToolBlocks])
 
+    // One image gallery for the conversation. It reads the items only when
+    // it opens (and while it is open), not on each update.
+    const [imageGallery] = React.useState<ConversationImageGalleryStore>(() =>
+      createConversationImageGalleryStore(() => {
+        const { headItems: head, items } = agentStore.state
+        return collectConversationImages(
+          head.length > 0 ? [...head, ...items] : items,
+          { hideToolBlocks: displaySettingsStore.state.hideToolBlocks }
+        )
+      })
+    )
+
     return (
-      <AppShellConversationFrame
-        ref={conversationFrameRef}
-        autoScrollEnabled={autoScrollEnabled}
-        centerMessages={centerMessages}
-        conversationItemsStore={conversationItemsStore}
-        head={
-          <ConversationHistoryHead
-            centerMessages={centerMessages}
-            hideThinking={hideThinking}
-            hideToolBlocks={hideToolBlocks}
-            store={headItemsStore}
-          />
-        }
-        historyLoad={historyLoad}
-        isAgentViewLoading={isAgentViewLoading}
-        onLoadHistory={onLoadHistory}
-        agentState={agentState}
-        emptyState={
-          <AppShellConversationEmptyState
-            awaitingFirstTurn={awaitingFirstTurn}
-            conversationItemsStore={conversationItemsStore}
-            cwd={agentState.cwd}
-            draft={agentState.draft}
-            isAgentViewLoading={isAgentViewLoading}
-            isSubmitting={isSubmitting}
-            onCreateAgent={onCreateAgent}
-            streaming={agentState.streaming}
-            viewerContextId={viewerContextId}
-            workingStateStore={workingStateStore}
-          />
-        }
-      >
-        <AppShellConversationMessageStack
+      <ConversationImageGalleryProvider value={imageGallery}>
+        <AppShellConversationFrame
+          ref={conversationFrameRef}
+          autoScrollEnabled={autoScrollEnabled}
           centerMessages={centerMessages}
           conversationItemsStore={conversationItemsStore}
-          hideToolBlocks={hideToolBlocks}
-          agentStore={agentStore}
-          workingFooter={
-            <AppShellConversationWorkingFooter
+          head={
+            <ConversationHistoryHead
               centerMessages={centerMessages}
+              hideThinking={hideThinking}
+              hideToolBlocks={hideToolBlocks}
+              store={headItemsStore}
+            />
+          }
+          historyLoad={historyLoad}
+          isAgentViewLoading={isAgentViewLoading}
+          onLoadHistory={onLoadHistory}
+          agentState={agentState}
+          emptyState={
+            <AppShellConversationEmptyState
+              awaitingFirstTurn={awaitingFirstTurn}
               conversationItemsStore={conversationItemsStore}
-              onCancelCompaction={onCancelCompaction}
+              cwd={agentState.cwd}
+              draft={agentState.draft}
+              isAgentViewLoading={isAgentViewLoading}
+              isSubmitting={isSubmitting}
+              onCreateAgent={onCreateAgent}
+              streaming={agentState.streaming}
+              viewerContextId={viewerContextId}
               workingStateStore={workingStateStore}
             />
           }
-          workingStateStore={workingStateStore}
+        >
+          <AppShellConversationMessageStack
+            centerMessages={centerMessages}
+            conversationItemsStore={conversationItemsStore}
+            hideToolBlocks={hideToolBlocks}
+            agentStore={agentStore}
+            workingFooter={
+              <AppShellConversationWorkingFooter
+                centerMessages={centerMessages}
+                conversationItemsStore={conversationItemsStore}
+                onCancelCompaction={onCancelCompaction}
+                workingStateStore={workingStateStore}
+              />
+            }
+            workingStateStore={workingStateStore}
+          />
+        </AppShellConversationFrame>
+        <ConversationImageGalleryView
+          agentStore={agentStore}
+          store={imageGallery}
         />
-      </AppShellConversationFrame>
+      </ConversationImageGalleryProvider>
     )
   }
 )
