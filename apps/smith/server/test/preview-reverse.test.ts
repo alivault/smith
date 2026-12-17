@@ -250,6 +250,7 @@ async function setup(
   const tunnels = new PreviewTunnels({
     machines,
     servers: new PreviewServers(),
+    localLabel: () => "hub-mac",
   })
   const setting = new LocalhostForwardSetting()
   const forwards = new ReverseForwards({
@@ -257,7 +258,7 @@ async function setup(
     tunnels,
     setting,
     local: new ReverseListeners(),
-    localLabel: "hub-mac",
+    localLabel: () => "hub-mac",
     ...(options.idleMs ? { idleMs: options.idleMs } : {}),
     ...(options.now ? { now: options.now } : {}),
   })

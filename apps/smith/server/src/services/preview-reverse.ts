@@ -367,7 +367,7 @@ export class ReverseForwards {
   readonly #tunnels: Pick<PreviewTunnels, "target">
   readonly #setting: LocalhostForwardSetting
   readonly #local: ReverseListeners
-  readonly #localLabel: string
+  readonly #localLabel: () => string
   readonly #idleMs: number
   readonly #now: () => number
   readonly #forwards = new Map<string, Forward>()
@@ -382,7 +382,8 @@ export class ReverseForwards {
     setting: LocalhostForwardSetting
     /** The listeners of the hub's own machine. */
     local: ReverseListeners
-    localLabel: string
+    /** The hub's own label now (`machines/local-label.ts`). */
+    localLabel: () => string
     idleMs?: number
     now?: () => number
   }) {
@@ -405,7 +406,7 @@ export class ReverseForwards {
 
   #label(machineId: string) {
     return machineId === LOCAL_MACHINE_ID
-      ? this.#localLabel
+      ? this.#localLabel()
       : (this.#machines.get(machineId)?.profile.label ?? machineId)
   }
 

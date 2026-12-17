@@ -196,6 +196,7 @@ async function fakeHub(remotePort: number, devPort: number) {
       list: () => [],
     } as unknown as MachineManager,
     servers,
+    localLabel: () => "hub-mac",
     connectLocal: (port) =>
       new Promise((resolve, reject) => {
         assert.equal(port, remotePort)
