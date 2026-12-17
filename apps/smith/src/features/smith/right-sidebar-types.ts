@@ -50,6 +50,8 @@ export type RightSidebarProps = {
   active: boolean
   activeFilePath?: string
   activeTab?: RightSidebarTabValue
+  /** The shown commit diff tab. */
+  activeCommitDiffKey?: string
   diffLineComments?: Array<ComposerDiffLineComment>
   fileTabs?: Array<string>
   filePreviewPath?: string
@@ -60,6 +62,7 @@ export type RightSidebarProps = {
   fileTreeReveal?: number
   onActiveFileChange?: (path: string) => void
   onActiveTabChange?: (tab: RightSidebarTabValue) => void
+  onActiveCommitDiffChange?: (key: string) => void
   onAddDiffLineComment?: (
     comment: Omit<ComposerDiffLineComment, "cwd" | "id">
   ) => void

@@ -110,8 +110,9 @@ function getResizeSide(element: HTMLElement): SidebarResizeSide {
   return sidebar?.dataset.side === "right" ? "right" : "left"
 }
 
-function getSidebarWrapper(element: HTMLElement) {
-  return element.closest<HTMLElement>("[data-slot='sidebar-wrapper']")
+/** The element with the sidebar's width variables (see `Sidebar`). */
+function getSidebarElement(element: HTMLElement) {
+  return element.closest<HTMLElement>("[data-slot='sidebar']")
 }
 
 function previewSidebarWidth(dragState: SidebarDragState, width: string) {
@@ -230,7 +231,7 @@ export function useSidebarResize({
       latestWidth: null,
       moved: false,
       previewAnimationFrame: null,
-      previewElement: getSidebarWrapper(event.currentTarget),
+      previewElement: getSidebarElement(event.currentTarget),
       previousCursor: document.body.style.cursor,
       previousUserSelect: document.body.style.userSelect,
       side: getResizeSide(event.currentTarget),

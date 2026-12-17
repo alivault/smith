@@ -368,13 +368,7 @@ function SidebarProvider({
       <div
         data-slot="sidebar-wrapper"
         data-sidebar-state={state}
-        style={
-          {
-            ...style,
-            "--sidebar-width": sidebarDisplayWidth,
-            "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
-          } as React.CSSProperties
-        }
+        style={style}
         className={cn(
           "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
           className
@@ -407,8 +401,17 @@ function Sidebar({
     setOpenMobile,
     setOpenMobileSettled,
     sidebarResizing,
+    sidebarDisplayWidth,
   } = useSidebar()
   const mobilePopupRef = React.useRef<HTMLDivElement>(null)
+  // The width variables live on the sidebar, not on the wrapper of the
+  // page: a change of a custom property makes the browser compute the
+  // style of each element under it again, and the wrapper holds the whole
+  // conversation (about 600 ms in WebKit for a long one).
+  const widthStyle = {
+    "--sidebar-width": sidebarDisplayWidth,
+    "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
+  } as React.CSSProperties
 
   if (collapsible === "none") {
     return (
@@ -419,6 +422,7 @@ function Sidebar({
           className
         )}
         {...props}
+        style={{ ...widthStyle, ...props.style }}
       >
         {children}
       </div>
@@ -480,6 +484,7 @@ function Sidebar({
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
+      style={widthStyle}
     >
       {/* This is what handles the sidebar gap on desktop */}
       <div

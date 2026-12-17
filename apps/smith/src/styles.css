@@ -323,3 +323,21 @@ html[data-sidebar-drag] [data-slot="sheet-overlay"] {
 html[data-sidebar-drag="opening"] [data-slot="sheet-overlay"] {
   opacity: 0 !important;
 }
+
+/*
+ * The blink of the CodeMirror cursor. CodeMirror's base theme has these
+ * rules too, but codemirror-styles.ts keeps them out of the style sheet
+ * that CodeMirror adds when the first editor opens: in WebKit, a new
+ * @keyframes rule makes the browser compute the style of the whole page
+ * again (about 550 ms with a long conversation).
+ */
+@keyframes cm-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes cm-blink2 {
+  50% {
+    opacity: 0;
+  }
+}
