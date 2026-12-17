@@ -93,6 +93,7 @@ import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import type { GitCommitDiffMode, GitCommitDiffResponse } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { forgetRightSidebarTab } from "@/features/smith/right-sidebar-agent-state"
 
 type GitCommitDiffData = Extract<GitCommitDiffResponse, { ok: true }>
 type CommitDiffStyle = "unified" | "split"
@@ -203,7 +204,6 @@ type RightSidebarLocalState = {
   inlineActiveFilePath: string
   openFileDialogOpen: boolean
   commitDiffTabs: Array<GitCommitDiffTab>
-  activeCommitDiffKey: string
 }
 
 type RightSidebarLocalAction =
@@ -211,8 +211,12 @@ type RightSidebarLocalAction =
   | { type: "set-inline-active-file"; path: string }
   | { type: "set-open-file-dialog-open"; open: boolean }
   | { type: "upsert-commit-diff-tab"; tab: GitCommitDiffTab }
-  | { type: "set-active-commit-diff-key"; key: string }
-  | { type: "close-commit-diff-keys"; keys: Array<string> }
+  | {
+      type: "close-commit-diff-keys"
+      keys: Array<string>
+      /** The shown commit diff closes, and no other tab can show. */
+      leaveTab: boolean
+    }
   | { type: "close-other-commit-diffs"; key: string }
   | { type: "reorder-commit-diffs"; keys: Array<string> }
   | { type: "reset-navigation"; resetActiveTab: boolean }
@@ -222,7 +226,6 @@ const initialRightSidebarLocalState = {
   inlineActiveFilePath: "",
   openFileDialogOpen: false,
   commitDiffTabs: [],
-  activeCommitDiffKey: "",
 } satisfies RightSidebarLocalState
 
 function rightSidebarLocalReducer(
@@ -246,31 +249,17 @@ function rightSidebarLocalReducer(
               existing.key === action.tab.key ? action.tab : existing
             )
           : [...state.commitDiffTabs, action.tab],
-        activeCommitDiffKey: action.tab.key,
         uncontrolledActiveTab: "commit-diff",
       }
-    case "set-active-commit-diff-key":
-      return { ...state, activeCommitDiffKey: action.key }
     case "close-commit-diff-keys": {
       const keySet = new Set(action.keys)
-      const firstClosedIndex = state.commitDiffTabs.findIndex((tab) =>
-        keySet.has(tab.key)
-      )
-      const nextTabs = state.commitDiffTabs.filter(
-        (tab) => !keySet.has(tab.key)
-      )
-      const nextActive = keySet.has(state.activeCommitDiffKey)
-        ? nextTabs[Math.max(0, firstClosedIndex - 1)] || nextTabs[0]
-        : undefined
       return {
         ...state,
-        commitDiffTabs: nextTabs,
-        activeCommitDiffKey: keySet.has(state.activeCommitDiffKey)
-          ? nextActive?.key || ""
-          : state.activeCommitDiffKey,
-        uncontrolledActiveTab: nextActive
-          ? state.uncontrolledActiveTab
-          : state.uncontrolledActiveTab === "commit-diff"
+        commitDiffTabs: state.commitDiffTabs.filter(
+          (tab) => !keySet.has(tab.key)
+        ),
+        uncontrolledActiveTab:
+          action.leaveTab && state.uncontrolledActiveTab === "commit-diff"
             ? "review"
             : state.uncontrolledActiveTab,
       }
@@ -281,7 +270,6 @@ function rightSidebarLocalReducer(
         commitDiffTabs: state.commitDiffTabs.filter(
           (tab) => tab.key === action.key
         ),
-        activeCommitDiffKey: action.key,
         uncontrolledActiveTab: "commit-diff",
       }
     case "reorder-commit-diffs": {
@@ -299,7 +287,6 @@ function rightSidebarLocalReducer(
         ...state,
         inlineActiveFilePath: "",
         commitDiffTabs: [],
-        activeCommitDiffKey: "",
         uncontrolledActiveTab: action.resetActiveTab
           ? "review"
           : state.uncontrolledActiveTab,
@@ -1048,6 +1035,7 @@ export function RightSidebar({
   active,
   activeFilePath = "",
   activeTab: controlledActiveTab,
+  activeCommitDiffKey = "",
   diffLineComments = EMPTY_RIGHT_SIDEBAR_DIFF_LINE_COMMENTS,
   filePreviewPath = "",
   fileTabs = EMPTY_RIGHT_SIDEBAR_FILE_TABS,
@@ -1056,6 +1044,7 @@ export function RightSidebar({
   fileTreeReveal = 0,
   onActiveFileChange,
   onActiveTabChange,
+  onActiveCommitDiffChange,
   onAddDiffLineComment,
   onCloseAllFiles,
   onCloseFile,
@@ -1111,10 +1100,6 @@ export function RightSidebar({
   )
   const hasControlledActiveTab = controlledActiveTab !== undefined
   const activeTab = controlledActiveTab ?? localState.uncontrolledActiveTab
-  // A closed commit diff cannot stay the active tab.
-  const leaveCommitDiffTabEffectEvent = React.useEffectEvent(() => {
-    if (activeTab === "commit-diff") onActiveTabChange?.("review")
-  })
   const setActiveTab = (tab: RightSidebarTabValue) => {
     dispatchLocal({ type: "set-active-tab", tab })
     onActiveTabChange?.(tab)
@@ -1127,10 +1112,19 @@ export function RightSidebar({
   const panelHasCardChrome = showToolbar && !isMobile
   const currentFilePath = activeFilePath
   const hasOpenFileTabs = fileTabs.length > 0
-  const activeCommitDiffTab =
-    localState.commitDiffTabs.find(
-      (tab) => tab.key === localState.activeCommitDiffKey
-    ) ?? localState.commitDiffTabs[0]
+  const activeCommitDiffTab = localState.commitDiffTabs.find(
+    (tab) => tab.key === activeCommitDiffKey
+  )
+  // A commit diff that closed, or that the sidebar does not have (the
+  // stored tab of an agent, after a reload or in another folder), cannot
+  // stay the shown tab: Changes shows.
+  const commitDiffGone = activeTab === "commit-diff" && !activeCommitDiffTab
+  const leaveGoneCommitDiffEffectEvent = React.useEffectEvent(() => {
+    onActiveTabChange?.("review")
+  })
+  React.useLayoutEffect(() => {
+    if (commitDiffGone) leaveGoneCommitDiffEffectEvent()
+  }, [commitDiffGone])
   const fileDialogTreeQuery = useQuery({
     ...projectFileTreeQueryOptions({
       machineId,
@@ -1159,19 +1153,30 @@ export function RightSidebar({
 
     const tab = createGitCommitDiffTab(request)
     dispatchLocal({ type: "upsert-commit-diff-tab", tab })
+    onActiveCommitDiffChange?.(tab.key)
     onActiveTabChange?.("commit-diff")
   }
 
   const closeCommitDiffKeys = (keys: Array<string>) => {
     const keySet = new Set(keys)
-    const closingActiveTab = keySet.has(localState.activeCommitDiffKey)
+    const closingActiveTab = keySet.has(activeCommitDiffKey)
+    const firstClosedIndex = localState.commitDiffTabs.findIndex((tab) =>
+      keySet.has(tab.key)
+    )
     const nextTabs = localState.commitDiffTabs.filter(
       (tab) => !keySet.has(tab.key)
     )
-    dispatchLocal({ type: "close-commit-diff-keys", keys })
-    if (closingActiveTab && nextTabs.length === 0) {
-      onActiveTabChange?.("review")
-    }
+    const nextActive = closingActiveTab
+      ? nextTabs[Math.max(0, firstClosedIndex - 1)] || nextTabs[0]
+      : undefined
+    dispatchLocal({
+      type: "close-commit-diff-keys",
+      keys,
+      leaveTab: closingActiveTab && !nextActive,
+    })
+    if (!closingActiveTab) return
+    onActiveCommitDiffChange?.(nextActive?.key || "")
+    if (!nextActive) onActiveTabChange?.("review")
   }
 
   const closeCommitDiff = (key: string) => {
@@ -1180,6 +1185,7 @@ export function RightSidebar({
 
   const closeOtherCommitDiffs = (key: string) => {
     dispatchLocal({ type: "close-other-commit-diffs", key })
+    onActiveCommitDiffChange?.(key)
     onActiveTabChange?.("commit-diff")
   }
 
@@ -1217,8 +1223,7 @@ export function RightSidebar({
         setView: tabRow?.onViewChange,
         setSidebarTab: setActiveTab,
         setActiveFile: onActiveFileChange,
-        setActiveCommitDiff: (key) =>
-          dispatchLocal({ type: "set-active-commit-diff-key", key }),
+        setActiveCommitDiff: (key) => onActiveCommitDiffChange?.(key),
       }
     )
   }
@@ -1267,7 +1272,6 @@ export function RightSidebar({
       type: "reset-navigation",
       resetActiveTab: !hasControlledActiveTab,
     })
-    leaveCommitDiffTabEffectEvent()
   }, [hasControlledActiveTab, isMobile, normalizedCwd])
 
   return (
@@ -1371,6 +1375,7 @@ export function RightSidebar({
           showFiles={showFilesTab}
           onCloseFiles={() => {
             setFilesTabOpen(false)
+            forgetRightSidebarTab(machineId, "files")
             if (treeShown) setActiveTab("review")
           }}
           onOpenFiles={
@@ -1385,6 +1390,7 @@ export function RightSidebar({
           showIssues={showGithubTab}
           onCloseIssues={() => {
             setGithubTabOpen(false)
+            forgetRightSidebarTab(machineId, "issues")
             if (activeTab === "issues") setActiveTab("review")
           }}
           onOpenIssues={

@@ -5,16 +5,17 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import {
-  RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
-  safeLocalStorageGetItem,
-  safeLocalStorageSetItem,
-} from "@/lib/smith"
+  paneOfTab,
+  readLastRightSidebarChoice,
+} from "@/features/smith/right-sidebar-agent-state"
 import { followFile, type FileTreeHistory } from "@/lib/smith/file-tree-nav"
 
 export type OpenFileViewTabOptions = { pin?: boolean }
 
 export type AppShellRightSidebarState = {
   activeTab: RightSidebarTabValue
+  /** The shown commit diff tab (the tabs are in the right sidebar). */
+  activeCommitDiffKey: string
   fileActivePath: string
   filePreviewPath: string
   fileTabs: Array<string>
@@ -25,33 +26,23 @@ export type AppShellRightSidebarState = {
   fileTreeReveal: number
 }
 
-function readStoredRightSidebarActiveTab(): RightSidebarTabValue {
-  const stored = safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY)
-  return stored === "files" ||
-    stored === "review" ||
-    stored === "agent" ||
-    stored === "browser" ||
-    stored === "issues"
-    ? stored
-    : "review"
-}
-
-function storeRightSidebarActiveTab(tab: RightSidebarTabValue) {
-  if (tab === "commit-diff" || tab === "history") return
-  safeLocalStorageSetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY, tab)
-}
-
 export function setRightSidebarActiveTab(
   store: SmithStore<AppShellRightSidebarState>,
   tab: RightSidebarTabValue
 ) {
   setStoreField(store, "activeTab", tab)
-  storeRightSidebarActiveTab(tab)
 }
 
+/**
+ * The sidebar of the last choice. On the desktop, the agent's choice
+ * replaces it before the first paint (use-right-sidebar-agent-state.ts).
+ */
 export function createInitialRightSidebarState(): AppShellRightSidebarState {
+  const pane = paneOfTab(readLastRightSidebarChoice().tab)
   return {
-    activeTab: readStoredRightSidebarActiveTab(),
+    // A commit diff tab does not last after a reload.
+    activeTab: pane === "commit-diff" ? "review" : pane,
+    activeCommitDiffKey: "",
     fileActivePath: "",
     filePreviewPath: "",
     fileTabs: [],
@@ -109,7 +100,6 @@ export function openRightSidebarFile(
 ) {
   if (!path) return
 
-  storeRightSidebarActiveTab("files")
   setStoreState(store, (state) => {
     // Only an explicit pin (a double-click, as in VS Code) keeps a
     // preview tab. Opening the preview file again does not pin it.

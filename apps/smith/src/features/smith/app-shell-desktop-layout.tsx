@@ -227,6 +227,10 @@ const AppShellGitPanelController = React.memo(
       rightSidebarStore,
       (state) => state.fileActivePath
     )
+    const activeCommitDiffKey = useSelector(
+      rightSidebarStore,
+      (state) => state.activeCommitDiffKey
+    )
     // The Agent panel and the browser are views of the page here, not tabs
     // of the sidebar.
     const activeTab = useSelector(rightSidebarStore, (state) =>
@@ -266,6 +270,7 @@ const AppShellGitPanelController = React.memo(
           active={active}
           activeFilePath={activeFilePath}
           activeTab={activeTab}
+          activeCommitDiffKey={activeCommitDiffKey}
           diffLineComments={diffLineComments}
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
@@ -277,6 +282,9 @@ const AppShellGitPanelController = React.memo(
           }}
           onActiveTabChange={(tab) => {
             setRightSidebarActiveTab(rightSidebarStore, tab)
+          }}
+          onActiveCommitDiffChange={(key) => {
+            setStoreField(rightSidebarStore, "activeCommitDiffKey", key)
           }}
           onAddDiffLineComment={onAddDiffLineComment}
           onCloseAllFiles={onCloseAllFiles}
@@ -343,6 +351,10 @@ function AppShellDesktopGitPanel({
     rightSidebarStore,
     (state) => state.fileActivePath
   )
+  const activeCommitDiffKey = useSelector(
+    rightSidebarStore,
+    (state) => state.activeCommitDiffKey
+  )
   const activeTab = useSelector(rightSidebarStore, (state) => state.activeTab)
   const filePreviewPath = useSelector(
     rightSidebarStore,
@@ -384,6 +396,7 @@ function AppShellDesktopGitPanel({
           active={active}
           activeFilePath={activeFilePath}
           activeTab={activeTab}
+          activeCommitDiffKey={activeCommitDiffKey}
           diffLineComments={diffLineComments}
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
@@ -395,6 +408,9 @@ function AppShellDesktopGitPanel({
           }}
           onActiveTabChange={(tab) => {
             setRightSidebarActiveTab(rightSidebarStore, tab)
+          }}
+          onActiveCommitDiffChange={(key) => {
+            setStoreField(rightSidebarStore, "activeCommitDiffKey", key)
           }}
           onAddDiffLineComment={onAddDiffLineComment}
           onCloseAllFiles={onCloseAllFiles}

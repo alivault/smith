@@ -40,7 +40,6 @@ export {
   readStoredPinnedAgentKeys,
   readStoredPromptDraft,
   readStoredRecentProjects,
-  readStoredRightSidebarOpen,
   readStoredTerminalPanelOpen,
   readStoredTerminalTabs,
   readStoredAgentDoneDesktopNotificationsEnabled,

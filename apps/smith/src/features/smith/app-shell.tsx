@@ -30,6 +30,8 @@ import { AppShellWindowEffectsHost } from "@/features/smith/app-shell-window-eff
 import { setBrowserMode } from "@/features/smith/agent/browser-preview"
 import { requestFileReveal } from "@/features/smith/file-reveal"
 import { useRememberedFileTabs } from "@/features/smith/app-shell-file-tabs-memory"
+import { readLastRightSidebarChoice } from "@/features/smith/right-sidebar-agent-state"
+import { useRightSidebarAgentState } from "@/features/smith/use-right-sidebar-agent-state"
 import { formatFileReference } from "@/lib/smith/file-references"
 import { fileTabPath } from "@/lib/smith/file-paths"
 import type { AppShellAddProjectDialogHandle } from "@/features/smith/app-shell-add-project-dialog"
@@ -216,7 +218,6 @@ import {
   HIDE_TOOL_BLOCKS_STORAGE_KEY,
   RECENT_PROJECTS_LIMIT,
   RECENT_PROJECTS_STORAGE_KEY,
-  RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
   TERMINAL_PANEL_OPEN_STORAGE_KEY,
   AGENT_DONE_DESKTOP_NOTIFICATIONS_ENABLED_STORAGE_KEY,
   AGENT_DONE_SOUND_ENABLED_STORAGE_KEY,
@@ -233,7 +234,6 @@ import {
   readStoredHideToolBlocks,
   readStoredPinnedAgentKeys,
   readStoredRecentProjects,
-  readStoredRightSidebarOpen,
   readStoredTerminalPanelOpen,
   readStoredAgentDoneDesktopNotificationsEnabled,
   readStoredAgentDoneSoundEnabled,
@@ -348,7 +348,9 @@ function useAppShellAgentWorkspaceView({
     createSmithStore<AppShellUiState>(
       {
         currentTab: "conversation",
-        gitPanelOpen: false,
+        // On the desktop, the agent's choice replaces it before the first
+        // paint (use-right-sidebar-agent-state.ts).
+        gitPanelOpen: readLastRightSidebarChoice().open,
         terminalPanelOpen: false,
         initialLoadingAgentId: agentId || null,
         loadingAgentId: null,
@@ -371,10 +373,6 @@ function useAppShellAgentWorkspaceView({
     // A sidebar that the user opens gets priority over the left sidebar.
     if (nextOpen) focusShellSide("right")
     setStoreField(appUiStore, "gitPanelOpen", nextOpen)
-    safeLocalStorageSetItem(
-      RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
-      nextOpen ? "1" : "0"
-    )
   }
   const setTerminalPanelOpen: React.Dispatch<React.SetStateAction<boolean>> = (
     action
@@ -1227,12 +1225,21 @@ function useAppShellAgentWorkspaceView({
     toggleRightSidebarPane("review")
   }
 
-  // Each folder keeps its own file tabs; the sidebar layout stays.
+  // Each agent keeps its sidebar: open or closed, and the shown tab.
+  const restoreRightSidebarQuietly = useRightSidebarAgentState({
+    machineId,
+    agentId,
+    isMobile,
+    appUiStore,
+    rightSidebarStore,
+  })
+  // Each folder keeps its own file tabs.
   useRememberedFileTabs({
     store: rightSidebarStore,
     machineId,
     viewerContextId,
     cwd: normalizeCwd(agentState.cwd),
+    restore: restoreRightSidebarQuietly,
   })
 
   const sidebarWorkspaceVersion = useAppShellSidebarValue(
@@ -1524,7 +1531,6 @@ function useAppShellAgentWorkspaceView({
 
   const applyStoredClientPreferences = () => {
     batch(() => {
-      setGitPanelOpen(readStoredRightSidebarOpen())
       setTerminalPanelOpen(readStoredTerminalPanelOpen())
       setStoredDraftProject(readStoredDraftProject(machineId) || "")
       setAgentDoneSoundEnabled(readStoredAgentDoneSoundEnabled())
