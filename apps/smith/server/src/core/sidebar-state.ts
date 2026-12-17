@@ -65,6 +65,72 @@ function appendMissing(base: string[], extra: string[]) {
   return [...base, ...extra.filter((entry) => !seen.has(entry))]
 }
 
+function sameList(a: string[], b: string[]) {
+  return a.length === b.length && a.every((entry, index) => entry === b[index])
+}
+
+/**
+ * Put `entry` into `list` after the nearest entry before it in `order` that
+ * `list` has; with none, at the start.
+ */
+function insertAfterPredecessor(
+  list: string[],
+  entry: string,
+  order: string[]
+) {
+  for (let index = order.indexOf(entry) - 1; index >= 0; index -= 1) {
+    const at = list.indexOf(order[index] ?? "")
+    if (at >= 0) {
+      list.splice(at + 1, 0, entry)
+      return
+    }
+  }
+  list.unshift(entry)
+}
+
+/**
+ * Apply a device's change of a list to the current list. The device made
+ * `next` from `base`, the list it last had from the server. Only its own
+ * operations go in: the entries it added and removed, and its new order
+ * when it moved entries. Entries that only the current list has (added by
+ * another device or the CLI after `base`) stay.
+ */
+export function rebaseList(base: string[], next: string[], current: string[]) {
+  const inBase = new Set(base)
+  const inNext = new Set(next)
+  const removed = new Set(base.filter((entry) => !inNext.has(entry)))
+  const added = next.filter((entry) => !inBase.has(entry))
+  const kept = current.filter((entry) => !removed.has(entry))
+  const shared = (list: string[]) =>
+    list.filter((entry) => inBase.has(entry) && inNext.has(entry))
+  if (sameList(shared(base), shared(next))) {
+    // No move: add the new entries at their places of `next`.
+    const result = [...kept]
+    for (const entry of added)
+      if (!result.includes(entry)) insertAfterPredecessor(result, entry, next)
+    return result
+  }
+  // A move: the order of `next`, and the entries that only the current
+  // list has after their predecessors there.
+  const inKept = new Set(kept)
+  const result = next.filter((entry) => inKept.has(entry) || !inBase.has(entry))
+  for (const entry of kept)
+    if (!inNext.has(entry)) insertAfterPredecessor(result, entry, kept)
+  return result
+}
+
+/** `rebaseList` for the collapsed projects. */
+function rebaseCollapsed(
+  base: Record<string, true>,
+  next: Record<string, true>,
+  current: Record<string, true>
+) {
+  const result = { ...current }
+  for (const key of Object.keys(base)) if (!next[key]) delete result[key]
+  for (const key of Object.keys(next)) if (!base[key]) result[key] = true
+  return result
+}
+
 export class SidebarState {
   readonly #file: string
   #data: SidebarStateData
@@ -101,15 +167,43 @@ export class SidebarState {
     }
   }
 
-  /** Replace the given fields. */
-  update(change: SidebarStateChange) {
+  /**
+   * Change the given fields. With `base` (the values that the device made
+   * its change from), only the device's own operations go in (see
+   * `rebaseList`), so a device never removes what it did not see. Without
+   * `base` (older pages), the fields are replaced.
+   */
+  update(change: SidebarStateChange, base: SidebarStateChange = {}) {
     const next = { ...this.#data }
-    if (change.projects !== undefined)
-      next.projects = normalizeStringList(change.projects)
-    if (change.pinnedAgentKeys !== undefined)
-      next.pinnedAgentKeys = normalizeStringList(change.pinnedAgentKeys)
-    if (change.collapsedProjects !== undefined)
-      next.collapsedProjects = normalizeCollapsed(change.collapsedProjects)
+    if (change.projects !== undefined) {
+      const value = normalizeStringList(change.projects)
+      next.projects =
+        base.projects === undefined
+          ? value
+          : rebaseList(normalizeStringList(base.projects), value, next.projects)
+    }
+    if (change.pinnedAgentKeys !== undefined) {
+      const value = normalizeStringList(change.pinnedAgentKeys)
+      next.pinnedAgentKeys =
+        base.pinnedAgentKeys === undefined
+          ? value
+          : rebaseList(
+              normalizeStringList(base.pinnedAgentKeys),
+              value,
+              next.pinnedAgentKeys
+            )
+    }
+    if (change.collapsedProjects !== undefined) {
+      const value = normalizeCollapsed(change.collapsedProjects)
+      next.collapsedProjects =
+        base.collapsedProjects === undefined
+          ? value
+          : rebaseCollapsed(
+              normalizeCollapsed(base.collapsedProjects),
+              value,
+              next.collapsedProjects
+            )
+    }
     return this.#save(next)
   }
 

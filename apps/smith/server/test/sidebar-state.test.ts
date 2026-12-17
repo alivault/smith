@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 
-import { SidebarState } from "../src/core/sidebar-state.ts"
+import { SidebarState, rebaseList } from "../src/core/sidebar-state.ts"
 import { tempDir } from "./support.ts"
 
 void test("sidebar state saves changes and reloads them", async () => {
@@ -81,4 +81,57 @@ void test("sidebar state keeps the stored field names in its file", async () => 
   assert.deepEqual(stored.pinnedSessionKeys, ["session:s1"])
   assert.deepEqual(stored.collapsedDirectories, { "/a": true })
   assert.equal(stored.projects, undefined)
+})
+
+void test("an update with base applies only the device's own operations", async () => {
+  const file = join(await tempDir("smith-sidebar-"), "sidebar.json")
+  const state = new SidebarState(file)
+  state.update({
+    projects: ["/one", "/two", "/three"],
+    pinnedAgentKeys: ["s1", "s2"],
+    collapsedProjects: { "/one": true },
+  })
+  // A fresh browser added the project of its agent to an empty list before
+  // it read the server's list.
+  const added = state.update(
+    {
+      projects: ["/three"],
+      pinnedAgentKeys: ["s3"],
+      collapsedProjects: { "/three": true },
+    },
+    { projects: [], pinnedAgentKeys: [], collapsedProjects: {} }
+  )
+  assert.deepEqual(added.projects, ["/one", "/two", "/three"])
+  assert.deepEqual(added.pinnedAgentKeys, ["s3", "s1", "s2"])
+  assert.deepEqual(added.collapsedProjects, { "/one": true, "/three": true })
+
+  // Without base, the list is replaced (pages from before this change).
+  assert.deepEqual(state.update({ projects: ["/three"] }).projects, ["/three"])
+})
+
+void test("rebaseList keeps entries that the device did not see", () => {
+  const current = ["/a", "/b", "/x", "/c"]
+  // Remove.
+  assert.deepEqual(rebaseList(["/a", "/b", "/c"], ["/a", "/c"], current), [
+    "/a",
+    "/x",
+    "/c",
+  ])
+  // Add after its neighbor, or at the top.
+  assert.deepEqual(
+    rebaseList(["/a", "/b"], ["/n", "/a", "/m", "/b"], current),
+    ["/n", "/a", "/m", "/b", "/x", "/c"]
+  )
+  // An entry that the server has already stays in its place.
+  assert.deepEqual(rebaseList(["/a"], ["/c", "/a"], current), current)
+  // Move: the device's order, and /x after its predecessor.
+  assert.deepEqual(
+    rebaseList(["/a", "/b", "/c"], ["/c", "/a", "/b"], current),
+    ["/c", "/a", "/b", "/x"]
+  )
+  // A move of an entry that another device removed does not bring it back.
+  assert.deepEqual(
+    rebaseList(["/a", "/b", "/z"], ["/z", "/b", "/a"], current),
+    ["/b", "/x", "/c", "/a"]
+  )
 })
