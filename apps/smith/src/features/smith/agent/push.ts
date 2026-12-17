@@ -1,4 +1,5 @@
 import { buildHubRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { isTouchOnlyDevice } from "@/features/smith/keyboard-shortcuts"
 
 /** Web Push needs a service worker, the Push API, and HTTPS or localhost. */
 export function pushSupported() {
@@ -76,6 +77,19 @@ export function browserLabel(userAgent: string) {
   return system ? `${browser} on ${system}` : browser
 }
 
+/**
+ * Whether this browser runs on a phone or a tablet. iPadOS Safari sends the
+ * user agent of a Mac, so its touch points tell.
+ */
+export function isMobileBrowser() {
+  const userAgent = navigator.userAgent
+  return (
+    isTouchOnlyDevice() ||
+    /iPhone|iPad|iPod|Android|Mobile/.test(userAgent) ||
+    (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1)
+  )
+}
+
 export type PushDevice = {
   endpoint: string
   label?: string
@@ -129,6 +143,20 @@ export async function removeApnsDevice(viewerContextId: string, id: string) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id }),
     }
+  )
+}
+
+/** Whether a computer is active now (server/src/services/presence.ts). */
+export type PresenceStatus = {
+  /** The computers (pages) that are active now. */
+  active: number
+  /** When a computer was last active; 0 for never. */
+  lastActiveAt: number
+}
+
+export async function presenceStatus(viewerContextId: string) {
+  return fetchJson<PresenceStatus>(
+    buildHubRequestUrl("/api/presence", { contextId: viewerContextId })
   )
 }
 
@@ -203,6 +231,8 @@ export async function enablePush(viewerContextId: string) {
         origin: window.location.origin,
         // The server keeps one subscription for each browser.
         userAgent: navigator.userAgent,
+        // The hub skips phones and tablets while a computer is active.
+        mobile: isMobileBrowser(),
       }),
     }
   )

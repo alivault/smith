@@ -23,6 +23,8 @@ const MACHINE_ID_PATTERN = /^m_[a-z0-9]{4,32}$/
 const HUB_PATHS = [
   "/api/highlight",
   "/api/push/",
+  // Whether the user works at a computer (desk-presence.ts).
+  "/api/presence",
   "/api/machines",
   // The hub shows dev servers of all machines (preview-proxy.ts).
   "/api/preview/",

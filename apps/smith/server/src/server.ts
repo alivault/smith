@@ -37,6 +37,8 @@ import {
   type BrowserViewInput,
 } from "./services/browser-view.ts"
 import { Notifier } from "./services/notify.ts"
+import { eventNotifications } from "./services/notify-events.ts"
+import { Presence } from "./services/presence.ts"
 import { UserTabs } from "./services/user-tab.ts"
 import {
   BrowserExtensionHub,
@@ -54,11 +56,7 @@ import {
   type TerminalEvent,
 } from "./services/terminal.ts"
 import { Security } from "./security.ts"
-import {
-  MachineManager,
-  type RemoteEvent,
-  type TransportFactory,
-} from "./machines/manager.ts"
+import { MachineManager, type TransportFactory } from "./machines/manager.ts"
 import { MachineProxy } from "./machines/proxy.ts"
 import { listeningPorts } from "./services/dev-server-url.ts"
 import {
@@ -191,6 +189,9 @@ export async function startServer(options: {
     })
     if (kept) console.log(`[smith] the pty-host kept ${kept} terminal(s)`)
   }
+  // Whether the user works in Smith on a computer: then notifications skip
+  // phones and tablets.
+  const presence = new Presence()
   // SMITH_APNS_ORIGIN sends APNs to a local fake server, for tests.
   const apnsOrigin = process.env.SMITH_APNS_ORIGIN?.trim()
   const notifier = new Notifier(
@@ -202,6 +203,8 @@ export async function startServer(options: {
           ? { origins: { production: apnsOrigin, development: apnsOrigin } }
           : {}
       ),
+      silencePhones: () =>
+        runtime.settings.data.silencePhoneAtComputer && presence.isActive(),
     }
   )
   const browser = new BrowserManager(
@@ -236,111 +239,19 @@ export async function startServer(options: {
     launcher: options.launcher ?? currentLauncher(),
     ...(options.setupTransport ? { transport: options.setupTransport } : {}),
   })
-  hub.subscribe((event) => notifyFromEvent(event.payload))
-  /** The words of a notification for a job that needs the user. */
-  const jobNotice = (payload: Record<string, unknown>) => {
-    if (payload.reason !== "job") return undefined
-    const name = typeof payload.jobName === "string" ? payload.jobName : "job"
-    const prompt =
-      typeof payload.prompt === "string" && payload.prompt.trim()
-        ? payload.prompt.trim()
-        : "Type in its terminal"
-    return { title: `${name} needs you`, body: prompt }
-  }
-  const agentLink = (agentId: unknown, machineId?: string) => {
-    const base = runtime.settings.data.publicUrl.replace(/\/+$/, "")
-    const query = new URLSearchParams()
-    if (machineId) query.set("machine", machineId)
-    if (typeof agentId === "string") query.set("agent", agentId)
-    const path = query.size ? `/?${query.toString()}` : "/"
-    return base ? `${base}${path}` : path
-  }
-  /** Web Push for a remote agent; the title names the machine. */
-  const notifyFromRemote = ({ machine, payload }: RemoteEvent) => {
-    const settings = runtime.settings.data
-    const id = typeof payload.agentId === "string" ? payload.agentId : ""
-    const title =
-      (typeof payload.title === "string" ? payload.title : undefined) ??
-      machine.summary?.agents.find((agent) => agent.id === id)?.title ??
-      "Agent"
-    if (payload.type === "agent_done" && payload.reason === "agent") {
-      // The agent goes on when its timer, watch, or job fires.
-      if (!settings.notifyTurnDone || payload.waiting) return
-      void notifier.send(
-        {
-          title:
-            payload.outcome === "error"
-              ? `Smith (${machine.label}): turn failed`
-              : `Smith (${machine.label}): turn finished`,
-          body: title,
-          url: agentLink(id || undefined, machine.id),
-          tag: `done-${machine.id}-${id}`,
-          level: payload.outcome === "error" ? "error" : "success",
-          machineId: machine.id,
-          ...(id ? { agentId: id } : {}),
-        },
-        { ntfy: false }
-      )
-    } else if (payload.type === "agent_status" && payload.needsInput === true) {
-      if (!settings.notifyNeedsInput) return
-      const job = jobNotice(payload)
-      void notifier.send(
-        {
-          title: job
-            ? `Smith (${machine.label}): ${job.title}`
-            : `Smith (${machine.label}): the agent asks a question`,
-          body: job ? `${job.body} · ${title}` : title,
-          url: agentLink(id || undefined, machine.id),
-          tag: `ask-${machine.id}-${id}`,
-          level: "warning",
-          machineId: machine.id,
-          ...(id ? { agentId: id } : {}),
-        },
-        { ntfy: false }
-      )
-    }
-  }
-  machines.onRemoteEvent(notifyFromRemote)
-  const notifyFromEvent = (payload: {
-    type: string
-    [key: string]: unknown
-  }) => {
-    const settings = runtime.settings.data
-    if (payload.type === "agent_done" && payload.reason === "agent") {
-      // The agent goes on when its timer, watch, or job fires.
-      if (!settings.notifyTurnDone || payload.waiting) return
-      void notifier.send({
-        title:
-          payload.outcome === "error"
-            ? "Smith: turn failed"
-            : "Smith: turn finished",
-        body: typeof payload.title === "string" ? payload.title : "Agent",
-        url: agentLink(payload.agentId),
-        tag: `done-${String(payload.agentId)}`,
-        level: payload.outcome === "error" ? "error" : "success",
-        machineId: LOCAL_MACHINE_ID,
-        ...(typeof payload.agentId === "string"
-          ? { agentId: payload.agentId }
-          : {}),
-      })
-    } else if (payload.type === "agent_status" && payload.needsInput === true) {
-      if (!settings.notifyNeedsInput) return
-      const id = typeof payload.agentId === "string" ? payload.agentId : ""
-      const title = agents.has(id)
-        ? (agents.list({}).find((item) => item.id === id)?.title ?? "Agent")
-        : "Agent"
-      const job = jobNotice(payload)
-      void notifier.send({
-        title: job ? `Smith: ${job.title}` : "Smith: the agent asks a question",
-        body: job ? `${job.body} · ${title}` : title,
-        url: agentLink(payload.agentId),
-        tag: `ask-${id}`,
-        level: "warning",
-        machineId: LOCAL_MACHINE_ID,
-        ...(id ? { agentId: id } : {}),
-      })
-    }
-  }
+  // Notifications for agent events, of this hub and of remote machines.
+  const eventNotices = eventNotifications({
+    notifier,
+    settings: () => runtime.settings.data,
+    agentTitle: (id) =>
+      agents.has(id)
+        ? agents.list({}).find((item) => item.id === id)?.title
+        : undefined,
+    localMachineId: LOCAL_MACHINE_ID,
+  })
+  const agentLink = eventNotices.agentLink
+  hub.subscribe((event) => eventNotices.fromEvent(event.payload))
+  machines.onRemoteEvent(eventNotices.fromRemote)
   // Search across agents; the index fills in the background.
   const searchIndex = new SearchIndex(
     options.paths.searchIndex,
@@ -424,6 +335,7 @@ export async function startServer(options: {
     dataDir: options.paths.dataDir,
     host,
     notifier,
+    presence,
     agents,
     viewers,
     hub,
