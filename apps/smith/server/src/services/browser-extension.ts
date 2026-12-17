@@ -231,7 +231,7 @@ type Machines = Pick<
 export class BrowserExtensionHub {
   readonly pairings: ExtensionPairings
   readonly #local: UserTabs
-  readonly #localLabel: string
+  readonly #localLabel: () => string
   readonly #machines: Machines | undefined
   readonly #sockets = new WebSocketServer({
     noServer: true,
@@ -248,7 +248,8 @@ export class BrowserExtensionHub {
   constructor(options: {
     dataDir: string
     local: UserTabs
-    localLabel: string
+    /** The hub's own label now (`machines/local-label.ts`). */
+    localLabel: () => string
     machines?: Machines
     now?: () => number
   }) {
@@ -342,7 +343,7 @@ export class BrowserExtensionHub {
   requests(): TabRequest[] {
     const local = this.#local.requests().map((request) => ({
       machineId: LOCAL_MACHINE_ID,
-      machineLabel: this.#localLabel,
+      machineLabel: this.#localLabel(),
       ...request,
     }))
     return [...local, ...[...this.#remote.values()].flat()].sort(

@@ -86,6 +86,7 @@ import {
   TailscaleServe,
   tailscaleHttpsHost,
 } from "./services/tailscale-serve.ts"
+import { LocalMachineLabel } from "./machines/local-label.ts"
 import { addHubRoutes, addMachineServerRoutes } from "./machines/routes.ts"
 import { currentLauncher, SetupJobs } from "./machines/setup-jobs.ts"
 import type { SetupTransport } from "./machines/setup.ts"
@@ -203,6 +204,9 @@ export async function startServer(options: {
   // Tabs of the user's own Chrome, for this machine's agents
   // (services/user-tab.ts).
   const userTabs = new UserTabs()
+  // The hub's own label (machines/local-label.ts); the user can rename it.
+  const localLabel = await LocalMachineLabel.load(options.paths.dataDir)
+  const label = () => localLabel.label()
   const machines = new MachineManager({
     machinesFile: options.paths.machinesFile,
     machinesDir: options.paths.machinesDir,
@@ -445,7 +449,7 @@ export async function startServer(options: {
     ops,
     userTabs,
   })
-  addMcpRoutes(router, { ops, machines })
+  addMcpRoutes(router, { ops, machines, localLabel })
   addSidebarRoutes(router, sidebar)
   // "Open dev servers at localhost on this computer", per machine.
   const localhostForward = new LocalhostForwardSetting(
@@ -458,6 +462,7 @@ export async function startServer(options: {
     viewers,
     machines,
     startedAt: Date.now(),
+    localLabel,
     setups,
     localhostForward,
     sidebar,
@@ -486,7 +491,11 @@ export async function startServer(options: {
     if (event.payload.type === "preview_available")
       previewServers.record(event.payload)
   })
-  const tunnels = new PreviewTunnels({ machines, servers: previewServers })
+  const tunnels = new PreviewTunnels({
+    machines,
+    servers: previewServers,
+    localLabel: label,
+  })
   // A machine route: the hub asks each machine for its dev servers.
   router.get("/api/preview/servers", async () => ({
     ok: true,
@@ -500,14 +509,13 @@ export async function startServer(options: {
   // Whether the browser runs on this machine (services/same-device.ts). Then
   // it can load the previews of this machine from http://localhost.
   const sameDevice = new SameDevice()
-  const localLabel = hostname().replace(/\.(local|lan)$/i, "")
   // The machine that the browser runs on (services/preview-client.ts), and
   // the forwards of dev servers to localhost there
   // (services/preview-reverse.ts).
   const previewClients = new PreviewClients({
     sameDevice,
     machines,
-    localLabel,
+    localLabel: label,
   })
   const reverseListeners = new ReverseListeners()
   const reverseForwards = new ReverseForwards({
@@ -515,7 +523,7 @@ export async function startServer(options: {
     tunnels,
     setting: localhostForward,
     local: reverseListeners,
-    localLabel,
+    localLabel: label,
   })
   // The forwarded ports of all machines, for the Machines dialog.
   const forwardsStatus = new PreviewForwardsStatus({
@@ -524,7 +532,7 @@ export async function startServer(options: {
     servers: previewServers,
     label: (machineId) =>
       machineId === "local"
-        ? localLabel
+        ? localLabel.label()
         : (machines.get(machineId)?.profile.label ?? machineId),
   })
   router.get("/api/preview/forwards", async () => ({
@@ -548,7 +556,7 @@ export async function startServer(options: {
   const extensionHub = new BrowserExtensionHub({
     dataDir: options.paths.dataDir,
     local: userTabs,
-    localLabel,
+    localLabel: label,
     machines,
   })
   // A machine route: the agents here that wait for a tab, for the hub.
@@ -685,7 +693,7 @@ export async function startServer(options: {
   }))
   // Cookies from the user's own browsers for the agent's browser
   // (services/browser-cookie-import.ts). Cookie values never leave the server.
-  const cookieImporter = new CookieImporter()
+  const cookieImporter = new CookieImporter({ label })
   const userError = (error: unknown) =>
     new ApiError(400, error instanceof Error ? error.message : String(error))
   const profileIdOf = (value: unknown) => {
@@ -703,7 +711,7 @@ export async function startServer(options: {
     // The computer whose browsers these are: the dialog names it, because
     // the user may sit at another one.
     computer: {
-      name: hostname().replace(/\.(local|lan)$/i, ""),
+      name: localLabel.label(),
       platform: process.platform,
     },
   }))

@@ -101,6 +101,8 @@ export type MachineSummary = {
 export type MachineInfo = {
   id: string
   label: string
+  /** The hub's own machine: its label without a custom one. */
+  defaultLabel?: string
   target: string
   dataDir: string | null
   enabled: boolean

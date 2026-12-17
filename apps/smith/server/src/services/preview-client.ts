@@ -170,7 +170,7 @@ export class PreviewClients {
   readonly #lookup: (host: string) => Promise<string[]>
   readonly #now: () => number
   readonly #user: string
-  readonly #localLabel: string
+  readonly #localLabel: () => string
   readonly #cache = new Map<
     string,
     { at: number; value: Promise<PreviewClient> }
@@ -180,7 +180,8 @@ export class PreviewClients {
   constructor(options: {
     sameDevice: Pick<SameDevice, "check">
     machines: Pick<MachineManager, "list" | "get">
-    localLabel: string
+    /** The hub's own label now (`machines/local-label.ts`). */
+    localLabel: () => string
     run?: TailscaleRunner
     lookup?: (host: string) => Promise<string[]>
     now?: () => number
@@ -200,7 +201,7 @@ export class PreviewClients {
     request: Pick<IncomingMessage, "headers" | "socket">
   ): Promise<PreviewClient> {
     if (await this.#sameDevice.check(request))
-      return { machineId: "local", machineLabel: this.#localLabel }
+      return { machineId: "local", machineLabel: this.#localLabel() }
     const ip = clientIp(request.socket.remoteAddress, request.headers)
     if (!ip) return {}
     const now = this.#now()

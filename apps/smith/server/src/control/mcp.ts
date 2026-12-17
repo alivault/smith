@@ -13,12 +13,12 @@
  */
 import { randomUUID } from "node:crypto"
 import type { ServerResponse } from "node:http"
-import { hostname } from "node:os"
 
 import { VERSION } from "../config.ts"
 import { PROFILE_GUIDE } from "../core/profiles.ts"
 import { normalizeAgentId } from "../extensions/agents.ts"
 import { HANDLED, sendJson, type Router } from "../http.ts"
+import type { LocalMachineLabel } from "../machines/local-label.ts"
 import type { MachineManager } from "../machines/manager.ts"
 import {
   LocalAgentOps,
@@ -300,10 +300,13 @@ function waitSeconds(args: Record<string, unknown>) {
 
 export function addMcpRoutes(
   router: Router,
-  context: { ops: LocalAgentOps; machines: MachineManager }
+  context: {
+    ops: LocalAgentOps
+    machines: MachineManager
+    localLabel: Pick<LocalMachineLabel, "label">
+  }
 ) {
   const { ops, machines } = context
-  const localLabel = hostname().replace(/\.local$/, "")
 
   /**
    * The machine of a call and the agent ID on it. `name` gives the ID that
@@ -318,7 +321,7 @@ export function addMcpRoutes(
     const local =
       !wanted ||
       wanted === "local" ||
-      wanted.toLowerCase() === localLabel.toLowerCase()
+      wanted.toLowerCase() === context.localLabel.label().toLowerCase()
     const connection = local ? undefined : machines.find(wanted)
     if (!local && !connection) {
       if (machine)
@@ -384,7 +387,12 @@ export function addMcpRoutes(
     switch (name) {
       case "list_machines": {
         const list = [
-          { id: "local", label: localLabel, state: "online", hub: true },
+          {
+            id: "local",
+            label: context.localLabel.label(),
+            state: "online",
+            hub: true,
+          },
           ...machines.list().map((machine) => ({
             id: machine.id,
             label: machine.label,
