@@ -29,6 +29,10 @@ type ImageLightboxProps = {
   index?: number
   count?: number
   onIndexChange?: (index: number) => void
+  /** A short label of the image, shown next to its position. */
+  caption?: React.ReactNode
+  /** Buttons next to the close button. */
+  actions?: React.ReactNode
 }
 
 type Point = {
@@ -48,6 +52,8 @@ type GestureState =
       pointerId: number
       startPoint: Point
       startTransform: Transform
+      /** A swipe to the previous or next image: one touch, not zoomed. */
+      swipe: { startTime: number } | null
     }
   | {
       type: "pinch"
@@ -57,6 +63,9 @@ type GestureState =
     }
 
 const minScale = 1
+/** The distance in px, and the time in ms, of a swipe to the next image. */
+const swipeMinDistance = 50
+const swipeMaxTime = 800
 const maxScale = 5
 const initialTransform = { scale: 1, x: 0, y: 0 } satisfies Transform
 
@@ -88,6 +97,8 @@ export function ImageLightbox({
   index = 0,
   count = 1,
   onIndexChange,
+  caption,
+  actions,
 }: ImageLightboxProps) {
   const canNavigate = Boolean(onIndexChange) && count > 1
   const hasPrevious = index > 0
@@ -112,6 +123,12 @@ export function ImageLightbox({
     } else if (event.key === "ArrowRight") {
       event.preventDefault()
       showNext()
+    } else if (event.key === "Home") {
+      event.preventDefault()
+      if (index !== 0) onIndexChange?.(0)
+    } else if (event.key === "End") {
+      event.preventDefault()
+      if (index !== count - 1) onIndexChange?.(count - 1)
     }
   }
 
@@ -122,12 +139,17 @@ export function ImageLightbox({
   const gestureRef = React.useRef<GestureState | null>(null)
   const transformRef = React.useRef<Transform>(initialTransform)
   const [transform, setTransform] = React.useState<Transform>(initialTransform)
+  /** The horizontal offset of the image while a swipe moves it. */
+  const [swipeX, setSwipeX] = React.useState(0)
+  /** The source that failed to load: it shows the empty state. */
+  const [failedSrc, setFailedSrc] = React.useState<string | null>(null)
 
   React.useEffect(() => {
     activePointersRef.current.clear()
     gestureRef.current = null
     transformRef.current = initialTransform
     setTransform(initialTransform)
+    setSwipeX(0)
   }, [imageSrc, open])
 
   function getPointFromEvent(
@@ -225,16 +247,49 @@ export function ImageLightbox({
     }
   }
 
-  function startPanGesture(pointerId: number, point: Point) {
+  function startPanGesture(
+    pointerId: number,
+    point: Point,
+    swipe: { startTime: number } | null = null
+  ) {
     gestureRef.current = {
       type: "pan",
       pointerId,
       startPoint: point,
       startTransform: transformRef.current,
+      swipe,
     }
   }
 
-  function finishPointer(pointerId: number) {
+  /** Go to the previous or next image at the end of a swipe. */
+  function finishSwipe(pointerId: number, point: Point | undefined) {
+    const gesture = gestureRef.current
+    if (
+      gesture?.type !== "pan" ||
+      gesture.pointerId !== pointerId ||
+      !gesture.swipe
+    ) {
+      return
+    }
+    setSwipeX(0)
+    if (!point) return
+    const dx = point.x - gesture.startPoint.x
+    const dy = point.y - gesture.startPoint.y
+    // A drag is not a click on the backdrop.
+    if (Math.hypot(dx, dy) > 10) clickStartedOnBackdropRef.current = false
+    if (
+      Math.abs(dx) < swipeMinDistance ||
+      Math.abs(dx) < Math.abs(dy) * 1.5 ||
+      performance.now() - gesture.swipe.startTime > swipeMaxTime
+    ) {
+      return
+    }
+    if (dx > 0) showPrevious()
+    else showNext()
+  }
+
+  function finishPointer(pointerId: number, point?: Point) {
+    finishSwipe(pointerId, point)
     activePointersRef.current.delete(pointerId)
 
     const remainingPointers = [...activePointersRef.current.entries()]
@@ -252,7 +307,8 @@ export function ImageLightbox({
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
     clickStartedOnBackdropRef.current = event.target === event.currentTarget
 
-    if (!imageSrc) return
+    // Without an image, only a swipe to another image can start.
+    if (!imageSrc && (!canNavigate || event.pointerType === "mouse")) return
 
     event.currentTarget.setPointerCapture(event.pointerId)
 
@@ -260,9 +316,18 @@ export function ImageLightbox({
     activePointersRef.current.set(event.pointerId, point)
 
     if (activePointersRef.current.size >= 2) {
+      setSwipeX(0)
       startPinchGesture()
     } else {
-      startPanGesture(event.pointerId, point)
+      const canSwipe =
+        canNavigate &&
+        event.pointerType !== "mouse" &&
+        transformRef.current.scale <= minScale
+      startPanGesture(
+        event.pointerId,
+        point,
+        canSwipe ? { startTime: performance.now() } : null
+      )
     }
   }
 
@@ -308,6 +373,13 @@ export function ImageLightbox({
     }
 
     if (gesture?.type === "pan" && gesture.pointerId === event.pointerId) {
+      if (gesture.swipe) {
+        // At the first or last image, the image moves less.
+        const dx = point.x - gesture.startPoint.x
+        const atEdge = (dx > 0 && !hasPrevious) || (dx < 0 && !hasNext)
+        setSwipeX(atEdge ? dx / 4 : dx)
+        return
+      }
       updateTransform({
         scale: gesture.startTransform.scale,
         x: gesture.startTransform.x + point.x - gesture.startPoint.x,
@@ -354,11 +426,26 @@ export function ImageLightbox({
           </DialogDescription>
         ) : null}
 
+        {canNavigate || caption ? (
+          <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] left-4 z-10 flex max-w-[calc(100%-8rem)] min-w-0 items-center gap-1.5 rounded-md border border-white/15 bg-black/55 px-2.5 py-1 text-sm text-white sm:max-w-[calc(100%-16rem)]">
+            {canNavigate ? (
+              <span className="shrink-0 tabular-nums">
+                {index + 1} / {count}
+              </span>
+            ) : null}
+            {canNavigate && caption ? (
+              <span aria-hidden="true" className="text-white/50">
+                ·
+              </span>
+            ) : null}
+            {caption ? (
+              <span className="min-w-0 truncate text-white/80">{caption}</span>
+            ) : null}
+          </div>
+        ) : null}
+
         {canNavigate ? (
           <>
-            <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] left-4 z-10 rounded-md border border-white/15 bg-black/55 px-2.5 py-1 text-sm text-white tabular-nums">
-              {index + 1} / {count}
-            </div>
             <Button
               variant="ghost"
               size="icon"
@@ -383,6 +470,7 @@ export function ImageLightbox({
         ) : null}
 
         <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 z-10 flex items-center gap-2">
+          {actions}
           <DialogClose
             render={
               <Button
@@ -402,7 +490,9 @@ export function ImageLightbox({
           className="flex h-full w-full touch-none items-center justify-center overflow-hidden p-4"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
-          onPointerUp={(event) => finishPointer(event.pointerId)}
+          onPointerUp={(event) =>
+            finishPointer(event.pointerId, getPointFromEvent(event))
+          }
           onPointerCancel={(event) => finishPointer(event.pointerId)}
           onLostPointerCapture={(event) => finishPointer(event.pointerId)}
           onWheel={handleWheel}
@@ -418,18 +508,19 @@ export function ImageLightbox({
             clickStartedOnBackdropRef.current = false
           }}
         >
-          {imageSrc ? (
+          {imageSrc && failedSrc !== imageSrc ? (
             <img
               ref={imageRef}
               src={imageSrc}
               alt={imageAlt}
               draggable={false}
+              onError={() => setFailedSrc(imageSrc)}
               className={cn(
                 "block max-h-full max-w-full cursor-grab object-contain active:cursor-grabbing",
                 imageClassName
               )}
               style={{
-                transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
+                transform: `translate3d(${transform.x + swipeX}px, ${transform.y}px, 0) scale(${transform.scale})`,
               }}
             />
           ) : (

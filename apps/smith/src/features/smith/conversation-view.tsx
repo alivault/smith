@@ -30,7 +30,11 @@ import {
   copyTextToClipboard,
   MarkdownBlock,
 } from "@/features/smith/markdown-renderer"
-import { ImageLightbox } from "@/features/smith/image-lightbox"
+import { useConversationImageOpener } from "@/features/smith/conversation-image-gallery"
+import {
+  userImageId,
+  userItemImageKey,
+} from "@/features/smith/conversation-images"
 import {
   ToolResultImages,
   useConversationImageSrc,
@@ -870,6 +874,7 @@ type ToolBlockHeaderSnapshot = {
   /** The counts of a finished test run in a shell call. */
   testCounts: { passed: number; failed: number } | null
   images: ConversationImage[]
+  callId: string | undefined
   openStateKey: string
   callStartedAt: number | undefined
   startedAt: number | undefined
@@ -944,6 +949,7 @@ function buildToolBlockHeaderSnapshot(
       toolRenderer(block.name) && !toolRenderer(block.name)?.showImages
         ? EMPTY_TOOL_IMAGES
         : (block.images ?? EMPTY_TOOL_IMAGES),
+    callId: block.callId,
     openStateKey: rememberedToolCollapsibleStateKey(block),
     callStartedAt: block.callStartedAt,
     startedAt: block.startedAt,
@@ -970,6 +976,7 @@ function sameToolBlockHeaderSnapshot(
     left.testCounts?.passed === right.testCounts?.passed &&
     left.testCounts?.failed === right.testCounts?.failed &&
     sameConversationImages(left.images, right.images) &&
+    left.callId === right.callId &&
     left.openStateKey === right.openStateKey &&
     left.callStartedAt === right.callStartedAt &&
     left.startedAt === right.startedAt &&
@@ -1626,7 +1633,11 @@ function ToolBlockCardContent({
   const CustomSummary = toolRenderer(header.name)?.Summary
 
   return (
-    <Tool open={isOpen} onOpenChange={setIsOpen}>
+    <Tool
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      data-tool-call-id={header.callId}
+    >
       <ToolHeader
         callStartedAt={header.callStartedAt}
         endedAt={header.endedAt}
@@ -1658,7 +1669,11 @@ function ToolBlockCardContent({
       <ToolContent>
         <ToolBlockCardStoreBody blockKey={blockKey} store={store} />
       </ToolContent>
-      <ToolResultImages images={header.images} />
+      <ToolResultImages
+        callId={header.callId}
+        images={header.images}
+        toolName={header.name}
+      />
     </Tool>
   )
 }
@@ -1939,13 +1954,8 @@ function PromptMessageCard({
 }) {
   const labelText = userMessageLabel(item)
   const imageSrc = useConversationImageSrc()
-  const [selectedImageIndex, setSelectedImageIndex] = React.useState<
-    number | null
-  >(null)
-  const selectedImage =
-    selectedImageIndex === null
-      ? null
-      : (item.images[selectedImageIndex] ?? null)
+  const openerProps = useConversationImageOpener()
+  const imageKey = userItemImageKey(item)
 
   return (
     <Message align="end" className="text-[length:inherit]">
@@ -1982,7 +1992,15 @@ function PromptMessageCard({
                     key={`${image.url}:${index}`}
                     type="button"
                     className="max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-primary-foreground/20 bg-primary-foreground/10 p-0 transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary-foreground/70 focus-visible:ring-offset-2 focus-visible:ring-offset-primary focus-visible:outline-none"
-                    onClick={() => setSelectedImageIndex(index)}
+                    {...openerProps({
+                      // Without a key, the gallery finds it by its URL.
+                      id: imageKey
+                        ? userImageId(imageKey, index)
+                        : `url:${image.url}`,
+                      url: image.url,
+                      alt: "Prompt upload",
+                      label: "Your message",
+                    })}
                   >
                     <img
                       src={imageSrc(image)}
@@ -2001,21 +2019,6 @@ function PromptMessageCard({
         </Bubble>
         <UserMessageFooter copyText={item.text} entryId={item.forkEntryId} />
       </MessageContent>
-      {selectedImage ? (
-        <ImageLightbox
-          open={true}
-          onOpenChange={(open) => {
-            if (!open) setSelectedImageIndex(null)
-          }}
-          imageSrc={imageSrc(selectedImage)}
-          imageAlt="Prompt upload"
-          index={selectedImageIndex ?? 0}
-          count={item.images.length}
-          onIndexChange={setSelectedImageIndex}
-          title="Prompt upload preview"
-          description="Expanded preview of an image attached to a user message."
-        />
-      ) : null}
     </Message>
   )
 }
@@ -2391,10 +2394,14 @@ function finalAnswerStartIndex(groups: Array<AssistantBlockDescriptor>) {
 
 /** The work before the final answer, in one collapsed row. */
 function AssistantWorkGroup({
+  callIds,
   children,
   label,
   openStateKey,
 }: {
+  /** The tool calls in the group, so "Show in chat" of the image gallery
+   * can open the group (see `conversation-image-gallery.tsx`). */
+  callIds: string
   children: React.ReactNode
   label: string
   openStateKey: string
@@ -2405,6 +2412,7 @@ function AssistantWorkGroup({
     <div
       data-conversation-assistant-block="true"
       data-conversation-assistant-block-type="work"
+      data-work-call-ids={callIds || undefined}
     >
       <ChainOfThought open={isOpen} onOpenChange={setIsOpen}>
         <ChainOfThoughtHeader label={label} />
@@ -2432,6 +2440,17 @@ function AssistantBlockGroupsView({
   const renderedBlocks = useAssistantBlockGroups(store)
   const answerStart = workLabel ? finalAnswerStartIndex(renderedBlocks) : -1
   const workGroups = answerStart > 0 ? renderedBlocks.slice(0, answerStart) : []
+  // Only when the blocks change, not on each streamed token.
+  const workCallIds = React.useMemo(() => {
+    if (answerStart <= 0) return ""
+    const ids: string[] = []
+    for (const descriptor of renderedBlocks.slice(0, answerStart)) {
+      if (descriptor.blockType !== "tool") continue
+      const block = store.getBlock(descriptor.key)
+      if (block?.type === "tool" && block.callId) ids.push(block.callId)
+    }
+    return ids.join(" ")
+  }, [answerStart, renderedBlocks, store])
 
   const lastGroup = renderedBlocks.at(-1)
   const renderGroup = (descriptor: AssistantBlockDescriptor) => (
@@ -2450,6 +2469,7 @@ function AssistantBlockGroupsView({
   return (
     <>
       <AssistantWorkGroup
+        callIds={workCallIds}
         label={workLabel}
         openStateKey={`work:${workGroups[0]!.key}`}
       >
