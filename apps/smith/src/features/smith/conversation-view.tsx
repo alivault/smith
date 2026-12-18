@@ -1958,7 +1958,7 @@ function PromptMessageCard({
   const imageKey = userItemImageKey(item)
 
   return (
-    <Message align="end" className="text-[length:inherit]">
+    <Message align="end" className="group/user-message text-[length:inherit]">
       <MessageContent className="gap-0">
         <Bubble className="mr-2 max-w-[calc(100%-0.5rem)] sm:max-w-[80%]">
           <BubbleContent className="overflow-visible rounded-[22px] border-0 px-5 py-2.5 text-[length:inherit] leading-[inherit] corner-round">
@@ -2101,8 +2101,10 @@ function UserMessageFooter({
 
   return (
     // Left of the bubble's tail and close under the bubble, in the corner
-    // that the tail leaves free.
-    <MessageFooter className="-mt-0.5 mr-7 gap-1 px-0">
+    // that the tail leaves free. With a mouse, the buttons show only while
+    // the pointer is on the message or a button has focus; they keep their
+    // space, so nothing moves.
+    <MessageFooter className="-mt-0.5 mr-7 gap-1 px-0 transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-hover/user-message:opacity-100 pointer-fine:focus-within:opacity-100">
       {canEdit && entryId && editUserMessage ? (
         <TitleTooltip
           title={
