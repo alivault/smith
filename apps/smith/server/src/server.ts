@@ -189,8 +189,8 @@ export async function startServer(options: {
     })
     if (kept) console.log(`[smith] the pty-host kept ${kept} terminal(s)`)
   }
-  // Whether the user works in Smith on a computer: then notifications skip
-  // phones and tablets.
+  // Whether the user works in Smith on a computer: then the page shows its
+  // own notice, and the hub sends no push.
   const presence = new Presence()
   // SMITH_APNS_ORIGIN sends APNs to a local fake server, for tests.
   const apnsOrigin = process.env.SMITH_APNS_ORIGIN?.trim()
@@ -203,7 +203,7 @@ export async function startServer(options: {
           ? { origins: { production: apnsOrigin, development: apnsOrigin } }
           : {}
       ),
-      silencePhones: () =>
+      silencePush: () =>
         runtime.settings.data.silencePhoneAtComputer && presence.isActive(),
     }
   )

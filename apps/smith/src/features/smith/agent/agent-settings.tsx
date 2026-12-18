@@ -38,7 +38,7 @@ import { useMachineId } from "@/lib/smith/machine-context"
 export type AgentSettings = {
   notifyTurnDone: boolean
   notifyNeedsInput: boolean
-  /** Only on the hub: no phone notifications while a computer is active. */
+  /** Only on the hub: no push notifications while a computer is active. */
   silencePhoneAtComputer: boolean
   ntfyUrl: string
   publicUrl: string
@@ -455,7 +455,7 @@ function NotificationsPage({ viewerContextId }: SettingsPageProps) {
                         {
                           id: "silence-phone",
                           title:
-                            "Silence phone while I use Smith on a computer",
+                            "Only in-app notifications while I use Smith on a computer",
                           description: presenceText(presence.data),
                           keywords: ["presence", "desktop", "iPhone", "focus"],
                           checked: hub.settings.silencePhoneAtComputer,

@@ -1,6 +1,6 @@
 /**
- * Presence: while the user works in Smith on a computer, notifications skip
- * phones and tablets (APNs, their Web Push, ntfy) and keep desktop Web Push.
+ * Presence: while the user works in Smith on a computer, the page shows its
+ * own notice and the hub sends no push (Web Push, APNs, ntfy).
  * A local HTTP/2 server plays APNs and a local HTTP server plays ntfy; no
  * test sends a real notification.
  */
@@ -17,7 +17,7 @@ import { test } from "node:test"
 
 import { ApnsSender, installApnsKey } from "../src/services/apns.ts"
 import { eventNotifications } from "../src/services/notify-events.ts"
-import { isMobileSubscription, Notifier } from "../src/services/notify.ts"
+import { Notifier } from "../src/services/notify.ts"
 import { Presence, PRESENCE_TTL_MS } from "../src/services/presence.ts"
 import type { RemoteEvent } from "../src/machines/manager.ts"
 import { tempDir } from "./support.ts"
@@ -26,8 +26,6 @@ const MAC_CHROME =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-const ANDROID =
-  "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36"
 // iPadOS Safari sends the user agent of a Mac.
 const IPAD = MAC_CHROME.replace("Chrome/140.0 ", "Version/18.0 ")
 
@@ -56,19 +54,6 @@ void test("a client counts as active until its last report is too old", () => {
   now += 1_000
   presence.report("x", false)
   assert.equal(presence.status().lastActiveAt, now - 1_000)
-})
-
-void test("phones and tablets come from the flag, the user agent, or the label", () => {
-  assert.equal(isMobileSubscription({ userAgent: IPHONE }), true)
-  assert.equal(isMobileSubscription({ userAgent: ANDROID }), true)
-  assert.equal(isMobileSubscription({ userAgent: MAC_CHROME }), false)
-  assert.equal(isMobileSubscription({ label: "Safari on iOS" }), true)
-  assert.equal(isMobileSubscription({ label: "Chrome on macOS" }), false)
-  assert.equal(isMobileSubscription({ userAgent: IPAD, mobile: true }), true)
-  assert.equal(
-    isMobileSubscription({ userAgent: IPHONE, mobile: false }),
-    false
-  )
 })
 
 /** A fake APNs that answers 200 and counts the requests. */
@@ -146,12 +131,11 @@ async function setup() {
     apns: new ApnsSender({
       origins: { production: apns.origin, development: apns.origin },
     }),
-    silencePhones: () => settings.silencePhoneAtComputer && presence.isActive(),
+    silencePush: () => settings.silencePhoneAtComputer && presence.isActive(),
   })
   notifier.subscribe(subscription("mac"), {
     label: "Chrome on macOS",
     userAgent: MAC_CHROME,
-    mobile: false,
   })
   notifier.subscribe(subscription("iphone"), {
     label: "Safari on iOS",
@@ -160,7 +144,6 @@ async function setup() {
   notifier.subscribe(subscription("ipad"), {
     label: "Safari on macOS",
     userAgent: IPAD,
-    mobile: true,
   })
   notifier.registerApns({
     token: "a".repeat(64),
@@ -193,8 +176,9 @@ async function setup() {
 }
 
 const EVERYTHING = { webPush: ["ipad", "iphone", "mac"], apns: 1, ntfy: 1 }
+const NOTHING = { webPush: [], apns: 0, ntfy: 0 }
 
-void test("while a computer is active, a send skips APNs, phone Web Push, and ntfy", async () => {
+void test("while a computer is active, a send skips every push channel", async () => {
   const t = await setup()
   try {
     const notice = { title: "Smith: turn finished", body: "Fix the build" }
@@ -203,11 +187,11 @@ void test("while a computer is active, a send skips APNs, phone Web Push, and nt
 
     t.presence.report("desk", true)
     const result = await t.notifier.sendDetailed(notice)
-    assert.equal(result.delivered, 1)
-    assert.deepEqual(t.sent(), { webPush: ["mac"], apns: 0, ntfy: 0 })
+    assert.equal(result.delivered, 0)
+    assert.deepEqual(t.sent(), NOTHING)
 
     // A test notification goes everywhere, also while active.
-    await t.notifier.send(notice, { phones: true })
+    await t.notifier.send(notice, { push: true })
     assert.deepEqual(t.sent(), EVERYTHING)
 
     // No heartbeat: the computer is not active any more.
@@ -263,11 +247,7 @@ void test("agent events of the hub and of remote machines follow the same rule",
     notices.fromEvent(ask)
     notices.fromRemote(remote(done))
     notices.fromRemote(remote({ ...ask, reason: "job", jobName: "build" }))
-    assert.deepEqual(await flush(), {
-      webPush: ["mac", "mac", "mac", "mac"],
-      apns: 0,
-      ntfy: 0,
-    })
+    assert.deepEqual(await flush(), NOTHING)
 
     t.settings.silencePhoneAtComputer = false
     notices.fromRemote(remote(done))

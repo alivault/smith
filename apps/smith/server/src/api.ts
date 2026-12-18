@@ -2477,14 +2477,12 @@ export function createApi(api: ApiContext) {
       label?: unknown
       origin?: unknown
       userAgent?: unknown
-      mobile?: unknown
     }>()
     try {
       api.notifier.subscribe(body.subscription as never, {
         label: stringField(body.label)?.slice(0, 80),
         origin: stringField(body.origin)?.slice(0, 200),
         userAgent: stringField(body.userAgent)?.slice(0, 400),
-        ...(typeof body.mobile === "boolean" ? { mobile: body.mobile } : {}),
       })
     } catch (error) {
       throw badRequest(error instanceof Error ? error.message : String(error))
@@ -2524,7 +2522,7 @@ export function createApi(api: ApiContext) {
         tag: "test",
       },
       // A test goes to every device, also while a computer is active.
-      { phones: true }
+      { push: true }
     )
     return { ok: true, ...result }
   })

@@ -34,8 +34,6 @@ type StoredSubscription = PushSubscription & {
   origin?: string
   /** The full user agent. It identifies the browser across origins. */
   userAgent?: string
-  /** The browser said that it runs on a phone or a tablet. */
-  mobile?: boolean
 }
 
 type StoredApnsDevice = {
@@ -102,8 +100,6 @@ export type SubscribeOptions = {
   label?: string
   origin?: string
   userAgent?: string
-  /** The browser runs on a phone or a tablet. */
-  mobile?: boolean
 }
 
 /** The options of one send. */
@@ -111,28 +107,12 @@ export type SendOptions = {
   /** False skips ntfy, for example for a remote machine that has its own. */
   ntfy?: boolean
   /**
-   * False skips the channels that go to a phone or a tablet: APNs, the Web
-   * Push subscriptions of phones and tablets, and ntfy. True sends to them
-   * always (a test notification). Without it, the notifier asks its
-   * `silencePhones` option: true while the user works at a computer.
+   * False sends nothing: no Web Push, APNs, or ntfy. True sends to every
+   * device always (a test notification). Without it, the notifier asks its
+   * `silencePush` option: true while the user works in Smith on a computer,
+   * where the page shows its own notice.
    */
-  phones?: boolean
-}
-
-const MOBILE_USER_AGENT = /iPhone|iPad|iPod|Android|Mobile|\biOS\b/
-
-/**
- * Whether a subscription is on a phone or a tablet. Newer browsers say so
- * when they subscribe. For older entries, the user agent or the label tells.
- * iPadOS Safari sends the user agent of a Mac, so only the flag finds it.
- */
-export function isMobileSubscription(item: {
-  mobile?: boolean
-  userAgent?: string
-  label?: string
-}) {
-  if (typeof item.mobile === "boolean") return item.mobile
-  return MOBILE_USER_AGENT.test(item.userAgent ?? item.label ?? "")
+  push?: boolean
 }
 
 /**
@@ -171,7 +151,7 @@ export type NotifierOptions = {
    * Whether to skip phones and tablets now (see `SendOptions.phones`). The
    * server asks the setting and the presence of a computer (presence.ts).
    */
-  silencePhones?: () => boolean
+  silencePush?: () => boolean
 }
 
 export class Notifier {
@@ -180,7 +160,7 @@ export class Notifier {
   readonly #sendPush: PushSender
   readonly #dataDir: string
   readonly #apns: ApnsSender
-  readonly #silencePhones: () => boolean
+  readonly #silencePush: () => boolean
   #data: PushFile
 
   /** A function as third argument replaces Web Push delivery, for tests. */
@@ -189,7 +169,7 @@ export class Notifier {
     ntfyUrl: () => string,
     options: NotifierOptions | PushSender = {}
   ) {
-    const { sendPush, apns, silencePhones } =
+    const { sendPush, apns, silencePush } =
       typeof options === "function" ? { sendPush: options } : options
     this.#dataDir = dataDir
     this.#file = join(dataDir, "push.json")
@@ -197,7 +177,7 @@ export class Notifier {
     this.#sendPush =
       sendPush ?? ((...args) => webpush.sendNotification(...args))
     this.#apns = apns ?? new ApnsSender()
-    this.#silencePhones = silencePhones ?? (() => false)
+    this.#silencePush = silencePush ?? (() => false)
     this.#data = this.#load()
   }
 
@@ -253,7 +233,7 @@ export class Notifier {
    */
   subscribe(
     subscription: PushSubscription,
-    { label, origin, userAgent, mobile }: SubscribeOptions = {}
+    { label, origin, userAgent }: SubscribeOptions = {}
   ) {
     if (!subscription?.endpoint || !subscription.keys?.p256dh)
       throw new Error("Invalid push subscription")
@@ -269,7 +249,6 @@ export class Notifier {
         ...(label ? { label } : {}),
         ...(origin ? { origin } : {}),
         ...(userAgent ? { userAgent } : {}),
-        ...(typeof mobile === "boolean" ? { mobile } : {}),
       },
     ]
     this.#save()
@@ -392,13 +371,15 @@ export class Notifier {
     notification: Notification,
     options: SendOptions = {}
   ): Promise<SendResult> {
-    const phones = options.phones ?? !this.#silencePhones()
+    const push = options.push ?? !this.#silencePush()
     const [webPush, apns, ntfy] = await Promise.all([
-      this.#sendWebPush(notification, phones),
-      phones
+      push
+        ? this.#sendWebPush(notification)
+        : Promise.resolve({ sent: 0, failed: 0, removed: 0 }),
+      push
         ? this.#sendApns(notification)
         : Promise.resolve({ sent: 0, failed: 0, removed: 0, errors: [] }),
-      options.ntfy === false || !phones
+      options.ntfy === false || !push
         ? Promise.resolve({ sent: 0 })
         : this.#sendNtfy(notification),
     ])
@@ -410,16 +391,13 @@ export class Notifier {
     }
   }
 
-  async #sendWebPush(notification: Notification, phones: boolean) {
+  async #sendWebPush(notification: Notification) {
     const payload = JSON.stringify(notification)
     let sent = 0
     let failed = 0
     const gone: string[] = []
-    const subscriptions = phones
-      ? this.#data.subscriptions
-      : this.#data.subscriptions.filter((item) => !isMobileSubscription(item))
     await Promise.all(
-      subscriptions.map(async (subscription) => {
+      this.#data.subscriptions.map(async (subscription) => {
         try {
           await this.#sendPush(subscription, payload, {
             vapidDetails: {

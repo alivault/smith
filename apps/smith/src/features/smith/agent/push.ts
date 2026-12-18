@@ -1,5 +1,4 @@
 import { buildHubRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { isTouchOnlyDevice } from "@/features/smith/keyboard-shortcuts"
 
 /** Web Push needs a service worker, the Push API, and HTTPS or localhost. */
 export function pushSupported() {
@@ -75,19 +74,6 @@ export function browserLabel(userAgent: string) {
             ? "Linux"
             : ""
   return system ? `${browser} on ${system}` : browser
-}
-
-/**
- * Whether this browser runs on a phone or a tablet. iPadOS Safari sends the
- * user agent of a Mac, so its touch points tell.
- */
-export function isMobileBrowser() {
-  const userAgent = navigator.userAgent
-  return (
-    isTouchOnlyDevice() ||
-    /iPhone|iPad|iPod|Android|Mobile/.test(userAgent) ||
-    (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1)
-  )
 }
 
 export type PushDevice = {
@@ -231,8 +217,6 @@ export async function enablePush(viewerContextId: string) {
         origin: window.location.origin,
         // The server keeps one subscription for each browser.
         userAgent: navigator.userAgent,
-        // The hub skips phones and tablets while a computer is active.
-        mobile: isMobileBrowser(),
       }),
     }
   )

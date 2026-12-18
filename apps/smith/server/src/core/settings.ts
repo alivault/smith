@@ -28,8 +28,8 @@ export type SmithSettingsData = {
   /** Notify devices when the agent asks a question. */
   notifyNeedsInput: boolean
   /**
-   * Send nothing to phones and tablets (APNs, their Web Push, ntfy) while
-   * the user works in Smith on a computer (services/presence.ts).
+   * Send no push (Web Push, APNs, ntfy) while the user works in Smith on a
+   * computer, where the page shows its own notice (services/presence.ts).
    */
   silencePhoneAtComputer: boolean
   /** An ntfy topic URL that gets the same notifications; empty is off. */

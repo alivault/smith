@@ -2,8 +2,8 @@
  * The notifications for agent events: a turn finished or failed, the agent
  * asks a question, a job needs the user. The hub sends them for its own
  * agents (`fromEvent`) and for the agents of remote machines (`fromRemote`).
- * The notifier decides the channels: while the user works at a computer, it
- * skips phones and tablets (notify.ts, presence.ts).
+ * The notifier decides the channels: while the user works in Smith on a
+ * computer, it sends no push (notify.ts, presence.ts).
  */
 import type { RemoteEvent } from "../machines/manager.ts"
 import type { Notification, SendOptions } from "./notify.ts"

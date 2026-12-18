@@ -1,7 +1,7 @@
 /**
  * Presence: tell the hub whether the user works in Smith on this computer
- * now. While a computer is active, the hub sends no notifications to phones
- * and tablets (`server/src/services/presence.ts`, `services/notify.ts`).
+ * now. While a computer is active, the page shows its own notices and the
+ * hub sends no push (`server/src/services/presence.ts`, `services/notify.ts`).
  *
  * Active means: a desktop page (not touch-only, not the compact layout) that
  * is visible, has focus, and got input (pointer, key, wheel, touch) in the
