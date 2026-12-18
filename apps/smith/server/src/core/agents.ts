@@ -3326,8 +3326,17 @@ export class Agents implements HostAgents {
    * Move an agent to another point of its tree. The agent continues in a
    * fork at that point: after a user message's parent (its text returns to the
    * editor), or at any other entry.
+   *
+   * With `clientEditor`, the client put the message in its composer and cut
+   * its conversation already (an edit that shows at once). The answer then
+   * carries the images, and the replacement's first state carries no
+   * editor content, so it cannot overwrite what the user typed meanwhile.
    */
-  async navigate(id: string, targetId: string) {
+  async navigate(
+    id: string,
+    targetId: string,
+    options: { clientEditor?: boolean } = {}
+  ) {
     if (this.isBusy(id))
       throw badRequest(
         "Wait for the agent to finish before navigating the tree."
@@ -3397,20 +3406,30 @@ export class Agents implements HostAgents {
         this.#viewers.selectAgent(contextId, replacement)
     }
     this.#scheduleAgentsBroadcast()
-    this.#watchOnce(replacement, editor)
+    this.#watchOnce(replacement, options.clientEditor ? {} : editor, id)
     return {
       cancelled: false,
       aborted: false,
+      agentId: replacement,
       ...(editor.editorText !== undefined
         ? { editorText: editor.editorText }
+        : {}),
+      ...(options.clientEditor && editor.editorImages
+        ? { editorImages: editor.editorImages }
         : {}),
     }
   }
 
-  /** Publish a new agent's first state with optional editor content. */
-  #watchOnce(id: string, editor: EditorContent = {}) {
+  /**
+   * Publish a new agent's first state with optional editor content.
+   * `replaces` names the agent that it continues (a tree move), so a client
+   * that shows that agent can keep its view.
+   */
+  #watchOnce(id: string, editor: EditorContent = {}, replaces?: string) {
     void this.stateSync(id, editor).then((payload) => {
-      this.#hub.push(payload, { agentId: id })
+      this.#hub.push(replaces ? { ...payload, replaces } : payload, {
+        agentId: id,
+      })
     })
   }
 }

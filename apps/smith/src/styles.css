@@ -143,6 +143,12 @@
   --pane-safe-bottom: 0px;
 }
 
+/* An edit of a user message hides the rows from the message on at once, and
+   removes them in steps (`cutConversation` in app-shell-conversation.tsx). */
+[data-smith-cut] {
+  display: none !important;
+}
+
 /* A spacer, not padding: WebKit does not always add the end padding of a
    flex or grid scroll container to its scroll area. */
 @utility safe-scroll-end {

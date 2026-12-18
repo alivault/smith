@@ -270,6 +270,7 @@ import {
   type HistoryLoadKind,
 } from "@/features/smith/conversation-history-window"
 import { settle } from "@/lib/settle"
+import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
 
@@ -2188,6 +2189,20 @@ function useAppShellAgentWorkspaceView({
     handleSelectAgent(detail.agentId)
   })
 
+  const userMessageEdit = useUserMessageEdit({
+    viewerContextId,
+    agentStateRef,
+    setAgentState,
+    conversationItemsStore,
+    composerPanelRef,
+    conversationFrameRef,
+    composerTextRef,
+    composerSkillRef,
+    composerImagesRef,
+    replaceComposerDraftRef,
+    setComposerImages,
+  })
+
   useAppShellAgentSync({
     viewerContextId,
     agentId,
@@ -2218,6 +2233,7 @@ function useAppShellAgentWorkspaceView({
     pendingUiRequestHandlerRef,
     dismissUiRequestRef,
     lastSyncedEditorTextRef,
+    pendingEdits: userMessageEdit.pendingEdits,
   })
 
   // The sidebar project of the agent. A worktree agent works in its
@@ -3363,6 +3379,7 @@ function useAppShellAgentWorkspaceView({
     setThinkingLevel,
     submitPrompt,
     syncComposerDraft,
+    editUserMessage: userMessageEdit.editUserMessage,
     moveDraftToMachine: (targetMachine, project) => {
       const text = serializeComposerDraft({
         text: composerTextRef.current,

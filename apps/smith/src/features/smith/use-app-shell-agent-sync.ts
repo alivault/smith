@@ -29,7 +29,8 @@ import {
   updateStateFromSync,
 } from "@/features/smith/app-shell-utils"
 import { serializeComposerDraft } from "@/features/smith/composer-utils"
-import { smithQueryKeys } from "@/features/smith/query-keys"
+import { smithAgentScopeKey, smithQueryKeys } from "@/features/smith/query-keys"
+import type { PendingUserMessageEdits } from "@/features/smith/user-message-edit"
 import { hasPendingNewAgentAction } from "@/lib/smith/machine"
 import {
   batch,
@@ -140,6 +141,8 @@ type UseAppShellAgentSyncOptions = {
   >
   dismissUiRequestRef: React.RefObject<(id: string) => void>
   lastSyncedEditorTextRef: React.RefObject<string>
+  /** Edits of user messages that wait for the server. */
+  pendingEdits: PendingUserMessageEdits
 }
 
 /** Each machine has its own event sequence, so its own last ID. */
@@ -627,6 +630,7 @@ export function useAppShellAgentSync({
   pendingUiRequestHandlerRef,
   dismissUiRequestRef,
   lastSyncedEditorTextRef,
+  pendingEdits,
 }: UseAppShellAgentSyncOptions) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
@@ -912,18 +916,43 @@ export function useAppShellAgentSync({
       }
 
       const localPromptText = composerTextRef.current
-
-      rememberStoredPromptDraft(
-        machineId,
-        previousState,
-        serializeComposerDraft({
-          text: localPromptText,
-          skillName: composerSkillRef.current,
-        })
+      const localPromptDraft = serializeComposerDraft({
+        text: localPromptText,
+        skillName: composerSkillRef.current,
+      })
+      // The replacement of an edit of a user message: the click owns the
+      // composer and the cut view (see `user-message-edit.ts`).
+      const edit = pendingEdits.onStateSync(
+        payload,
+        previousState.agentId,
+        pendingRouteAgentIdRef.current
       )
 
+      if (!edit.continues) {
+        rememberStoredPromptDraft(machineId, previousState, localPromptDraft)
+      }
+
       const previousEditorText = previousState.uiState.editorText || ""
-      const nextState = updateStateFromSync(previousState, payload)
+      const syncedState = updateStateFromSync(previousState, payload)
+      const nextState: AgentState = !edit.continues
+        ? syncedState
+        : {
+            ...syncedState,
+            scrollScope:
+              previousState.scrollScope || smithAgentScopeKey(previousState),
+            uiState: { ...syncedState.uiState, editorText: undefined },
+            ...(edit.keepView
+              ? {
+                  items: previousState.items,
+                  headItems: previousState.headItems,
+                  historyOffset: previousState.historyOffset,
+                  historyTotalCount: previousState.historyTotalCount,
+                }
+              : {}),
+          }
+      if (edit.continues) {
+        rememberStoredPromptDraft(machineId, nextState, localPromptDraft)
+      }
       const agentChanged =
         promptDraftKey(nextState) !== promptDraftKey(previousState)
       const currentRouteAgentId = currentAgentIdRef.current
@@ -943,7 +972,8 @@ export function useAppShellAgentSync({
         (draftMatchesPendingOwner || previousWasOptimisticDraft)
       )
       const preserveLocalPrompt =
-        !agentChanged && localPromptText !== previousEditorText
+        edit.continues ||
+        (!agentChanged && localPromptText !== previousEditorText)
       const nextPromptText = preserveLocalPrompt
         ? localPromptText
         : (readStoredPromptDraft(machineId, nextState) ??
@@ -994,7 +1024,8 @@ export function useAppShellAgentSync({
                 : null
           )
         }
-        const forceConversationSync = activeAgentChanged
+        const forceConversationSync =
+          activeAgentChanged && !(edit.continues && edit.keepView)
         if (
           forceConversationSync ||
           !sameVisibleConversation(previousState.items, nextState.items, {
@@ -1049,7 +1080,9 @@ export function useAppShellAgentSync({
           })
         }
 
-        if (editorImages && !preserveLocalPrompt) {
+        if (edit.continues) {
+          if (edit.fillImages && editorImages) setComposerImages(editorImages)
+        } else if (editorImages && !preserveLocalPrompt) {
           setComposerImages(editorImages)
         } else if (agentChanged) {
           setComposerImages((current) => (current.length === 0 ? current : []))
@@ -1214,6 +1247,13 @@ export function useAppShellAgentSync({
     }
   }
 
+  // The stream stays open when the shown agent changes: the server follows
+  // the selection. A new stream sends the whole state again, and the
+  // handlers change with the route's agent.
+  const onEventSourceOpen = React.useEffectEvent(handleEventSourceOpen)
+  const onEventSourceError = React.useEffectEvent(handleEventSourceError)
+  const onEventSourceMessage = React.useEffectEvent(handleEventSourceMessage)
+
   React.useEffect(() => {
     if (!viewerContextId) return
 
@@ -1308,15 +1348,15 @@ export function useAppShellAgentSync({
     currentSourceRef.current = source
 
     source.onopen = () => {
-      handleEventSourceOpen(source)
+      onEventSourceOpen(source)
     }
 
     source.onerror = () => {
-      handleEventSourceError(source)
+      onEventSourceError(source)
     }
 
     source.onmessage = (event) => {
-      handleEventSourceMessage(source, gitInvalidationBatcher, event)
+      onEventSourceMessage(source, gitInvalidationBatcher, event)
     }
 
     return () => {
@@ -1335,9 +1375,6 @@ export function useAppShellAgentSync({
   }, [
     bootstrapSidebarProjects,
     eventsReconnectNonce,
-    handleEventSourceError,
-    handleEventSourceMessage,
-    handleEventSourceOpen,
     queryClient,
     viewerContextId,
   ])

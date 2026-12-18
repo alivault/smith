@@ -1,4 +1,5 @@
 import * as React from "react"
+import { flushSync } from "react-dom"
 import { DnaLoader } from "@/components/ui/dna-loader-view"
 import {
   ArrowDownIcon,
@@ -77,7 +78,7 @@ import {
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
-import type { AgentState } from "@/lib/smith"
+import type { AgentState, ConversationItem } from "@/lib/smith"
 import { parseAgentNotice } from "@/lib/smith/agent-notice"
 
 export type AppShellConversationFrameHandle = {
@@ -85,7 +86,22 @@ export type AppShellConversationFrameHandle = {
   jumpToPreviousMessage: () => void
   scrollConversationToBottom: () => void
   scrollConversationToTop: () => void
+  /**
+   * Show `items`, the shown items up to the row of `from` (an element in
+   * it), at once. Many rows go out in steps, after they hide.
+   */
+  cutConversation: (items: Array<ConversationItem>, from?: Element) => void
 }
+
+/**
+ * A cut of more items than this hides the rows at once, and removes them
+ * after the frame that shows the cut, while the rows are out of the page.
+ * React takes about 0.1 ms to remove a row. WebKit also restyles the page
+ * for each row that leaves it (about 5 ms a row in a long conversation,
+ * because of the `:has()` rules), so a cut of 1,000 rows in place took
+ * seconds. Rows that leave a detached element cost nothing there.
+ */
+const CUT_HIDE_ITEMS = 60
 
 function ConversationLatestMessageButton({
   conversationItemsStore,
@@ -303,6 +319,7 @@ type AppShellConversationAgentState = Pick<
   | "historyTotalCount"
   | "agentFile"
   | "agentId"
+  | "scrollScope"
   | "streaming"
 > & {
   /** The number of items in the head; see `conversation-history-window.ts`. */
@@ -319,6 +336,7 @@ function useAppShellConversationAgentState(store: SmithStore<AgentState>) {
       historyTotalCount: agentState.historyTotalCount,
       agentFile: agentState.agentFile,
       agentId: agentState.agentId,
+      scrollScope: agentState.scrollScope,
       streaming: agentState.streaming,
       headCount: agentState.headItems.length,
     }),
@@ -544,10 +562,14 @@ function AppShellConversationFrame(props: AppShellConversationFrameProps) {
   // Remount the scroller for each agent so the opening position applies
   // again and no follow state leaks between agents.
   // The key also changes when the agent view finishes loading, because
-  // the scroller treats rows that arrive later as new turns.
-  const agentScrollKey = `${smithAgentScopeKey(props.agentState) || "none"}:${
-    props.isAgentViewLoading ? "loading" : "ready"
-  }`
+  // the scroller treats rows that arrive later as new turns. The
+  // replacement of an edit keeps the key (`scrollScope`): it is the same
+  // conversation, and a remount renders all rows again.
+  const agentScrollKey = `${
+    props.agentState.scrollScope ||
+    smithAgentScopeKey(props.agentState) ||
+    "none"
+  }:${props.isAgentViewLoading ? "loading" : "ready"}`
 
   return (
     <MessageScrollerProvider
@@ -633,6 +655,66 @@ function AppShellConversationScroller({
     if (viewportElementRef) viewportElementRef.current = viewport
   }, [viewport, viewportElementRef])
 
+  const cutRef = React.useRef<{ stop: () => void } | null>(null)
+  const cutConversation = (items: Array<ConversationItem>, from?: Element) => {
+    cutRef.current?.stop()
+    const content = viewport?.querySelector<HTMLElement>(
+      '[data-slot="message-scroller-content"]'
+    )
+    let row = from ?? null
+    while (row && row.parentElement !== content) row = row.parentElement
+    const shown = conversationItemsStore.getSnapshot().items
+    if (
+      !viewport ||
+      !content ||
+      !row ||
+      shown.length - items.length <= CUT_HIDE_ITEMS
+    ) {
+      conversationItemsStore.setItems(items)
+      return
+    }
+    // The rows from `row` on hide at once (see `styles.css`); they go after
+    // the next frame. Each row gets the attribute: a rule
+    // with a sibling selector (`~`) costs a walk back over the rows for each
+    // row at each style update.
+    const hidden: Array<Element> = []
+    for (let next: Element | null = row; next; next = next.nextElementSibling) {
+      next.setAttribute("data-smith-cut", "")
+      hidden.push(next)
+    }
+    let frame = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      window.cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      for (const element of hidden) element.removeAttribute("data-smith-cut")
+      if (cutRef.current === cut) cutRef.current = null
+    }
+    const cut = { stop }
+    cutRef.current = cut
+    const remove = () => {
+      // Something else showed other items (a failed edit, another agent).
+      if (conversationItemsStore.getSnapshot().items !== shown) {
+        stop()
+        return
+      }
+      const parent = content.parentNode
+      const after = content.nextSibling
+      const top = viewport.scrollTop
+      // React keeps the content element; only its rows change.
+      parent?.removeChild(content)
+      flushSync(() => conversationItemsStore.setItems(items))
+      parent?.insertBefore(content, after)
+      if (viewport.scrollTop !== top) viewport.scrollTop = top
+      stop()
+    }
+    // After the frame that shows the cut and the composer text.
+    frame = window.requestAnimationFrame(() => {
+      timer = setTimeout(remove, 0)
+    })
+  }
+  React.useEffect(() => () => cutRef.current?.stop(), [])
+
   React.useImperativeHandle(
     ref,
     () => ({
@@ -640,12 +722,14 @@ function AppShellConversationScroller({
       jumpToPreviousMessage,
       scrollConversationToBottom,
       scrollConversationToTop: jumpToFirstMessage,
+      cutConversation,
     }),
     [
       jumpToNextMessage,
       jumpToPreviousMessage,
       scrollConversationToBottom,
       jumpToFirstMessage,
+      cutConversation,
     ]
   )
 

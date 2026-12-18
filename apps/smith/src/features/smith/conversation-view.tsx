@@ -2071,8 +2071,11 @@ function CollapsibleUserText({ children }: { children: React.ReactNode }) {
 }
 
 export type UserMessageActions = {
-  /** Fork at the message's parent and put its text back in the composer. */
-  editUserMessage?: (entryId: string) => void
+  /**
+   * Fork at the message's parent and put its text back in the composer.
+   * `source` is the clicked element, in the message's row.
+   */
+  editUserMessage?: (entryId: string, source?: Element) => void
   /** True while the agent works; the server refuses tree moves then. */
   editDisabled?: boolean
 }
@@ -2111,7 +2114,7 @@ function UserMessageFooter({
             className="text-muted-foreground"
             disabled={editDisabled}
             aria-label="Edit user message"
-            onClick={() => editUserMessage(entryId)}
+            onClick={(event) => editUserMessage(entryId, event.currentTarget)}
           >
             <PencilIcon />
           </Button>
