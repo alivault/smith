@@ -221,6 +221,11 @@ export type AppShellComposerActions = {
   ) => void | Promise<unknown>
   syncComposerDraft: (value: string) => void
   /**
+   * Put a user message back in the composer and go back to before it.
+   * `source` is an element in the message's row.
+   */
+  editUserMessage: (entryId: string, source?: Element) => void
+  /**
    * Start a new agent in a project of another machine. The prompt draft
    * and images move to that machine's composer.
    */

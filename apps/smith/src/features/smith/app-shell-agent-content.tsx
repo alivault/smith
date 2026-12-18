@@ -28,11 +28,7 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
 import { cn } from "@/lib/utils"
-import { toast } from "@/lib/smith/toast"
-import { useMachineId } from "@/lib/smith/machine-context"
 import {
-  buildRequestUrl,
-  fetchJson,
   getDataTransferFiles,
   hasDraggedFiles,
 } from "@/features/smith/app-shell-utils"
@@ -42,7 +38,6 @@ import {
 } from "@/features/smith/conversation-view"
 import { ToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import { WaitingCardChip } from "@/features/smith/agent/waiting-cards"
-import { settle } from "@/lib/settle"
 
 export type AppShellAgentContentProps = {
   actionsRef: React.RefObject<AppShellComposerActions>
@@ -112,39 +107,11 @@ export function AppShellAgentContent({
     agentId: shownAgentId,
     cwd: agentState.cwd,
   }
-  const machineId = useMachineId()
   const editAgentId = toolRenderContext.agentId
   const userMessageActions: UserMessageActions = {
     editDisabled: agentState.streaming,
     editUserMessage: editAgentId
-      ? (entryId) => {
-          void (async () => {
-            const settled = await settle(
-              fetchJson<{ cancelled?: boolean }>(
-                buildRequestUrl("/api/agent/tree", {
-                  machineId,
-                  contextId: viewerContextId,
-                  agentId: editAgentId,
-                }),
-                {
-                  method: "POST",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ targetId: entryId }),
-                }
-              )
-            )
-            if (!settled.ok) {
-              const error = settled.error
-              toast.error(
-                error instanceof Error
-                  ? error.message
-                  : "Failed to edit message"
-              )
-              return
-            }
-            composerPanelRef.current?.focusPrompt({ preventScroll: true })
-          })()
-        }
+      ? (entryId, source) => actionsRef.current.editUserMessage(entryId, source)
       : undefined,
   }
   const fileDrop = useConversationFileDrop(composerPanelRef)

@@ -2952,12 +2952,17 @@ export function createApi(api: ApiContext) {
   )
 
   router.post("/api/agent/tree", async (request) => {
-    const body = await request.body<{ targetId?: string }>()
+    const body = await request.body<{
+      targetId?: string
+      clientEditor?: boolean
+    }>()
     const targetId = stringField(body.targetId)
     if (!targetId) throw badRequest("targetId is required")
     return {
       ok: true,
-      ...(await agents.navigate(requireAgent(request), targetId)),
+      ...(await agents.navigate(requireAgent(request), targetId, {
+        clientEditor: body.clientEditor === true,
+      })),
     }
   })
 

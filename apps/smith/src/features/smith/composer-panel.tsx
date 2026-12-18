@@ -738,6 +738,18 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     if (promptRef.current && promptRef.current.value !== composerText) {
       promptRef.current.value = composerText
     }
+    // A new text from outside (for example an edited message) goes on at
+    // its end.
+    if (
+      syncNonceChanged &&
+      promptRef.current &&
+      document.activeElement === promptRef.current
+    ) {
+      promptRef.current.setSelectionRange(
+        composerText.length,
+        composerText.length
+      )
+    }
     dismissMenus()
     refreshAssistStateRef.current()
     measureMultiline()
