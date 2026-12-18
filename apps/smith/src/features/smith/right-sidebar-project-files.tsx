@@ -27,6 +27,7 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { copyMarkdownToClipboard } from "@/lib/markdown-clipboard"
 import { toast } from "@/lib/smith/toast"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -1296,7 +1297,11 @@ export function ProjectFileContent({
             </>
           ) : image || media ? null : (
             <>
-              <CopyFileButton text={content} disabled={!canEdit} />
+              <CopyFileButton
+                text={content}
+                markdown={isMarkdownFile}
+                disabled={!canEdit}
+              />
               <Button
                 type="button"
                 variant="outline"
@@ -2820,9 +2825,12 @@ function OutsideProjectMarker() {
 /** Copy the whole file as text (the Markdown source of a Markdown file). */
 function CopyFileButton({
   text,
+  markdown = false,
   disabled,
 }: {
   text: string
+  /** A Markdown file: copy it rendered too, for rich text apps. */
+  markdown?: boolean
   disabled?: boolean
 }) {
   const [copied, setCopied] = React.useState(false)
@@ -2840,7 +2848,9 @@ function CopyFileButton({
         aria-label={copied ? "Copied" : "Copy file"}
         disabled={disabled}
         onClick={() => {
-          void copyTextToClipboard(text).then(
+          void (
+            markdown ? copyMarkdownToClipboard(text) : copyTextToClipboard(text)
+          ).then(
             () => setCopied(true),
             (error: unknown) =>
               toast.error(

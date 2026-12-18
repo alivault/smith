@@ -25,6 +25,7 @@ import type {
   PromptImage,
 } from "@/lib/smith"
 import { sameConversationImages } from "@/lib/smith/sync"
+import { copyMarkdownToClipboard } from "@/lib/markdown-clipboard"
 import {
   CodeBlock,
   copyTextToClipboard,
@@ -2488,10 +2489,13 @@ function AssistantBlockGroupsView({
 function MessageFooterCopyButton({
   className,
   idleLabel,
+  markdown = false,
   text,
 }: {
   className?: string
   idleLabel: string
+  /** The text is Markdown: copy it rendered too, for rich text apps. */
+  markdown?: boolean
   text: string
 }) {
   const [copyState, setCopyState] = React.useState<"idle" | "copied" | "error">(
@@ -2503,7 +2507,9 @@ function MessageFooterCopyButton({
     if (!canCopy) return
 
     try {
-      await copyTextToClipboard(text)
+      await (markdown
+        ? copyMarkdownToClipboard(text)
+        : copyTextToClipboard(text))
       setCopyState("copied")
       window.setTimeout(() => setCopyState("idle"), 1400)
     } catch {
@@ -2558,6 +2564,7 @@ function AssistantMessageFooter({
         <MessageFooterCopyButton
           className="-ml-2"
           idleLabel="Copy assistant message"
+          markdown
           text={copyText}
         />
       ) : null}
