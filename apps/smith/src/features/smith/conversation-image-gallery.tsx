@@ -259,7 +259,7 @@ export function ConversationImageGalleryView({
             onClick={showInChat}
           >
             <MessageSquareIcon />
-            Show in chat
+            <span className="max-sm:sr-only">Show in chat</span>
           </Button>
         ) : null
       }

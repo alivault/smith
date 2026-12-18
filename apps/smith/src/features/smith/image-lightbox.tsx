@@ -427,7 +427,7 @@ export function ImageLightbox({
         ) : null}
 
         {canNavigate || caption ? (
-          <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] left-4 z-10 flex max-w-[calc(100%-12rem)] min-w-0 items-center gap-1.5 rounded-md border border-white/15 bg-black/55 px-2.5 py-1 text-sm text-white">
+          <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] left-4 z-10 flex max-w-[calc(100%-8rem)] min-w-0 items-center gap-1.5 rounded-md border border-white/15 bg-black/55 px-2.5 py-1 text-sm text-white sm:max-w-[calc(100%-16rem)]">
             {canNavigate ? (
               <span className="shrink-0 tabular-nums">
                 {index + 1} / {count}
