@@ -47,36 +47,91 @@ void test("the default label is the computer name, else the plain hostname", asy
 void test("a custom label is stored, read after a restart, and resets", async () => {
   const dir = await tempDir("smith-hub-label-")
   const file = hubFile(dir)
-  const label = new LocalMachineLabel({ file, computerName: "MacBook Pro" })
+  const readName = async () => "MacBook Pro"
+  const label = new LocalMachineLabel({
+    file,
+    computerName: "MacBook Pro",
+    readName,
+  })
   let changes = 0
   const stop = label.subscribe(() => (changes += 1))
 
-  assert.equal(label.set("  Studio  "), "Studio")
+  assert.equal(await label.set("  Studio  "), "Studio")
   assert.equal(label.label(), "Studio")
   assert.equal(readCustomLabel(file), "Studio")
   assert.equal(changes, 1)
   // A long label is cut to 64 characters.
-  assert.equal(label.set("x".repeat(100)).length, 64)
-  label.set("Studio")
+  assert.equal((await label.set("x".repeat(100))).length, 64)
+  await label.set("Studio")
 
   // Another server on the same data directory (a restart).
-  const again = new LocalMachineLabel({ file, computerName: "MacBook Pro" })
+  const again = new LocalMachineLabel({
+    file,
+    computerName: "MacBook Pro",
+    readName,
+  })
   assert.equal(again.label(), "Studio")
 
   // An empty label, or the default itself, removes the custom label.
-  assert.equal(label.set(""), "MacBook Pro")
+  assert.equal(await label.set(""), "MacBook Pro")
   assert.equal(label.custom(), undefined)
   assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {})
-  label.set("Studio")
-  assert.equal(label.set("MacBook Pro"), "MacBook Pro")
+  await label.set("Studio")
+  assert.equal(await label.set("MacBook Pro"), "MacBook Pro")
   assert.equal(label.custom(), undefined)
   stop()
-  label.set("x")
+  await label.set("x")
   assert.equal(changes, 6)
 
   // A bad file has no custom label.
   await writeFile(file, "{")
   assert.equal(readCustomLabel(file), undefined)
+})
+
+void test("a new computer name updates the label while the server runs", async () => {
+  const dir = await tempDir("smith-hub-label-")
+  const file = hubFile(dir)
+  let name = "MacBook Pro"
+  const label = new LocalMachineLabel({ file, readName: async () => name })
+  await label.refresh()
+  let changes = 0
+  label.subscribe(() => (changes += 1))
+  assert.equal(label.label(), "MacBook Pro")
+
+  // No custom label: the label follows the new name, and listeners hear it.
+  name = "M1 Max"
+  await label.refresh()
+  assert.equal(label.label(), "M1 Max")
+  assert.equal(changes, 1)
+  // The same name again changes nothing.
+  await label.refresh()
+  assert.equal(changes, 1)
+
+  // With a custom label, a new computer name does not change the label.
+  await label.set("Studio")
+  assert.equal(changes, 2)
+  name = "Mac Studio"
+  await label.refresh()
+  assert.equal(label.label(), "Studio")
+  assert.equal(label.defaultLabel(), "Mac Studio")
+  assert.equal(changes, 2)
+
+  // A label equal to the new computer name stores no custom label, also
+  // when the name changed since the last check.
+  name = "M2 Ultra"
+  assert.equal(await label.set("M2 Ultra"), "M2 Ultra")
+  assert.equal(label.custom(), undefined)
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {})
+  name = "M3 Ultra"
+  await label.refresh()
+  assert.equal(label.label(), "M3 Ultra")
+
+  // The check runs on a timer that does not keep the process alive.
+  label.watch(10)
+  name = "Timer Mac"
+  await new Promise((done) => setTimeout(done, 40))
+  assert.equal(label.label(), "Timer Mac")
+  label.close()
 })
 
 async function startSmith(data: string) {

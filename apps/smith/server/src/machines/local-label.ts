@@ -111,30 +111,71 @@ export function localMachineLabelSync(dataDir: string) {
   )
 }
 
+/** How often a running server reads the computer name again. */
+export const NAME_CHECK_MS = 60_000
+
+/** The computer name now: the Computer Name on macOS, else the hostname. */
+export async function readDefaultName() {
+  return (await readComputerName()) ?? plainHostname()
+}
+
 /**
  * The hub's label in a running server. Services keep this object and call
  * `label()` each time, so a rename applies at once.
+ *
+ * The user can rename the computer while the server runs, so it reads the
+ * computer name again every `NAME_CHECK_MS` (one `scutil` call, off the hot
+ * path; `label()` stays a plain read). When the label changes, the
+ * listeners hear it.
  */
 export class LocalMachineLabel {
   readonly #file: string
+  readonly #readName: () => Promise<string | undefined>
   readonly #listeners = new Set<() => void>()
   #computerName: string | undefined
   #custom: string | undefined
+  #timer: ReturnType<typeof setInterval> | undefined
 
-  constructor(options: { file: string; computerName?: string }) {
+  constructor(options: {
+    file: string
+    computerName?: string
+    /** Reads the computer name; tests give their own. */
+    readName?: () => Promise<string | undefined>
+  }) {
     this.#file = options.file
     this.#computerName = options.computerName
+    this.#readName = options.readName ?? readDefaultName
     this.#custom = readCustomLabel(this.#file)
   }
 
-  /** Read the computer name once (at start). */
+  /** Read the computer name, and again every `NAME_CHECK_MS`. */
   static async load(dataDir: string) {
-    return new LocalMachineLabel({
-      file: hubFile(dataDir),
-      ...(await readComputerName().then((name) =>
-        name ? { computerName: name } : {}
-      )),
-    })
+    const label = new LocalMachineLabel({ file: hubFile(dataDir) })
+    await label.refresh()
+    label.watch()
+    return label
+  }
+
+  /** Read the computer name again every `intervalMs`, until `close()`. */
+  watch(intervalMs = NAME_CHECK_MS) {
+    this.close()
+    this.#timer = setInterval(() => void this.refresh(), intervalMs)
+    // The check must not keep the process alive.
+    this.#timer.unref()
+  }
+
+  close() {
+    if (this.#timer) clearInterval(this.#timer)
+    this.#timer = undefined
+  }
+
+  /** Read the computer name now; tell the listeners if the label changed. */
+  async refresh() {
+    const name = await this.#readName().catch(() => undefined)
+    if (!name || name === this.#computerName) return
+    const before = this.label()
+    this.#computerName = name
+    if (this.label() !== before) this.#notify()
   }
 
   /** The label without a custom one. */
@@ -151,20 +192,19 @@ export class LocalMachineLabel {
     return this.#custom ?? this.defaultLabel()
   }
 
-  /** Set the custom label; an empty one goes back to the default. */
-  set(label: string) {
+  /**
+   * Set the custom label; an empty one, or the computer name itself, goes
+   * back to the default. It reads the computer name first, so a label equal
+   * to a new name stores no custom label.
+   */
+  async set(label: string) {
+    await this.refresh()
     const next = label.trim()
     this.#custom = writeCustomLabel(
       this.#file,
       next && next !== this.defaultLabel() ? next : undefined
     )
-    for (const listener of this.#listeners) {
-      try {
-        listener()
-      } catch (error) {
-        console.error("[smith] label listener failed:", error)
-      }
-    }
+    this.#notify()
     return this.label()
   }
 
@@ -172,6 +212,16 @@ export class LocalMachineLabel {
     this.#listeners.add(listener)
     return () => {
       this.#listeners.delete(listener)
+    }
+  }
+
+  #notify() {
+    for (const listener of this.#listeners) {
+      try {
+        listener()
+      } catch (error) {
+        console.error("[smith] label listener failed:", error)
+      }
     }
   }
 }

@@ -1101,6 +1101,7 @@ export async function startServer(options: {
     })
   } catch (error) {
     gitWatcher.stop()
+    localLabel.close()
     githubWatcher.stop()
     terminals.shutdown()
     await runtime.close()
@@ -1163,6 +1164,7 @@ export async function startServer(options: {
         ui.cancelAll()
         auth.cancelLogins()
         gitWatcher.stop()
+        localLabel.close()
         githubWatcher.stop()
         terminals.shutdown()
         setups.close()

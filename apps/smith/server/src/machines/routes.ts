@@ -641,7 +641,7 @@ export function addHubRoutes(
     const label = typeof body.label === "string" ? body.label.trim() : ""
     if (label && machines.find(label))
       throw badRequest(`A machine with the label ${label} exists.`)
-    context.localLabel.set(label)
+    await context.localLabel.set(label)
     return { ok: true, ...snapshot() }
   })
   router.post(
