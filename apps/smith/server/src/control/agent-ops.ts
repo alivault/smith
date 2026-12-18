@@ -22,6 +22,7 @@ import {
 
 import type { AgentSearch, AgentSearchInput } from "../core/agent-search.ts"
 import { conversationIdOf, type Agents } from "../core/agents.ts"
+import { questionView } from "../core/question-text.ts"
 import type { Runtime } from "../core/runtime.ts"
 import type { EventHub } from "../events.ts"
 import {
@@ -290,14 +291,19 @@ export class LocalAgentOps implements AgentBackend {
     if (!input.message.trim()) throw badRequest("message is required")
     if (!input.requestId) throw badRequest("requestId is required")
     const request = `hub:${input.requestId}`
-    await this.#agents.prompt(id, {
+    const sent = await this.#agents.prompt(id, {
       message: input.message,
       images: [],
       streamingBehavior: input.mode === "steer" ? "steer" : "followUp",
       requestId: request,
       from: "external",
+      ...(input.fromAgent ? { fromAgent: true } : {}),
     })
-    return { ...this.info(id), request }
+    return {
+      ...this.info(id),
+      request,
+      ...(sent.answered ? { answered: true } : {}),
+    }
   }
 
   async read(input: { id: string; last?: number; includeTools?: boolean }) {
@@ -311,7 +317,9 @@ export class LocalAgentOps implements AgentBackend {
       },
       BACKGROUND_CONTEXT
     )
-    return { ...this.info(id), text: text ?? "" }
+    const info = this.info(id)
+    const question = info.needsInput ? await this.#openQuestion(id) : undefined
+    return { ...info, text: text ?? "", ...(question ? { question } : {}) }
   }
 
   /**
@@ -420,7 +428,9 @@ export class LocalAgentOps implements AgentBackend {
     const waiting =
       idle || state === "waiting" ? await this.#waitingOf(id) : undefined
     const question =
-      state === "needs_input" ? await this.#openQuestion(id) : undefined
+      state === "needs_input" || info.needsInput
+        ? await this.#openQuestion(id)
+        : undefined
     const result: WaitResult = {
       ...info,
       idle,
@@ -449,6 +459,7 @@ export class LocalAgentOps implements AgentBackend {
       id: question.id,
       prompt: question.prompt,
       ...(options.length > 0 ? { options } : {}),
+      view: questionView(question),
     }
   }
 

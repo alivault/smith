@@ -106,6 +106,7 @@ import {
   type AgentNoticeTone,
 } from "@/lib/smith/agent-notice"
 import { emitSmithEvent } from "@/features/smith/agent/events"
+import { NoticeQuestion } from "@/features/smith/agent/subagent-question-card"
 import { FileLinkText, LinkifiedOutput } from "@/features/smith/file-links"
 import {
   formatFileReference,
@@ -1806,8 +1807,15 @@ function AgentNoticeCard({
   const agentId = notice.agentId
   // A message from an agent needs no state word; a job or a timer does.
   const state = notice.state.startsWith("message") ? null : notice.state
+  // The question of a subagent that still waits for it: its card, so the
+  // user can answer here.
+  const asks =
+    notice.kind === "agent" &&
+    notice.state === "question" &&
+    agentId !== undefined &&
+    isLocalAgentId(agentId)
 
-  return (
+  const card = (
     // A light box sets notices apart from the tool and thinking lines.
     <TraceCollapsible
       data-conversation-row="true"
@@ -1883,6 +1891,17 @@ function AgentNoticeCard({
         <AgentNoticeBody notice={notice} copyText={item.text} />
       </TraceCollapsibleContent>
     </TraceCollapsible>
+  )
+  if (!asks) return card
+  return (
+    <>
+      {card}
+      <NoticeQuestion
+        agentId={agentId}
+        body={notice.body}
+        title={notice.summary}
+      />
+    </>
   )
 }
 

@@ -2205,6 +2205,11 @@ export class Agents implements HostAgents {
       requestId?: string
       /** Who sends it, for the queue (see `QueueOrigin`); default the user. */
       from?: string
+      /**
+       * A message from another agent (`agents send`): it answers an open
+       * `ask_user` question also as a follow-up.
+       */
+      fromAgent?: boolean
     }
   ) {
     const meta = this.meta(id)
@@ -2224,11 +2229,14 @@ export class Agents implements HostAgents {
     const busy = this.isBusy(id)
     // A steer answers an open question, with its images. The answer reaches
     // the model as the result of ask_user, so it is not sent again as a
-    // message. A follow-up waits for the turn to end, so it does not answer
-    // the question.
+    // message. A follow-up of the user waits for the turn to end, so it does
+    // not answer the question. A message from another agent (`agents send`)
+    // answers it in both modes: in the queue, it would wait behind the
+    // question until the user answers.
+    const fromAgent = Boolean(input.fromAgent)
     if (
       busy &&
-      input.streamingBehavior !== "followUp" &&
+      (fromAgent || input.streamingBehavior !== "followUp") &&
       this.#needsInput.has(id) &&
       expanded.trim()
     ) {
@@ -2237,11 +2245,12 @@ export class Agents implements HostAgents {
         conversationIdOf(id),
         undefined,
         expanded.trim(),
-        "chat",
+        fromAgent ? "agent" : "chat",
         ctx,
         await promptImages(input.images)
       )
-      if (answered) return { queued: false, pendingId: undefined }
+      if (answered)
+        return { queued: false, pendingId: undefined, answered: true }
     }
     // An idle agent has no tool that waits for an answer: the open
     // questions are left over, so the new prompt closes them.

@@ -42,7 +42,8 @@ async function eventually(check: () => boolean, ms = 8000) {
   }
 }
 
-void test("a chat message answers an open question once, with its images", async () => {
+/** A real `Agents` with one agent that asks a text question. */
+async function asker() {
   const dir = await tempDir("smith-ask-test-")
   const script: Script = (messages) =>
     lastToolResult(messages) !== undefined
@@ -105,6 +106,28 @@ void test("a chat message answers an open question once, with its images", async
     new Viewers(join(dir, "v"))
   )
   await agents.load()
+  return { harness, agents, id }
+}
+
+/** The tool result entry and the user messages of an agent. */
+async function transcript(harness: Harness, id: string) {
+  const live = (await harness.conversation(conversationIdOf(id), ctx))!
+  await live.waitForIdle(ctx)
+  const entries = (await live.context(ctx)).entries
+  const users = entries.flatMap((entry) =>
+    (entry.model ?? []).filter((message) => message.role === "user")
+  )
+  const result = entries.find((entry) => entry.kind === "pi.tool-result")
+  const content = (
+    result!.model![0] as {
+      content: Array<{ type: string; text?: string }>
+    }
+  ).content
+  return { users, content }
+}
+
+void test("a chat message answers an open question once, with its images", async () => {
+  const { harness, agents, id } = await asker()
   try {
     await agents.prompt(id, { message: "Ask me", images: [] })
     await eventually(() => agents.needsInput(id))
@@ -114,22 +137,49 @@ void test("a chat message answers an open question once, with its images", async
       images: [{ mimeType: "image/png", data: PNG }],
     })
     assert.equal(sent.queued, false)
-    const live = (await harness.conversation(conversationIdOf(id), ctx))!
-    await live.waitForIdle(ctx)
-
-    const entries = (await live.context(ctx)).entries
-    const users = entries.flatMap((entry) =>
-      (entry.model ?? []).filter((message) => message.role === "user")
-    )
+    const { users, content } = await transcript(harness, id)
     assert.equal(users.length, 1, "the answer is not sent again")
-    const result = entries.find((entry) => entry.kind === "pi.tool-result")
-    const content = (
-      result!.model![0] as {
-        content: Array<{ type: string; text?: string }>
-      }
-    ).content
     assert.equal(content[0]?.text, "The user answered in chat: This one")
     assert.equal(content.filter((part) => part.type === "image").length, 1)
+    await agents.flushMeta()
+  } finally {
+    await harness.close(ctx)
+  }
+})
+
+void test("a follow-up from another agent answers an open question; one from the user waits", async () => {
+  const { harness, agents, id } = await asker()
+  try {
+    await agents.prompt(id, { message: "Ask me", images: [] })
+    await eventually(() => agents.needsInput(id))
+    // A follow-up of the user waits for the turn to end.
+    const queued = await agents.prompt(id, {
+      message: "Later, from the user",
+      images: [],
+      streamingBehavior: "followUp",
+    })
+    assert.equal(queued.queued, true)
+    assert.equal(agents.needsInput(id), true)
+    await agents.unqueue(id, queued.pendingId!)
+    // A follow-up of an agent (`agents send`) answers the question.
+    const sent = await agents.prompt(id, {
+      message: "[Message from agent s2] This one",
+      images: [],
+      streamingBehavior: "followUp",
+      from: "s2",
+      fromAgent: true,
+    })
+    assert.deepEqual(sent, {
+      queued: false,
+      pendingId: undefined,
+      answered: true,
+    })
+    const { users, content } = await transcript(harness, id)
+    assert.equal(users.length, 1, "the answer is not sent again")
+    assert.equal(
+      content[0]?.text,
+      "Another agent answered your question with a message: [Message from agent s2] This one"
+    )
     await agents.flushMeta()
   } finally {
     await harness.close(ctx)

@@ -87,7 +87,9 @@ function parseAgentReport(text: string): AgentNotice | null {
     ]
     const lines = body.split("\n")
     const last = lines.at(-1) ?? ""
-    if (hints.includes(last)) {
+    // The report of an `ask_user` question ends with how to answer it.
+    const guidance = `Answer it with agents send (id ${agentId}): your message answers its question.`
+    if (hints.includes(last) || last.startsWith(guidance)) {
       hint = last
       body = lines.slice(0, -1).join("\n")
     }
