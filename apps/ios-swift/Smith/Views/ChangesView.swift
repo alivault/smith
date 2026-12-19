@@ -359,6 +359,8 @@ private struct CommitButton: View {
 /// All the commits of the branch, a page at a time (Show All History), and
 /// the web's history search: by message, code, author, or file.
 struct HistoryPage: View {
+  @Environment(ConversationStore.self) private var store: ConversationStore?
+  @Environment(\.addSourceComment) private var addComment
   let changes: GitChanges
   @State private var route: ChangesRoute?
   @State private var dialogs = CommitDialogs()
@@ -413,6 +415,8 @@ struct HistoryPage: View {
     .gitNotice(changes)
     .navigationDestination(item: $route) { route in
       ChangesDestination(changes: changes, route: route)
+        .environment(store)
+        .environment(\.addSourceComment, addComment)
     }
     // The web waits 250 ms after the last key.
     .task(id: "\(mode.rawValue):\(trimmed):\(resultsLimit)") {
@@ -755,6 +759,8 @@ struct ChangesDestination: View {
 
 /// A commit: its message, its files, then the diff of each file.
 struct CommitPage: View {
+  @Environment(ConversationStore.self) private var store: ConversationStore?
+  @Environment(\.addSourceComment) private var addComment
   let changes: GitChanges
   let commit: GitCommit
   @State private var message: String?
@@ -824,6 +830,8 @@ struct CommitPage: View {
     .gitNotice(changes)
     .navigationDestination(item: $route) { route in
       ChangesDestination(changes: changes, route: route)
+        .environment(store)
+        .environment(\.addSourceComment, addComment)
     }
     .task {
       let hash = commit.fullHash.isEmpty ? commit.hash : commit.fullHash

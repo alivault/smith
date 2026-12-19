@@ -107,34 +107,38 @@ struct ReviewLine: View {
   }
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 0) {
-      HStack(spacing: 0) {
-        if !split || left { digits(line.old) }
-        if !split || !left { digits(line.new) }
-        Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ")
-          .frame(width: marker).foregroundStyle(accent)
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(alignment: .firstTextBaseline, spacing: 0) {
+        HStack(spacing: 0) {
+          if !split || left { digits(line.old) }
+          if !split || !left { digits(line.new) }
+          Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ")
+            .frame(width: marker).foregroundStyle(accent)
+        }
+        .contentShape(.rect)
+        .onTapGesture { if add != nil || store != nil { begin() } }
+        Text(code).fixedSize(horizontal: !split, vertical: true)
       }
+      .padding(.vertical, 2)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(accent.opacity(0.16))
       .contentShape(.rect)
-      .onTapGesture { if add != nil || store != nil { begin() } }
-      Text(code).fixedSize(horizontal: !split, vertical: true)
-    }
-    .padding(.vertical, 2)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(accent.opacity(0.16))
-    .contentShape(.rect)
-    .contextMenu {
-      if add != nil || store != nil {
-        Button("Comment on Line", icon: .edit) { begin() }
+      .contextMenu {
+        if add != nil || store != nil {
+          Button("Comment on Line", icon: .edit) { begin() }
+        }
+        if let store {
+          Button("Open File", icon: .file) { store.fileToShow = FileTarget(path: path, line: number) }
+        }
+        Button("Copy Line", icon: .copy) { UIPasteboard.general.string = line.text }
+        Button("Copy Reference", icon: .copy) { UIPasteboard.general.string = "\(path):L\(number)" }
       }
-      if let store {
-        Button("Open File", icon: .file) { store.fileToShow = FileTarget(path: path, line: number) }
-      }
-      Button("Copy Line", icon: .copy) { UIPasteboard.general.string = line.text }
-      Button("Copy Reference", icon: .copy) { UIPasteboard.general.string = "\(path):L\(number)" }
+      .sheet(item: $comment) { SourceCommentSheet(comment: $0) }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(label)
+      SourceAnnotations(path: path, revision: revision, old: split && !left ? nil : line.old,
+        new: left ? nil : line.new)
     }
-    .sheet(item: $comment) { SourceCommentSheet(comment: $0) }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(label)
   }
 
   private func digits(_ value: Int?) -> some View {

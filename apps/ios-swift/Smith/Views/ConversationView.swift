@@ -364,13 +364,7 @@ struct ConversationView: View {
       }
     case .changes: changesPage
     case .files:
-      NavigationStack {
-        filesPage
-          .navigationBarTitleDisplayMode(.inline)
-          .navigationDestination(item: files?.binding(0) ?? .constant(nil)) { route in
-            if let files { FilesDestination(files: files, route: route, index: 0, status: gitStatus) }
-          }
-      }
+      filesPage
     case .github:
       if let github {
         GitHubTab(github: github, branch: changes?.status?.branch, visible: true) { pushedRun = $0 }
@@ -458,7 +452,7 @@ struct ConversationView: View {
       await files?.load()
     }
     .navigationDestination(item: $changesRoute) { route in
-      if let changes { ChangesDestination(changes: changes, route: route) }
+      if let changes { ChangesDestination(changes: changes, route: route).environment(store) }
     }
     .navigationDestination(item: $pushedRun) { run in
       if let github { RunPage(github: github, changes: changes, run: run) }

@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// The Files tab: the agent's folder, as the web's Files tab. Folders
-/// first, then files; a folder or a file pushes its page (over the tab
-/// bar, as the Changes pages do). Search Files pushes a search of the
+/// first, then files; selecting a file opens its tab. Search Files searches the
 /// project's files by name and path (`.searchable` does not show in a tab
 /// of the conversation: its navigation bar is the conversation's). Up goes
 /// past the agent's folder to the folders outside it.
@@ -13,7 +12,36 @@ struct FilesTab: View {
   /// The tab shows: it loads only then.
   let visible: Bool
 
+  // Keep the browser inside the Files tab. Pushing onto the enclosing
+  // conversation stack hides the tab row and leaves folder pages on top
+  // of a newly opened file, so its loading task never starts.
   var body: some View {
+    NavigationStack {
+      Group {
+        if let route = files.path.last {
+          FilesDestination(files: files, route: route, index: files.path.count - 1, status: status)
+            .id(route)
+            .toolbar {
+              ToolbarItem(placement: .cancellationAction) {
+                Button("Back", systemImage: "chevron.backward") {
+                  if !files.path.isEmpty { files.path.removeLast() }
+                }
+              }
+            }
+        } else {
+          root
+        }
+      }
+      .navigationBarTitleDisplayMode(.inline)
+    }
+    .task(id: visible) {
+      guard visible, !files.loaded else { return }
+      await files.load()
+    }
+    .accessibilityIdentifier("files-tab")
+  }
+
+  private var root: some View {
     List {
       Section {
         FolderHeader(files: files, folder: .root)
@@ -30,11 +58,6 @@ struct FilesTab: View {
     .listStyle(.insetGrouped)
     .scrollEdgeEffectStyle(.soft, for: .all)
     .refreshable { await files.load() }
-    .task(id: visible) {
-      guard visible, !files.loaded else { return }
-      await files.load()
-    }
-    .accessibilityIdentifier("files-tab")
   }
 }
 
@@ -113,9 +136,6 @@ struct FilesDestination: View {
       case .search:
         FileSearchPage(files: files, index: index + 1, status: status)
       }
-    }
-    .navigationDestination(item: files.binding(index + 1)) { next in
-      FilesDestination(files: files, route: next, index: index + 1, status: status)
     }
   }
 }

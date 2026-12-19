@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The shell can route these into composer attachments. Without a handler,
-/// append the web prompt to the current agent's editable draft, never send it.
+/// The shell can route the new attachment and select the conversation tab.
+/// Without a handler, attach it to the current agent's draft, never send it.
 extension EnvironmentValues {
   @Entry var addSourceComment: AddSourceCommentAction? = nil
 }
@@ -38,9 +38,26 @@ nonisolated struct SourceComment: Identifiable, Sendable {
     return end > start ? "\(location)-L\(end)" : location
   }
 
-  var prompt: String {
-    if let revision { return "Diff comments:\n- \(reference) in \(revision): \(text)" }
-    let header = "File comments:\n- \(reference): \(text)"
+  /// Match composer-utils.ts: one block per kind, diffs first. Do not
+  /// duplicate a heading when multiple comments refer to the same file.
+  static func prompt(text: String, comments: [SourceComment]) -> String {
+    let active = comments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var blocks = [text.trimmingCharacters(in: .whitespacesAndNewlines)]
+    for diff in [true, false] {
+      let entries = active.filter { ($0.revision != nil) == diff }.map(\.entry)
+      if !entries.isEmpty {
+        let heading = diff ? "Diff comments:" : "File comments:"
+        blocks.append(([heading] + entries).joined(separator: "\n"))
+      }
+    }
+    return blocks.filter { !$0.isEmpty }.joined(separator: "\n\n")
+  }
+
+  var prompt: String { Self.prompt(text: "", comments: [self]) }
+
+  private var entry: String {
+    if let revision { return "- \(reference) in \(revision): \(text)" }
+    let header = "- \(reference): \(text)"
     guard !snippet.isEmpty else { return header }
     var fence = "```"
     if let longest = snippet.matches(of: /`+/).map({ $0.output.count }).max(), longest >= 3 {
@@ -67,9 +84,69 @@ nonisolated struct SourceComment: Identifiable, Sendable {
   }
 }
 
+/// An annotation and its composer chip edit the same attachment by ID.
+struct SourceCommentChip: View {
+  let comment: SourceComment
+  let draft: ComposerDraft
+  var inline = false
+  @State private var editing = false
+
+  var body: some View {
+    HStack(spacing: 0) {
+      Button { editing = true } label: {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(verbatim: comment.reference).font(.caption.weight(.semibold))
+            .foregroundStyle(.tint).lineLimit(1).truncationMode(.middle)
+          Text(verbatim: comment.text).font(.footnote).foregroundStyle(.primary)
+            .lineLimit(inline ? 3 : 1)
+        }
+        .frame(maxWidth: inline ? 290 : 200, minHeight: 44, alignment: .leading)
+        .padding(.leading, 10)
+        .contentShape(.rect)
+      }
+      .accessibilityLabel("Edit comment on \(comment.reference): \(comment.text)")
+      .accessibilityIdentifier(inline ? "review-annotation" : "review-chip")
+      Button { draft.removeSourceComment(comment) } label: {
+        Image(icon: .close).font(.caption).foregroundStyle(.secondary)
+          .frame(width: 44, height: 44).contentShape(.rect)
+      }
+      .accessibilityLabel("Remove comment on \(comment.reference)")
+      .accessibilityIdentifier(inline ? "review-remove-annotation" : "review-remove-chip")
+    }
+    .buttonStyle(.plain)
+    .padding(.vertical, 3)
+    .background(Color.accentColor.opacity(0.09), in: .rect(cornerRadius: 12))
+    .sheet(isPresented: $editing) {
+      SourceCommentSheet(comment: comment, editing: draft)
+    }
+  }
+}
+
+struct SourceAnnotations: View {
+  let path: String
+  var revision: String?
+  var old: Int?
+  var new: Int?
+  @Environment(ConversationStore.self) private var store: ConversationStore?
+
+  var body: some View {
+    if let draft = store?.composerDraft {
+      let comments = draft.sourceComments.filter {
+        $0.path == path && $0.revision == revision && $0.start == ($0.removed ? old : new)
+      }
+      ForEach(comments) { comment in
+        SourceCommentChip(comment: comment, draft: draft, inline: true)
+          .padding(.vertical, 4)
+          .padding(.horizontal, 8)
+      }
+    }
+  }
+}
+
 struct SourceCommentSheet: View {
   @State var comment: SourceComment
   var lines: [String] = []
+  var editing: ComposerDraft?
   @Environment(\.addSourceComment) private var add
   @Environment(ConversationStore.self) private var store: ConversationStore?
   @Environment(\.dismiss) private var dismiss
@@ -84,6 +161,9 @@ struct SourceCommentSheet: View {
     NavigationStack {
       Form {
         Section {
+          if let revision = comment.revision {
+            Text(verbatim: revision).font(.caption).foregroundStyle(.secondary)
+          }
           if comment.start <= lines.count {
             Stepper("Through line \(comment.end)", value: $comment.end, in: comment.start...lines.count)
           }
@@ -91,21 +171,24 @@ struct SourceCommentSheet: View {
         } header: { Text(verbatim: comment.reference).textCase(nil) }
         Section {
           TextField("Comment", text: $comment.text, axis: .vertical)
-            .lineLimit(3...10).focused($focused)
-        } footer: { Text("Adds this comment to your next message without sending it.") }
+            .lineLimit(3...10).focused($focused).accessibilityIdentifier("review-comment-text")
+        } footer: { Text("This comment will be included in your next message.") }
       }
       .navigationTitle("Line Comment")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Add") {
+          Button(editing == nil ? "Add" : "Save") {
             comment.snippet = excerpt
             comment.text = comment.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let add { add(comment) } else { store?.composerDraft.append(path: comment.prompt) }
+            if let editing { editing.addSourceComment(comment) }
+            else if let add { add(comment) }
+            else { store?.addSourceComment(comment) }
             dismiss()
           }
-          .disabled(comment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (add == nil && store == nil))
+          .disabled(comment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (editing == nil && add == nil && store == nil))
+          .accessibilityIdentifier("review-comment-save")
         }
       }
       .onAppear { focused = true }

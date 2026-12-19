@@ -960,6 +960,8 @@ private struct CommitDialogsModifier: ViewModifier {
 /// "Compare with HEAD" or "with the previous commit": the files of the
 /// whole patch; a tap shows one file's diff.
 struct ComparePage: View {
+  @Environment(ConversationStore.self) private var store: ConversationStore?
+  @Environment(\.addSourceComment) private var addComment
   let changes: GitChanges
   let commit: GitCommit
   let mode: String
@@ -1013,6 +1015,8 @@ struct ComparePage: View {
       Group {
         if let rows, !rows.isEmpty {
           DiffView(rows: rows, path: file.path, revision: title.isEmpty ? commit.hash : title)
+            .environment(store)
+            .environment(\.addSourceComment, addComment)
         } else {
           ContentUnavailableView("Binary File", icon: .file, description: Text("This file has no text diff."))
         }

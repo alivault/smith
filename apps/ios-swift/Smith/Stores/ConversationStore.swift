@@ -35,6 +35,10 @@ final class ConversationStore {
   var slashAction: SlashAction?
   var hideToolBlocks = false
 
+  func addSourceComment(_ comment: SourceComment) {
+    composerDraft.addSourceComment(comment)
+  }
+
   /// A server-side hide also suppresses thinking when the local switch is off.
   func showThinking() async {
     do {
@@ -565,6 +569,7 @@ final class ConversationStore {
     let entry: String
     var before: ConversationState
     let draft: String
+    let comments: [SourceComment]
     var attachments: [PromptImage]
     let selection: NSRange
     let filled: String
@@ -580,6 +585,7 @@ final class ConversationStore {
   }
 
   private var edits: [Edit] = []
+  var pendingMessageEdit: UserItem?
   @ObservationIgnored private var earlyReplacement: StateSync?
   var editingMessage: Bool { !edits.isEmpty }
   var editPreviews: [Int: ConversationImage] { edits.last?.previews ?? [:] }
@@ -591,7 +597,7 @@ final class ConversationStore {
 
   /// The tap owns the cut and the field. Only the first tap starts a
   /// worker; subsequent moves must target the previous move's replacement.
-  func edit(_ item: UserItem) {
+  func edit(_ item: UserItem, replacingDraft: Bool = false) {
     guard !api.isDraft, state.loaded, !state.streaming, !state.compacting,
       let entry = item.forkEntryId, state.agentId != nil else { return }
     guard !composerDraft.sending, composerDraft.importing == 0, state.optimistic.isEmpty,
@@ -599,8 +605,16 @@ final class ConversationStore {
       error = "Finish sending or clear the queue before editing a message."
       return
     }
+    // Ask before cutting history or moving the agent. On confirmation run
+    // the same guards again: a send or a sync may have started meanwhile.
+    if !replacingDraft && (!composerDraft.serialized.isEmpty || !composerDraft.images.isEmpty
+      || !composerDraft.sourceComments.isEmpty || !editPreviews.isEmpty) {
+      pendingMessageEdit = item
+      return
+    }
     let before = state
     guard let message = state.cut(before: entry) else { return }
+    let comments = composerDraft.takeSourceComments()
     let draft = composerDraft.serialized
     let attachments = composerDraft.images
     let selection = composerDraft.selection
@@ -609,7 +623,7 @@ final class ConversationStore {
     let previews = (message.images ?? []).enumerated().map { ($0.offset, $0.element) }
     edits.append(
       Edit(
-        entry: entry, before: before, draft: draft, attachments: attachments, selection: selection,
+        entry: entry, before: before, draft: draft, comments: comments, attachments: attachments, selection: selection,
         filled: composerDraft.serialized, previews: Dictionary(uniqueKeysWithValues: previews)))
     guard edits.count == 1 else { return }
     Self.moving.append(self)
@@ -669,6 +683,7 @@ final class ConversationStore {
         if composerDraft.serialized == edits.last?.filled && composerDraft.images.isEmpty {
           composerDraft.restore(failed.draft)
           composerDraft.images = failed.attachments
+          composerDraft.restoreSourceComments(failed.comments)
           composerDraft.selection = failed.selection
         }
         edits.removeAll()

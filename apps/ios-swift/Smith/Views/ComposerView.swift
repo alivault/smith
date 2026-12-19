@@ -53,7 +53,7 @@ struct ComposerView: View {
   }
 
   private var hasContent: Bool {
-    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty
+    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !draft.sourceComments.isEmpty
   }
 
   var body: some View {
@@ -94,6 +94,16 @@ struct ComposerView: View {
     .sheet(isPresented: $showQueue) {
       QueueDrawer()
         .environment(store)
+    }
+    .alert(
+      "Replace Unsent Draft?",
+      isPresented: Binding(get: { store.pendingMessageEdit != nil }, set: { if !$0 { store.pendingMessageEdit = nil } }),
+      presenting: store.pendingMessageEdit
+    ) { item in
+      Button("Replace Draft", role: .destructive) { store.edit(item, replacingDraft: true) }
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("Editing this message replaces the text, attachments and line comments in your draft. It also removes the messages after it.")
     }
     .sheet(isPresented: $showModels) {
       ModelSheet()
@@ -200,6 +210,16 @@ struct ComposerView: View {
           Text(store.editingMessage ? "Editing message…" : draft.importing > 0 ? "Attaching files…" : "Compacting…")
             .font(.footnote)
         }
+      }
+      if !draft.sourceComments.isEmpty {
+        ScrollView(.horizontal) {
+          HStack(spacing: 8) {
+            ForEach(draft.sourceComments) { comment in
+              SourceCommentChip(comment: comment, draft: draft)
+            }
+          }
+        }
+        .scrollIndicators(.hidden)
       }
       if !images.isEmpty || !store.editPreviews.isEmpty {
         attachments
@@ -687,7 +707,8 @@ struct ComposerView: View {
     guard !runCommand() else { return }
     let draft = draft
     let original = draft.serialized
-    let message = original.trimmingCharacters(in: .whitespacesAndNewlines)
+    let comments = draft.takeSourceComments()
+    let message = SourceComment.prompt(text: original, comments: comments)
     let sentImages = images
     draft.sending = true
     draft.replace("")
@@ -706,6 +727,7 @@ struct ComposerView: View {
         let next = draft.serialized
         draft.restore(original + (next.isEmpty ? "" : "\n" + next))
         draft.images = sentImages + draft.images
+        draft.restoreSourceComments(comments)
         store.error = error.localizedDescription
       }
       draft.sending = false

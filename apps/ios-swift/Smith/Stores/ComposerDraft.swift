@@ -28,15 +28,43 @@ final class ComposerDraft {
   var text = "" { didSet { remember() } }
   var skill: String? { didSet { remember() } }
   var images: [PromptImage] = [] { didSet { remember() } }
+  private(set) var sourceComments: [SourceComment] = [] { didSet { remember() } }
   var selection = NSRange(location: 0, length: 0)
   var importing = 0 { didSet { remember() } }
   var sending = false { didSet { remember() } }
 
   private func remember() {
-    let empty = text.isEmpty && skill == nil && images.isEmpty && importing == 0 && !sending
+    let empty = text.isEmpty && skill == nil && images.isEmpty && sourceComments.isEmpty && importing == 0 && !sending
     Self.pending[key] = empty ? nil : self
   }
 
+  func addSourceComment(_ comment: SourceComment) {
+    guard !comment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    if let index = sourceComments.firstIndex(where: { $0.id == comment.id }) {
+      sourceComments[index] = comment
+    } else {
+      sourceComments.append(comment)
+    }
+  }
+
+  func removeSourceComment(_ comment: SourceComment) {
+    sourceComments.removeAll { $0.id == comment.id }
+  }
+
+  /// Keep the annotations structured until the instant we submit. On a
+  /// failed send, preserve any comments added while the request was in flight.
+  func takeSourceComments() -> [SourceComment] {
+    defer { sourceComments = [] }
+    return sourceComments
+  }
+
+  func restoreSourceComments(_ previous: [SourceComment]) {
+    let current = Set(sourceComments.map(\.id))
+    sourceComments = previous.filter { !current.contains($0.id) } + sourceComments
+  }
+
+  /// Only text and skill go into the editable field. Images and line
+  /// comments are separate attachments, including during tree edits.
   var serialized: String {
     guard let skill else { return text }
     return "/skill:\(skill)" + (text.isEmpty ? "" : " " + text)

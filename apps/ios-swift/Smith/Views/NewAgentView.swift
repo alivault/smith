@@ -245,9 +245,10 @@ struct NewAgentView: View {
       if let previous = draft, previous.client == next.client,
         previous.composerDraft !== next.composerDraft, !previous.composerDraft.sending,
         previous.composerDraft.importing == 0, next.composerDraft.serialized.isEmpty,
-        next.composerDraft.images.isEmpty {
+        next.composerDraft.images.isEmpty, next.composerDraft.sourceComments.isEmpty {
         next.composerDraft.restore(previous.composerDraft.serialized)
         next.composerDraft.images = previous.composerDraft.images
+        next.composerDraft.restoreSourceComments(previous.composerDraft.takeSourceComments())
         previous.composerDraft.replace("")
         previous.composerDraft.images = []
       }
