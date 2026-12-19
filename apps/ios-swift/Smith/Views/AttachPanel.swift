@@ -72,7 +72,8 @@ struct AttachPanel: View, Equatable {
           .accessibilityIdentifier("attach-add")
         }
         HStack(spacing: 10) {
-          actionButton("Files", icon: .files, .files)
+          actionButton("Upload Files", icon: .files, .files)
+            .accessibilityHint("Attach images or upload files to this agent’s machine and insert their paths.")
           if PastingTextView.pasteboardHasImages {
             actionButton("Paste Image", icon: .pasteImage, .paste)
           }

@@ -9,6 +9,9 @@ struct ComposerTextView: UIViewRepresentable {
   @Binding var text: String
   var placeholder: String
   @Binding var focused: Bool
+  @Binding var selection: NSRange
+  var menuOpen: Bool
+  var onKey: (ComposerKey) -> Void
   var maxLines = 8
   var onPasteImages: ([Data]) -> Void
 
@@ -18,6 +21,8 @@ struct ComposerTextView: UIViewRepresentable {
     view.font = UIFont.preferredFont(forTextStyle: .body)
     view.adjustsFontForContentSizeCategory = true
     view.backgroundColor = .clear
+    view.smartQuotesType = .no
+    view.smartDashesType = .no
     view.textContainerInset = .zero
     view.textContainer.lineFragmentPadding = 0
     view.isScrollEnabled = false
@@ -30,12 +35,23 @@ struct ComposerTextView: UIViewRepresentable {
 
   func updateUIView(_ view: PastingTextView, context: Context) {
     context.coordinator.parent = self
+    context.coordinator.updating = true
+    defer { context.coordinator.updating = false }
+    view.onKey = onKey
+    if view.menuOpen != menuOpen {
+      view.menuOpen = menuOpen
+      UIMenuSystem.main.setNeedsRebuild()
+    }
     view.onPasteImages = { onPasteImages($0) }
     if view.text != text {
       // End an autocorrection or marked text first, so the keyboard does
       // not put it back after the field is cleared.
       view.unmarkText()
       view.text = text
+    }
+    if view.markedTextRange == nil, view.selectedRange != selection, NSMaxRange(selection) <= text.utf16.count {
+      view.selectedRange = selection
+      view.scrollRangeToVisible(selection)
     }
     view.accessibilityLabel = placeholder
     view.placeholder = placeholder
@@ -67,13 +83,21 @@ struct ComposerTextView: UIViewRepresentable {
 
   final class Coordinator: NSObject, UITextViewDelegate {
     var parent: ComposerTextView
+    var updating = false
 
     init(parent: ComposerTextView) { self.parent = parent }
 
     func textViewDidChange(_ textView: UITextView) {
+      guard !updating else { return }
       parent.text = textView.text
+      parent.selection = textView.selectedRange
       (textView as? PastingTextView)?.updatePlaceholder()
       textView.invalidateIntrinsicContentSize()
+    }
+
+    func textViewDidChangeSelection(_ textView: UITextView) {
+      guard !updating, parent.selection != textView.selectedRange else { return }
+      parent.selection = textView.selectedRange
     }
 
     func textViewDidBeginEditing(_ textView: UITextView) {
@@ -86,9 +110,53 @@ struct ComposerTextView: UIViewRepresentable {
   }
 }
 
+enum ComposerKey { case next, previous, accept, dismiss, send, followUp, backspace }
+
 /// A text view that takes images from the pasteboard.
 final class PastingTextView: UITextView {
   var onPasteImages: (([Data]) -> Void)?
+
+  var onKey: ((ComposerKey) -> Void)?
+  var menuOpen = false
+
+  // Hardware Return submits; the software keyboard still adds a newline. Leave
+  // Shift-Return and selection/navigation outside a menu to the text system.
+  override var keyCommands: [UIKeyCommand]? {
+    guard markedTextRange == nil else { return super.keyCommands }
+    var commands = super.keyCommands ?? []
+    func bind(_ input: String, _ flags: UIKeyModifierFlags = []) {
+      let key = UIKeyCommand(input: input, modifierFlags: flags, action: #selector(handleKey(_:)))
+      key.wantsPriorityOverSystemBehavior = true
+      commands.append(key)
+    }
+    bind("\r")
+    bind("\r", .alternate)
+    if menuOpen {
+      bind(UIKeyCommand.inputUpArrow)
+      bind(UIKeyCommand.inputDownArrow)
+      bind("j", .command)
+      bind("k", .command)
+      bind("\t")
+      bind(UIKeyCommand.inputEscape)
+    }
+    return commands
+  }
+
+  @objc private func handleKey(_ key: UIKeyCommand) {
+    guard markedTextRange == nil else { return }
+    switch key.input {
+    case UIKeyCommand.inputUpArrow, "k": onKey?(.previous)
+    case UIKeyCommand.inputDownArrow, "j": onKey?(.next)
+    case UIKeyCommand.inputEscape: onKey?(.dismiss)
+    case "\t": onKey?(.accept)
+    default: onKey?(key.modifierFlags.contains(.alternate) ? .followUp : .send)
+    }
+  }
+
+  override func deleteBackward() {
+    if !hasText && markedTextRange == nil { onKey?(.backspace) }
+    else { super.deleteBackward() }
+  }
 
   private let placeholderLabel = UILabel()
 

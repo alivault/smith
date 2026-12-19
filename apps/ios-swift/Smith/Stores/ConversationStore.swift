@@ -22,7 +22,18 @@ final class ConversationStore {
   @ObservationIgnored private var usageTask: Task<Void, Never>?
   /// Text and images for the composer, from an edit of a message; the
   /// composer takes them (and focuses) when `id` changes.
-  private(set) var composerFill: ComposerFill?
+  private(set) var composerFill: ComposerFill? {
+    didSet {
+      guard let fill = composerFill else { return }
+      if let text = fill.text { composerDraft.restore(text) }
+      if !fill.images.isEmpty { composerDraft.images = fill.images }
+    }
+  }
+  let composerDraft: ComposerDraft
+  private(set) var composerSkills: [ComposerSkill] = []
+  /// The host presents the native action or sheet and clears this request.
+  var slashAction: SlashAction?
+  var hideToolBlocks = false
 
   struct ComposerFill: Equatable {
     let id = UUID()
@@ -42,6 +53,7 @@ final class ConversationStore {
 
   init(client: SmithClient, context: String, agentPath: String) {
     api = AgentAPI(client: client, context: context, agentPath: agentPath)
+    composerDraft = ComposerDraft.open(api)
   }
 
   var client: SmithClient { api.client }
@@ -90,6 +102,7 @@ final class ConversationStore {
           if !self.api.isDraft { self.refreshPanel() }
         case .event(.stateSync(let sync)) where self.api.isDraft:
           self.state.applyDraft(sync)
+          if let skills = sync.availableSkills { self.composerSkills = skills }
         case .closed: self.connected = false
         case .connecting: break
         case .event(.stateSync(let sync)) where sync.draft == true:
@@ -106,11 +119,12 @@ final class ConversationStore {
           if !wasLoaded {
             streamLog.debug("state_sync \(self.api.agentPath, privacy: .public) items=\(self.state.items.count)")
           }
-          if let images = sync.uiState?.editorImages, !images.isEmpty {
-            let decoded = images.compactMap { image in
+          if let skills = sync.availableSkills { self.composerSkills = skills }
+          if let ui = sync.uiState, ui.editorText != nil || ui.editorImages?.isEmpty == false {
+            let decoded = (ui.editorImages ?? []).compactMap { image in
               Data(base64Encoded: image.data).map { PromptImage(mimeType: image.mimeType, data: $0) }
             }
-            self.composerFill = ComposerFill(images: decoded)
+            self.composerFill = ComposerFill(text: ui.editorText, images: decoded)
           }
         case .event(.delta(let delta)):
           #if DEBUG
