@@ -584,7 +584,7 @@ void test("each message to a busy subagent gets its own answer back, one time", 
   }
 })
 
-void test("spawn_subagent with wait returns the answer, and agents read reads it", async () => {
+void test("agents read shows the answer after the report resumes the parent", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
   let subagentId = ""
@@ -592,8 +592,11 @@ void test("spawn_subagent with wait returns the answer, and agents read reads it
     const user = lastUser(messages)
     if (user.startsWith("Name a color")) return { text: "Blue." }
     const result = lastToolResult(messages)
-    if (result?.includes("finished")) {
+    if (result?.includes("Started subagent")) {
       subagentId = /[Ss]ubagent (s\d+)/.exec(result)?.[1] ?? ""
+      return { text: "spawned" }
+    }
+    if (!result && user.includes(": done]")) {
       return {
         tools: [
           { name: "agents", arguments: { action: "read", id: subagentId } },
@@ -605,7 +608,7 @@ void test("spawn_subagent with wait returns the answer, and agents read reads it
       tools: [
         {
           name: "spawn_subagent",
-          arguments: { goal: "Name a color", wait: true },
+          arguments: { goal: "Name a color" },
         },
       ],
     }
@@ -623,14 +626,15 @@ void test("spawn_subagent with wait returns the answer, and agents read reads it
       conversationOf(parent),
       ctx
     ))!
-    await (
-      await conversation.submit({ type: "input", content: "go" }, ctx)
-    ).wait(ctx)
+    await conversation.submit({ type: "input", content: "go" }, ctx)
+    await eventually(async () => (await reportsIn(harness, parent))[0])
+    await conversation.waitForIdle(ctx)
     const view = await conversation.context(ctx)
     const results = view.entries
       .filter((entry) => entry.kind === "pi.tool-result")
       .map((entry) => JSON.stringify(entry.model))
-    assert.match(results[0]!, /finished.*Blue\./s)
+    assert.match(results[0]!, /Started subagent/)
+    assert.doesNotMatch(results[0]!, /Blue\./)
     assert.match(results[1]!, /## User\\nName a color/)
     assert.match(results[1]!, /## Assistant\\nBlue\./)
   } finally {
@@ -689,7 +693,6 @@ void test("spawn_subagent refuses a goal that changes files with a profile that 
   const review = await spawnOnce({
     goal: "Review the last commit. Do not change files or commit.",
     profile: "read-only",
-    wait: true,
   })
   if (!(await sandboxAvailable())) {
     assert.equal(review.subagents.length, 0)
@@ -1051,76 +1054,14 @@ async function reportsIn(harness: Harness, id: string) {
     .filter((text) => /^\[(Subagent|Agent) s\d+: /.test(text))
 }
 
-void test("agents wait and the report give an answer one time", async () => {
-  const dir = await tempDir()
-  const host = new HostBridge()
-  let subagent = ""
-  let release = false
-  const script: Script = (messages) => {
-    const user = lastUser(messages)
-    if (user.startsWith("Name a color")) {
-      if (!release)
-        return { tools: [{ name: "agents", arguments: { action: "list" } }] }
-      // The subagent is busy until its answer is in its conversation.
-      setTimeout(() => fake.busy.delete(subagent), 100)
-      return { text: "Blue." }
-    }
-    if (user.startsWith("[Subagent")) return { text: "Got a report." }
-    const result = lastToolResult(messages)
-    if (result?.includes("Started subagent")) {
-      subagent = /[Ss]ubagent (s\d+)/.exec(result)?.[1] ?? ""
-      release = true
-      return {
-        tools: [
-          {
-            name: "agents",
-            arguments: { action: "wait", ids: [subagent], any: true },
-          },
-        ],
-      }
-    }
-    if (result) return { text: "waited" }
-    return {
-      tools: [{ name: "spawn_subagent", arguments: { goal: "Name a color" } }],
-    }
-  }
-  const harness = await openHarness(
-    join(dir, "db.sqlite"),
-    [createAgentsExtension(host)],
-    script,
-    dir
-  )
-  const fake = bind(host, harness, dir)
-  const create = fake.agents.create.bind(fake.agents)
-  fake.agents.create = async (cwd, options) => {
-    const id = await create(cwd, options)
-    if (options?.parent) fake.busy.add(id)
-    return id
-  }
-  try {
-    const parent = await fake.agents.create(dir)
-    const conversation = (await harness.conversation(
-      conversationOf(parent),
-      ctx
-    ))!
-    await (
-      await conversation.submit({ type: "input", content: "go" }, ctx)
-    ).wait(ctx)
-    // Give the report task time to run.
-    await new Promise((done) => setTimeout(done, 800))
-    await conversation.waitForIdle(ctx)
-    const wait = (await conversation.context(ctx)).entries
-      .filter((entry) => entry.kind === "pi.tool-result")
-      .map((entry) => JSON.stringify(entry.model))
-      .at(-1)!
-    // The report is often queued before the wait sees the answer: the wait
-    // takes it back and gives the answer itself.
-    const reports = await reportsIn(harness, parent)
-    assert.match(wait, /new answer/)
-    assert.match(wait, /Blue\./, `reports: ${reports.join("\n")}`)
-    assert.equal(reports.length, 0, `wait: ${wait}`)
-  } finally {
-    await harness.close(ctx)
+void test("agent tools expose no blocking coordination options", () => {
+  const tools = createAgentsExtension(new HostBridge()).tools ?? []
+  for (const name of ["spawn_subagent", "agents"]) {
+    const tool = tools.find((candidate) => candidate.name === name)
+    assert.ok(tool)
+    const schema = JSON.stringify(tool.parameters)
+    assert.doesNotMatch(schema, /"(wait|timeout|any)"/)
+    assert.match(tool.description, /end your turn/)
   }
 })
 
@@ -1455,14 +1396,6 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
       seen.read = result
       return {
         tools: [
-          { name: "agents", arguments: { action: "wait", ids: [child] } },
-        ],
-      }
-    }
-    if (result?.includes("waits for the user in ask_user")) {
-      seen.wait = result
-      return {
-        tools: [
           {
             name: "agents",
             arguments: { action: "send", id: child, message: "Postgres" },
@@ -1529,12 +1462,10 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
     )
     assert.match(report, /only when the user's instructions/)
     assert.match(report, /your own ask_user/)
-    // agents read and agents wait show it too.
+    // agents read shows it too.
     assert.match(seen.read ?? "", /waiting for the user/)
     assert.match(seen.read ?? "", /Open question \(ask_user, choice\)/)
     assert.match(seen.read ?? "", /- Postgres — A server, more features/)
-    assert.match(seen.wait ?? "", /No agent works now/)
-    assert.match(seen.wait ?? "", /Which database should the app use\?/)
     // agents send answered the question: the child got it as its ask_user
     // result, not as a queued message.
     assert.match(seen.send ?? "", /answered its open ask_user question/)
@@ -1545,7 +1476,7 @@ void test("a subagent's ask_user question reaches the parent in full, and agents
       )
     )
     assert.match(seen.done ?? "", /Done: Another agent answered/)
-    // One report of the question: the wait showed it, so no second one.
+    // Only one report of the question.
     const reports = await reportsIn(harness, parent)
     assert.equal(
       reports.filter((text) => text.includes(": question]")).length,

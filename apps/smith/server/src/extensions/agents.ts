@@ -3,9 +3,9 @@
  *
  * `spawn_subagent` makes a subagent: a normal Smith agent with a `parent`
  * link, which the user can open in the web client. It is ownerless, so it
- * outlives the call that made it. Without `wait`, a background
+ * outlives the call that made it. A background
  * `smith.child-report` task waits for the subagent and puts its answer in the
- * parent's follow-up queue. The `agents` tool lists, reads, waits for, and
+ * parent's follow-up queue. The `agents` tool lists, reads, and
  * stops agents, and its `send` action sends a message to one. Its `queue`
  * and `unsend` actions show and remove the messages that wait in an agent's
  * follow-up queue: all of them for a subagent, only the caller's own for
@@ -185,7 +185,7 @@ export function answerKey(answer: string, id?: EntryId | number | string) {
 
 /**
  * The answers that an agent has seen of other agents, by agent name:
- * reports, waits, and reads put the answer keys here. A report task does not
+ * reports and reads put the answer keys here. A report task does not
  * send an answer that is here, so an answer comes to an agent one time.
  */
 export const DeliveredDoc = defineDoc<{ items: Record<string, string[]> }>({
@@ -317,35 +317,6 @@ export async function transcriptText(
   return parts.slice(-Math.max(1, options.last)).join("\n\n")
 }
 
-async function waitIdle(
-  services: HostServices,
-  conversationId: ConversationId,
-  context: Context
-) {
-  const conversation = await services.harness.conversation(
-    conversationId,
-    context
-  )
-  await conversation?.waitForIdle(context)
-}
-
-/** Wait with a time limit; true when it finished in time. */
-async function within(promise: Promise<unknown>, ms: number | undefined) {
-  if (!ms) {
-    await promise
-    return true
-  }
-  let timer: NodeJS.Timeout | undefined
-  const done = await Promise.race([
-    promise.then(() => true),
-    new Promise<false>((resolve) => {
-      timer = setTimeout(() => resolve(false), ms)
-    }),
-  ])
-  if (timer) clearTimeout(timer)
-  return done
-}
-
 /** True when an answer asks something: a subagent ends its turn with `Question:`. */
 export function isQuestion(answer: string, needsInput: boolean) {
   if (needsInput) return true
@@ -423,7 +394,7 @@ export function questionGuidance(name: string) {
   return `Answer it with agents send (id ${name}): your message answers its question. Answer it yourself only when the user's instructions already give the answer. Otherwise ask the user with your own ask_user (the same question and options), then send the answer on. The user can also answer it in Smith.`
 }
 
-/** An open question and how to answer it, for agents read and wait. */
+/** An open question and how to answer it, for agents read. */
 function openQuestionBlock(name: string, questions: readonly QuestionView[]) {
   if (questions.length === 0) return ""
   return `${questionText(questions)}\n${questionGuidance(name)}`
@@ -1138,7 +1109,7 @@ export function createAgentsExtension(host: HostBridge) {
     executionMode: "sequential",
     description: [
       "Start a subagent: a full agent with its own context that works on `goal`. Write goal as a complete brief: the subagent does not see this conversation. Use it to split independent work or for a fresh review.",
-      "It works in the background: its messages (done or a question) come in your follow-up queue after your turn, so keep working. Set wait to get its answer as the result. A subagent that waits on a timer, a watch, or a job sends nothing until it is done or asks.",
+      "It works in the background: its messages (done or a question) come in your follow-up queue after your turn, so do independent work, then end your turn. You resume automatically when a message arrives. Do not poll. A subagent that waits on a timer, a watch, or a job sends nothing until it is done or asks.",
       "Without worktree, it works in your directory on the same files. worktree: true gives it its own git branch and worktree, for parallel edits.",
       PROFILE_GUIDE,
       "It has no ask_user or spawn_subagent unless you add them. Its bash refuses git push to main, sudo, and deny_commands. Smith refuses a goal that changes files with a profile that cannot; force: true skips this check.",
@@ -1178,12 +1149,6 @@ export function createAgentsExtension(host: HostBridge) {
             base: Type.Optional(Type.String()),
           }),
         ])
-      ),
-      wait: Type.Optional(Type.Boolean()),
-      timeout: Type.Optional(
-        Type.Number({
-          description: "With wait: give up after this many seconds",
-        })
       ),
       force: Type.Optional(
         Type.Boolean({ description: "Skip the goal and tools check" })
@@ -1247,58 +1212,21 @@ export function createAgentsExtension(host: HostBridge) {
           machineLabel: connection.profile.label,
           title,
         }
-        if (!args.wait) {
-          await scheduleRemoteReport(
-            api,
-            {
-              parent: Number(api.conversationId),
-              machine: connection.profile.id,
-              child: created.agentId,
-              childTitle: title,
-              key: `spawn-${api.callId}`,
-            },
-            context
-          )
-          return textResult(
-            `Started agent ${name} in ${created.cwd} on ${connection.profile.label}. Its answer comes to you as a message when it finishes. Use agents (read, wait, stop, send) with id ${name}.`,
-            { details: json({ ...details, status: "running" }) }
-          )
-        }
-        try {
-          const done = await remoteWait(
-            connection,
-            created.agentId,
-            args.timeout ? Date.now() + args.timeout * 1000 : undefined,
-            context.abortSignal
-          )
-          if (done)
-            await markDelivered(
-              services.agents,
-              api,
-              [
-                {
-                  agent: `${connection.profile.id}:${created.agentId}`,
-                  key: answerKey(done.answer ?? "", done.answerId),
-                },
-              ],
-              context
-            )
-          return textResult(
-            done
-              ? `Agent ${name} (in ${created.cwd}) finished.\nIts answer:\n${clip(done.answer ?? "(no answer)", 20_000)}`
-              : `Agent ${name} still works after ${args.timeout}s. Check it later with agents read or wait.`,
-            {
-              details: json({
-                ...details,
-                status: done ? "done" : "running",
-              }),
-            }
-          )
-        } catch (error) {
-          return errorResult(
-            `Agent ${name} started, but the wait failed: ${error instanceof Error ? error.message : String(error)}`
-          )
-        }
+        await scheduleRemoteReport(
+          api,
+          {
+            parent: Number(api.conversationId),
+            machine: connection.profile.id,
+            child: created.agentId,
+            childTitle: title,
+            key: `spawn-${api.callId}`,
+          },
+          context
+        )
+        return textResult(
+          `Started agent ${name} in ${created.cwd} on ${connection.profile.label}. Its answer comes to you as a message when it finishes. Use agents (read, stop, send) with id ${name}.`,
+          { details: json({ ...details, status: "running" }) }
+        )
       }
       const parentMeta = services.agents.meta(parent)
       const settings = services.settings()
@@ -1342,7 +1270,7 @@ export function createAgentsExtension(host: HostBridge) {
           .filter((agent) => agent.busy).length
         if (live >= settings.maxSubagents)
           return errorResult(
-            `This agent already has ${live} running subagents. Wait for one or stop one.`
+            `This agent already has ${live} running subagents. End your turn to resume on a report, or stop one.`
           )
         const agentState = await api.snapshot(
           AgentDoc,
@@ -1422,10 +1350,7 @@ export function createAgentsExtension(host: HostBridge) {
             throw error
           })
       }
-      await api.details(
-        { agentId: subagent, status: "running", wait: Boolean(args.wait) },
-        context
-      )
+      await api.details({ agentId: subagent, status: "running" }, context)
       await services.agents.prompt(subagent, {
         message: args.goal,
         images: [],
@@ -1440,56 +1365,24 @@ export function createAgentsExtension(host: HostBridge) {
         toolAccess(findProfile(meta.profile, settings.profiles), meta.limits)
       )
       const cannot = missing ? ` ${missing}.` : ""
-      if (!args.wait) {
-        await scheduleReport(
-          api,
-          {
-            parent: Number(api.conversationId),
-            child: subagent,
-            childTitle: title,
-            key: `spawn-${api.callId}`,
-            request: `spawn:${api.callId}`,
-          },
-          context
-        )
-        return textResult(
-          `Started subagent ${subagent} ${where}.${cannot} Its answer comes to you as a message when it finishes. Use agents (read, wait, stop, send) with id ${subagent}.`,
-          {
-            details: json({
-              agentId: subagent,
-              title,
-              status: "running",
-              ...(meta.worktree ? { worktree: meta.worktree } : {}),
-            }),
-          }
-        )
-      }
-      const finished = await within(
-        waitIdle(services, conversationOf(subagent), context),
-        args.timeout ? args.timeout * 1000 : undefined
-      )
-      const found = await lastAnswerEntry(
-        services.harness,
-        conversationOf(subagent),
+      await scheduleReport(
+        api,
+        {
+          parent: Number(api.conversationId),
+          child: subagent,
+          childTitle: title,
+          key: `spawn-${api.callId}`,
+          request: `spawn:${api.callId}`,
+        },
         context
       )
-      if (finished && found)
-        await markDelivered(
-          services.agents,
-          api,
-          [{ agent: subagent, key: answerKey(found.text, found.id) }],
-          context
-        )
-      const answer = found?.text
       return textResult(
-        finished
-          ? `Subagent ${subagent} (${where}) finished.${cannot}\nIts answer:\n${clip(answer ?? "(no answer)", 20_000)}`
-          : `Subagent ${subagent} still works after ${args.timeout}s. Check it later with agents read or wait.`,
+        `Started subagent ${subagent} ${where}.${cannot} Its answer comes to you as a message when it finishes. Use agents (read, stop, send) with id ${subagent}.`,
         {
           details: json({
             agentId: subagent,
             title,
-            status: finished ? "done" : "running",
+            status: "running",
             ...(meta.worktree ? { worktree: meta.worktree } : {}),
           }),
         }
@@ -1504,11 +1397,8 @@ export function createAgentsExtension(host: HostBridge) {
     scope?: string | undefined
     last?: number | undefined
     include_tools?: boolean | undefined
-    timeout?: number | undefined
-    any?: boolean | undefined
     message?: string | undefined
     mode?: "followUp" | "steer" | undefined
-    wait?: boolean | undefined
     noReply?: boolean | undefined
     add?: string[] | undefined
     remove?: string[] | undefined
@@ -1529,8 +1419,6 @@ export function createAgentsExtension(host: HostBridge) {
     if (!args.id || args.message === undefined)
       return errorResult("send needs id and message.")
     const message = args.message
-    if (args.noReply && args.wait)
-      return errorResult("noReply and wait do not go together.")
     // A notice: the other agent's answer stays in its own conversation.
     const noticeNote = args.noReply ? ", a notice: no reply expected" : ""
     const remote = resolveRemote(services, args.machine, args.id)
@@ -1570,65 +1458,27 @@ export function createAgentsExtension(host: HostBridge) {
             },
           }
         )
-      if (!args.wait) {
-        await scheduleRemoteReport(
-          api,
-          {
-            parent: Number(api.conversationId),
+      await scheduleRemoteReport(
+        api,
+        {
+          parent: Number(api.conversationId),
+          machine: connection.profile.id,
+          child: id,
+          childTitle: sent.title,
+          key: `send-${api.callId}`,
+        },
+        context
+      )
+      return textResult(
+        `Sent to agent ${name}.${sent.answered ? ANSWERED_NOTE : ""} Its answer comes to you as a message.`,
+        {
+          details: {
+            agentId: id,
             machine: connection.profile.id,
-            child: id,
-            childTitle: sent.title,
-            key: `send-${api.callId}`,
+            title: sent.title,
           },
-          context
-        )
-        return textResult(
-          `Sent to agent ${name}.${sent.answered ? ANSWERED_NOTE : ""} Its answer comes to you as a message.`,
-          {
-            details: {
-              agentId: id,
-              machine: connection.profile.id,
-              title: sent.title,
-            },
-          }
-        )
-      }
-      try {
-        const done = await remoteWait(
-          connection,
-          id,
-          args.timeout ? Date.now() + args.timeout * 1000 : undefined,
-          context.abortSignal
-        )
-        if (done)
-          await markDelivered(
-            services.agents,
-            api,
-            [
-              {
-                agent: `${connection.profile.id}:${id}`,
-                key: answerKey(done.answer ?? "", done.answerId),
-              },
-            ],
-            context
-          )
-        return textResult(
-          done
-            ? `Agent ${name} answered:\n${clip(done.answer ?? "(no answer)", 20_000)}`
-            : `Agent ${name} still works after ${args.timeout}s.`,
-          {
-            details: {
-              agentId: id,
-              machine: connection.profile.id,
-              title: sent.title,
-            },
-          }
-        )
-      } catch (error) {
-        return errorResult(
-          error instanceof Error ? error.message : String(error)
-        )
-      }
+        }
+      )
     }
     let target: string
     try {
@@ -1695,44 +1545,19 @@ export function createAgentsExtension(host: HostBridge) {
         `Delivered to agent ${target}.${answered} Its answer stays in its own conversation.`,
         { details: { agentId: target, title } }
       )
-    if (!args.wait) {
-      await scheduleReport(
-        api,
-        {
-          parent: Number(api.conversationId),
-          child: target,
-          childTitle: title,
-          key: `send-${api.callId}`,
-          request: `send:${api.callId}`,
-        },
-        context
-      )
-      return textResult(
-        `Sent to agent ${target}.${answered} Its answer comes to you as a message.`,
-        { details: { agentId: target, title } }
-      )
-    }
-    const finished = await within(
-      waitIdle(services, conversationOf(target), context),
-      args.timeout ? args.timeout * 1000 : undefined
-    )
-    const found = await lastAnswerEntry(
-      services.harness,
-      conversationOf(target),
+    await scheduleReport(
+      api,
+      {
+        parent: Number(api.conversationId),
+        child: target,
+        childTitle: title,
+        key: `send-${api.callId}`,
+        request: `send:${api.callId}`,
+      },
       context
     )
-    if (finished && found)
-      await markDelivered(
-        services.agents,
-        api,
-        [{ agent: target, key: answerKey(found.text, found.id) }],
-        context
-      )
-    const answer = found?.text
     return textResult(
-      finished
-        ? `Agent ${target} answered:\n${clip(answer ?? "(no answer)", 20_000)}`
-        : `Agent ${target} still works after ${args.timeout}s.`,
+      `Sent to agent ${target}.${answered} Its answer comes to you as a message.`,
       { details: { agentId: target, title } }
     )
   }
@@ -2017,241 +1842,6 @@ export function createAgentsExtension(host: HostBridge) {
         )
         .join("\n")
     )
-  }
-
-  /** One agent that `wait` looks at, on this machine or a remote one. */
-  type WaitTarget =
-    | { kind: "local"; id: string }
-    | { kind: "remote"; connection: RemoteConnection; id: string }
-
-  type WaitState = {
-    name: string
-    /** The delivered-list name of the agent. */
-    agent: string
-    /** `question`: it waits for the user in `ask_user`. */
-    state: "working" | "idle" | "waiting" | "question" | "unknown"
-    waiting?: string
-    /** With state `question`: its open questions. */
-    questions?: QuestionView[]
-    answer?: string
-    key?: string
-    error?: string
-  }
-
-  /** The state of an agent now, without waiting. */
-  const waitState = async (
-    services: HostServices,
-    target: WaitTarget,
-    context: Context
-  ): Promise<WaitState> => {
-    if (target.kind === "remote") {
-      const name = remoteName(target.connection, target.id)
-      const agent = `${target.connection.profile.id}:${target.id}`
-      try {
-        const result = await remoteWait(
-          target.connection,
-          target.id,
-          Date.now() + 1,
-          context.abortSignal
-        )
-        if (!result) return { name, agent, state: "working" }
-        if (!result.idle)
-          return {
-            name,
-            agent,
-            state: "question",
-            questions: remoteQuestion(result.question),
-            ...(result.question ? { key: `q${result.question.id}` } : {}),
-          }
-        const answer = result.answer ?? "(no answer)"
-        return {
-          name,
-          agent,
-          state: result.waiting ? "waiting" : "idle",
-          ...(result.waiting ? { waiting: result.waiting } : {}),
-          answer,
-          key: answerKey(answer, result.answerId),
-        }
-      } catch (error) {
-        return {
-          name,
-          agent,
-          state: "unknown",
-          error: error instanceof Error ? error.message : String(error),
-        }
-      }
-    }
-    const { id } = target
-    if (services.agents.isBusy(id)) {
-      const questions = await openQuestions(
-        services.harness,
-        conversationOf(id),
-        context
-      )
-      return questions.length > 0
-        ? {
-            name: id,
-            agent: id,
-            state: "question",
-            questions,
-            key: `q${questions[0]!.id}`,
-          }
-        : { name: id, agent: id, state: "working" }
-    }
-    const waiting = await waitingOn(
-      services.harness,
-      conversationOf(id),
-      context
-    )
-    const found = await lastAnswerEntry(
-      services.harness,
-      conversationOf(id),
-      context
-    )
-    const answer = found?.text ?? "(no answer)"
-    return {
-      name: id,
-      agent: id,
-      state: waiting ? "waiting" : "idle",
-      ...(waiting ? { waiting } : {}),
-      answer,
-      key: answerKey(answer, found?.id),
-    }
-  }
-
-  const waitAgents = async (
-    args: AgentsArgs,
-    api: ToolExecutionApi,
-    context: Context
-  ) => {
-    const services = await host.ready(context.abortSignal)
-    const values = args.ids ?? (args.id ? [args.id] : [])
-    if (values.length === 0) return errorResult("wait needs ids.")
-    const targets: WaitTarget[] = []
-    try {
-      for (const value of values) {
-        const remote = remoteTarget(services, args.machine, value)
-        if (remote?.id)
-          targets.push({
-            kind: "remote",
-            connection: remote.connection,
-            id: remote.id,
-          })
-        else targets.push({ kind: "local", id: requireAgent(services, value) })
-      }
-    } catch (error) {
-      return errorResult(error instanceof Error ? error.message : String(error))
-    }
-    const deadline = args.timeout ? Date.now() + args.timeout * 1000 : undefined
-    const delivered =
-      (await api.snapshot(DeliveredDoc, api.conversationId, context))?.items ??
-      {}
-    // How the caller knows each answer: shown by a tool before, sent as a
-    // report (still in its queue, or read), or not at all.
-    const seen = new Map<string, "shown" | "queued" | "read" | "new">()
-    const known = async (state: WaitState) => {
-      if (state.state !== "idle" || state.key === undefined) return "none"
-      const id = `${state.agent}:${state.key}`
-      const cached = seen.get(id)
-      if (cached && cached !== "new") return cached
-      let result: "shown" | "queued" | "read" | "new"
-      if (delivered[state.agent]?.includes(state.key)) result = "shown"
-      else {
-        const report = await services.harness.commit(
-          (tx) =>
-            tx.submissionByRequest(
-              api.conversationId,
-              `report:${state.agent}:${state.key}`
-            ),
-          context
-        )
-        result = !report
-          ? "new"
-          : report.status === "queued"
-            ? "queued"
-            : "read"
-      }
-      seen.set(id, result)
-      return result
-    }
-    // `any` waits for an answer that the caller has not seen yet; `all`
-    // waits until no agent works.
-    const arrived = async (state: WaitState) => {
-      if (state.state === "question") return true
-      const how = await known(state)
-      return how === "new" || how === "queued"
-    }
-    let states: WaitState[]
-    for (;;) {
-      states = await Promise.all(
-        targets.map((target) => waitState(services, target, context))
-      )
-      const done = args.any
-        ? (await Promise.all(states.map(arrived))).some(Boolean)
-        : states.every((state) => state.state !== "working")
-      if (done || (deadline !== undefined && Date.now() >= deadline)) break
-      // Local agents end their turns in the harness; a short poll keeps
-      // this simple for a mix of local and remote agents.
-      await sleep(
-        Math.min(
-          targets.some((target) => target.kind === "remote") ? 3000 : 500,
-          deadline === undefined ? 3000 : Math.max(0, deadline - Date.now())
-        ),
-        context.abortSignal
-      )
-    }
-    const hows = await Promise.all(states.map(known))
-    const asking = states.some((state) => state.state === "question")
-    const finished = args.any
-      ? asking || hows.some((how) => how === "new" || how === "queued")
-      : states.every((state) => state.state !== "working")
-    // The caller sees the new answers now: no report sends them again, and
-    // the reports that are still queued are taken back.
-    const withdrawn = await markDelivered(
-      services.agents,
-      api,
-      states.flatMap((state, index) =>
-        (hows[index] === "new" ||
-          hows[index] === "queued" ||
-          state.state === "question") &&
-        state.key
-          ? [{ agent: state.agent, key: state.key }]
-          : []
-      ),
-      context
-    )
-    // A queued report that is not there now already came to the caller.
-    const shown = states.map((state, index) => {
-      const how = hows[index]!
-      if (how !== "queued") return how
-      return withdrawn.has(`${state.agent}:${state.key}`) ? "new" : "read"
-    })
-    const rank = { new: 0, read: 1, shown: 1, none: 2 } as const
-    const order = (item: { state: WaitState; how: keyof typeof rank }) =>
-      item.state.state === "question" ? -1 : rank[item.how]
-    const parts = states
-      .map((state, index) => ({ state, how: shown[index]! }))
-      .toSorted((a, b) => order(a) - order(b))
-      .map(({ state, how }) => {
-        if (state.state === "question")
-          return `## ${state.name} (waits for the user in ask_user)\n${openQuestionBlock(state.name, state.questions ?? []) || "(its question did not come)"}`
-        if (state.state === "unknown")
-          return `## ${state.name} (unknown: ${state.error})`
-        if (state.state === "working") return `## ${state.name} (still working)`
-        if (state.state === "waiting")
-          return `## ${state.name} (idle, waiting on ${state.waiting})\n${clip(state.answer ?? "(no answer)", 8000)}`
-        if (how === "new")
-          return `## ${state.name} (idle, new answer)\n${clip(state.answer ?? "(no answer)", 8000)}`
-        return `## ${state.name} (idle, you saw this answer before)\n${clip(state.answer ?? "(no answer)", 2000)}`
-      })
-    const head = finished
-      ? args.any
-        ? asking
-          ? "An agent waits for the user."
-          : "An agent has a new answer."
-        : "No agent works now."
-      : `Timed out after ${args.timeout}s.`
-    return textResult(`${head}\n\n${parts.join("\n\n")}`)
   }
 
   const stopAgents = async (
@@ -2672,7 +2262,6 @@ export function createAgentsExtension(host: HostBridge) {
     "list",
     "search",
     "read",
-    "wait",
     "send",
     "queue",
     "unsend",
@@ -2692,13 +2281,12 @@ export function createAgentsExtension(host: HostBridge) {
       "list (scope: subagents (default), project, all, archived);",
       "search (the messages of all agents, also archived, that match query; scope project: this project only; use it before work that may be done already);",
       "read (the last messages of id; last (default 6), include_tools; entry: the messages around a search hit);",
-      "wait (until no agent of ids works, or with any: until one has an answer you have not seen; returns their answers; an agent that waits for the user in ask_user ends the wait, with its question);",
-      "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. With wait, the result is its answer; else its answer comes to you as a message. noReply: a notice: its answer stays in its own conversation and does not come to you (for agents that are not yours, when you only tell them something; not with wait). add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. A message to an agent that waits in ask_user answers its question, in both modes. A message to your parent always goes into its follow-up queue);",
+      "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. Replies come as messages. Finish independent work, then end your turn. You resume automatically on a reply; do not poll. noReply: a notice: its answer stays in its own conversation and does not come to you (for agents that are not yours, when you only tell them something). add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. A message to an agent that waits in ask_user answers its question, in both modes. A message to your parent always goes into its follow-up queue);",
       "queue (the messages that wait in the follow-up queue of id, with item IDs: all for your subagents, else only yours);",
       "unsend (take item out of the queue of id before the agent gets it: any item of your subagents, else only yours);",
       "edit (change the message or mode of item in the queue of id; same rule as unsend); move (put item at position in the queue of your subagent id). Edit and move give the items new IDs;",
       "stop (stop the current work of ids, like Esc); archive, restore (hide or show ids in the sidebar; not a busy agent); mark_read, mark_unread.",
-      "An answer that wait or read gave you does not come again as a message.",
+      "An answer that read gave you does not come again as a message.",
     ].join(" "),
     parameters: Type.Object({
       action: StringEnum(AGENT_ACTIONS),
@@ -2733,10 +2321,6 @@ export function createAgentsExtension(host: HostBridge) {
       position: Type.Optional(
         Type.Number({ description: "move: the new place, 1 is first" })
       ),
-      timeout: Type.Optional(
-        Type.Number({ description: "wait, and send with wait: seconds" })
-      ),
-      any: Type.Optional(Type.Boolean()),
       message: Type.Optional(
         Type.String({ description: "send: the text; edit: the new text" })
       ),
@@ -2746,9 +2330,6 @@ export function createAgentsExtension(host: HostBridge) {
           description:
             "send: a notice; the other agent's answer does not come to you",
         })
-      ),
-      wait: Type.Optional(
-        Type.Boolean({ description: "send: wait for the answer" })
       ),
       add: Type.Optional(
         Type.Array(Type.String(), {
@@ -2768,7 +2349,6 @@ export function createAgentsExtension(host: HostBridge) {
       if (action === "list") return listAgents(args, api, context)
       if (action === "search") return searchAgents(args, api, context)
       if (action === "read") return readAgent(args, api, context)
-      if (action === "wait") return waitAgents(args, api, context)
       if (action === "queue") return showQueue(args, api, context)
       if (action === "unsend")
         return (

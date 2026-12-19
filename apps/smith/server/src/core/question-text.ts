@@ -1,6 +1,6 @@
 /**
  * An open `ask_user` question as text, for another agent: the report to a
- * parent, `agents read` and `agents wait`, and the hub's agent tools. No
+ * parent, `agents read`, and the hub's agent tools. No
  * imports, so that the CLI modules can use it (see `test/cli-start.test.ts`).
  */
 
