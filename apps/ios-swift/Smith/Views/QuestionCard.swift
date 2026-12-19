@@ -1,9 +1,23 @@
 import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
+
+private nonisolated struct AnswerImage: Transferable {
+  let data: Data
+
+  static var transferRepresentation: some TransferRepresentation {
+    DataRepresentation(importedContentType: .image) { AnswerImage(data: $0) }
+  }
+}
 
 /// The card of an `ask_user` tool call.
 struct QuestionCard: View {
   @Environment(ConversationStore.self) private var store
   let block: ToolBlock
+  var child: Subagent?
+  @State private var photos: [PhotosPickerItem] = []
+  @State private var images: [PromptImage] = []
+  @State private var importing = false
   @State private var sending = false
   @State private var error: String?
   @State private var sent = 0
@@ -14,7 +28,7 @@ struct QuestionCard: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 6) {
         Image(icon: .question)
-        Text(waiting ? "The agent waits for your answer" : "Question")
+        Text(waiting ? "\(child?.title ?? "The agent") waits for your answer" : "Question")
         Spacer()
       }
       // An overlay, so the header keeps its height while it sends.
@@ -30,7 +44,10 @@ struct QuestionCard: View {
 
       switch question.status {
       case .waiting where !question.id.isEmpty:
-        QuestionForm(question: question, disabled: sending) { answer($0, question: question) }
+        QuestionForm(question: question, disabled: sending || importing, hasImages: !images.isEmpty) {
+          answer($0, question: question)
+        }
+        attachments.disabled(sending || importing)
       case .answered(_, _)
       where (question.kind == .choice || question.kind == .multi) && !question.options.isEmpty
         && question.answerValues != nil:
@@ -50,6 +67,7 @@ struct QuestionCard: View {
         EmptyView()
       }
 
+      if let results = block.images, !results.isEmpty { ToolResultImages(images: results) }
       if let error {
         Label(error, icon: .warning)
           .font(.footnote)
@@ -68,12 +86,72 @@ struct QuestionCard: View {
     .accessibilityIdentifier("question-card")
   }
 
+  private var attachments: some View {
+    VStack(alignment: .leading) {
+      if !images.isEmpty {
+        ScrollView(.horizontal) {
+          HStack {
+            ForEach(images) { attachment in
+              if let image = UIImage(data: attachment.data) {
+                Button { images.removeAll { $0.id == attachment.id } } label: {
+                  Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64)
+                    .clipShape(.rect(cornerRadius: 10))
+                    .overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.multicolor) }
+                }
+                .accessibilityLabel("Remove image")
+              }
+            }
+          }
+        }
+      }
+      if images.count < ImageProcessing.maxImages {
+        HStack {
+          PhotosPicker(selection: $photos, maxSelectionCount: ImageProcessing.maxImages - images.count, matching: .images) {
+            Label("Add Images", systemImage: "photo")
+          }
+          PasteButton(payloadType: AnswerImage.self) { pasted in
+            Task {
+              importing = true
+              for image in pasted.prefix(ImageProcessing.maxImages - images.count) { await attach(image.data) }
+              importing = false
+            }
+          }.labelStyle(.iconOnly)
+          if importing { ProgressView() }
+        }
+        .font(.subheadline)
+      }
+    }
+    .onChange(of: photos) { _, selection in
+      guard !selection.isEmpty else { return }
+      importing = true
+      Task {
+        for photo in selection { await attach(try? await photo.loadTransferable(type: Data.self)) }
+        importing = false
+        photos = []
+      }
+    }
+  }
+
+  private func attach(_ data: Data?) async {
+    guard let data, let image = await Task.detached(operation: { ImageProcessing.promptImage(from: data) }).value else {
+      error = "Could not load this image."
+      return
+    }
+    images.append(image)
+  }
+
   private func answer(_ value: JSONValue, question: Question) {
     sending = true
     error = nil
     Task {
       do {
-        try await store.answer(questionId: question.id, value: value)
+        let target = child.map(store.childAPI) ?? store.api
+        try await target.answer(questionId: question.id, value: value, images: images)
+        if let child {
+          store.childQuestions[child.id] = nil
+          store.refreshPanel()
+        }
+        images = []
         sent += 1
       } catch {
         self.error = error.localizedDescription
@@ -158,6 +236,7 @@ private struct ChoiceRow: View {
 private struct QuestionForm: View {
   let question: Question
   let disabled: Bool
+  let hasImages: Bool
   let onAnswer: (JSONValue) -> Void
 
   @State private var selected: [String] = []
@@ -183,7 +262,7 @@ private struct QuestionForm: View {
           TextField(question.placeholder ?? "Your answer", text: $text, axis: .vertical)
             .textFieldStyle(.roundedBorder)
             .lineLimit(1...6)
-          sendButton(enabled: !trimmed(text).isEmpty) { onAnswer(.string(trimmed(text))) }
+          sendButton(enabled: hasImages || !trimmed(text).isEmpty) { onAnswer(.string(trimmed(text))) }
         }
       case .form:
         fieldsView
@@ -219,12 +298,12 @@ private struct QuestionForm: View {
           .submitLabel(.send)
           .onSubmit { sendChoice(multi: multi) }
       }
-      if multi || !trimmed(other).isEmpty {
+      if multi || hasImages || !trimmed(other).isEmpty {
         HStack {
           Spacer()
           Button("Send") { sendChoice(multi: multi) }
             .buttonStyle(.borderedProminent)
-            .disabled(selected.isEmpty && trimmed(other).isEmpty)
+            .disabled(!hasImages && selected.isEmpty && trimmed(other).isEmpty)
         }
       }
     }
@@ -234,15 +313,15 @@ private struct QuestionForm: View {
     let extra = trimmed(other)
     if multi {
       let values = selected + (extra.isEmpty ? [] : [extra])
-      guard !values.isEmpty else { return }
+      guard hasImages || !values.isEmpty else { return }
       onAnswer(.array(values.map { .string($0) }))
-    } else if !extra.isEmpty {
+    } else if hasImages || !extra.isEmpty {
       onAnswer(.string(extra))
     }
   }
 
   private var fieldsView: some View {
-    let missing = question.fields.contains { $0.required && trimmed(form[$0.name] ?? "").isEmpty }
+    let missing = question.fields.contains { $0.required && $0.type != "boolean" && trimmed(form[$0.name] ?? "").isEmpty }
     return VStack(alignment: .leading, spacing: 12) {
       ForEach(question.fields, id: \.self) { field in
         let binding = Binding(

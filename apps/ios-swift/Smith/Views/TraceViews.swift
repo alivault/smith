@@ -642,9 +642,9 @@ struct DiffText: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      ForEach(Array(patch.split(separator: "\n", omittingEmptySubsequences: false).enumerated()), id: \.offset) {
-        _, line in
-        Text(line.isEmpty ? " " : String(line))
+      let diff = ChatDiffMarks(patch)
+      ForEach(Array(diff.lines.enumerated()), id: \.offset) { index, line in
+        Text(diff[index])
           .font(.system(.caption, design: .monospaced))
           .foregroundStyle(color(line))
           .frame(maxWidth: .infinity, alignment: .leading)

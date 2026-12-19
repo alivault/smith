@@ -133,10 +133,10 @@ private struct DiffLines: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      ForEach(Array(code.split(separator: "\n", omittingEmptySubsequences: false).enumerated()), id: \.offset) {
-        _, line in
+      let diff = ChatDiffMarks(code)
+      ForEach(Array(diff.lines.enumerated()), id: \.offset) { index, line in
         let kind = Self.kind(line)
-        Text(line.isEmpty ? " " : String(line))
+        Text(diff[index])
           .foregroundStyle(Self.foreground(kind))
           .fixedSize()
           .frame(maxWidth: .infinity, alignment: .leading)

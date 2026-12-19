@@ -361,9 +361,12 @@ nonisolated struct AgentAPI: Sendable {
       ], query: query)
   }
 
-  func answer(questionId: String, value: JSONValue) async throws {
+  func answer(questionId: String, value: JSONValue, images: [PromptImage] = []) async throws {
+    let attachments = images.map {
+      JSONValue.object(["mimeType": .string($0.mimeType), "data": .string($0.data.base64EncodedString())])
+    }
     try await client.post(
-      "/api/agent/answer", ["questionId": .string(questionId), "value": value, "images": .array([])],
+      "/api/agent/answer", ["questionId": .string(questionId), "value": value, "images": .array(attachments)],
       query: query)
   }
 
@@ -384,6 +387,18 @@ nonisolated struct AgentAPI: Sendable {
   func history(before: Int, limit: Int) async throws -> HistoryPage {
     try await client.get(
       "/api/agent/history", query + [("before", String(before)), ("limit", String(limit))])
+  }
+
+  func waitingQuestion() async throws -> ToolBlock? {
+    let result: JSONValue = try await client.get("/api/agent/extensions", query)
+    for question in result["state"]?["questions"]?.array ?? [] {
+      guard var args = question.object, let id = args["id"]?.string, let prompt = args["prompt"]?.string,
+        let kind = args["kind"]?.string, Question.Kind(rawValue: kind) != nil else { continue }
+      args["question"] = .string(prompt)
+      args["allow_other"] = args["allowOther"] ?? args["allow_other"]
+      return ToolBlock(callId: id, name: "ask_user", args: .object(args), output: "", isError: false, running: true)
+    }
+    return nil
   }
 
   /// The Agent panel state: plan, jobs, timers and watches, subagents.
