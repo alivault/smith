@@ -25,6 +25,7 @@ struct FilePage: View {
   @State private var image: UIImage?
   @State private var source = false
   @State private var editing = false
+  @State private var finding = false
   @State private var copied = 0
   @State private var sharing = false
   @State private var shareError: String?
@@ -62,7 +63,7 @@ struct FilePage: View {
           }
           .accessibilityIdentifier("markdown-preview")
         } else {
-          FileTextView(text: content.content ?? "", line: target.line, endLine: target.endLine)
+          FileTextView(text: content.content ?? "", path: target.path, line: target.line, endLine: target.endLine, finding: $finding)
         }
       } else {
         SmithLoader()
@@ -71,9 +72,12 @@ struct FilePage: View {
     .navigationTitle(target.name)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { toolbar }
+    .onChange(of: target.line, initial: true) { _, line in
+      if line != nil { source = true }
+    }
     .task(id: scenePhase == .active) {
       guard scenePhase == .active else { return }
-      await load()
+      if !editing { await load() }
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(3))
         guard !Task.isCancelled, !editing else { continue }
@@ -82,7 +86,7 @@ struct FilePage: View {
     }
     .sheet(isPresented: $editing) {
       if let content, let text {
-        FileEditor(files: files, path: content.path, text: text, version: content.version) { saved in
+        FileEditor(files: files, path: content.path, text: text, version: content.version, line: target.line) { saved in
           self.content = saved
         }
       }
@@ -156,6 +160,11 @@ struct FilePage: View {
       }
       if text != nil {
         Divider()
+        Button("Find or Go to Line", icon: .search) {
+          source = true
+          finding = true
+        }
+        .keyboardShortcut("f")
         Button("Edit", icon: .edit) { editing = true }
       }
     } label: {
@@ -167,16 +176,20 @@ struct FilePage: View {
   private func load() async {
     do {
       let value = try await files.client.readFile(cwd: files.cwd, path: target.path, version: content?.version)
+      guard !Task.isCancelled, !editing else { return }
       error = nil
       if value.unchanged == true { return }
       content = value
       if value.image != nil {
         let url = files.client.rawFileURL(cwd: files.cwd, path: target.path, version: value.version)
-        image = try? await ImageCache.load(url)
+        image = try await ImageCache.load(url)
       }
     } catch {
       // A check that fails keeps the page; a first load shows why.
-      if content == nil { self.error = error.localizedDescription }
+      if !Task.isCancelled, content == nil || (content?.image != nil && image == nil) {
+        content = nil
+        self.error = error.localizedDescription
+      }
     }
   }
 }
@@ -186,19 +199,32 @@ struct FilePage: View {
 /// for are marked and scrolled into view.
 struct FileTextView: View {
   let text: String
+  let path: String
   var line: Int?
   var endLine: Int?
+  @Binding var finding: Bool
+  @State private var match: Int?
+  private struct Selection: Identifiable {
+    let comment: SourceComment
+    let lines: [String]
+    var id: UUID { comment.id }
+  }
+  @State private var selection: Selection?
+  @Environment(\.addSourceComment) private var add
+  @Environment(ConversationStore.self) private var store: ConversationStore?
   @State private var viewWidth: CGFloat = 0
   @ScaledMetric(relativeTo: .footnote) private var fontSize: CGFloat = 13
 
   var body: some View {
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { DiffView.shown(String($0)) }
+    let raw = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+    let lines = raw.map(DiffView.shown)
+    let language = FilePaths.ext(path)
     let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
     let character = ("0" as NSString).size(withAttributes: [.font: font]).width
     let gutter = CGFloat(max(2, String(lines.count).count)) * character + 14
     let longest = lines.reduce(0) { max($0, $1.count) }
     let width = max(viewWidth, gutter + CGFloat(longest) * character + 24)
-    let marked = line.map { start in start...max(start, endLine ?? start) }
+    let marked = match.map { $0...$0 } ?? line.map { start in start...max(start, endLine ?? start) }
     ScrollViewReader { proxy in
       ScrollView([.vertical, .horizontal]) {
         LazyVStack(alignment: .leading, spacing: 0) {
@@ -209,8 +235,10 @@ struct FileTextView: View {
                 .foregroundStyle(.tertiary)
                 .frame(width: gutter - 10, alignment: .trailing)
                 .padding(.trailing, 10)
+                .contentShape(.rect)
+                .onTapGesture { if add != nil || store != nil { begin(number, lines: raw) } }
                 .accessibilityHidden(true)
-              Text(verbatim: content.isEmpty ? " " : content)
+              Text(CodeTheme.attributed(SyntaxHighlighter.tokens(content.isEmpty ? " " : content, language: language)))
                 .textSelection(.enabled)
               Spacer(minLength: 0)
             }
@@ -218,6 +246,14 @@ struct FileTextView: View {
             .padding(.vertical, 1)
             .frame(width: width, alignment: .leading)
             .background(marked?.contains(number) == true ? Color.yellow.opacity(0.22) : .clear)
+            .contentShape(.rect)
+            .contextMenu {
+              if add != nil || store != nil {
+                Button("Comment on Line", icon: .edit) { begin(number, lines: raw) }
+              }
+              Button("Copy Line", icon: .copy) { UIPasteboard.general.string = raw[offset] }
+              Button("Copy Reference", icon: .copy) { UIPasteboard.general.string = "\(path):L\(number)" }
+            }
             .id(number)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Line \(number)\(marked?.contains(number) == true ? ", marked" : ""): \(content)")
@@ -227,47 +263,74 @@ struct FileTextView: View {
       }
       .scrollEdgeEffectStyle(.soft, for: .all)
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewWidth = $0 }
-      .task(id: line) {
-        guard let line else { return }
+      .safeAreaInset(edge: .top) {
+        if finding {
+          SourceFind(selection: $match) { query in
+            if query.first == ":", let number = Int(query.dropFirst()) {
+              return (1...raw.count).contains(number) ? [number] : []
+            }
+            return raw.indices.compactMap { raw[$0].localizedCaseInsensitiveContains(query) ? $0 + 1 : nil }
+          } close: {
+            finding = false
+          }
+        }
+      }
+      .sheet(item: $selection) { SourceCommentSheet(comment: $0.comment, lines: $0.lines) }
+      .task(id: match ?? line) {
+        guard let line = match ?? line else { return }
         try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
         // The first marked line a third down, at the start of the lines.
         proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.3))
       }
     }
     .accessibilityIdentifier("file-text")
   }
+
+  private func begin(_ number: Int, lines: [String]) {
+    let end = number == line ? min(lines.count, max(number, endLine ?? number)) : number
+    selection = Selection(comment: SourceComment(path: path, start: number, end: end), lines: lines)
+  }
 }
 
-/// A plain editor of a text file: Save checks that the file did not change
+/// A source editor of a text file: Save checks that the file did not change
 /// on disk after it was read (409: Overwrite, or Reload the disk's text).
 private struct FileEditor: View {
   let files: ProjectFiles
   let path: String
   @State var text: String
   @State var version: String
+  let line: Int?
   let onSave: (FileContent) -> Void
 
   @Environment(\.dismiss) private var dismiss
   @State private var saving = false
-  @FocusState private var focused: Bool
+  @State private var find = 0
+  @State private var discard = false
+  @State private var original: String?
   @State private var conflict = false
   @State private var error: String?
 
   var body: some View {
     NavigationStack {
-      TextEditor(text: $text)
-        .font(.system(.footnote, design: .monospaced))
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
+      SourceEditor(text: $text, language: FilePaths.ext(path), find: find, line: line, saving: saving)
         .padding(.horizontal, 8)
-        .focused($focused)
-        .onAppear { focused = true }
-        .accessibilityIdentifier("file-editor")
+        .allowsHitTesting(!saving)
+        .onAppear { if original == nil { original = text } }
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel", role: .cancel) { dismiss() }
+            Button("Cancel", role: .cancel) {
+              if text == original { dismiss() } else { discard = true }
+            }
+            .disabled(saving)
+            .confirmationDialog("Discard edits?", isPresented: $discard, titleVisibility: .visible) {
+              Button("Discard Edits", role: .destructive) { dismiss() }
+            }
+          }
+          ToolbarItem(placement: .primaryAction) {
+            Button("Find and Replace", icon: .search) { find += 1 }.disabled(saving)
           }
           ToolbarItem(placement: .confirmationAction) {
             if saving {
@@ -294,7 +357,9 @@ private struct FileEditor: View {
   }
 
   private func save(version: String?) async {
+    guard !saving else { return }
     saving = true
+    let text = self.text
     defer { saving = false }
     do {
       let saved = try await files.client.writeFile(cwd: files.cwd, path: path, content: text, version: version)
@@ -308,9 +373,12 @@ private struct FileEditor: View {
   }
 
   private func reload() async {
+    saving = true
+    defer { saving = false }
     do {
       let value = try await files.client.readFile(cwd: files.cwd, path: path)
       text = value.content ?? ""
+      original = text
       version = value.version
     } catch {
       self.error = error.localizedDescription

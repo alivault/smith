@@ -216,6 +216,7 @@ struct CommitSheet: View {
   @State private var generating = false
   @State private var reason: String?
   @State private var pending: Run?
+  @State private var confirmForcePush = false
   @State private var failure: GitFailure?
   @FocusState private var focused: Bool
 
@@ -289,6 +290,12 @@ struct CommitSheet: View {
           runButton("Commit and Push", icon: .push, run: .push)
           if changes.hasDiverged {
             runButton("Commit and Force Push", icon: .forcePush, run: .forcePush, role: .destructive)
+              .confirmationDialog("Commit and force push \(branchName)?", isPresented: $confirmForcePush, titleVisibility: .visible) {
+                Button("Commit and Force Push", role: .destructive) { Task { await commit(.forcePush) } }
+                Button("Cancel", role: .cancel) {}
+              } message: {
+                Text("This can replace commits on the remote branch. Smith uses --force-with-lease.")
+              }
           }
         } footer: {
           if changes.hasDiverged {
@@ -330,7 +337,7 @@ struct CommitSheet: View {
 
   private func runButton(_ title: String, icon: Icon, run: Run, role: ButtonRole? = nil) -> some View {
     Button(role: role) {
-      Task { await commit(run) }
+      if run == .forcePush { confirmForcePush = true } else { Task { await commit(run) } }
     } label: {
       HStack {
         Label(title, icon: icon)
@@ -418,7 +425,10 @@ struct BranchPicker: View {
     let remote = changes.remoteBranches.filter { matches($0.name, $0.parts.branch, $0.subject) }
     NavigationStack {
       List {
-        if !changes.branchesLoaded {
+        if !changes.branchesLoaded, let error = changes.error {
+          Label(error, icon: .warning).foregroundStyle(.orange)
+          Button("Retry") { Task { await changes.loadBranches() } }
+        } else if !changes.branchesLoaded {
           SmithSpinner(size: .md, label: "Loading branches").frame(maxWidth: .infinity)
         } else {
           Section("Local Branches · \(changes.localBranches.count)") {
@@ -459,11 +469,15 @@ struct BranchPicker: View {
       }
       .listStyle(.insetGrouped)
       .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Branches")
+      .textInputAutocapitalization(.never)
+      .autocorrectionDisabled()
+      .refreshable { await changes.loadBranches() }
+      .interactiveDismissDisabled(pending != nil)
       .navigationTitle("Branches")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Done") { dismiss() }
+          Button("Done") { dismiss() }.disabled(pending != nil)
         }
         ToolbarItem(placement: .primaryAction) {
           Button("New Branch", icon: .add) {
@@ -998,7 +1012,7 @@ struct ComparePage: View {
       let rows = DiffBuilder.rows(patch: file.patch)
       Group {
         if let rows, !rows.isEmpty {
-          DiffView(rows: rows)
+          DiffView(rows: rows, path: file.path, revision: title.isEmpty ? commit.hash : title)
         } else {
           ContentUnavailableView("Binary File", icon: .file, description: Text("This file has no text diff."))
         }
