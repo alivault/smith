@@ -315,6 +315,13 @@ struct SettingsView: View {
   @Environment(\.dismiss) private var dismiss
   @State private var confirmDisconnect = false
   @State private var path: [String] = []
+  @State private var machine: String
+  private var settingsClient: SmithClient { agents.client.on(machine) }
+  @AppStorage("appearance", store: .standard) private var appearance = "system"
+  @AppStorage("hideThinking") private var hideThinking = false
+  @AppStorage("hideToolCalls") private var hideToolCalls = false
+  @AppStorage("centerMessages") private var centerMessages = false
+  @AppStorage("openAgentFiles") private var openAgentFiles = false
   @AppStorage("showMessagePreviews") private var showPreviews = false
   @AppStorage(AutoScroll.key) private var autoScroll = false
 
@@ -322,7 +329,9 @@ struct SettingsView: View {
   var onNewAgent: (String) -> Void = { _ in }
 
   /// `initialPath`: pages to open at once (`machines`, `machine:<id>`).
-  init(initialPath: [String] = [], onNewAgent: @escaping (String) -> Void = { _ in }) {
+  init(initialPath: [String] = [], machine: String = SmithClient.localMachine,
+    onNewAgent: @escaping (String) -> Void = { _ in }) {
+    _machine = State(initialValue: machine)
     self.initialPath = initialPath
     self.onNewAgent = onNewAgent
   }
@@ -410,6 +419,34 @@ struct SettingsView: View {
             }
           }
         }
+        if !app.isDemo {
+          Section("Machine Settings") {
+            if machines.multiple || settingsClient.isRemote {
+              Picker("Machine", selection: $machine) {
+                ForEach(machines.machines) { item in Text(item.name).tag(item.id) }
+              }
+            }
+            NavigationLink("Log In to Provider", value: "login")
+            NavigationLink("Log Out of Provider", value: "logout")
+            NavigationLink("MCP Servers", value: "mcp")
+            NavigationLink("Pi Performance", value: "performance")
+            NavigationLink("Agent Settings", value: "agentSettings")
+            NavigationLink("Resources", value: "resources")
+            NavigationLink("Server Updates and Restart", value: "server")
+            // Integration: additional NavigationLinks use settingsClient for this machine.
+          }
+        }
+        Section("Appearance") {
+          Picker("Theme", selection: $appearance) {
+            Text("System").tag("system")
+            Text("Light").tag("light")
+            Text("Dark").tag("dark")
+          }
+          Toggle("Hide Thinking Blocks", isOn: $hideThinking)
+          Toggle("Hide Tool Calls", isOn: $hideToolCalls)
+          Toggle("Center Messages at 80 Characters", isOn: $centerMessages)
+          Toggle("Open Files That Agents Open", isOn: $openAgentFiles)
+        }
         Section {
           Toggle("Show Message Previews", isOn: $showPreviews)
         } header: {
@@ -427,9 +464,7 @@ struct SettingsView: View {
             "Follow new messages and streaming output automatically. Scroll up to stop; Scroll to Bottom follows again."
           )
         }
-        if let client = app.client {
-          CompactAtSection(client: client)
-        }
+        CompactAtSection(client: settingsClient).id(settingsClient)
         Section("App") {
           LabeledContent(
             "Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
@@ -447,7 +482,19 @@ struct SettingsView: View {
         if page == "machines" {
           MachinesListView()
         } else if page == "notifications" {
-          NotificationsSettingsView(client: agents.client)
+          NotificationsSettingsView(client: agents.client.on(SmithClient.localMachine))
+        } else if page == "login" || page == "logout" {
+          ProviderSettingsView(client: settingsClient, logout: page == "logout")
+        } else if page == "mcp" {
+          MCPSettingsView(client: settingsClient)
+        } else if page == "performance" {
+          PerformanceSettingsView(client: settingsClient)
+        } else if page == "agentSettings" {
+          AgentPreferencesView(client: settingsClient)
+        } else if page == "resources" {
+          MachineResourcesView(client: settingsClient)
+        } else if page == "server" {
+          ServerUpdateView(client: settingsClient)
         } else if page.hasPrefix("machine:") {
           MachineDetailView(id: String(page.dropFirst("machine:".count)))
         } else {

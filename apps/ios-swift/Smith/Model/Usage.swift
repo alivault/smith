@@ -5,6 +5,7 @@ import Foundation
 nonisolated struct ProviderUsageWindow: Decodable, Sendable, Hashable {
   var label: String
   var usedPercent: Double
+  var model: String?
   var resetsIn: String?
   /// How much of the window passed, for the pace mark.
   var elapsedPercent: Double?
@@ -73,7 +74,7 @@ nonisolated struct UsageView: Sendable, Equatable {
 
   // MARK: - Build
 
-  init?(_ usage: ContextUsage?, windows: [ProviderUsageWindow], now: Date = .now) {
+  init?(_ usage: ContextUsage?, windows: [ProviderUsageWindow], model: ModelOption? = nil, now: Date = .now) {
     guard let raw = usage?.raw, let contextWindow = raw["contextWindow"]?.number, contextWindow > 0 else {
       return nil
     }
@@ -101,7 +102,7 @@ nonisolated struct UsageView: Sendable, Equatable {
       timeLeft: ["timeLeft", "remaining", "weeklyTimeLeft", "timeLeftWeekly"],
       resetAt: ["resetAt", "resetsAt", "expiresAt", "weeklyResetAt", "resetAtWeekly"], now: now)
     providerWindows = windows
-    rings = Self.rings(contextPercent: percent, fiveHour: fiveHour, weekly: weekly, windows: windows)
+    rings = Self.rings(contextPercent: percent, fiveHour: fiveHour, weekly: weekly, windows: windows, model: model)
   }
 
   /// The keys that a quota inside the usage object itself must not read:
@@ -171,14 +172,22 @@ nonisolated struct UsageView: Sendable, Equatable {
 
   static func isWeekly(_ window: ProviderUsageWindow) -> Bool {
     let label = squash(window.label)
+    guard window.model == nil else { return false }
     return label == "week" || label == "weekly" || label == "7d" || label.contains("seven")
   }
 
   private static func rings(
-    contextPercent: Double?, fiveHour: Quota?, weekly: Quota?, windows: [ProviderUsageWindow]
+    contextPercent: Double?, fiveHour: Quota?, weekly: Quota?, windows: [ProviderUsageWindow], model: ModelOption?
   ) -> [Ring] {
     let fiveHourWindow = windows.first(where: isFiveHour)
-    let weeklyWindow = windows.first(where: isWeekly)
+    var weeklyWindow = windows.first(where: isWeekly)
+    if let model, let specific = windows.first(where: { window in
+      guard let name = window.model?.lowercased(), !name.isEmpty,
+        window.label.lowercased().hasSuffix(" week") else { return false }
+      return model.id.lowercased().contains(name) || model.name?.lowercased().contains(name) == true
+    }), specific.usedPercent >= (weeklyWindow?.usedPercent ?? 0) {
+      weeklyWindow = specific
+    }
     var rings = [Ring(id: "context", label: "Context window", percent: contextPercent.map(clamp))]
     if let value = fiveHourWindow?.usedPercent ?? fiveHour?.percent {
       rings.append(
@@ -190,7 +199,8 @@ nonisolated struct UsageView: Sendable, Equatable {
       let label =
         weeklyWindow?.label == "Week"
         ? "Weekly usage" : weeklyWindow.map { "\($0.label) usage" } ?? weekly?.label ?? "Weekly usage"
-      rings.append(Ring(id: "weekly", label: label, percent: clamp(value), pacePercent: weeklyWindow?.elapsedPercent))
+      rings.append(Ring(id: "weekly", label: weeklyWindow?.model.map { "\($0) weekly usage" } ?? label,
+          percent: clamp(value), pacePercent: weeklyWindow?.elapsedPercent))
     }
     return Array(rings.prefix(3))
   }

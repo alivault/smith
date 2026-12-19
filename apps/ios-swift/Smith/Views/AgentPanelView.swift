@@ -256,7 +256,7 @@ struct AgentPanelView: View {
   }
 
   @ViewBuilder private var usageSection: some View {
-    if let usage = UsageView(store.state.contextUsage, windows: store.providerUsage) {
+    if let usage = UsageView(store.state.contextUsage, windows: store.providerUsage, model: store.state.model) {
       Section {
         Button {
           showUsage = true

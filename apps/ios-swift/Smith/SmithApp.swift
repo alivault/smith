@@ -13,16 +13,14 @@ struct SmithApp: App {
     #endif
   }
 
-  private static var appearance: ColorScheme? {
-    #if DEBUG
-      switch UserDefaults.standard.string(forKey: "appearance") {
-      case "dark": .dark
-      case "light": .light
-      default: nil
-      }
-    #else
-      nil
-    #endif
+  @AppStorage("appearance") private var theme = "system"
+
+  private var appearance: ColorScheme? {
+    switch theme {
+    case "dark": .dark
+    case "light": .light
+    default: nil
+    }
   }
 
   var body: some Scene {
@@ -37,9 +35,7 @@ struct SmithApp: App {
         }
       }
       .environment(app)
-      // For the screenshots: `-appearance dark` or `light` (one run takes
-      // both, without a change of the simulator).
-      .preferredColorScheme(Self.appearance)
+      .preferredColorScheme(appearance)
     }
   }
 }
