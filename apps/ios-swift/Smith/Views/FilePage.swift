@@ -230,33 +230,37 @@ struct FileTextView: View {
         LazyVStack(alignment: .leading, spacing: 0) {
           ForEach(Array(lines.enumerated()), id: \.offset) { offset, content in
             let number = offset + 1
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-              Text(verbatim: "\(number)")
-                .foregroundStyle(.tertiary)
-                .frame(width: gutter - 10, alignment: .trailing)
-                .padding(.trailing, 10)
-                .contentShape(.rect)
-                .onTapGesture { if add != nil || store != nil { begin(number, lines: raw) } }
-                .accessibilityHidden(true)
-              Text(CodeTheme.attributed(SyntaxHighlighter.tokens(content.isEmpty ? " " : content, language: language)))
-                .textSelection(.enabled)
-              Spacer(minLength: 0)
-            }
-            .font(.system(size: fontSize, design: .monospaced))
-            .padding(.vertical, 1)
-            .frame(width: width, alignment: .leading)
-            .background(marked?.contains(number) == true ? Color.yellow.opacity(0.22) : .clear)
-            .contentShape(.rect)
-            .contextMenu {
-              if add != nil || store != nil {
-                Button("Comment on Line", icon: .edit) { begin(number, lines: raw) }
+            VStack(alignment: .leading, spacing: 0) {
+              HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(verbatim: "\(number)")
+                  .foregroundStyle(.tertiary)
+                  .frame(width: gutter - 10, alignment: .trailing)
+                  .padding(.trailing, 10)
+                  .contentShape(.rect)
+                  .onTapGesture { if add != nil || store != nil { begin(number, lines: raw) } }
+                  .accessibilityHidden(true)
+                Text(CodeTheme.attributed(SyntaxHighlighter.tokens(content.isEmpty ? " " : content, language: language)))
+                  .textSelection(.enabled)
+                Spacer(minLength: 0)
               }
-              Button("Copy Line", icon: .copy) { UIPasteboard.general.string = raw[offset] }
-              Button("Copy Reference", icon: .copy) { UIPasteboard.general.string = "\(path):L\(number)" }
+              .font(.system(size: fontSize, design: .monospaced))
+              .padding(.vertical, 1)
+              .frame(width: width, alignment: .leading)
+              .background(marked?.contains(number) == true ? Color.yellow.opacity(0.22) : .clear)
+              .contentShape(.rect)
+              .contextMenu {
+                if add != nil || store != nil {
+                  Button("Comment on Line", icon: .edit) { begin(number, lines: raw) }
+                }
+                Button("Copy Line", icon: .copy) { UIPasteboard.general.string = raw[offset] }
+                Button("Copy Reference", icon: .copy) { UIPasteboard.general.string = "\(path):L\(number)" }
+              }
+              .accessibilityElement(children: .combine)
+              .accessibilityLabel("Line \(number)\(marked?.contains(number) == true ? ", marked" : ""): \(content)")
+              SourceAnnotations(path: path, new: number)
+              .frame(maxWidth: viewWidth > 0 ? viewWidth : nil, alignment: .leading)
             }
             .id(number)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Line \(number)\(marked?.contains(number) == true ? ", marked" : ""): \(content)")
           }
         }
         .padding(.vertical, 8)

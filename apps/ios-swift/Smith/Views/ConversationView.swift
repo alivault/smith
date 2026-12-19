@@ -399,13 +399,7 @@ struct ConversationView: View {
       }
     case .changes: changesPage
     case .files:
-      NavigationStack {
-        filesPage
-          .navigationBarTitleDisplayMode(.inline)
-          .navigationDestination(item: files?.binding(0) ?? .constant(nil)) { route in
-            if let files { FilesDestination(files: files, route: route, index: 0, status: gitStatus) }
-          }
-      }
+      filesPage
     case .github:
       if let github {
         GitHubTab(github: github, branch: changes?.status?.branch, visible: true) { pushedRun = $0 }
