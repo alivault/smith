@@ -1,9 +1,9 @@
 # Smith for iOS (native)
 
-A native iPhone and iPad app for [Smith](../../README.md), in Swift and
-SwiftUI. It talks to a Smith server over its HTTP API and its event stream
-(Server-Sent Events). It has the main features only; the React Native app on
-the `ios-app` branch (`apps/ios`) has full parity.
+A native iPhone and iPad app for [Smith](../../README.md), built with Swift
+and SwiftUI. Connect to your Smith server to work with agents, review code,
+run terminals and manage GitHub and Linear work. Or choose **Try the Demo**
+to explore the app without a server. See [Not done](#not-done) for current limits.
 
 |                             | Light                                               | Dark                                               |
 | --------------------------- | --------------------------------------------------- | -------------------------------------------------- |
@@ -121,10 +121,14 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Drafts and settings**: choose a tool profile and preview the system
   prompt in New Agent. Settings for a machine include Browser (import
   cookies) and Browser Extension (pairings, shared tabs and requests).
-- **Editing**: Edit on a sent message puts its text in the composer and
-  moves the conversation back. The replacement agent keeps the open view.
-  Tap a line number in a file or diff to add an unsent comment. Use Show
-  in Chat in the image viewer to return to the message with that image.
+- **Editing**: Edit on a sent message puts it in the composer and moves
+  the conversation back. If you have an unsent draft, Smith asks before
+  replacing its text, attachments or comments. Cancel keeps the draft and
+  conversation intact. The replacement agent keeps the open view.
+- **Line comments**: tap a line number in a file or diff. Add puts a
+  comment in the composer without sending it. Tap the comment to edit it,
+  or × to remove it. Send includes the comments with your message.
+- **Show in Chat** in the image viewer returns to the message with that image.
 - **Files tab** (the web's Files tab): the agent's folder on its machine.
   Folders first, then files, with Lucide icons and the Git status colors
   and letters of changed files; a folder pushes its page, a file opens a tab. Search
@@ -146,7 +150,7 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   (name, ↑ahead ↓behind), then the changed files ("No Changes" is one
   quiet row), then History. The changed files have the two status letters (staged green, not staged orange,
   untracked blue, conflict red, as on the web), the name with its folder
-  in gray, and `+N −M`. A file opens its unified diff: monospaced, line
+  in gray, and `+N −M`. A file opens its diff (unified or split): monospaced, line
   numbers, green and red lines, runs of unchanged lines folded behind
   "Show N lines", a sideways scroll for long lines, and Previous and Next
   File in the bar. History shows the latest 20 commits and folds (its
@@ -182,8 +186,9 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   the branch's pull request or its creation form. Actions shows the workflow runs
   of the branch or of all branches, with their state, and Open on
   GitHub. A run shows its jobs (a failed job opens with its steps and the
-  failed log), Rerun Failed Jobs, Rerun All Jobs, and Cancel Run. The list
-  reloads every 12 s while a run works.
+  failed log), Rerun Failed Jobs, Rerun All Jobs, and Cancel Run. Visible
+  pull requests and Actions refresh on `github_changed` events. Active
+  checks and runs also refresh every 12 s.
 - **Conversation**: your messages as bubbles, the agent's answers as
   Markdown (headings, lists, quotes, tables, and code blocks). Tables look
   as on the web: no card, a bold header over a stronger line, a thin line
@@ -258,8 +263,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   listener). The list loads again on each `preview_available` and every
   5 s while the tab shows.
 - **Agent tab** (the Agent panel): the second tab of the conversation,
-  on iPhone and iPad. It has the
-  subagents first (tap to open), then the plan (todo; you can edit it, as
+  on iPhone and iPad. It includes the tool profile, instructions, available
+  scratch outputs, subagents (tap to open), the plan (todo; you can edit it, as
   on the web: the status menu on an item's icon, swipe left for Done
   and Delete, a context menu with Edit Text…, Add Item at the end, and Clear
   Done in the header), jobs (tap for the
