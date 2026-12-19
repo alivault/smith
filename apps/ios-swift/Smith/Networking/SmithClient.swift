@@ -19,7 +19,7 @@ nonisolated struct APIError: LocalizedError, Sendable, Equatable {
 nonisolated struct SmithClient: Sendable, Hashable {
   static let localMachine = "local"
   /// Paths that always go to the hub, whatever the machine.
-  static let hubPaths = ["/api/highlight", "/api/push/", "/api/machines", "/api/preview/"]
+  static let hubPaths = ["/api/highlight", "/api/push/", "/api/machines", "/api/preview/", "/api/browser/extensions"]
 
   let base: URL
   let machine: String
@@ -135,6 +135,19 @@ nonisolated struct SmithClient: Sendable, Hashable {
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     if let timeout { request.timeoutInterval = timeout }
     request.httpBody = try JSONEncoder().encode(body)
+    return try await send(request, as: T.self)
+  }
+
+  func delete<T: Decodable>(
+    _ path: String, _ body: [String: JSONValue]? = nil, query: [(String, String)] = [], as: T.Type
+  ) async throws -> T {
+    var request = URLRequest(url: url(path, query))
+    request.httpMethod = "DELETE"
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    if let body {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = try JSONEncoder().encode(body)
+    }
     return try await send(request, as: T.self)
   }
 

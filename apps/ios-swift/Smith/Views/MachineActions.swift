@@ -77,7 +77,6 @@ struct MachineActions {
     case .addMachine:
       return Item(command: command, title: "Add Machine…", icon: .add)
     case .rename:
-      guard remote else { return nil }
       return Item(command: command, title: "Rename…", icon: .rename)
     case .enable:
       guard remote, !machine.enabled else { return nil }
@@ -190,6 +189,9 @@ struct MachineActionHost: ViewModifier {
         TextField("Name", text: $newName)
         Button("Cancel", role: .cancel) {}
         Button("Rename") { rename() }
+          .disabled(renaming?.isLocal != true && newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      } message: {
+        if renaming?.isLocal == true { Text("Leave the name empty to restore the hub’s default name.") }
       }
       // For a Remove without a `MachineRemoveAnchor` around it.
       .modifier(RemoveMachineDialog(removing: $removing) { machine in run(machine) { try await machines.act(machine.id, "remove") } })
@@ -237,7 +239,7 @@ struct MachineActionHost: ViewModifier {
     guard let machine = renaming else { return }
     let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
     renaming = nil
-    guard !name.isEmpty, name != machine.label else { return }
+    guard machine.isLocal || !name.isEmpty, name != machine.label else { return }
     run(machine) { try await machines.act(machine.id, "rename", ["label": .string(name)]) }
   }
 }

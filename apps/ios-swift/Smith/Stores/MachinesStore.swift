@@ -20,6 +20,7 @@ final class MachinesStore {
   private(set) var machines: [MachineInfo]
   /// The hub lists machines (`/api/machines` answered).
   private(set) var supported = false
+  private(set) var forwardsRevision = 0
   private(set) var stores: [String: AgentsStore] = [:]
 
   /// Called when an agent of any machine finishes or starts to wait.
@@ -180,7 +181,9 @@ final class MachinesStore {
       }
       for await message in EventStream.open(url: hub.url("/api/machines/events"), resume: false) {
         guard let self else { return }
+        if case .event(.other("preview_forwards")) = message { self.forwardsRevision += 1 }
         if case .event(.machines(let snapshot)) = message {
+          self.forwardsRevision += 1
           self.apply(snapshot.machines, fileError: snapshot.fileError)
         }
         if case .event(.uiShow(let show)) = message, self.followedShows.insert(show.id).inserted {
