@@ -22,6 +22,15 @@ struct NewAgentView: View {
   @State private var draft: ConversationStore?
   @State private var error: String?
   @State private var started = 0
+  @State private var readyKey: DraftKey?
+  @State private var gitFolder: String?
+  @State private var worktree = false
+  @State private var branch = ""
+  @State private var savedBranch = ""
+  @State private var saving = false
+  @State private var retry = 0
+
+  private var key: DraftKey { DraftKey(machine: machineId, cwd: cwd, reachable: machines.machine(machineId)?.reachable != false, retry: retry) }
 
   private static let other = "\u{0}other"
 
@@ -36,6 +45,8 @@ struct NewAgentView: View {
   private struct DraftKey: Equatable {
     var machine: String
     var cwd: String
+    var reachable: Bool
+    var retry: Int
   }
 
   var body: some View {
@@ -67,23 +78,38 @@ struct NewAgentView: View {
             }
             Text("Other Folder…").tag(Optional(Self.other))
           }
-          if project == Self.other || agents.projects.isEmpty {
-            TextField("~/code/project", text: $otherPath)
-              .textInputAutocapitalization(.never)
-              .autocorrectionDisabled()
-              .font(.body.monospaced())
-          } else if let project {
+          if let project, project != Self.other {
             Text(Format.shortPath(project))
               .font(.footnote.monospaced())
               .foregroundStyle(.secondary)
           }
         }
+        if project == Self.other || agents.projects.isEmpty {
+          FolderChoice(client: agents.client, path: $otherPath).id(machineId)
+        }
+        if readyKey == key, gitFolder != nil {
+          Section {
+            Toggle("New Git Worktree", isOn: Binding(get: { worktree }, set: { saveWorktree($0) }))
+            if worktree {
+              TextField("Automatic branch name", text: $branch)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .onSubmit { saveWorktree(true) }
+              if branch != savedBranch { Button("Save Branch") { saveWorktree(true) } }
+            }
+            if saving { ProgressView() }
+          } footer: { Text("The first prompt creates the worktree and its branch.") }
+        } else if !cwd.isEmpty && key.reachable && readyKey != key && error == nil {
+          ProgressView("Preparing draft…")
+        }
         if let error {
           Section {
             Label(error, icon: .warning).foregroundStyle(.red)
+            Button("Reload Draft") { retry += 1 }
           }
         }
       }
+      .disabled(saving)
+      .interactiveDismissDisabled(saving)
       .navigationTitle("New Agent")
       .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationBarTitleDisplayMode(.inline)
@@ -94,9 +120,12 @@ struct NewAgentView: View {
       }
       // The conversation's composer, on the draft: Send starts the agent.
       .safeAreaBar(edge: .bottom, spacing: 0) {
+        // Keep the composer's text and attachments when switching folders.
+        // It cannot send until the server has confirmed the new draft.
         if let draft {
           ComposerView(placeholder: "What should the agent do?", focusOnAppear: true)
             .environment(draft)
+            .disabled(readyKey != key || saving || (worktree && branch != savedBranch))
         }
       }
       .sensoryFeedback(.success, trigger: started)
@@ -105,7 +134,7 @@ struct NewAgentView: View {
         if project == nil { project = initial?.project ?? agents.projects.first ?? Self.other }
       }
       // A draft for each machine and folder (a typed folder after a pause).
-      .task(id: DraftKey(machine: machineId, cwd: cwd)) {
+      .task(id: key) {
         await makeDraft()
       }
       .onChange(of: draft?.startedAgentPath) { _, path in
@@ -125,6 +154,25 @@ struct NewAgentView: View {
     }
   }
 
+  private func saveWorktree(_ enabled: Bool) {
+    guard !saving, let gitFolder, let draft else { return }
+    let name = enabled ? branch.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    saving = true
+    Task {
+      defer { saving = false }
+      do {
+        try await draft.client.post("/api/agent/draft-worktree", ["cwd": .string(gitFolder), "enabled": .bool(enabled), "branch": .string(name)], query: [("context", draft.api.context)])
+        guard self.draft === draft else { return }
+        worktree = enabled
+        branch = name
+        savedBranch = name
+        error = nil
+      } catch {
+        if self.draft === draft { self.error = error.localizedDescription; readyKey = nil }
+      }
+    }
+  }
+
   /// A new machine starts at its first project.
   private var machineBinding: Binding<String> {
     Binding(
@@ -132,6 +180,7 @@ struct NewAgentView: View {
       set: { next in
         guard next != machineId else { return }
         machine = next
+        otherPath = ""
         project = machines.store(next).projects.first ?? Self.other
       })
   }
@@ -141,10 +190,12 @@ struct NewAgentView: View {
   /// server's default model and effort (the settings default), as on the
   /// web.
   private func makeDraft() async {
+    let request = key
+    readyKey = nil
+    error = nil
     let folder = cwd
     guard !folder.isEmpty, machines.machine(machineId)?.reachable != false else {
       draft?.stop()
-      draft = nil
       return
     }
     if project == Self.other || agents.projects.isEmpty {
@@ -166,14 +217,27 @@ struct NewAgentView: View {
       if let model = draft?.chosenModel { await next.setModel(model) }
       if let level = draft?.chosenThinking { await next.setThinking(level) }
       guard !Task.isCancelled else { return }
+      struct Worktree: Decodable { let gitRepository, enabled: Bool; let branch: String? }
+      var option: Worktree?
+      if !app.isDemo {
+        do {
+          option = try await client.get("/api/agent/draft-worktree", [("context", context), ("cwd", made.cwd)])
+        } catch let failure as APIError where failure.status == 404 { /* Older server. */ }
+      }
+      guard !Task.isCancelled, request == key else { return }
+      gitFolder = option?.gitRepository == true ? made.cwd : nil
+      worktree = option?.enabled == true
+      savedBranch = option?.branch ?? ""
+      branch = savedBranch
+      readyKey = request
       draft?.stop()
       next.start()
       draft = next
       error = nil
     } catch is CancellationError {
     } catch {
+      guard !Task.isCancelled, request == key else { return }
       draft?.stop()
-      draft = nil
       self.error = error.localizedDescription
     }
   }
@@ -193,12 +257,15 @@ struct ArchivedView: View {
   @State private var search = ""
   @State private var error: String?
   @State private var restored = 0
+  @State private var restoring = false
+  @State private var liveOnly = false
 
   private var shown: [AgentSummary] {
     let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
-    guard !needle.isEmpty else { return archived ?? [] }
-    return (archived ?? []).filter {
-      $0.displayTitle.lowercased().contains(needle)
+    let candidates = (archived ?? []).filter { !liveOnly || SidebarStatus.live.matches($0) }
+    guard !needle.isEmpty else { return candidates }
+    return candidates.filter {
+      $0.id.lowercased().contains(needle) || $0.displayTitle.lowercased().contains(needle)
         || Format.projectName($0.project ?? $0.cwd ?? "").lowercased().contains(needle)
     }
   }
@@ -216,8 +283,19 @@ struct ArchivedView: View {
         if let error {
           Label(error, icon: .warning).foregroundStyle(.red)
         }
+        if archived?.contains(where: { SidebarStatus.live.matches($0) }) == true || liveOnly {
+          Toggle("Live Jobs Only", isOn: $liveOnly)
+        }
+        if let archived, shown.isEmpty && error == nil {
+          if !search.isEmpty { ContentUnavailableView.search(text: search) }
+          else { ContentUnavailableView(archived.isEmpty ? "No Archived Agents" : "No Live Jobs", icon: .archive) }
+        }
         ForEach(shown) { agent in
           Menu {
+            Button("Open Archived Agent", systemImage: "bubble.left") {
+              dismiss()
+              onOpen(AgentRef(machine, agent.path))
+            }
             Button("Restore", icon: .restore) { restore(agent, open: false) }
             Button("Restore and Open", icon: .restoreAndOpen) { restore(agent, open: true) }
           } label: {
@@ -228,6 +306,9 @@ struct ArchivedView: View {
                 Text(Format.relative(SmithDate.parse(agent.archivedAt) ?? agent.activity))
                   .font(.footnote)
                   .foregroundStyle(.secondary)
+              }
+              if SidebarStatus.live.matches(agent) {
+                Label("Live Jobs", systemImage: "terminal").font(.caption).foregroundStyle(.green)
               }
               Text(Format.projectName(agent.project ?? agent.cwd ?? ""))
                 .font(.subheadline)
@@ -242,16 +323,11 @@ struct ArchivedView: View {
         }
       }
       .overlay {
-        if archived == nil {
+        if restoring || archived == nil {
           SmithLoader()
-        } else if shown.isEmpty {
-          if search.isEmpty {
-            ContentUnavailableView("No Archived Agents", icon: .archive)
-          } else {
-            ContentUnavailableView.search(text: search)
-          }
         }
       }
+      .disabled(restoring)
       .searchable(text: $search)
       .refreshable { await load() }
       .navigationTitle("Archived")
@@ -265,6 +341,8 @@ struct ArchivedView: View {
       .sensoryFeedback(.success, trigger: restored)
       .task(id: machine) {
         archived = nil
+        liveOnly = false
+        error = nil
         await load()
       }
     }
@@ -273,16 +351,23 @@ struct ArchivedView: View {
   private func load() async {
     let client = agents.client
     do {
-      archived = try await client.archivedAgents()
+      let response = try await client.archivedAgents()
+      guard !Task.isCancelled, machine == client.machine else { return }
+      archived = response
       error = nil
     } catch {
+      guard !Task.isCancelled, machine == client.machine else { return }
       self.error = error.localizedDescription
       if archived == nil { archived = [] }
     }
   }
 
   private func restore(_ agent: AgentSummary, open: Bool) {
+    guard !restoring else { return }
+    restoring = true
+    let agents = agents
     Task {
+      defer { restoring = false }
       do {
         try await agents.restore(agent)
         restored += 1
