@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 /// Use the hub's existing job. The password goes through the terminal, never the setup form.
 struct SetupTerminal: View {
@@ -21,7 +22,9 @@ struct SetupTerminal: View {
             Button("Ctrl-C") { session.input("\u{3}") }
             Button("Tab") { session.input("\t") }
             Button("Return") { session.input("\r") }
-            Button("Keyboard", systemImage: "keyboard") { session.focus() }.labelStyle(.iconOnly)
+            Button("Keyboard", systemImage: "keyboard") {
+              Task { _ = try? await session.web?.callAsyncJavaScript("window.pty.focus()", in: nil, contentWorld: .defaultClient) }
+            }.labelStyle(.iconOnly)
           }.buttonStyle(.bordered).disabled(!session.connected)
         }
       }

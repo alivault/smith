@@ -37,6 +37,7 @@
   new ResizeObserver(resize).observe(root)
   resize()
   window.pty = {
+    focus: () => term.focus(),
     write(data, replay) {
       if (replay) replaying++
       term.write(data, () => { if (replay) replaying-- })

@@ -24,9 +24,11 @@ private struct ToolProfiles: Decodable {
     profiles.first { $0["name"]?.string == name }?["description"]?.string ?? name
   }
 
-  // /profiles returns the effective list, not the settings dictionary. As on
-  // the web, list custom names here; show every effective definition below.
+  var custom: [String: JSONValue]?
+
   var editable: String {
+    if let custom { return JSONValue.object(custom).pretty }
+    // Servers through 3.2.12 only return the effective list.
     var values: [String: JSONValue] = [:]
     for var profile in profiles {
       guard let name = profile.removeValue(forKey: "name")?.string,
@@ -88,8 +90,11 @@ struct ToolProfilesView: View {
               .textInputAutocapitalization(.never).frame(minHeight: 260)
           } footer: {
             Text(
-              "Enter a JSON object by profile name. For example: {\"notes\": {\"description\": \"Notes\", \"removeTools\": [\"browser\"]}}. You can also set extensions, instructions and bash (sandbox or sandbox-net). Built-in names, including any overrides, are not included here. Include overrides you want to keep."
+              "Enter a JSON object by profile name. For example: {\"notes\": {\"description\": \"Notes\", \"removeTools\": [\"browser\"]}}. You can also set extensions, instructions and bash (sandbox or sandbox-net)."
             )
+            if request.value?.custom == nil {
+              Text("This older server does not list overrides of built-in profiles separately. Add any overrides you want to keep before saving.")
+            }
           }
         }
         .navigationTitle("Edit Profiles").navigationBarTitleDisplayMode(.inline)
