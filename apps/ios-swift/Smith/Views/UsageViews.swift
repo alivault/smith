@@ -147,7 +147,7 @@ struct UsageSheet: View {
   var body: some View {
     NavigationStack {
       Group {
-        if let view = UsageView(store.state.contextUsage, windows: store.providerUsage) {
+        if let view = UsageView(store.state.contextUsage, windows: store.providerUsage, model: store.state.model) {
           List {
             Section {
               UsageRow(

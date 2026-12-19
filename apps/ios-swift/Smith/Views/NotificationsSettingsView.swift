@@ -11,6 +11,19 @@ struct NotificationsSettingsView: View {
   private var push = PushManager.shared
 
   @State private var hub: HubSettings?
+  @State private var saving = false
+  @State private var presence: Presence?
+
+  private struct Presence: Decodable {
+    let active: Int
+    let lastActiveAt: Double?
+    var summary: String {
+      if active > 0 { return "A computer is active now." }
+      guard let lastActiveAt, lastActiveAt > 0 else { return "No computer active." }
+      let date = Date(timeIntervalSince1970: lastActiveAt / 1000)
+      return "No computer active. Last active \(date.formatted(date: .abbreviated, time: .shortened))."
+    }
+  }
   @State private var hubError: String?
   @State private var testing = false
   @State private var testResult: (text: String, failed: Bool)?
@@ -23,6 +36,7 @@ struct NotificationsSettingsView: View {
   struct HubSettings: Decodable, Equatable {
     var notifyTurnDone: Bool?
     var notifyNeedsInput: Bool?
+    var silencePhoneAtComputer: Bool?
   }
 
   private var allowed: Bool { push.authorization == .authorized || push.authorization == .provisional }
@@ -34,6 +48,7 @@ struct NotificationsSettingsView: View {
       notifyWhen
       test
       devices
+      Section { NavigationLink("Browser Devices") { BrowserNotificationDevices(client: client) } }
     }
     .navigationTitle("Notifications")
     .navigationBarTitleDisplayMode(.inline)
@@ -46,6 +61,12 @@ struct NotificationsSettingsView: View {
     .refreshable {
       await push.refresh()
       await loadHub()
+    }
+    .task(id: scenePhase) {
+      while scenePhase == .active && !Task.isCancelled {
+        presence = try? await client.get("/api/presence")
+        try? await Task.sleep(for: .seconds(15))
+      }
     }
     .onChange(of: scenePhase) { _, phase in
       // Back from the system's Settings.
@@ -142,6 +163,10 @@ struct NotificationsSettingsView: View {
     Section {
       Toggle("An Agent Finishes Its Turn", isOn: hubBinding(\.notifyTurnDone, key: "notifyTurnDone"))
       Toggle("An Agent Asks a Question", isOn: hubBinding(\.notifyNeedsInput, key: "notifyNeedsInput"))
+      if hub?.silencePhoneAtComputer != nil {
+        Toggle("Silence Phone While Active at Computer",
+          isOn: hubBinding(\.silencePhoneAtComputer, key: "silencePhoneAtComputer"))
+      }
     } header: {
       Text("Notify When")
     } footer: {
@@ -149,9 +174,10 @@ struct NotificationsSettingsView: View {
         Text(hubError).foregroundStyle(.red)
       } else {
         Text("Hub settings: they apply to every device, also browsers.")
+        if let presence, hub?.silencePhoneAtComputer != nil { Text(presence.summary) }
       }
     }
-    .disabled(hub == nil)
+    .disabled(hub == nil || saving)
   }
 
   private var test: some View {
@@ -224,7 +250,10 @@ struct NotificationsSettingsView: View {
     Binding(
       get: { hub?[keyPath: path] ?? true },
       set: { value in
+        guard !saving else { return }
+        saving = true
         Task {
+          defer { saving = false }
           do {
             hub = try await client.post("/api/settings/agent", [key: .bool(value)], as: HubSettings.self)
             hubError = nil
