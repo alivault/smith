@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { ImageLightbox } from "@/features/smith/image-lightbox"
 import {
   findConversationImageIndex,
+  fullImageUrl,
   reconcileConversationImageGallery,
   type ConversationImageEntry,
   type ConversationImageGalleryState,
@@ -225,6 +226,7 @@ export function ConversationImageGalleryView({
   if (!state) return null
   const entry = state.entries[state.index]
   if (!entry) return null
+  const fullUrl = entry.url ? fullImageUrl(entry.url) : undefined
 
   const showInChat = () => {
     const root = store.root() ?? document
@@ -242,6 +244,7 @@ export function ConversationImageGalleryView({
         if (!open) store.close()
       }}
       imageSrc={entry.url ? machineApiUrl(machineId, entry.url) : null}
+      fullImageSrc={fullUrl ? machineApiUrl(machineId, fullUrl) : null}
       imageAlt={entry.alt}
       title="Conversation images"
       description="The images of this conversation. Use the arrow keys to go to the previous or next image."

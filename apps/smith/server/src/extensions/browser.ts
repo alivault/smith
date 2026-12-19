@@ -34,6 +34,7 @@ import {
   type BrowserTab,
   type SavedDownload,
 } from "../services/browser.ts"
+import type { OriginalImages } from "../services/original-images.ts"
 import { StringEnum } from "../core/schema.ts"
 import { answerQuestion, askAndWait, QuestionsDoc } from "./ask.ts"
 import { agentIdOf, type HostBridge } from "./host.ts"
@@ -134,7 +135,10 @@ async function waitFor<T>(read: () => Promise<T | undefined>, ms: number) {
   }
 }
 
-export function createBrowserExtension(host: HostBridge) {
+export function createBrowserExtension(
+  host: HostBridge,
+  originals?: OriginalImages
+) {
   /** The tab of the user, for an agent in user-tab mode. */
   const withUserTab = async (
     api: ToolExecutionApi,
@@ -347,26 +351,66 @@ export function createBrowserExtension(host: HostBridge) {
    * later turn, because the image stays in the history. So a full-page
    * screenshot is cut into parts of at most SHOT_PART_PX, and each image is
    * fitted to 2000 px and 4.5 MB.
+   *
+   * The model gets each shot at CSS size (1280 px wide for the agent's
+   * browser), as the page's coordinates are. The browser renders at 2x, and
+   * the 2x shot goes to `originals`, for the user's image viewer.
    */
   const SHOT_PART_PX = 2000
   const SHOT_MAX_PARTS = 4
 
-  const fitShot = async (png: Buffer): Promise<ImageContent> => {
-    const data = png.toString("base64")
+  const fitShot = async (shot: {
+    css: Buffer
+    device?: Buffer | undefined
+  }): Promise<ImageContent> => {
+    const png = shot.css
+    let image: ImageContent = {
+      type: "image",
+      mimeType: "image/png",
+      data: png.toString("base64"),
+    }
+    let resized = false
     try {
-      const resized = await resizeImage(png, "image/png")
-      if (resized?.wasResized) {
-        return { type: "image", mimeType: resized.mimeType, data: resized.data }
+      const fitted = await resizeImage(png, "image/png")
+      if (fitted?.wasResized) {
+        image = { type: "image", mimeType: fitted.mimeType, data: fitted.data }
+        resized = true
       }
     } catch {
       // Send the original image.
     }
-    return { type: "image", mimeType: "image/png", data }
+    const original = shot.device ?? (resized ? png : undefined)
+    if (original)
+      await originals?.keep(image, { bytes: original, mimeType: "image/png" })
+    return image
+  }
+
+  /**
+   * A shot at CSS size for the model and, on a page with a device scale
+   * factor above 1, one at device size for the user.
+   */
+  const takeShot = async (
+    page: Awaited<ReturnType<AgentBrowser["page"]>>["page"],
+    options: Parameters<typeof page.screenshot>[0],
+    scaled: boolean
+  ) => {
+    const css = await page.screenshot({ ...options, scale: "css" })
+    const device =
+      scaled && originals
+        ? await page
+            .screenshot({ ...options, scale: "device" })
+            .catch(() => undefined)
+        : undefined
+    return { css, device }
   }
 
   const screenshot: Action = async (browser, tabs, args, api) => {
     const { page } = await browser.page(Number(api.conversationId), tabs)
-    const shots: Buffer[] = []
+    const shots: Array<{ css: Buffer; device?: Buffer | undefined }> = []
+    const ratio = Number(
+      await page.evaluate("window.devicePixelRatio").catch(() => 1)
+    )
+    const scaled = ratio > 1
     let note = ""
     if (args.full_page) {
       const size = (await page.evaluate(
@@ -378,16 +422,20 @@ export function createBrowserExtension(host: HostBridge) {
       for (let i = 0; i < parts; i++) {
         const y = i * SHOT_PART_PX
         shots.push(
-          await page.screenshot({
-            fullPage: true,
-            type: "png",
-            clip: {
-              x: 0,
-              y,
-              width,
-              height: Math.min(SHOT_PART_PX, height - y),
+          await takeShot(
+            page,
+            {
+              fullPage: true,
+              type: "png",
+              clip: {
+                x: 0,
+                y,
+                width,
+                height: Math.min(SHOT_PART_PX, height - y),
+              },
             },
-          })
+            scaled
+          )
         )
       }
       if (parts > 1) {
@@ -397,7 +445,7 @@ export function createBrowserExtension(host: HostBridge) {
         note += `. Only the top ${parts * SHOT_PART_PX} px are shown: scroll and take viewport screenshots to see the rest`
       }
     } else {
-      shots.push(await page.screenshot({ type: "png" }))
+      shots.push(await takeShot(page, { type: "png" }, scaled))
     }
     const images = await Promise.all(shots.map(fitShot))
     const first = images[0]

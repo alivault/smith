@@ -42,6 +42,7 @@ import {
   type SubmissionId,
 } from "@earendil-works/pi-durable"
 import { resizeImage } from "@earendil-works/pi-coding-agent"
+import type { OriginalImages } from "../services/original-images.ts"
 
 import {
   cleanupCandidate,
@@ -342,16 +343,24 @@ function fnv1a(parts: string[]) {
 /**
  * Shrink a prompt image to the model limits (2000 px, 4.5 MB). The API refuses
  * images larger than this when a request has many images, so a large pasted
- * screenshot would break the agent later.
+ * screenshot would break the agent later. The full-size image goes to
+ * `originals`, for the user's image viewer.
  */
-async function fitImage(image: ImageContent): Promise<ImageContent> {
+async function fitImage(
+  image: ImageContent,
+  originals: OriginalImages | undefined
+): Promise<ImageContent> {
   try {
-    const resized = await resizeImage(
-      Buffer.from(image.data, "base64"),
-      image.mimeType
-    )
+    const bytes = Buffer.from(image.data, "base64")
+    const resized = await resizeImage(bytes, image.mimeType)
     if (!resized?.wasResized) return image
-    return { type: "image", mimeType: resized.mimeType, data: resized.data }
+    const fitted: ImageContent = {
+      type: "image",
+      mimeType: resized.mimeType,
+      data: resized.data,
+    }
+    await originals?.keep(fitted, { bytes, mimeType: image.mimeType })
+    return fitted
   } catch {
     return image
   }
@@ -359,7 +368,8 @@ async function fitImage(image: ImageContent): Promise<ImageContent> {
 
 /** The valid images of a request, fitted to the model limits. */
 async function promptImages(
-  images: PromptImageInput[]
+  images: PromptImageInput[],
+  originals: OriginalImages | undefined
 ): Promise<ImageContent[]> {
   const valid = images.flatMap((image) => {
     let data = typeof image.data === "string" ? image.data.trim() : ""
@@ -373,14 +383,15 @@ async function promptImages(
     if (!data || !/^image\//i.test(mimeType)) return []
     return [{ type: "image" as const, mimeType, data }]
   })
-  return Promise.all(valid.map(fitImage))
+  return Promise.all(valid.map((image) => fitImage(image, originals)))
 }
 
 async function userContent(
   text: string,
-  images: PromptImageInput[]
+  images: PromptImageInput[],
+  originals?: OriginalImages
 ): Promise<string | (TextContent | ImageContent)[]> {
-  const fitted = await promptImages(images)
+  const fitted = await promptImages(images, originals)
   if (fitted.length === 0) return text
   return [...(text ? [{ type: "text" as const, text }] : []), ...fitted]
 }
@@ -463,10 +474,14 @@ function replaceContentText(content: unknown, text: string) {
 }
 
 /** The content of a queued prompt after an edit of its text or images. */
-async function editedContent(content: JsonValue, edit: PendingEdit) {
+async function editedContent(
+  content: JsonValue,
+  edit: PendingEdit,
+  originals: OriginalImages | undefined
+) {
   if (edit.images) {
     const text = edit.text ?? messageText({ content } as never)
-    return (await userContent(text, edit.images)) as JsonValue
+    return (await userContent(text, edit.images, originals)) as JsonValue
   }
   if (edit.text === undefined) return content
   return replaceContentText(content, edit.text) as JsonValue
@@ -2247,7 +2262,7 @@ export class Agents implements HostAgents {
         expanded.trim(),
         fromAgent ? "agent" : "chat",
         ctx,
-        await promptImages(input.images)
+        await promptImages(input.images, this.#runtime.originals)
       )
       if (answered)
         return { queued: false, pendingId: undefined, answered: true }
@@ -2263,7 +2278,11 @@ export class Agents implements HostAgents {
     const submission = await conversation.submit(
       {
         type: "input",
-        content: await userContent(expanded, input.images),
+        content: await userContent(
+          expanded,
+          input.images,
+          this.#runtime.originals
+        ),
         whenBusy: input.streamingBehavior ?? (busy ? "steer" : "followUp"),
         ...(input.requestId ? { requestId: input.requestId } : {}),
       },
@@ -2370,7 +2389,7 @@ export class Agents implements HostAgents {
       value,
       "ui",
       ctx,
-      await promptImages(images)
+      await promptImages(images, this.#runtime.originals)
     )
     if (!answered) throw conflict("The question is already closed")
   }
@@ -2674,7 +2693,11 @@ export class Agents implements HostAgents {
           continue
         }
         named.add(pendingKey)
-        const content = await editedContent(item.content, edit)
+        const content = await editedContent(
+          item.content,
+          edit,
+          this.#runtime.originals
+        )
         if (contentIsEmpty(content)) continue
         next.push({
           ...item,
@@ -2683,7 +2706,11 @@ export class Agents implements HostAgents {
         })
         continue
       }
-      const content = await userContent(edit.text ?? "", edit.images ?? [])
+      const content = await userContent(
+        edit.text ?? "",
+        edit.images ?? [],
+        this.#runtime.originals
+      )
       if (contentIsEmpty(content)) continue
       next.push({
         id: nextId++,
@@ -2775,7 +2802,11 @@ export class Agents implements HostAgents {
         }
         named.add(edit.pendingId)
         withdraw.push(item)
-        const content = await editedContent(item.content, edit)
+        const content = await editedContent(
+          item.content,
+          edit,
+          this.#runtime.originals
+        )
         if (contentIsEmpty(content)) continue
         plan.push({
           item,
@@ -2785,7 +2816,11 @@ export class Agents implements HostAgents {
         })
         continue
       }
-      const content = await userContent(edit.text ?? "", edit.images ?? [])
+      const content = await userContent(
+        edit.text ?? "",
+        edit.images ?? [],
+        this.#runtime.originals
+      )
       if (contentIsEmpty(content)) continue
       plan.push({
         content,
@@ -3175,17 +3210,34 @@ export class Agents implements HostAgents {
     }))
   }
 
-  /** Image `index` of history entry `entryId`, for `imagePath` URLs. */
-  async image(id: string, entryId: string, index: number | "details") {
+  /**
+   * Image `index` of history entry `entryId`, for `imagePath` URLs. With
+   * `full`, its full-size original when Smith kept one (see
+   * `services/original-images.ts`), else the image itself.
+   */
+  async image(
+    id: string,
+    entryId: string,
+    index: number | "details",
+    options: { full?: boolean } = {}
+  ): Promise<
+    | { mimeType: string; bytes: Buffer }
+    | { mimeType: string; path: string; size: number }
+    | undefined
+  > {
     const { entry } = await this.#entry(id, entryId)
     const message = entry?.model?.[0] as { details?: unknown } | undefined
     const image =
       index === "details"
         ? detailsImage(message?.details)
         : messageImages(message as never)[index]
-    return image
-      ? { mimeType: image.mimeType, bytes: Buffer.from(image.data, "base64") }
-      : undefined
+    if (!image) return undefined
+    const bytes = Buffer.from(image.data, "base64")
+    if (options.full) {
+      const original = await this.#runtime.originals?.find(bytes)
+      if (original) return original
+    }
+    return { mimeType: image.mimeType, bytes }
   }
 
   async #entry(id: string, entryId: string) {

@@ -4,6 +4,7 @@ import type { ConversationItem, ToolBlock } from "@/lib/smith"
 import {
   collectConversationImages,
   findConversationImageIndex,
+  fullImageUrl,
   reconcileConversationImageGallery,
   type ConversationImageGalleryState,
 } from "./conversation-images"
@@ -164,5 +165,21 @@ describe("reconcileConversationImageGallery", () => {
     const state = reconcileConversationImageGallery(open, [])
     expect(state.entries.map((entry) => entry.id)).toEqual(["tool:c1:0"])
     expect(state.index).toBe(0)
+  })
+})
+
+describe("fullImageUrl", () => {
+  test("asks the server for the original of a saved image", () => {
+    expect(fullImageUrl("/api/agent-image/a1/12/0")).toBe(
+      "/api/agent-image/a1/12/0?size=full"
+    )
+    expect(fullImageUrl("/api/agent-image/a1/12/details")).toBe(
+      "/api/agent-image/a1/12/details?size=full"
+    )
+  })
+
+  test("has none for other images", () => {
+    expect(fullImageUrl("data:image/png;base64,AAAA")).toBeUndefined()
+    expect(fullImageUrl("/api/files/raw?path=a.png")).toBeUndefined()
   })
 })
