@@ -34,7 +34,26 @@ export type AgentRef = {
 
 export type RequestKey = { machineId: string; conversationId: number }
 
+export type RemoteTarget = RequestKey & { at: number }
+export type RemoteTab = { id: string; title: string; origin: string }
+export type RemoteRequest = {
+  type: "remote-tabs"
+  id: string
+  action: "pair" | "list" | "share"
+  token: string
+  code?: string
+  target?: RemoteTarget
+  tabId?: string
+}
+
 export type ExtensionMessage =
+  | { type: "remote-tabs-status"; enabled: boolean }
+  | {
+      type: "remote-tabs-result"
+      id: string
+      error?: string
+      tabs?: RemoteTab[]
+    }
   | { type: "hello"; token: string; name: string; version: string }
   | { type: "pair"; code: string; name: string; version: string }
   /** Share a tab: with one agent that asked, or (null) the next one. */
@@ -42,7 +61,8 @@ export type ExtensionMessage =
       type: "share"
       shareId: string
       tab: TabInfo
-      target: RequestKey | null
+      target: RequestKey | RemoteTarget | null
+      remoteId?: string
     }
   | { type: "unshare"; shareId: string; reason: string }
   | { type: "tab"; shareId: string; tab: TabInfo }
@@ -50,6 +70,7 @@ export type ExtensionMessage =
   | { type: "ping" }
 
 export type HubMessage =
+  | RemoteRequest
   | { type: "welcome"; extensionId: string; name: string }
   | { type: "paired"; extensionId: string; token: string }
   | { type: "refused"; reason: string }

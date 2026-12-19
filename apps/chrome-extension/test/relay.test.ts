@@ -20,6 +20,37 @@ class FakeChrome implements DebuggerApi {
   readonly waiting = new Map<number, boolean>()
   readonly attached = new Set<number>()
   nextTab = 50
+  doc = "document-1"
+  tab = {
+    id: 7,
+    title: "Invoice",
+    url: "https://example.com/bill?q=private#token",
+    incognito: false,
+    status: "complete",
+  }
+  async queryTabs() {
+    return [
+      this.tab,
+      { ...this.tab, id: 8, incognito: true },
+      { ...this.tab, id: 9, discarded: true },
+      { ...this.tab, id: 10, pendingUrl: "https://other.test" },
+      ...[
+        "file:///private",
+        "chrome://settings",
+        "about:blank",
+        "https://hub.example/app",
+        "https://chromewebstore.google.com/",
+        "chrome-extension://smith/options.html",
+        "https://user:pass@example.com/",
+      ].map((url, i) => ({ ...this.tab, id: 20 + i, url })),
+    ]
+  }
+  async getTab() {
+    return this.tab
+  }
+  async documentId() {
+    return this.doc
+  }
 
   async attach(tabId: number) {
     this.calls.push(`attach ${tabId}`)
@@ -245,8 +276,21 @@ class FakeSocket implements SocketLike {
   constructor(url: string) {
     this.url = url
   }
+  nextMessage?: (message: Record<string, unknown>) => void
+  async remote(payload: Record<string, unknown>) {
+    const response = new Promise<Record<string, unknown>>((resolve) => {
+      this.nextMessage = resolve
+    })
+    this.hub({ type: "remote-tabs", id: "op", ...payload })
+    return response
+  }
   send(data: string) {
-    this.sent.push(JSON.parse(data) as Record<string, unknown>)
+    const message = JSON.parse(data) as Record<string, unknown>
+    this.sent.push(message)
+    if (message.type === "remote-tabs-result" || message.type === "share") {
+      this.nextMessage?.(message)
+      this.nextMessage = undefined
+    }
   }
   close(code = 1000, reason = "") {
     if (this.readyState === 3) return
@@ -499,6 +543,184 @@ void test("pairing sends the code and keeps the token", async () => {
   await tick()
   assert.equal(stored().token, "NEW")
   client.stop()
+})
+
+const target = { machineId: "local", conversationId: 1, at: 10 }
+const token = "a".repeat(64)
+const list = { action: "list", target, token }
+async function remoteHub(hubUrl = "https://hub.example") {
+  const fixture = hubClient({ hubUrl, token: "HUB" })
+  await fixture.client.start()
+  const socket = fixture.sockets[0]!
+  socket.open()
+  socket.hub({ type: "welcome", extensionId: "e1", name: "Work" })
+  socket.hub({ type: "requests", requests: [target] })
+  return { ...fixture, socket }
+}
+
+void test("remote is opt-in, secure, and pairing is limited, one use and revocable", async (t) => {
+  const insecure = await remoteHub("http://127.example")
+  t.after(() => insecure.client.stop())
+  await assert.rejects(insecure.client.setRemoteEnabled(true), /HTTPS/)
+  const { client, socket, stored, sockets } = await remoteHub()
+  t.after(() => client.stop())
+  assert.deepEqual(socket.sent.at(-1), {
+    type: "remote-tabs-status",
+    enabled: false,
+  })
+  assert.throws(() => client.generateCode())
+  assert.ok((await socket.remote(list)).error)
+  await client.setRemoteEnabled(true)
+  assert.deepEqual(socket.sent.at(-1), {
+    type: "remote-tabs-status",
+    enabled: true,
+  })
+  assert.ok((await socket.remote(list)).error)
+  const pair = (code: string) => socket.remote({ action: "pair", token, code })
+  const expired = client.generateCode()
+  const later = Date.now() + 121_000
+  const clock = t.mock.method(Date, "now", () => later)
+  assert.ok((await pair(expired)).error)
+  clock.mock.restore()
+  const locked = client.generateCode()
+  for (let i = 0; i < 5; i++) assert.ok((await pair("bad")).error)
+  assert.ok((await pair(locked)).error)
+  const code = client.generateCode()
+  assert.match(code, /^\d{8}$/)
+  assert.deepEqual(await pair(code), { type: "remote-tabs-result", id: "op" })
+  assert.ok((await pair(code)).error)
+  assert.equal(stored().remoteDevices?.length, 1)
+  assert.ok(
+    !JSON.stringify([client.status(), stored(), socket.sent]).includes(token)
+  )
+  assert.ok(
+    !JSON.stringify([client.status(), stored(), socket.sent]).includes(
+      JSON.stringify(code)
+    )
+  )
+  await client.setRemoteEnabled(false)
+  await client.setRemoteEnabled(true)
+  assert.ok((await socket.remote(list)).error)
+  await pair(client.generateCode())
+  const pairing = client.pair("https://hub.example", "abcd", "Work")
+  sockets[1]!.open()
+  sockets[1]!.hub({ type: "paired", extensionId: "e2", token: "OTHER" })
+  await pairing
+  assert.equal(stored().remoteDevices, undefined)
+  assert.equal(client.status().remoteEnabled, false)
+})
+
+async function listed() {
+  const fixture = await remoteHub()
+  const { client, socket, chrome } = fixture
+  await client.setRemoteEnabled(true)
+  await socket.remote({ action: "pair", token, code: client.generateCode() })
+  chrome.tab.title = "Invoice?private#secret"
+  const response = await socket.remote(list)
+  const tabId = (response.tabs as { id: string }[])[0]!.id
+  assert.deepEqual(response, {
+    type: "remote-tabs-result",
+    id: "op",
+    tabs: [{ id: tabId, title: "Invoice", origin: "https://example.com" }],
+  })
+  assert.notEqual(tabId, "7")
+  return { ...fixture, share: { action: "share", tabId, token, target } }
+}
+
+void test("handles bind to the device, exact request and document before and after attach", async (t) => {
+  const { client, socket, chrome, share } = await listed()
+  t.after(() => client.stop())
+  const other = "c".repeat(64)
+  await socket.remote({
+    action: "pair",
+    token: other,
+    code: client.generateCode(),
+  })
+  assert.ok((await socket.remote({ ...share, token: other })).error)
+  socket.hub({ type: "requests", requests: [{ ...target, at: 11 }] })
+  assert.ok((await socket.remote(share)).error)
+  assert.ok(
+    (await socket.remote({ ...share, target: { ...target, at: 11 } })).error
+  )
+  socket.hub({ type: "requests", requests: [target] })
+  const renewed = await socket.remote(list)
+  share.tabId = (renewed.tabs as { id: string }[])[0]!.id
+  chrome.doc = "same-url-reload"
+  assert.ok((await socket.remote(share)).error)
+  assert.deepEqual(chrome.calls, [])
+  const fresh = await socket.remote(list)
+  const tabId = (fresh.tabs as { id: string }[])[0]!.id
+  const attach = chrome.attach.bind(chrome)
+  chrome.attach = async (id) => {
+    await attach(id)
+    chrome.tab.url = "https://example.com/new"
+  }
+  assert.ok((await socket.remote({ ...share, tabId })).error)
+  assert.deepEqual(chrome.calls, ["attach 7", "detach 7"])
+  assert.equal(client.status().shares.length, 0)
+})
+
+void test("remote binds exactly once and disable ends only remote shares", async (t) => {
+  const { client, socket, chrome, share } = await listed()
+  t.after(() => client.stop())
+  const result = await socket.remote(share)
+  const shareId = result.shareId
+  assert.deepEqual(result, {
+    type: "share",
+    shareId,
+    tab: { title: "Invoice", url: "https://example.com" },
+    target,
+    remoteId: "op",
+  })
+  assert.ok((await socket.remote(share)).error)
+  socket.hub({ type: "bound", shareId, agent: target })
+  socket.hub({
+    type: "cdp",
+    shareId,
+    message: { id: 3, method: "Target.setAutoAttach" },
+  })
+  await tick()
+  assert.deepEqual(chrome.calls, ["attach 7", "Target.getTargetInfo 7"])
+  client.share({ id: 99, title: "Other", url: "https://example.org/" }, null)
+  await client.setRemoteEnabled(false)
+  assert.equal(chrome.attached.size, 0)
+  assert.deepEqual(
+    client.status().shares.map((s) => s.tabId),
+    [99]
+  )
+})
+
+void test("an expired listing cannot attach and disable cancels a pending attach", async (t) => {
+  const { client, socket, chrome, share } = await listed()
+  t.after(() => client.stop())
+  const later = Date.now() + 61_000
+  t.mock.method(Date, "now", () => later)
+  assert.ok((await socket.remote(share)).error)
+  assert.deepEqual(chrome.calls, [])
+  const fresh = await socket.remote(list)
+  const tabId = (fresh.tabs as { id: string }[])[0]!.id
+  const attach = chrome.attach.bind(chrome)
+  chrome.attach = async (id) => {
+    await attach(id)
+    await client.setRemoteEnabled(false)
+  }
+  assert.ok((await socket.remote({ ...share, tabId })).error)
+  assert.deepEqual(chrome.calls, ["attach 7", "detach 7"])
+  assert.equal(client.status().shares.length, 0)
+})
+
+void test("navigation invalidates a listing or an unbound remote share", async (t) => {
+  const { client, socket, chrome, share } = await listed()
+  t.after(() => client.stop())
+  client.tabNavigating(7)
+  assert.ok((await socket.remote(share)).error)
+  const fresh = await socket.remote(list)
+  const tabId = (fresh.tabs as { id: string }[])[0]!.id
+  const { shareId } = await socket.remote({ ...share, tabId })
+  client.tabNavigating(7)
+  socket.hub({ type: "bound", shareId, agent: target })
+  assert.equal(chrome.attached.size, 0)
+  assert.equal(client.status().shares.length, 0)
 })
 
 void test("hub URLs get a scheme and a socket path", () => {
