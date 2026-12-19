@@ -20,7 +20,7 @@ import {
   BrowserExtensionHub,
   EXTENSION_PATH,
 } from "../src/services/browser-extension.ts"
-import { UserTabs } from "../src/services/user-tab.ts"
+import { linkPair, UserTabs } from "../src/services/user-tab.ts"
 import {
   ctx,
   lastToolResult,
@@ -102,6 +102,76 @@ async function startHub(
       await new Promise((resolve) => server.close(resolve))
     },
   }
+}
+
+for (const stop of ["abort", "unshare"]) {
+  void test(
+    `a stuck first Chrome snapshot ends on ${stop}`,
+    { timeout: 10_000 },
+    async () => {
+      const userTabs = new UserTabs()
+      let started = false
+      let release!: () => void
+      const snapshot = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      userTabs.driver = async () =>
+        ({
+          page: async () => ({ page: {} }),
+          snapshot: () => {
+            started = true
+            return snapshot
+          },
+        }) as never
+      const host = new HostBridge()
+      const harness = await openHarness(
+        join(await tempDir(), "db.sqlite"),
+        [createAskExtension(), createBrowserExtension(host)],
+        (messages) =>
+          lastToolResult(messages) !== undefined
+            ? { text: "done" }
+            : {
+                tools: [
+                  {
+                    name: "browser",
+                    arguments: { action: "use_user_tab", text: "Check page" },
+                  },
+                ],
+              }
+      )
+      host.bind({
+        agents: { list: () => [], has: () => false },
+        settings: () => ({}),
+        harness,
+        userTabs,
+      } as unknown as HostServices)
+      try {
+        const conversation = await harness.createConversation(
+          { ownership: { kind: "ownerless" }, agent: { model: TEST_MODEL } },
+          ctx
+        )
+        const turn = await conversation.submit(
+          { type: "input", content: "check" },
+          ctx
+        )
+        const request = await until(() => userTabs.requests()[0], 2000)
+        const [link, other] = linkPair()
+        userTabs.attach(request.conversationId, link, {
+          title: "Page",
+          url: "https://example.org",
+        })
+        await until(() => started, 2000)
+        if (stop === "abort") void conversation.abort(ctx)
+        else other.close("User stopped sharing")
+        await turn.wait(ctx)
+        assert.equal(userTabs.attachment(request.conversationId), undefined)
+      } finally {
+        release()
+        await harness.close(ctx)
+        await userTabs.close()
+      }
+    }
+  )
 }
 
 void test("pairing gives a token; a socket without one is refused", async () => {

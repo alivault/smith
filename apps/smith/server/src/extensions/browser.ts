@@ -647,23 +647,41 @@ export function createBrowserExtension(
       }
     }
     const attachment = userTabs.attachment(conversation)!
-    await setUserTab(api, context, { ...attachment.tab, since: Date.now() })
+    // A page evaluation can hang even after Chrome disconnects. Bound the
+    // first read, not the user's time to decide whether to share the tab.
+    const current = () =>
+      userTabs.attachment(conversation)?.since === attachment.since
+    const ended = new AbortController()
+    const unwatch = userTabs.watch(conversation, () => {
+      if (!current()) ended.abort(new Error("The tab is no longer shared"))
+    })
+    const signal = context.abortSignal
+      ? AbortSignal.any([context.abortSignal, ended.signal])
+      : ended.signal
     try {
-      const driver = await untilAborted(
-        userTabs.driver(conversation),
-        context.abortSignal
-      )
+      await setUserTab(api, context, { ...attachment.tab, since: Date.now() })
+      signal.throwIfAborted()
+      const driver = await untilAborted(userTabs.driver(conversation), signal)
       const { page } = await driver.page()
-      const snapshot = await driver.snapshot(page)
+      signal.throwIfAborted()
+      const snapshot = await withTimeout(
+        untilAborted(driver.snapshot(page), signal),
+        30_000,
+        "The first page snapshot timed out"
+      )
       return textResult(
         `The user shared a tab of their Chrome. Your browser actions now go to this tab (u1), with the user's logins, until you call release_user_tab. Act only as the user asked.\n${clip(formatSnapshot(snapshot), 30_000)}`,
         { details: { questionId: api.callId, status: "answered" } }
       )
     } catch (error) {
+      if (current())
+        userTabs.stop(conversation, "The initial tab read was interrupted")
       if (context.abortSignal?.aborted) throw error
       return errorResult(
         `The user shared a tab, but it did not answer: ${error instanceof Error ? error.message : String(error)}`
       )
+    } finally {
+      unwatch()
     }
   }
 
