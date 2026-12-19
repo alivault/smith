@@ -66,6 +66,46 @@ final class ConversationStore {
   @ObservationIgnored private var panelTask: Task<Void, Never>?
 
   let api: AgentAPI
+  var extensionRequests: [ExtensionRequest] = []
+  var extensionNotice: ExtensionRequest?
+  var childQuestions: [String: ToolBlock] = [:]
+  var childQuestionErrors: [String: String] = [:]
+  private(set) var questionTasks: [String: Task<Void, Never>] = [:]
+
+  func childAPI(_ child: Subagent) -> AgentAPI {
+    AgentAPI(client: client, context: api.context, agentPath: child.path)
+  }
+
+  func refreshQuestion(_ child: Subagent) {
+    let target = childAPI(child)
+    questionTasks[child.id]?.cancel()
+    childQuestionErrors[child.id] = nil
+    questionTasks[child.id] = Task { [weak self] in
+      do {
+        let block = try await target.waitingQuestion()
+        guard !Task.isCancelled else { return }
+        self?.childQuestions[child.id] = block
+      } catch {
+        guard !Task.isCancelled else { return }
+        self?.childQuestionErrors[child.id] = error.localizedDescription
+      }
+      self?.questionTasks[child.id] = nil
+    }
+  }
+
+  private func updateQuestions(_ children: [Subagent]) {
+    let waiting = children.filter(\.needsInput)
+    let ids = Set(waiting.map(\.id))
+    for (id, task) in questionTasks where !ids.contains(id) {
+      task.cancel()
+      questionTasks[id] = nil
+    }
+    childQuestions = childQuestions.filter { ids.contains($0.key) }
+    childQuestionErrors = childQuestionErrors.filter { ids.contains($0.key) }
+    for child in waiting where questionTasks[child.id] == nil {
+      refreshQuestion(child)
+    }
+  }
   @ObservationIgnored private var streamTask: Task<Void, Never>?
   /// A draft (the New Agent composer): the agent its first prompt started.
   private(set) var startedAgentPath: String?
@@ -164,7 +204,18 @@ final class ConversationStore {
           if let mine = self.state.cwd, mine == cwd || root.map({ mine == $0 || mine.hasPrefix($0 + "/") }) == true {
             self.gitChange += 1
           }
+        case .event(.extensionUI(let request)):
+          if request.type == "extension_ui_dismiss" {
+            self.extensionRequests.removeAll { $0.id == request.id }
+          } else if request.method == "notify" {
+            self.extensionNotice = request
+          } else if request.supported && !self.extensionRequests.contains(where: { $0.id == request.id }) {
+            self.extensionRequests.append(request)
+          }
         case .event(.agentExtensions(let agentId)):
+          if let child = self.panel?.subagents.first(where: { $0.id == agentId && $0.needsInput }) {
+            self.refreshQuestion(child)
+          }
           if agentId == nil || agentId == "*" || agentId == self.state.agentId
             || "smith:\(agentId ?? "")" == self.api.agentPath
           {
@@ -190,6 +241,8 @@ final class ConversationStore {
   }
 
   func stop() {
+    questionTasks.values.forEach { $0.cancel() }
+    questionTasks.removeAll()
     if streamTask != nil { streamLog.debug("stop \(self.api.agentPath, privacy: .public)") }
     panelTask?.cancel()
     streamTask?.cancel()
@@ -307,6 +360,7 @@ final class ConversationStore {
       guard let self, !Task.isCancelled else { return }
       if let state = try? await self.api.extensions(), !Task.isCancelled {
         self.panel = state
+        self.updateQuestions(state.subagents)
       }
     }
   }

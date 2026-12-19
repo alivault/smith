@@ -129,6 +129,8 @@ enum ChatPart: Equatable {
       var streaming: Bool
       var segments: [ChatSegment]
     }
+    fileprivate var hideTools = false
+    fileprivate var reveal: URL?
     fileprivate var rows: [String: Row] = [:]
     fileprivate var parts: [String: [(part: ChatPart, version: Int)]] = [:]
   }
@@ -136,8 +138,13 @@ enum ChatPart: Equatable {
   static func build(
     _ rows: [ConversationView.Row], headRowCount: Int, hasGap: Bool, atStart: Bool, hideThinking: Bool,
     models: [ModelOption], streaming: Bool, working: (message: String?, startedAt: Double?)? = nil,
-    cache: Cache = Cache()
+    environment: SegmentEnvironment, cache: Cache = Cache()
   ) -> [ChatSegment] {
+    if cache.hideTools != environment.hideTools || cache.reveal != environment.reveal?.url {
+      cache.rows.removeAll()
+      cache.hideTools = environment.hideTools
+      cache.reveal = environment.reveal?.url
+    }
     var result: [ChatSegment] = []
     var edgeVersion = Hasher()
     edgeVersion.combine(atStart)
@@ -155,7 +162,8 @@ enum ChatPart: Equatable {
         continue
       }
       let start = result.count
-      appendRow(row, hideThinking: hideThinking, models: models, streaming: streaming, cache: cache, to: &result)
+      appendRow(row, hideThinking: hideThinking, models: models, streaming: streaming,
+                environment: environment, cache: cache, to: &result)
       cache.rows[row.id] = Cache.Row(
         item: row.item, assistants: row.assistants, hideThinking: hideThinking, models: models, streaming: streaming,
         segments: Array(result[start...]))
@@ -173,7 +181,7 @@ enum ChatPart: Equatable {
   }
 
   private static func appendRow(
-    _ row: ConversationView.Row, hideThinking: Bool, models: [ModelOption], streaming: Bool, cache: Cache,
+    _ row: ConversationView.Row, hideThinking: Bool, models: [ModelOption], streaming: Bool, environment: SegmentEnvironment, cache: Cache,
     to result: inout [ChatSegment]
   ) {
     let gap: CGFloat = 18
@@ -189,10 +197,23 @@ enum ChatPart: Equatable {
       return
     }
     let turn = AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
-    let entries = turn.entries
+    // Reveal only the requested image's tool when tool calls are hidden.
+    // Keep a live question actionable even with tool calls off.
+    var revealingTool = false
+    let entries = turn.entries.filter { entry in
+      guard case .tool(let tool) = entry.block else { return true }
+      if environment.reveal != nil && environment.targets(tool.chatImages) {
+        if tool.name != "show", tool.images?.isEmpty != false {
+          OpenRows.set("tool:\(entry.id)", open: true)
+        }
+        revealingTool = true
+        return true
+      }
+      return !environment.hideTools || (tool.name == "ask_user" && tool.running)
+    }
     Diagrams.shared.prefetch(entries)
     let working = turn.working
-    let split = working ? nil : AssistantTurnView.answerStart(entries)
+    let split = working || revealingTool ? nil : AssistantTurnView.answerStart(entries)
     var first = true
     var spacing = gap
     func add(_ id: String, _ kind: ChatSegment.Kind, version: Int, space: CGFloat) {
@@ -204,6 +225,7 @@ enum ChatPart: Equatable {
     if let split {
       var hasher = Hasher()
       hasher.combine(turn.workLabel)
+      hasher.combine(hideThinking)
       for entry in entries[..<split] { hasher.combine(entry.id) }
       add("work", .work(label: turn.workLabel, entries: Array(entries[..<split])), version: hasher.finalize(), space: 0)
       listed = entries[split...]
@@ -248,7 +270,12 @@ enum ChatPart: Equatable {
         }
         cache.parts[key] = versions
       } else {
-        add(entry.id, .entry(entry), version: version(entry, hideThinking: hideThinking), space: space)
+        // A fresh cell reads the open state of a screenshot in tool details.
+        let revealDetails: Bool = if case .tool(let tool) = entry.block {
+          revealingTool && tool.images?.isEmpty != false && environment.targets(tool.chatImages)
+        } else { false }
+        add(revealDetails ? "revealed:\(entry.id)" : entry.id, .entry(entry),
+            version: version(entry, hideThinking: hideThinking), space: space)
       }
     }
     if !working {
@@ -335,6 +362,8 @@ enum ChatPart: Equatable {
     switch entry.block {
     case .tool(let tool):
       hasher.combine(tool.name)
+      hasher.combine(tool.images)
+      if tool.name == "ask_user" { hasher.combine(tool.details) }
       hasher.combine(tool.output.utf8.count)
       hasher.combine(tool.running)
       hasher.combine(tool.isError)
@@ -353,6 +382,7 @@ enum ChatPart: Equatable {
 struct SegmentView: View {
   let segment: ChatSegment
   let hideThinking: Bool
+  let centerMessages: Bool
   let models: [ModelOption]
   let streaming: Bool
 
@@ -394,7 +424,7 @@ struct SegmentView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, 16)
-    .frame(maxWidth: 760)
+    .frame(maxWidth: centerMessages ? 760 : .infinity)
     .frame(maxWidth: .infinity)
   }
 }
@@ -407,6 +437,15 @@ struct SegmentEnvironment {
   var openURL: OpenURLAction?
   var openAgentPath: OpenAgentPathAction?
   var openSubagent: OpenAgentPathAction?
+  var hideThinking = false
+  var hideTools = false
+  var centerMessages = false
+  var reveal: Lightbox.Reveal?
+
+  @MainActor func targets(_ images: [ConversationImage]?) -> Bool {
+    guard let reveal else { return false }
+    return images?.contains { lightbox?.resolve($0.url) == reveal.url } == true
+  }
 }
 
 private struct SegmentCell: View {
@@ -419,7 +458,8 @@ private struct SegmentCell: View {
 
   var body: some View {
     let view = SegmentView(
-      segment: segment, hideThinking: state.hideThinkingBlock, models: state.availableModels,
+      segment: segment, hideThinking: environment.hideThinking, centerMessages: environment.centerMessages,
+      models: state.availableModels,
       streaming: state.streaming)
     Group {
       if let report {
@@ -560,6 +600,9 @@ struct CollectionConversationList<Bar: View>: View {
   @ViewBuilder let bar: () -> Bar
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @AppStorage("hideThinking") private var hideThinking = false
+  @AppStorage("hideToolCalls") private var hideTools = false
+  @AppStorage("centerMessages") private var centerMessages = false
   @Environment(Lightbox.self) private var lightbox: Lightbox?
   @Environment(\.openURL) private var openURL
   @Environment(\.openAgentPath) private var openAgentPath
@@ -572,7 +615,8 @@ struct CollectionConversationList<Bar: View>: View {
         state: store.state, autoScroll: autoScroll,
         environment: SegmentEnvironment(
           store: store, lightbox: lightbox, openURL: openURL, openAgentPath: openAgentPath,
-          openSubagent: openSubagent),
+          openSubagent: openSubagent, hideThinking: hideThinking,
+          hideTools: hideTools, centerMessages: centerMessages, reveal: lightbox?.reveal),
         reduceMotion: reduceMotion
       )
       // Under the bars, as a scroll view is (the soft edges and the
@@ -607,7 +651,7 @@ struct CollectionConversationList<Bar: View>: View {
           }
           .padding(.horizontal, 10)
           .padding(.top, 4)
-          .frame(maxWidth: 760)
+          .frame(maxWidth: centerMessages ? 760 : .infinity)
           .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
           .animation(.easeInOut(duration: 0.2), value: jump.values)
         }
@@ -1287,6 +1331,7 @@ final class ChatCollectionView: UICollectionView {
     let before = anchor()
     rows = newRows
     state = newState
+    let revealChanged = environment.reveal?.id != newEnvironment.reveal?.id
     environment = newEnvironment
     let old = segments
     // The first laid segment that is a row (not the top's marker): the
@@ -1301,17 +1346,25 @@ final class ChatCollectionView: UICollectionView {
     let buildStart = CACurrentMediaTime()
     segments = ChatSegments.build(
       newRows, headRowCount: headRowCount, hasGap: headReady && newState.hasGap, atStart: headReady && newState.atStart,
-      hideThinking: newState.hideThinkingBlock, models: newState.availableModels, streaming: newState.streaming,
+      hideThinking: environment.hideThinking, models: newState.availableModels, streaming: newState.streaming,
       working: newState.streaming
         ? (
           newState.compacting ? "Compacting…" : newState.workingMessage,
           newState.compacting ? newState.compactionStartedAt : nil
         ) : nil,
-      cache: buildCache)
+      environment: environment, cache: buildCache)
+    // Centered columns have a different effective width at the same screen
+    // size. Keep their height versions distinct and reconfigure live cells.
+    if environment.centerMessages {
+      for i in segments.indices { segments[i].version = ~segments[i].version }
+    }
     stops = ConversationView.jumpStops(newRows)
     index = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     StreamProbe.shared.add("build", since: buildStart)
     guard view.bounds.width > 0 else { return }
+    defer {
+      if revealChanged, let reveal = environment.reveal { showInChat(reveal.url) }
+    }
     let insetsChanged =
       abs(view.contentInset.top - insets.top) > 0.5 || abs(view.contentInset.bottom - insets.bottom) > 0.5
     let newInsets = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
@@ -1656,6 +1709,26 @@ final class ChatCollectionView: UICollectionView {
     } else if !state.atStart, state.head.isEmpty, near(ChatSegments.edgeID) != nil {
       Task { @MainActor in await store.loadOlder() }
     }
+  }
+
+  private func showInChat(_ url: URL) {
+    let segment = segments.first { segment in
+      switch segment.kind {
+      case .user(let row):
+        if case .user(let item) = row.item { return environment.targets(item.images) }
+      case .entry(let entry):
+        if case .tool(let tool) = entry.block { return environment.targets(tool.chatImages) }
+      case .text(let blocks, _):
+        for case .image(_, let path) in blocks where environment.lightbox?.resolve(path) == url { return true }
+      default: break
+      }
+      return false
+    }
+    guard let segment else { return }
+    if frame(segment.id) == nil { layAll() }
+    hold = .free
+    jumpTarget = nil
+    glide(to: segment.id)
   }
 
   /// To the previous or next message of yours, as on the web: Previous is

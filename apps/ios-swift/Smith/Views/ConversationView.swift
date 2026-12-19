@@ -127,8 +127,14 @@ struct ConversationView: View {
             store.fileToShow = target
             return .handled
           })
+          .overlay(alignment: .top) { ExtensionNotice(store: store) }
+          .sheet(item: .constant(store.extensionRequests.first)) { request in
+            ExtensionRequestView(store: store, request: request).id(request.id)
+          }
           .fullScreenCover(item: $lightbox.request) { request in
-            LightboxView(images: request.images, namespace: imageSpace, current: request.start)
+            LightboxView(images: request.images, namespace: imageSpace, current: request.start) { url in
+              lightbox.reveal = Lightbox.Reveal(url: url)
+            }
           }
       } else {
         loading
@@ -612,7 +618,7 @@ struct ConversationView: View {
       case .assistant(let assistant):
         for block in assistant.blocks {
           switch block {
-          case .tool(let tool): tool.images?.forEach { add($0.url) }
+          case .tool(let tool): tool.chatImages.forEach { add($0.url) }
           case .text(let text) where text.text.contains("!["):
             for case .image(_, let url) in MarkdownBlock.parse(text.text) { add(url) }
           default: break

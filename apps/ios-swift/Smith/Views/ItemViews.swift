@@ -178,7 +178,7 @@ struct CopyAnswerButton: View {
 
   var body: some View {
     Button {
-      UIPasteboard.general.string = text
+      MarkdownClipboard.copy(text)
       copied += 1
       showsCheck = true
     } label: {
@@ -527,6 +527,9 @@ struct NoticeView: View {
     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(.separator).opacity(0.6), lineWidth: 0.5))
     // Not a prompt of yours: Copy only.
     .contextMenu { CopyButton(text: text) }
+    if let match = notice.title.firstMatch(of: #/^\[(?:Subagent|Agent) (s\d+): question\]/#) {
+      ChildQuestionCard(id: String(match.1), report: text)
+    }
   }
 }
 

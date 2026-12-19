@@ -26,7 +26,34 @@ struct MarkdownTableView: View {
   /// The narrowest a column gets before the table scrolls.
   @ScaledMetric(relativeTo: .subheadline) private var narrowest: CGFloat = 64
 
+  @State private var copied = false
+
   var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if hasHeader { copyButton }
+      grid
+    }
+  }
+
+  private var copyButton: some View {
+    Group {
+      Button {
+        MarkdownClipboard.copyTable(header: header, rows: rows)
+        copied = true
+      } label: {
+        Label(copied ? "Copied" : "Copy Table", icon: copied ? .check : .copy).font(.caption)
+      }
+      .buttonStyle(.bordered)
+      .sensoryFeedback(.success, trigger: copied)
+      .task(id: copied) {
+        guard copied else { return }
+        try? await Task.sleep(for: .seconds(1.4))
+        if !Task.isCancelled { copied = false }
+      }
+    }
+  }
+
+  private var grid: some View {
     ViewThatFits(in: .horizontal) {
       table(scrolls: false)
       TableScroller { table(scrolls: true) }

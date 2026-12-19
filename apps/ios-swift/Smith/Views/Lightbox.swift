@@ -1,6 +1,19 @@
 import SwiftUI
 import UIKit
 
+extension ToolBlock {
+  /// Only include images the tool can actually show. Screenshot results
+  /// sometimes store the sole image in details rather than in images.
+  @MainActor var chatImages: [ConversationImage] {
+    if name == "show" || (images?.isEmpty != false && ["browser", "preview", "preview_screenshot", "browser_screenshot"].contains(name)) {
+      guard details?["kind"]?.string == "image", let path = details?["data"]?.string else { return [] }
+      return [ConversationImage(url: path)]
+    }
+    if name != "ask_user", ToolRenderers.renderer(name)?.showImages == false { return [] }
+    return images ?? []
+  }
+}
+
 /// Opens the images of a conversation full screen. The conversation puts
 /// one in the environment; a thumbnail calls `open(_:)` and marks itself as
 /// the source of the zoom transition (`lightboxSource(_:)`).
@@ -9,6 +22,11 @@ import UIKit
 final class Lightbox {
   /// The open viewer.
   var request: Request?
+  struct Reveal {
+    let id = UUID()
+    let url: URL
+  }
+  var reveal: Reveal?
   /// The namespace of the zoom transition (set by the conversation).
   @ObservationIgnored var namespace: Namespace.ID?
   /// All images of the conversation, in order, when the viewer opens.
@@ -65,6 +83,7 @@ struct LightboxView: View {
   let images: [URL]
   let namespace: Namespace.ID?
   @State var current: URL
+  let showInChat: (URL) -> Void
   @State private var barHidden = false
   @State private var loaded: [URL: UIImage] = [:]
   @Environment(\.dismiss) private var dismiss
@@ -117,6 +136,15 @@ struct LightboxView: View {
           .foregroundStyle(.white)
       }
       Spacer()
+      Button {
+        showInChat(current)
+        dismiss()
+      } label: {
+        Image(systemName: "text.bubble").frame(width: 44, height: 44)
+      }
+      .buttonStyle(.glass)
+      .buttonBorderShape(.circle)
+      .accessibilityLabel("Show in Chat")
       if let image = loaded[current] {
         let picture = Image(uiImage: image)
         ShareLink(item: picture, preview: SharePreview("Image", image: picture)) {
@@ -263,15 +291,20 @@ private struct LightboxPage: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .task(id: url) {
-      guard image == nil else { return }
-      do {
-        // On the viewer's black background.
-        let picture = try await ImageCache.load(url, dark: true)
-        image = picture
-        onLoad(picture)
-      } catch {
-        if !Task.isCancelled { failed = true }
+      failed = false
+      // Show the model image while the original loads. The server can also
+      // answer with the model image if the original has expired.
+      if image == nil, let preview = try? await ImageCache.load(url, dark: true), !Task.isCancelled {
+        image = preview
+        onLoad(preview)
       }
+      if url.path.contains("/api/agent-image/"), url.query == nil, !Task.isCancelled,
+        let original = try? await ImageCache.load(url.appending(queryItems: [.init(name: "size", value: "full")]), dark: true),
+        !Task.isCancelled {
+        image = original
+        onLoad(original)
+      }
+      if !Task.isCancelled { failed = image == nil }
     }
   }
 }
@@ -291,6 +324,7 @@ struct ZoomingImage: UIViewRepresentable {
   }
 
   func updateUIView(_ view: ZoomScrollView, context: Context) {
+    view.replaceImage(image)
     view.onTap = onTap
   }
 }
@@ -333,6 +367,11 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     imageView.frame = CGRect(origin: .zero, size: size)
     contentSize = size
     center()
+  }
+
+  // Keep the current pan and zoom as the sharper version arrives.
+  func replaceImage(_ image: UIImage) {
+    if imageView.image !== image { imageView.image = image }
   }
 
   private var image: UIImage? { imageView.image }

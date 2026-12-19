@@ -57,6 +57,7 @@ struct SubagentToolRow: View {
         }
       }
       if hasDetails && open { details.transition(.opacity) }
+      if let agentId { ChildQuestionCard(id: agentId) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -189,6 +190,28 @@ struct SubagentToolRow: View {
     .padding(.leading, 7)
     .padding(.bottom, 4)
     .padding(.top, 2)
+  }
+}
+
+struct ChildQuestionCard: View {
+  @Environment(ConversationStore.self) private var store: ConversationStore?
+  let id: String
+  var report: String?
+
+  var body: some View {
+    if let store, let child = store.panel?.subagents.first(where: { $0.id == id && $0.needsInput }) {
+      if let block = store.childQuestions[id] {
+        let start = String(Question(block).prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        if report == nil || (!start.isEmpty && report?.contains(start) == true) {
+          QuestionCard(block: block, child: child).id(block.callId).padding(.top, 8)
+        }
+      } else if let error = store.childQuestionErrors[id] {
+        Text(error).font(.footnote).foregroundStyle(.red)
+        Button("Retry Question") { store.refreshQuestion(child) }
+      } else if store.questionTasks[id] != nil {
+        ProgressView("Loading question…").font(.caption)
+      }
+    }
   }
 }
 
