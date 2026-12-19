@@ -4,7 +4,7 @@ import SwiftUI
 /// list in the order of the Settings app: a header with the state, then
 /// Status, Actions, Settings, and Remove on its own. The actions and their
 /// rules come from `MachineActions`, as in the machine heading's menu. The
-/// local machine (this hub) only shows information, as on the web.
+/// hub can also be renamed.
 struct MachineDetailView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.machineCommand) private var command
@@ -13,6 +13,7 @@ struct MachineDetailView: View {
 
   @State private var name = ""
   @State private var nameError: String?
+  @State private var savingForward = false
   @State private var copied = 0
   @FocusState private var nameFocused: Bool
 
@@ -46,6 +47,25 @@ struct MachineDetailView: View {
       MachineHeaderSection(machine: machine, actions: actions)
       statusSection(machine, actions: actions)
       actionsSection(machine, actions: actions)
+      if let enabled = machine.localhostForward {
+        Section {
+          Toggle("Open Dev Servers at localhost", isOn: Binding(get: { enabled }, set: { value in
+            savingForward = true
+            Task {
+              defer { savingForward = false }
+              do { try await machines.act(machine.id, "localhost-forward", ["enabled": .bool(value)]) }
+              catch { nameError = error.localizedDescription }
+            }
+          }))
+          .disabled(savingForward)
+          NavigationLink("Dev Servers") { DevServersView(client: machines.hub.on(machine.id)) }
+        } footer: {
+          Text("This setting applies when you use Smith in a browser on \(machine.name).")
+          if !machine.isLocal && machine.state == .online && machine.features?.contains("preview-reverse") != true {
+            Text("Update Smith on \(machine.name) first.")
+          }
+        }
+      }
       if !machine.isLocal {
         settingsSection(machine)
         if let remove = actions.item(.remove) {
@@ -129,6 +149,7 @@ struct MachineDetailView: View {
   private func actionsSection(_ machine: MachineInfo, actions: MachineActions) -> some View {
     let items: [MachineActions.Item] = [
       actions.item(.newAgent),
+      machine.isLocal ? actions.item(.rename) : nil,
       actions.item(.retry),
       actions.repairShown ? actions.item(.repair) : nil,
     ].compactMap { $0 }

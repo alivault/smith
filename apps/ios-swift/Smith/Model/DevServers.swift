@@ -18,6 +18,8 @@ nonisolated struct DevServer: Decodable, Hashable, Identifiable, Sendable {
   var machineLabel: String
   /// The project folder's name.
   var project: String
+  /// Only a port entered by the user may request an unlisted tunnel.
+  var explicit = false
 
   var id: String { "\(machineId):\(port)" }
 
@@ -42,7 +44,7 @@ nonisolated struct DevServer: Decodable, Hashable, Identifiable, Sendable {
   init(
     port: Int, path: String = "/", cwd: String = "", agentId: String? = nil, label: String? = nil,
     seenAt: Double = 0, listening: Bool = true, machineId: String = SmithClient.localMachine,
-    machineLabel: String = "", project: String = ""
+    machineLabel: String = "", project: String = "", explicit: Bool = false
   ) {
     self.port = port
     self.path = path
@@ -54,9 +56,29 @@ nonisolated struct DevServer: Decodable, Hashable, Identifiable, Sendable {
     self.machineId = machineId
     self.machineLabel = machineLabel
     self.project = project
+    self.explicit = explicit
   }
 
   /// "MacBook-Pro:3000 (tiny-next)": where the server runs.
+  /// Like parsePreviewAddress on the web: never forward an arbitrary host.
+  static func local(_ text: String, machine: String, label: String) -> DevServer? {
+    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if value.count <= 5, value.allSatisfy(\.isNumber), let port = Int(value), (1...65535).contains(port) {
+      return DevServer(port: port, machineId: machine, machineLabel: label, explicit: true)
+    }
+    let input = value.contains("://") ? value : "http://" + value
+    guard let url = URLComponents(string: input), let scheme = url.scheme?.lowercased(),
+      ["http", "https"].contains(scheme), url.user == nil, url.password == nil,
+      ["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::]", "::1", "::"].contains(url.host?.lowercased() ?? "")
+    else { return nil }
+    let port = url.port ?? (scheme == "https" ? 443 : 80)
+    guard (1...65535).contains(port) else { return nil }
+    let path = (url.percentEncodedPath.isEmpty ? "/" : url.percentEncodedPath)
+      + (url.percentEncodedQuery.map { "?" + $0 } ?? "")
+      + (url.percentEncodedFragment.map { "#" + $0 } ?? "")
+    return DevServer(port: port, path: path, machineId: machine, machineLabel: label, explicit: true)
+  }
+
   var remoteText: String {
     let machine = machineLabel.isEmpty ? machineId : machineLabel
     return "\(machine):\(port)" + (project.isEmpty ? "" : " (\(project))")
@@ -68,6 +90,12 @@ nonisolated struct DevServerList: Decodable, Sendable {
 }
 
 extension SmithClient {
+  func listening(port: Int) async throws -> Bool {
+    struct Ports: Decodable { let listening: [Int] }
+    let ports: Ports = try await get("/api/listening-ports", [("ports", String(port))])
+    return ports.listening.contains(port)
+  }
+
   /// The dev servers of all machines (a hub route).
   func devServers() async throws -> [DevServer] {
     let list: DevServerList = try await get("/api/preview/forward", timeout: 15)
@@ -104,12 +132,13 @@ extension SmithClient {
 
   /// The WebSocket of a tunnel to a dev server
   /// (`/api/preview/tunnel?machine=<id>&port=<p>`, a hub route).
-  func tunnelURL(machine: String, port: Int) -> URL? {
+  func tunnelURL(machine: String, port: Int, explicit: Bool = false) -> URL? {
     guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
     parts.scheme = parts.scheme == "https" ? "wss" : "ws"
     let prefix = parts.path.hasSuffix("/") ? String(parts.path.dropLast()) : parts.path
     parts.path = prefix + "/api/preview/tunnel"
     parts.queryItems = [URLQueryItem(name: "machine", value: machine), URLQueryItem(name: "port", value: String(port))]
+    if explicit { parts.queryItems?.append(URLQueryItem(name: "explicit", value: "1")) }
     return parts.url
   }
 }

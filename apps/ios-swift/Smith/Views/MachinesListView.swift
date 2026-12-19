@@ -28,6 +28,10 @@ struct MachinesListView: View {
       } footer: {
         Text("Add, repair, and update the machines that Smith runs agents on.")
       }
+      Section {
+        NavigationLink("Forwarded Ports") { ForwardedPortsView(hub: machines.hub) }
+        NavigationLink("Dev Servers") { DevServersView(client: machines.hub) }
+      }
     }
     .listStyle(.insetGrouped)
     .navigationTitle("Machines")

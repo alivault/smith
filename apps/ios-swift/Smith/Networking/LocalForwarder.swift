@@ -31,6 +31,7 @@ final class LocalForwarder {
   let machine: String
   /// The dev server's port on its machine.
   let port: Int
+  let explicit: Bool
 
   private(set) var state: State = .idle
   /// The port on this iPhone: the server's, or the next free one.
@@ -52,7 +53,8 @@ final class LocalForwarder {
     var socket: URLSessionWebSocketTask
   }
 
-  init(hub: SmithClient, machine: String, port: Int) {
+  init(hub: SmithClient, machine: String, port: Int, explicit: Bool = false) {
+    self.explicit = explicit
     self.hub = hub
     self.machine = machine
     self.port = port
@@ -76,7 +78,9 @@ final class LocalForwarder {
       }
       listeners = [listener]
       // ::1 too, when it is free (a page can resolve localhost to it).
-      if let v6 = await listen(host: "::1", port: candidate) { listeners.append(v6) }
+      let v6 = await listen(host: "::1", port: candidate)
+      guard state == .starting else { v6?.cancel(); return nil }
+      if let v6 { listeners.append(v6) }
       localPort = candidate
       state = .listening
       forwardLog.notice("listening on localhost:\(candidate) for \(self.machine, privacy: .public):\(self.port)")
@@ -148,7 +152,7 @@ final class LocalForwarder {
   }
 
   private func accept(_ connection: NWConnection) {
-    guard state == .listening, let url = hub.tunnelURL(machine: machine, port: port) else {
+    guard state == .listening, let url = hub.tunnelURL(machine: machine, port: port, explicit: explicit) else {
       connection.cancel()
       return
     }

@@ -1,8 +1,5 @@
 import SwiftUI
 import WebKit
-import os
-
-private let previewLog = Logger(subsystem: "net.aliabbas.smith", category: "forward")
 
 /// The Preview of a dev server: a web view on `http://localhost:<port>`
 /// of this iPhone, which `LocalForwarder` sends through the hub to the
@@ -11,6 +8,20 @@ private let previewLog = Logger(subsystem: "net.aliabbas.smith", category: "forw
 /// foreground. When the tunnel fails, the page loads from the hub's preview
 /// listener (Tailscale), with a note.
 struct DevServerPreview: View {
+  @State private var selected: DevServer
+  let hub: SmithClient
+
+  init(server: DevServer, hub: SmithClient) {
+    _selected = State(initialValue: server)
+    self.hub = hub
+  }
+
+  var body: some View {
+    PreviewPage(server: selected, hub: hub) { selected = $0 }.id(selected)
+  }
+}
+
+private struct PreviewPage: View {
   let server: DevServer
   let hub: SmithClient
 
@@ -25,11 +36,19 @@ struct DevServerPreview: View {
   /// The page loads from Tailscale: why.
   @State private var fallback: String?
   @State private var copied = 0
+  @State private var picking = false
+  @State private var viewport: PreviewViewport
+  @State private var sizing = false
+  @State private var width = ""
+  @State private var height = ""
+  let select: (DevServer) -> Void
 
-  init(server: DevServer, hub: SmithClient) {
+  init(server: DevServer, hub: SmithClient, select: @escaping (DevServer) -> Void) {
+    self.select = select
+    _viewport = State(initialValue: PreviewViewport.load(server, hub: hub))
     self.server = server
     self.hub = hub
-    _forwarder = State(initialValue: LocalForwarder(hub: hub, machine: server.machineId, port: server.port))
+    _forwarder = State(initialValue: LocalForwarder(hub: hub, machine: server.machineId, port: server.port, explicit: server.explicit))
   }
 
   private var localURL: URL? {
@@ -43,8 +62,15 @@ struct DevServerPreview: View {
 
   var body: some View {
     NavigationStack {
-      PreviewWebView(browser: browser)
-        .ignoresSafeArea(edges: .bottom)
+      GeometryReader { proxy in
+        let size = viewport.size ?? proxy.size
+        let scale = min(1, proxy.size.width / max(1, size.width), proxy.size.height / max(1, size.height))
+        PreviewWebView(browser: browser)
+          .frame(width: size.width, height: size.height)
+          .scaleEffect(scale)
+          .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+      }
+        .background(Color(.secondarySystemBackground))
         .overlay {
           if let failure = browser.failure, !browser.loading {
             ContentUnavailableView("Could Not Load the Page", icon: .warning, description: Text(failure))
@@ -63,6 +89,28 @@ struct DevServerPreview: View {
         .toolbarBackground(.visible, for: .bottomBar)
     }
     .task { await open() }
+    .onChange(of: viewport) { _, next in next.save(server, hub: hub) }
+    .alert("Custom Viewport", isPresented: $sizing) {
+      TextField("Width", text: $width).keyboardType(.numberPad)
+      TextField("Height", text: $height).keyboardType(.numberPad)
+      Button("Cancel", role: .cancel) {}
+      Button("Apply") {
+        if let w = Int(width), let h = Int(height) {
+          viewport = PreviewViewport(mode: .custom, width: w, height: h)
+        }
+      }.disabled(!(200...3000).contains(Int(width) ?? 0) || !(200...3000).contains(Int(height) ?? 0))
+    } message: { Text("Width and height in pixels, from 200 to 3000.") }
+    .sheet(isPresented: $picking) {
+      NavigationStack {
+        DevServerPicker(client: hub, current: server) { next in
+          picking = false
+          if next == server { Task { await open() } } else { select(next) }
+        }
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) { Button("Cancel") { picking = false } }
+        }
+      }
+    }
     .onDisappear { forwarder.stop() }
     // The listener only while the app shows: closed in the background,
     // open again on return.
@@ -110,7 +158,9 @@ struct DevServerPreview: View {
     ToolbarItem(placement: .cancellationAction) {
       Button("Done", icon: .close) { dismiss() }
     }
-    ToolbarItem(placement: .principal) { address }
+    ToolbarItem(placement: .principal) {
+      Button { picking = true } label: { address }.buttonStyle(.plain).accessibilityHint("Changes the preview address")
+    }
     ToolbarItem(placement: .primaryAction) { moreMenu }
     ToolbarItemGroup(placement: .bottomBar) {
       Button("Back", icon: .back) { browser.webView.goBack() }
@@ -161,10 +211,27 @@ struct DevServerPreview: View {
 
   private var moreMenu: some View {
     Menu {
+      Button("Switch Dev Server", icon: .devServer) { picking = true }
+      Menu("Viewport", systemImage: "rectangle.dashed") {
+        ForEach(PreviewViewport.Mode.allCases, id: \.self) { mode in
+          Button {
+            if mode == .custom {
+              width = String(viewport.width)
+              height = String(viewport.height)
+              sizing = true
+            } else { viewport.mode = mode }
+          } label: {
+            if viewport.mode == mode { Label(mode.rawValue, systemImage: "checkmark") }
+            else { Text(mode.rawValue) }
+          }
+        }
+        if let size = viewport.size {
+          Button("Rotate · \(Int(size.width)) × \(Int(size.height))") { viewport.rotate() }
+        }
+      }
       Button("Open in Safari", icon: .openWeb) {
         Task {
           if let url = await ensureTailscale() {
-            previewLog.notice("open in Safari \(url.absoluteString, privacy: .public)")
             openURL(url)
           }
         }
@@ -197,14 +264,11 @@ struct DevServerPreview: View {
 
   private func open() async {
     // The hub's listener first, so Open in Safari and the fallback are ready.
-    async let tailscale: Void = refreshTailscale()
     if let port = await forwarder.start(), let url = URL(string: "http://localhost:\(port)\(server.path)") {
       browser.load(url, local: true)
     } else {
-      _ = await tailscale
       await loadFromTailscale(note: "This \(UIDevice.current.model) could not listen on localhost. The page loads from Tailscale.")
     }
-    _ = await tailscale
   }
 
   private func refreshTailscale() async {
@@ -219,7 +283,7 @@ struct DevServerPreview: View {
   /// The hub's listener for the server (opened again: the hub can drop it).
   private func ensureTailscale() async -> URL? {
     await refreshTailscale()
-    return tailscaleURL
+    return tailscaleError == nil ? tailscaleURL : nil
   }
 
   private func loadFromTailscale(note: String) async {
@@ -232,7 +296,49 @@ struct DevServerPreview: View {
   }
 }
 
-/// The web view and what the toolbar shows of it.
+/// Keep the viewport with the project on this machine.
+private struct PreviewViewport: Codable, Equatable {
+  enum Mode: String, Codable, CaseIterable {
+    case fit = "Fit", mobile = "Mobile", tablet = "Tablet", custom = "Custom…"
+  }
+  var mode: Mode = .fit
+  var width = 1280
+  var height = 800
+  var rotated = false
+
+  var size: CGSize? {
+    let size: CGSize
+    switch mode {
+    case .fit: return nil
+    case .mobile: size = CGSize(width: 390, height: 844)
+    case .tablet: size = CGSize(width: 820, height: 1180)
+    case .custom: return CGSize(width: CGFloat(width), height: CGFloat(height))
+    }
+    return rotated ? CGSize(width: size.height, height: size.width) : size
+  }
+
+  mutating func rotate() {
+    if mode == .custom { (width, height) = (height, width) }
+    else { rotated.toggle() }
+  }
+
+  private static func key(_ server: DevServer, hub: SmithClient) -> String {
+    "viewport:\(hub.base.absoluteString):\(server.machineId):\(server.cwd)"
+  }
+
+  static func load(_ server: DevServer, hub: SmithClient) -> Self {
+    guard let data = AppDefaults.for(hub).data(forKey: key(server, hub: hub)),
+      let value = try? JSONDecoder().decode(Self.self, from: data),
+      (200...3000).contains(value.width), (200...3000).contains(value.height)
+    else { return Self() }
+    return value
+  }
+
+  func save(_ server: DevServer, hub: SmithClient) {
+    AppDefaults.for(hub).set(try? JSONEncoder().encode(self), forKey: Self.key(server, hub: hub))
+  }
+}
+
 @MainActor @Observable
 final class PreviewBrowser: NSObject, WKNavigationDelegate {
   /// The default data store: persistent, so logins stay.

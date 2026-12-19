@@ -17,7 +17,7 @@ enum MachineSetupMode: Identifiable, Hashable {
 /// a form (add), then the hub's setup job, live from its event stream, as
 /// a list of steps. The job's questions (the host key, to install or
 /// update Smith) show in the sheet with their buttons. A step that needs a
-/// terminal (SSH asks for a password) is finished in Smith on the web.
+/// terminal (SSH asks for a password) runs in a job on the hub.
 struct MachineSetupView: View {
   @Environment(MachinesStore.self) private var machines
   @Environment(\.dismiss) private var dismiss
@@ -29,6 +29,8 @@ struct MachineSetupView: View {
   @State private var dataDir = ""
   @State private var advanced = false
   @State private var job: SetupJob?
+  @State private var terminal: TerminalSession?
+  @State private var terminalError: String?
   @State private var starting = false
   @State private var startError: String?
   @State private var answering = false
@@ -92,7 +94,13 @@ struct MachineSetupView: View {
       .navigationBarTitleDisplayMode(.inline)
       .scrollEdgeEffectStyle(.soft, for: .all)
       .toolbar { toolbar }
-      .interactiveDismissDisabled(running)
+      .interactiveDismissDisabled(running || starting)
+      .sheet(item: $terminal) { session in
+        SetupTerminal(session: session) {
+          terminal = nil
+          if session.succeeded { finished() }
+        }
+      }
       .confirmationDialog(
         "Stop the setup of \(name)?", isPresented: $confirmCancel, titleVisibility: .visible
       ) {
@@ -328,8 +336,13 @@ struct MachineSetupView: View {
         Label(error.message, icon: .warning)
           .foregroundStyle(.red)
         if error.needsTerminal == true {
-          Text("This step needs a terminal. Finish it in Smith on the web.")
-          Button("Open Smith on the Web", icon: .openWeb) { openURL(hub.base) }
+          Text("Run the same command on the hub. Enter the SSH password when the terminal asks for it.")
+          Button("Open in Terminal", systemImage: "terminal") {
+            Task { await openTerminal(job) }
+          }
+          .disabled(starting)
+          if starting { ProgressView() }
+          if let terminalError { Text(terminalError).foregroundStyle(.red) }
         }
         if let url = error.url.flatMap(URL.init(string:)) {
           Link(destination: url) { Label("Approve the connection", icon: .externalLink) }
@@ -388,6 +401,21 @@ struct MachineSetupView: View {
 
   // MARK: - Calls
 
+  private func openTerminal(_ job: SetupJob) async {
+    guard !starting else { return }
+    starting = true
+    terminalError = nil
+    defer { starting = false }
+    struct Answer: Decodable { let jobId: String }
+    do {
+      let answer = try await hub.post("/api/machines/setup/\(encoded(job.id))/terminal", as: Answer.self)
+      let api = AgentAPI(client: hub, context: "machine-setup-\(job.id)", agentPath: "")
+      terminal = TerminalSession(api: api, job: answer.jobId, title: job.label)
+    } catch {
+      terminalError = error.localizedDescription
+    }
+  }
+
   private func start() async {
     guard !starting else { return }
     if case .add = mode, MachineSetup.targetProblem(target) != nil { return }
@@ -435,6 +463,7 @@ struct MachineSetupView: View {
   /// The job, live from its event stream (it sends the whole job first,
   /// also after a reconnect).
   private func follow(_ first: SetupJob) {
+    terminalError = nil
     job = first
     streamTask?.cancel()
     let url = hub.url("/api/machines/setup/\(encoded(first.id))/events")

@@ -225,6 +225,7 @@ struct UserTabCard: View {
   let block: ToolBlock
   @Environment(ConversationStore.self) private var store
   @State private var help = false
+  @State private var pairing = false
   @State private var sending = false
   @State private var error: String?
 
@@ -257,8 +258,16 @@ struct UserTabCard: View {
             .disabled(sending || questionId.isEmpty)
         }
         if help {
+          Button("Browser Extension Settings") { pairing = true }
+            .buttonStyle(.bordered)
+            .sheet(isPresented: $pairing) {
+              NavigationStack {
+                BrowserExtensionSettingsView(client: store.client)
+                  .toolbar { Button("Done") { pairing = false } }
+              }
+            }
           Text(
-            "In Chrome on your computer, go to the tab, click the Smith icon in the toolbar, and choose this agent. The agent then uses that tab with your logins until you stop it. To set up the extension, open Settings → Browser extension on the web."
+            "In Chrome on your computer, go to the tab, click the Smith icon in the toolbar, and choose this agent. The agent then uses that tab with your logins until you stop it."
           )
           .font(.footnote)
           .foregroundStyle(.secondary)
@@ -336,6 +345,14 @@ struct BrowserLiveView: View {
   @State private var answerError: String?
   /// A handoff showed in this view (to go back when it ends).
   @State private var sawHandoff = false
+  @State private var panel: Panel?
+  @State private var stopSharing = false
+  @State private var rightClick = false
+
+  private enum Panel: String, Identifiable {
+    case settings, servers, cookies
+    var id: String { rawValue }
+  }
 
   /// As the web's `useMachineReadOnly`: a remote machine that is not online.
   private var readOnly: Bool {
@@ -357,6 +374,21 @@ struct BrowserLiveView: View {
       .overlay(alignment: .top) { banners }
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { toolbar }
+      .sheet(item: $panel) { item in
+        if item == .cookies {
+          CookieImportView(client: store.client) { _ in }
+        } else {
+          NavigationStack {
+            Group {
+              if item == .servers { DevServersView(client: store.client) }
+              else { BrowserSettingsView(client: store.client) }
+            }
+            .toolbar {
+              ToolbarItem(placement: .cancellationAction) { Button("Done") { panel = nil } }
+            }
+          }
+        }
+      }
       .alert("Go to Address", isPresented: $editingAddress) {
         TextField("Address", text: $address)
           .keyboardType(.URL)
@@ -378,7 +410,7 @@ struct BrowserLiveView: View {
         }
         let value = session ?? BrowserSession(client: store.client, context: store.api.context, agent: store.api.agentPath)
         session = value
-        value.wantedTab = request.tabId
+        if value.state == nil { value.wantedTab = request.tabId }
         value.start()
       }
       .onDisappear { session?.stop() }
@@ -397,6 +429,12 @@ struct BrowserLiveView: View {
           Label("The agent is using a tab in your Chrome", icon: .browserTabs)
         } description: {
           Text([userTab.title, userTab.url].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
+        } actions: {
+          Button("Stop Sharing", role: .destructive) { stopSharing = true }
+            .disabled(readOnly || session?.connected != true)
+            .confirmationDialog("Stop sharing this Chrome tab?", isPresented: $stopSharing, titleVisibility: .visible) {
+              Button("Stop Sharing", role: .destructive) { session?.send(["type": "stop_user_tab"]) }
+            }
         }
       } else if !state.open {
         ContentUnavailableView {
@@ -404,6 +442,8 @@ struct BrowserLiveView: View {
         } description: {
           Text(state.tabs.isEmpty ? "Enter an address to open one." : "The agent's pages are saved.")
         } actions: {
+          Button("Enter Address") { address = ""; editingAddress = true }.disabled(readOnly)
+          Button("Dev Servers") { panel = .servers }
           if !state.tabs.isEmpty {
             Button("Open Again") { session?.reopen() }
               .disabled(readOnly)
@@ -412,7 +452,10 @@ struct BrowserLiveView: View {
       } else if let frame = session?.frame, let size = session?.pageSize, size.width > 0 {
         BrowserFrameView(
           image: frame, pageSize: size, interactive: !readOnly, label: activeTab?.displayTitle ?? "The agent's browser",
-          onTap: { session?.click($0) },
+          onTap: {
+            session?.click($0, right: rightClick)
+            rightClick = false
+          },
           onScroll: { point, dx, dy in session?.wheel(at: point, dx: dx, dy: dy) })
       } else {
         SmithLoader()
@@ -446,17 +489,13 @@ struct BrowserLiveView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("browser-handoff-banner")
       }
-      if let chooser = state?.fileChooser {
-        Text(
-          chooser.multiple == true
-            ? "The page asks for files. Choose them in the web client on a computer."
-            : "The page asks for a file. Choose it in the web client on a computer."
-        )
-        .font(.footnote)
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(in: .rect(cornerRadius: 12))
+      if let chooser = state?.fileChooser, let session, !readOnly {
+        BrowserFileChooser(session: session, multiple: chooser.multiple == true)
+      } else if state?.handoff == nil, state?.userTab == nil, state?.open == true, !readOnly,
+        machines.machine(store.client.machine)?.features?.contains("browser-cookie-import") == true {
+        CookieOffer(client: store.client) { panel = .cookies }
       }
+      if rightClick { Button("Right-click next tap · Cancel") { rightClick = false }.buttonStyle(.bordered) }
       if readOnly {
         Label("View only", icon: .viewOnly)
           .font(.footnote.weight(.medium))
@@ -493,13 +532,19 @@ struct BrowserLiveView: View {
         }
       }
       .buttonStyle(.plain)
-      .disabled(readOnly)
+      .disabled(readOnly || state?.userTab != nil)
       .accessibilityLabel("Address, \(activeTab?.url ?? "none")")
       .accessibilityHint("Edits the address")
       .accessibilityIdentifier("browser-address")
     }
     ToolbarItem(placement: .topBarTrailing) {
       Menu {
+        Button("Dev Servers", icon: .devServer) { panel = .servers }
+        Button("Browser Settings", systemImage: "gearshape") { panel = .settings }
+        if state?.open == true && state?.userTab == nil && !readOnly {
+          Button("Right-Click Next Tap", systemImage: "cursorarrow.click") { rightClick = true }
+          Button("Escape") { session?.key("Escape") }
+        }
         Button("Copy URL", icon: .copy) { UIPasteboard.general.string = activeTab?.url }
           .disabled(activeTab?.url.isEmpty ?? true)
         if let tab = activeTab, tab.isPublicWeb, let url = URL(string: tab.url) {

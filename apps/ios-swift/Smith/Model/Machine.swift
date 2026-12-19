@@ -45,6 +45,8 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   var target: String?
   var enabled: Bool
   var stateName: String
+  var features: [String]?
+  var localhostForward: Bool?
   var version: String?
   var problem: Problem?
   var summary: Summary?
@@ -150,7 +152,7 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
   var shownVersion: String? { version ?? summary?.version }
 
   enum CodingKeys: String, CodingKey {
-    case id, label, target, enabled, state, version, problem, summary, dataDir, since, update
+    case id, label, target, enabled, state, version, problem, summary, dataDir, since, update, features, localhostForward
   }
 
   init(
@@ -175,6 +177,8 @@ nonisolated struct MachineInfo: Decodable, Sendable, Identifiable, Equatable {
     enabled = (try? container.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
     stateName = (try? container.decodeIfPresent(String.self, forKey: .state)) ?? "online"
     version = try? container.decodeIfPresent(String.self, forKey: .version)
+    features = try? container.decodeIfPresent([String].self, forKey: .features)
+    localhostForward = try? container.decodeIfPresent(Bool.self, forKey: .localhostForward)
     problem = try? container.decodeIfPresent(Problem.self, forKey: .problem)
     summary = try? container.decodeIfPresent(Summary.self, forKey: .summary)
     dataDir = try? container.decodeIfPresent(String.self, forKey: .dataDir)

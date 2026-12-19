@@ -79,6 +79,9 @@ final class BrowserSession {
       do {
         message = try await socket.receive()
       } catch {
+        if !Task.isCancelled && task === socket {
+          self.error = "Disconnected. Reconnecting… " + error.localizedDescription
+        }
         browserLog.debug("closed: \(error.localizedDescription, privacy: .public)")
         break
       }
@@ -96,8 +99,7 @@ final class BrowserSession {
       }
       await handle(data)
     }
-    connected = false
-    if task === socket { task = nil }
+    if task === socket { task = nil; connected = false }
   }
 
   private nonisolated struct Head: Decodable {
@@ -151,11 +153,30 @@ final class BrowserSession {
   }
 
   /// A tap: a move, a down, and an up at the page point, as the web's tap.
-  func click(_ point: CGPoint) {
+  /// Encoding a large chooser response must not block the live frames. Check
+  /// the tab again after reading files; never queue uploads for reconnect.
+  func sendFiles(_ files: [[String: String]], to page: BrowserTab?) async throws {
+    let payload = try await Task.detached(priority: .userInitiated) {
+      let data = try JSONSerialization.data(
+        withJSONObject: ["type": "files", "files": files], options: .withoutEscapingSlashes)
+      guard data.count <= 64 * 1024 * 1024 else {
+        throw APIError(status: 413, message: "The files are too large to send.")
+      }
+      return String(decoding: data, as: UTF8.self)
+    }.value
+    guard let task, connected else { throw URLError(.networkConnectionLost) }
+    guard let page, state?.fileChooser != nil, page.id == state?.activeTab?.id, page.url == state?.activeTab?.url else {
+      throw APIError(status: 409, message: "The page changed. Choose the files again.")
+    }
+    try await task.send(.string(payload))
+  }
+
+  func click(_ point: CGPoint, right: Bool = false) {
+    let button = right ? "right" : "left"
     let x = Int(point.x)
     let y = Int(point.y)
-    send(["type": "mouse", "action": "down", "x": x, "y": y])
-    send(["type": "mouse", "action": "up", "x": x, "y": y])
+    send(["type": "mouse", "action": "down", "button": button, "x": x, "y": y])
+    send(["type": "mouse", "action": "up", "button": button, "x": x, "y": y])
   }
 
   func wheel(at point: CGPoint, dx: CGFloat, dy: CGFloat) {
