@@ -51,7 +51,7 @@ import {
 /**
  * Tokens of tool declarations in the `codemode` prompt section. Zero: the
  * model already has every tool's schema as a tool definition, and scripts
- * find the others with `searchTools()` and `describeTool()`.
+ * look up the others with `api()`.
  */
 const CODEMODE_INLINE_BUDGET = 0
 
@@ -134,7 +134,6 @@ export async function openRuntime(
     deferTools(
       createCodemodeExtension({
         sandbox: new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024 }),
-        namespaces: mcp.namespaces(),
         inlineBudget: CODEMODE_INLINE_BUDGET,
       })
     )
@@ -146,20 +145,9 @@ export async function openRuntime(
   })
   for (const extension of smith.extensions)
     registry.install(deferTools(extension))
-  mcp.onChange(() => {
-    registry.install(mcp.extension)
-    registry.install(
-      deferTools(
-        createCodemodeExtension({
-          sandbox: new CodemodeSandbox({
-            memoryLimitBytes: 256 * 1024 * 1024,
-          }),
-          namespaces: mcp.namespaces(),
-          inlineBudget: CODEMODE_INLINE_BUDGET,
-        })
-      )
-    )
-  })
+  // MCP tools bring their own code mode namespaces, so the codemode
+  // extension does not change with them.
+  mcp.onChange(() => registry.install(mcp.extension))
 
   const harnessSettings: HarnessSettings = {
     get stream() {

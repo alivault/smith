@@ -138,11 +138,18 @@ function query<T>(database: string, sql: string) {
   }
 }
 
-function documentKinds(database: string) {
+/** The document kinds as stored: plain text, or a JSON string before Pi Durable 1.8. */
+function storedDocumentKinds(database: string) {
   return query<{ kind: string }>(
     database,
     "SELECT DISTINCT kind FROM documents ORDER BY kind"
-  ).map((row) => JSON.parse(row.kind) as string)
+  ).map((row) => row.kind)
+}
+
+function documentKinds(database: string) {
+  return storedDocumentKinds(database).map((kind) =>
+    kind.startsWith('"') ? (JSON.parse(kind) as string) : kind
+  )
 }
 
 function revisionsText(database: string) {
@@ -270,6 +277,29 @@ void test("the first start moves ~/.pico to ~/.smith", async () => {
   assert.ok(!documentKinds(database).some((kind) => kind.startsWith("pico.")))
   assert.ok(documentKinds(database).includes("smith.session"))
   assert.doesNotMatch(revisionsText(database), /\/\.pico\//)
+})
+
+void test("the move renames kinds that an older Pi Durable stored as JSON strings", async () => {
+  const { home, legacy, data } = await legacyHome()
+  assert.equal(legacyDataDirFor(data, home), legacy)
+  await moveLegacyDataDir(legacy, data, () => undefined)
+  renameSync(join(data, "pico.sqlite"), join(data, "smith.sqlite"))
+  const database = join(data, "smith.sqlite")
+  // Before Pi Durable 1.8, indexed kinds were JSON string literals.
+  const db = new DatabaseSync(database)
+  try {
+    db.exec(
+      `UPDATE documents SET kind = json_quote(kind) WHERE kind = 'pico.session'`
+    )
+  } finally {
+    db.close()
+  }
+  assert.ok(storedDocumentKinds(database).includes('"pico.session"'))
+
+  finishLegacyMigration(data, () => undefined)
+  const kinds = storedDocumentKinds(database)
+  assert.ok(kinds.includes('"smith.session"'), kinds.join(", "))
+  assert.ok(!kinds.some((kind) => kind.includes("pico.")))
 })
 
 void test("an interrupted move finishes, and a second run changes nothing", async () => {

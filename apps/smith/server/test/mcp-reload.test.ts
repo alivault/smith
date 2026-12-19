@@ -58,8 +58,15 @@ const toolNames = (mcp: McpExtension) =>
 /** The process ID of each connected server, from its instructions. */
 const pids = (mcp: McpExtension) =>
   Object.fromEntries(
-    mcp.namespaces().map((item) => [item.name, item.description])
+    (mcp.extension.tools ?? []).flatMap((tool) =>
+      tool.namespace ? [[tool.namespace.name, tool.namespace.description]] : []
+    )
   )
+
+const pendingNamespaces = (mcp: McpExtension) =>
+  (mcp.extension.namespaces ?? [])
+    .filter((item) => item.pending)
+    .map((item) => item.name)
 
 function alive(pid: number) {
   try {
@@ -80,8 +87,12 @@ void test("MCP reload adds, changes, and removes servers from mcp.json", async (
   await writeConfig({ keep: server("one") })
   const mcp = createMcpExtension(agentDir, dir)
   try {
+    // While it connects, the server's namespace is pending: a script's call
+    // to one of its tools waits for it.
+    assert.deepEqual(pendingNamespaces(mcp), ["mcp__keep"])
     await when(mcp, () => toolNames(mcp).length === 1)
     assert.deepEqual(toolNames(mcp), ["mcp__keep__one"])
+    assert.deepEqual(pendingNamespaces(mcp), [])
     const keepPid = pids(mcp).mcp__keep
     assert.match(keepPid ?? "", /^pid \d+$/)
 
@@ -148,6 +159,21 @@ void test("MCP reloads at the same time do not leak servers", async () => {
     await mcp.close()
   }
   for (const pid of await loggedPids(log)) assert.equal(alive(pid), false)
+})
+
+void test("a server that fails to connect is no longer pending", async () => {
+  const { dir, agentDir, writeConfig } = await setup()
+  await writeConfig({
+    broken: { command: join(dir, "no-such-command"), exposure: "codemode" },
+  })
+  const mcp = createMcpExtension(agentDir, dir)
+  try {
+    assert.deepEqual(pendingNamespaces(mcp), ["mcp__broken"])
+    await when(mcp, () => pendingNamespaces(mcp).length === 0)
+    assert.match(mcp.status()[0]?.error ?? "", /./)
+  } finally {
+    await mcp.close()
+  }
 })
 
 void test("MCP watches mcp.json and applies its changes", async () => {
