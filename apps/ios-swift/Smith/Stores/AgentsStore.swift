@@ -72,6 +72,15 @@ final class AgentsStore {
     return allAgents.first { $0.id == parent }
   }
 
+  @ObservationIgnored var editorSeeds = [String: AgentEditorSeed]()
+
+  func takeEditor(path: String) -> AgentEditorSeed? { editorSeeds.removeValue(forKey: path) }
+
+  var filters = [String: Set<SidebarStatus>]()
+  var grouping = SidebarGrouping.project
+  var flat = false
+  private(set) var markingRead = false
+
   private(set) var indexes: [String: ProjectIndex] = [:]
   private(set) var sidebar = SidebarState()
   private(set) var serverProjects: [String] = []
@@ -99,8 +108,26 @@ final class AgentsStore {
   @ObservationIgnored private let collapsedKey: String
 
   func setCollapsed(_ id: String, _ value: Bool) {
-    if value { collapsed.insert(id) } else { collapsed.remove(id) }
+    setCollapsed([id], value)
+  }
+
+  func setCollapsed(_ ids: [String], _ value: Bool) {
+    let before = collapsed
+    if value { collapsed.formUnion(ids) } else { collapsed.subtract(ids) }
+    guard before != collapsed else { return }
     defaults.set(collapsed.sorted(), forKey: collapsedKey)
+    guard sharedFolds else { return }
+    var body: [String: JSONValue] = [
+      "collapsedProjects": SidebarSnapshot.folds(collapsed), "clientId": .string(clientId),
+      "base": sidebar.changeBase(folds: before),
+    ]
+    let previous = sidebar
+    if !sidebar.initialized {
+      sidebar.projects = projects
+      sidebar.initialized = true
+      body["projects"] = .array(sidebar.projects.map(JSONValue.string))
+    }
+    enqueue(body, previous: previous, previousFolds: before)
   }
 
   // MARK: - Removed projects
@@ -121,6 +148,52 @@ final class AgentsStore {
   /// Sends of the shared state in flight: a read meanwhile must not put
   /// back the old list (as the web's `#sending`).
   @ObservationIgnored private var sidebarSends = 0
+  @ObservationIgnored private var sharedFolds = false
+  @ObservationIgnored private var sidebarTail: Task<Void, Never>?
+  @ObservationIgnored private var deferredRead = false
+
+  /// Send in tap order. Two fast toggles must not arrive in the opposite order.
+  /// Only the last response can replace our optimistic local state.
+  @discardableResult
+  private func enqueue(_ body: [String: JSONValue], previous: SidebarState, previousFolds: Set<String>? = nil) -> Task<Void, Never> {
+    sidebarSends += 1
+    let prior = sidebarTail
+    let task = Task {
+      await prior?.value
+      do {
+        let answer = try await client.post("/api/sidebar-state", body, as: SidebarSnapshot.self)
+        if sidebarSends == 1 { apply(answer) }
+      } catch {
+        deferredRead = true
+        if sidebarSends == 1 {
+          sidebar = previous
+          if let previousFolds {
+            collapsed = previousFolds
+            defaults.set(collapsed.sorted(), forKey: collapsedKey)
+          }
+        }
+        self.error = "Could not update the sidebar: \(error.localizedDescription)"
+      }
+      sidebarSends -= 1
+      if sidebarSends == 0 {
+        sidebarTail = nil
+        if deferredRead { deferredRead = false; await loadSidebar() }
+      }
+    }
+    sidebarTail = task
+    return task
+  }
+
+  private func apply(_ snapshot: SidebarSnapshot) {
+    let state = snapshot.state
+    guard state.revision >= sidebar.revision || state.revision < 0 || !state.initialized else { return }
+    sidebar = state
+    sharedFolds = snapshot.collapsed != nil
+    if let folds = snapshot.collapsed, state.initialized, folds != collapsed {
+      collapsed = folds
+      defaults.set(folds.sorted(), forKey: collapsedKey)
+    }
+  }
 
   func removeFromList(_ project: String) {
     // As on the web, its fold state goes too.
@@ -132,8 +205,7 @@ final class AgentsStore {
     }
     // The list the list shows now (the agents' projects too while the
     // server has no list yet), without this one.
-    let next = projects.filter { $0 != project }
-    Task { await saveProjects(next) }
+    saveProjects(projects.filter { $0 != project })
   }
 
   // MARK: - Project order
@@ -150,10 +222,7 @@ final class AgentsStore {
     let next = order + projects.filter { !order.contains($0) }
     guard sidebarShared, next != projects else { return }
     // At once (in the caller's animation); the send puts it back on a failure.
-    let previous = sidebar
-    sidebar.projects = next
-    sidebar.initialized = true
-    Task { await saveProjects(next, previous: previous) }
+    saveProjects(next)
   }
 
   func moveToTop(_ project: String) {
@@ -162,22 +231,13 @@ final class AgentsStore {
 
   /// Send the project list to the server (the web's update: the whole
   /// list, with this client's ID, so its own event is skipped).
-  private func saveProjects(_ next: [String], previous: SidebarState? = nil) async {
-    let previous = previous ?? sidebar
+  @discardableResult
+  private func saveProjects(_ next: [String]) -> Task<Void, Never> {
+    let previous = sidebar
     sidebar.projects = next
     sidebar.initialized = true
-    sidebarSends += 1
-    defer { sidebarSends -= 1 }
-    do {
-      let state: SidebarState = try await client.post(
-        "/api/sidebar-state",
-        ["projects": .array(next.map { .string($0) }), "clientId": .string(clientId)],
-        as: SidebarState.self)
-      if state.revision >= sidebar.revision || state.revision < 0 { sidebar = state }
-    } catch {
-      sidebar = previous
-      self.error = "Could not update the project list: \(error.localizedDescription)"
-    }
+    return enqueue(["projects": .array(next.map(JSONValue.string)), "clientId": .string(clientId),
+      "base": previous.changeBase()], previous: previous)
   }
 
   /// Show the project of an agent that you open (the web adds the shown
@@ -196,7 +256,7 @@ final class AgentsStore {
     hiddenProjects = []
     defaults.removeObject(forKey: hiddenKey)
     let next = projects.filter { !hidden.contains($0) }
-    if next != sidebar.projects || !sidebar.initialized { await saveProjects(next) }
+    if next != sidebar.projects || !sidebar.initialized { await saveProjects(next).value }
   }
 
   // MARK: - Project icons
@@ -290,10 +350,14 @@ final class AgentsStore {
     for agent in all { byKey[agent.pinKey] = agent }
     let pinnedKeys = Set(sidebar.pinnedAgentKeys)
 
-    // Search: a flat list of the matches, subagents with their parent's name.
-    if !needle.isEmpty {
+    let global = filters["machine"] ?? []
+    let byState = grouping == .status && only == nil && needle.isEmpty
+    // Search and filters always show all matching subagents.
+    if !needle.isEmpty || flat || byState || !global.isEmpty || filters.values.contains(where: { !$0.isEmpty }) {
       func matches(_ agent: AgentSummary) -> Bool {
-        agent.displayTitle.lowercased().contains(needle)
+        guard global.isEmpty || global.contains(where: { $0.matches(agent) }) else { return false }
+        return needle.isEmpty || agent.id.lowercased().contains(needle)
+          || agent.displayTitle.lowercased().contains(needle)
           || (agent.lastMessagePreview ?? "").lowercased().contains(needle)
           || Format.projectName(agent.cwd ?? "").lowercased().contains(needle)
       }
@@ -302,17 +366,29 @@ final class AgentsStore {
           agent: agent, depth: 0, descendantCount: 0, expanded: false, orphan: false, hiddenStatus: nil,
           parentTitle: agent.parent.flatMap { byId[$0]?.displayTitle })
       }
+      func included(_ agent: AgentSummary, group: String) -> Bool {
+        let filter = filters[group] ?? []
+        return matches(agent) && (filter.isEmpty || filter.contains { $0.matches(agent) })
+      }
       var result: [Section] = []
-      let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }.filter(matches)
-      if only == nil && !pinned.isEmpty {
+      let pinned = sidebar.pinnedAgentKeys.compactMap { byKey[$0] }.filter { included($0, group: "pinned") }
+      if only == nil && (!pinned.isEmpty || filters["pinned"]?.isEmpty == false) {
         result.append(Section(id: "pinned", title: "Pinned", rows: pinned.map(row)))
       }
       // Also the agents of projects that are not in the list (removed).
-      let searched = projects + indexes.keys.sorted().filter { !projects.contains($0) }
+      let searched = needle.isEmpty ? orderedProjects : projects + indexes.keys.sorted().filter { !projects.contains($0) }
+      if byState {
+        let agents = searched.flatMap { indexes[$0]?.agents ?? [] }.filter { !pinnedKeys.contains($0.pinKey) && matches($0) }
+        for state in SidebarStatus.allCases where state != .live {
+          let rows = AgentOrder.sorted(agents.filter { state.matches($0) }).map(row)
+          if !rows.isEmpty { result.append(Section(id: "state:" + state.rawValue, title: state.rawValue, rows: rows)) }
+        }
+        return result
+      }
       for project in searched where only == nil || project == only {
         let agents = AgentOrder.sorted(
-          (indexes[project]?.agents ?? []).filter { (only != nil || !pinnedKeys.contains($0.pinKey)) && matches($0) })
-        if agents.isEmpty { continue }
+          (indexes[project]?.agents ?? []).filter { (only != nil || !pinnedKeys.contains($0.pinKey)) && included($0, group: project) })
+        if agents.isEmpty && (!needle.isEmpty || (!global.isEmpty && filters[project]?.isEmpty != false)) { continue }
         result.append(
           Section(
             id: project, title: Format.projectName(project), subtitle: Format.shortPath(project),
@@ -410,12 +486,10 @@ final class AgentsStore {
 
   private func loadSidebar() async {
     do {
-      let state = try await client.sidebarState()
+      let snapshot: SidebarSnapshot = try await client.get("/api/sidebar-state")
       sidebarShared = true
-      // Not while a send of ours is in flight, and not an older state.
-      if sidebarSends == 0 && (state.revision >= sidebar.revision || state.revision < 0 || !state.initialized) {
-        sidebar = state
-      }
+      guard sidebarSends == 0 else { deferredRead = true; return }
+      apply(snapshot)
       await migrateHiddenProjects()
     } catch let error as APIError where error.status == 404 {
       // An older server: no shared list.
@@ -476,18 +550,14 @@ final class AgentsStore {
     let previous = sidebar
     var body: [String: JSONValue] = [
       "pinnedAgentKeys": .array(keys.map { .string($0) }), "clientId": .string(clientId),
+      "base": previous.changeBase(),
     ]
     // The first change stores the list that this device shows.
     if !sidebar.initialized { body["projects"] = .array(projects.map { .string($0) }) }
     sidebar.projects = projects
     sidebar.pinnedAgentKeys = keys
     sidebar.initialized = true
-    do {
-      sidebar = try await client.post("/api/sidebar-state", body, as: SidebarState.self)
-    } catch {
-      sidebar = previous
-      self.error = error.localizedDescription
-    }
+    await enqueue(body, previous: previous).value
   }
 
   /// Show the project of an agent that this device made.
@@ -497,8 +567,25 @@ final class AgentsStore {
     if hiddenProjects.remove(project) != nil {
       defaults.set(hiddenProjects.sorted(), forKey: hiddenKey)
     }
-    guard sidebarShared, sidebar.initialized, !sidebar.projects.contains(project) else { return }
-    await saveProjects([project] + sidebar.projects)
+    guard sidebarShared, !projects.contains(project) else { return }
+    await saveProjects([project] + projects).value
+  }
+
+  func addProject(_ path: String) async throws {
+    guard sidebarShared else { throw APIError(status: 0, message: "Shared projects are unavailable.") }
+    await ensureProject(path)
+    guard projects.contains(path) else { throw APIError(status: 0, message: error ?? "Could not add project.") }
+    setCollapsed(path, false)
+    await fetch([path])
+  }
+
+  func didMoveProject(from: String, to: String) async {
+    indexes[from] = nil
+    revisions[from] = nil
+    serverProjects.removeAll { $0 == from }
+    if collapsed.contains(from) { setCollapsed(from, false); setCollapsed(to, true) }
+    await refresh()
+    await fetch([to])
   }
 
   func rename(_ agent: AgentSummary, to name: String) async throws {
@@ -507,9 +594,14 @@ final class AgentsStore {
   }
 
   func archive(_ agent: AgentSummary) async throws {
-    try await client.post("/api/agents/delete", ["paths": .array([.string(agent.path)])])
+    try await archive([agent], removeWorktree: false)
+  }
+
+  func archive(_ agents: [AgentSummary], removeWorktree: Bool) async throws {
+    let ids = Set(agents.map(\.id))
+    try await client.post("/api/agents/delete", ["paths": .array(agents.map { .string($0.path) }), "removeWorktree": .bool(removeWorktree)])
     for (project, var index) in indexes {
-      index.agents.removeAll { $0.id == agent.id }
+      index.agents.removeAll { ids.contains($0.id) }
       indexes[project] = index
     }
   }
@@ -529,8 +621,50 @@ final class AgentsStore {
   }
 
   func setUnread(_ agent: AgentSummary, _ unread: Bool) async {
-    try? await client.post("/api/agent/read-state", ["path": .string(agent.path), "unread": .bool(unread)])
+    do {
+      try await client.post("/api/agent/read-state", ["path": .string(agent.path), "unread": .bool(unread)])
+      await refresh()
+    } catch { self.error = error.localizedDescription }
+  }
+
+  func markRead(_ group: String) async {
+    guard !markingRead else { return }
+    markingRead = true
+    defer { markingRead = false }
+    let members = group == "machine" ? allAgents : group == "pinned" ? allAgents.filter(isPinned) : indexes[group]?.agents ?? []
+    var failures = 0
+    for agent in members where agent.isUnread {
+      do { try await client.post("/api/agent/read-state", ["path": .string(agent.path), "unread": .bool(false)]) }
+      catch { failures += 1 }
+    }
     await refresh()
+    if failures > 0 { error = "Could not mark \(failures) agents as read." }
+  }
+}
+
+private struct SidebarSnapshot: Decodable {
+  static let pinned = "__smith_pinned_sessions__"
+  let state: SidebarState
+  let collapsed: Set<String>?
+  enum CodingKeys: CodingKey { case collapsedProjects }
+
+  init(from decoder: Decoder) throws {
+    state = try SidebarState(from: decoder)
+    let keys = try decoder.container(keyedBy: CodingKeys.self)
+    let flags = try keys.decodeIfPresent([String: Bool].self, forKey: .collapsedProjects)
+    collapsed = flags.map { values in Set(values.filter(\.value).keys.map { $0 == Self.pinned ? "pinned" : $0 }) }
+  }
+
+  static func folds(_ ids: Set<String>) -> JSONValue {
+    .object(Dictionary(ids.map { ($0 == "pinned" ? pinned : $0, JSONValue.bool(true)) }, uniquingKeysWith: { first, _ in first }))
+  }
+}
+
+private extension SidebarState {
+  func changeBase(folds: Set<String>? = nil) -> JSONValue {
+    var base: [String: JSONValue] = ["projects": .array(projects.map(JSONValue.string)), "pinnedAgentKeys": .array(pinnedAgentKeys.map(JSONValue.string))]
+    if let folds { base["collapsedProjects"] = SidebarSnapshot.folds(folds) }
+    return .object(base)
   }
 }
 

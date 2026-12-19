@@ -22,6 +22,16 @@ struct AgentListView: View {
   @State private var newName = ""
   @State private var actionError: String?
   @State private var feedback = 0
+  @State private var projectAction: ProjectManagement?
+  @State private var agentAction: ManagedAgent?
+
+  private struct ManagedAgent: Identifiable {
+    let agents: AgentsStore
+    let target: AgentManagement
+    var id: UUID { target.id }
+  }
+
+  private var searchMessages: Bool { !app.isDemo && search.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3 }
   /// The project whose "Show All" page is open.
   @State private var projectPage: ProjectRef?
   /// The machines whose projects the Reorder Projects sheet orders.
@@ -109,6 +119,9 @@ struct AgentListView: View {
               .foregroundStyle(.orange)
               .font(.footnote)
           }
+          if group.store.filters.values.contains(where: { !$0.isEmpty }) {
+            Button("Clear Status Filters", systemImage: "line.3.horizontal.decrease.circle.fill") { group.store.filters = [:] }
+          }
           MachineSections(
             sections: group.sections, search: search, projectPage: project?.project, selection: $selection,
             feedback: $feedback, highlighted: highlighted,
@@ -127,12 +140,20 @@ struct AgentListView: View {
                 newName = agent.displayTitle
                 renaming = AgentRefSummary(machine: machine.id, agent: agent)
               },
+              manage: { action, agent in
+                agentAction = ManagedAgent(agents: group.store, target: AgentManagement(action: action, agent: agent))
+              },
+              project: { projectAction = $0 },
               failed: { actionError = $0 })
           )
           .environment(group.store)
+          if searchMessages && machine.reachable {
+            SidebarMessageSearch(agents: group.store, machineName: machine.name, search: search, project: project?.project,
+              hasTitles: !group.sections.isEmpty, selection: $selection)
+          }
         }
       }
-      if !search.isEmpty && groups.allSatisfy({ $0.sections.allSatisfy(\.rows.isEmpty) }) {
+      if !searchMessages && !search.isEmpty && groups.allSatisfy({ $0.sections.allSatisfy(\.rows.isEmpty) }) {
         ContentUnavailableView.search(text: search)
       }
     }
@@ -212,12 +233,12 @@ struct AgentListView: View {
       )
       .environment(machines.store(page.machine))
     }
-    .searchable(text: $search, prompt: "Search Agents")
+    .searchable(text: $search, prompt: "Search Agents and Messages")
     .refreshable { await machines.refresh() }
     .overlay {
       if !machines.local.loaded {
         SmithLoader(text: "Loading agents…")
-      } else if !machines.multiple && groups.allSatisfy(\.sections.isEmpty) && search.isEmpty && project == nil {
+      } else if !machines.multiple && groups.allSatisfy(\.sections.isEmpty) && search.isEmpty && project == nil && machines.local.filters.values.allSatisfy(\.isEmpty) && machines.local.grouping == .project {
         ContentUnavailableView {
           Label("No Agents", icon: .agent)
         } description: {
@@ -232,6 +253,13 @@ struct AgentListView: View {
       if project == nil {
         ToolbarItem(placement: .topBarLeading) {
           Menu {
+            if machines.multiple {
+              ForEach(groups) { group in
+                if group.machine.reachable {
+                  Menu(group.machine.name) { machineOptions(group.store) }
+                }
+              }
+            } else { machineOptions(machines.local) }
             if !reorderableMachines.isEmpty {
               Button("Reorder Projects", icon: .reorder) {
                 reordering = ReorderTarget(machines: reorderableMachines)
@@ -264,8 +292,27 @@ struct AgentListView: View {
       Text(actionError ?? "")
     }
     .sensoryFeedback(.impact(weight: .light), trigger: feedback)
+    .sheet(item: $agentAction) { item in
+      AgentManagementView(target: item.target, agents: item.agents, onOpen: { selection = AgentRef(item.agents.machine, $0) }, onArchived: {
+        if selection == AgentRef(item.agents.machine, item.target.agent.path) { selection = nil }
+      })
+    }
+    .sheet(item: $projectAction) { target in
+      ProjectManagementView(target: target) { paths in
+        if let selected = selection, selected.machine == target.agents.machine, paths.contains(selected.path) { selection = nil }
+      }
+    }
     .sheet(item: $reordering) { target in
       ReorderProjectsView(machineIDs: target.machines)
+    }
+  }
+
+  @ViewBuilder private func machineOptions(_ store: AgentsStore) -> some View {
+    SidebarOptions(agents: store)
+    if store.canReorder && !app.isDemo {
+      Button("Add Project…", systemImage: "folder.badge.plus") {
+        projectAction = ProjectManagement(agents: store, project: "", action: .add)
+      }
     }
   }
 
@@ -329,6 +376,7 @@ private struct MachineHeader: View {
     let waiting = statuses.filter { $0 == .waiting }.count
     let actions = MachineActions(machine: machine, hub: hub)
     Menu {
+      if machine.reachable { SidebarOptions(agents: store) }
       MachineMenuContent(actions: actions) { command($0, machine) }
     } label: {
       HStack(spacing: 8) {
@@ -439,6 +487,8 @@ private struct MachineSections: View {
     var moveToTop: (String) -> Void
     var reorder: () -> Void
     var rename: (AgentSummary) -> Void
+    var manage: (AgentManagement.Action, AgentSummary) -> Void
+    var project: (ProjectManagement) -> Void
     var failed: (String) -> Void
   }
 
@@ -446,7 +496,9 @@ private struct MachineSections: View {
 
   var body: some View {
     ForEach(sections) { section in
-      if project == nil {
+      if section.id.hasPrefix("state:") {
+        Section(section.title) { sectionRows(section) }
+      } else if project == nil {
         // A tap on the header folds the section (the chevron turns). Our
         // own header, not `Section(isExpanded:)`: the system header took
         // a long press as a tap, so it had no context menu.
@@ -486,7 +538,7 @@ private struct MachineSections: View {
     }
     ForEach(section.rows) { row in
       let agent = row.agent
-      AgentRow(row: row, showProject: section.id == "pinned", showPreview: showPreviews) { expanded in
+      AgentRow(row: row, showProject: section.id == "pinned" || section.id.hasPrefix("state:"), showPreview: showPreviews) { expanded in
         withAnimation(.snappy(duration: 0.25)) { agents.setExpanded(row, expanded) }
       }
         .tag(ref(agent))
@@ -581,6 +633,7 @@ private struct MachineSections: View {
       ].compactMap { $0 }.joined(separator: ", "))
     .modifier(
       HeaderActions(
+        agents: agents, group: section.id, manage: actions.project,
         mode: project != nil ? .none : section.id == "pinned" ? .fold : .foldAndMenu,
         toggle: { toggle(section.id) }, newAgent: { newAgent(in: section.id) },
         projectName: section.title, remove: { actions.remove(section.id) },
@@ -635,8 +688,13 @@ private struct MachineSections: View {
   @ViewBuilder
   private func menu(_ agent: AgentSummary) -> some View {
     Button("Rename", icon: .rename) { actions.rename(agent) }
+    Button("Copy Agent ID", systemImage: "doc.on.doc") {
+      UIPasteboard.general.string = agent.id
+      feedback += 1
+    }
     pinButton(agent)
     readButton(agent)
+    if !DemoServer.isDemo(agents.client) { AgentManagementButtons { actions.manage($0, agent) } }
     Divider()
     Button("Archive", icon: .archive, role: .destructive) { archive(agent) }
   }
@@ -662,6 +720,10 @@ private struct MachineSections: View {
 
   private func archive(_ agent: AgentSummary) {
     feedback += 1
+    if !DemoServer.isDemo(agents.client) {
+      actions.manage(.archive, agent)
+      return
+    }
     if selection == ref(agent) { selection = nil }
     Task {
       do { try await agents.archive(agent) } catch { actions.failed(error.localizedDescription) }
@@ -749,6 +811,12 @@ struct AgentRow: View {
     var parts: [String] = []
     // The project first: its icon goes before the line.
     if showProject, let cwd = agent.cwd, !nested { parts.append(Format.projectName(cwd)) }
+    if let branch = agent.worktreeBranch { parts.append(branch) }
+    if let jobs = agent.jobs, !jobs.isEmpty {
+      let live = jobs.filter { $0.state != "failed" }.count
+      if live > 0 { parts.append(live == 1 ? "1 live job" : "\(live) live jobs") }
+      if live < jobs.count { parts.append("\(jobs.count - live) failed") }
+    }
     if row.orphan { parts.append("Subagent") }
     if let parent = row.parentTitle { parts.append("in \(parent)") }
     switch AgentStatus(agent) {
@@ -771,6 +839,7 @@ struct AgentRow: View {
     case .done: parts.append("Unread")
     case .idle: break
     }
+    if let jobs = agent.jobs, !jobs.isEmpty { parts.append("\(jobs.count) jobs") }
     if nested { parts.append("Subagent") }
     if row.orphan { parts.append("Subagent of an archived agent") }
     if let parent = row.parentTitle { parts.append("in \(parent)") }
@@ -1004,6 +1073,9 @@ private struct RemoveProjectDialog: ViewModifier {
 /// not open.
 private struct HeaderActions: ViewModifier {
   enum Mode { case none, fold, foldAndMenu }
+  let agents: AgentsStore
+  let group: String
+  let manage: (ProjectManagement) -> Void
   let mode: Mode
   let toggle: () -> Void
   let newAgent: () -> Void
@@ -1015,6 +1087,17 @@ private struct HeaderActions: ViewModifier {
   @State private var lastToggle = Date.distantPast
   @State private var confirmRemove = false
 
+  @ViewBuilder private var options: some View {
+    SidebarOptions(agents: agents, group: group)
+    if !DemoServer.isDemo(agents.client) {
+      Section {
+        ForEach([ProjectManagement.Action.bulk, .cleanup, .move], id: \.self) { action in
+          Button(action.rawValue + "…") { manage(ProjectManagement(agents: agents, project: group, action: action)) }
+        }
+      }
+    }
+  }
+
   private func toggleOnce() {
     guard Date.now.timeIntervalSince(lastToggle) > 0.4 else { return }
     lastToggle = .now
@@ -1024,15 +1107,17 @@ private struct HeaderActions: ViewModifier {
   func body(content: Content) -> some View {
     switch mode {
     case .none:
-      content
+      content.contextMenu { options }
     case .fold:
       content
+        .contextMenu { SidebarOptions(agents: agents, group: group) }
         .onTapGesture(perform: toggle)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { toggle() }
     case .foldAndMenu:
       Menu {
         Button("New Agent", icon: .newAgent, action: newAgent)
+        options
         if moveToTop != nil || reorder != nil {
           Section {
             if let moveToTop {
