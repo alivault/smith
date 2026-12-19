@@ -48,6 +48,7 @@ import { ApiError, sendError, sendJson, serveStatic } from "./http.ts"
 import { GitHubWatcher } from "./services/github-watch.ts"
 import { GitWatcher } from "./services/git.ts"
 import { HighlightService } from "./services/highlight.ts"
+import { remoteTabsHandler } from "./services/remote-tabs.ts"
 import { HostPtyBackend } from "./services/pty-backend.ts"
 import { MemoryPressure } from "./services/resources.ts"
 import {
@@ -527,6 +528,7 @@ export async function startServer(options: {
     await extensionHub.refresh()
     return { ok: true, ...extensionHub.status() }
   })
+  router.post("/api/browser/extensions/remote", remoteTabsHandler(extensionHub))
   router.post("/api/browser/extensions/code", () => ({
     ok: true,
     ...extensionHub.pairings.createCode(),
