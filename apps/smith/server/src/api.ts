@@ -19,6 +19,7 @@ import {
 } from "./config.ts"
 import type { Auth, UiRequests } from "./core/auth.ts"
 import { ClientItems } from "./core/client-items.ts"
+import { searchHistory } from "./core/history-search.ts"
 import { PromptTokenCounter } from "./core/prompt-tokens.ts"
 import { scopeText } from "./core/system-prompt.ts"
 import type { Runtime } from "./core/runtime.ts"
@@ -2207,6 +2208,19 @@ export function createApi(api: ApiContext) {
       Math.max(1, queryNumber(request, "limit") ?? 50)
     )
     return agents.history(id, { before, after }, limit)
+  })
+
+  router.get("/api/agent/search", async (request) => {
+    const id = requireAgent(request)
+    const query = request.query.get("q")?.trim()
+    if (!query) throw badRequest("q is required")
+    const offset = Math.max(0, Math.floor(queryNumber(request, "offset") ?? 0))
+    const limit = Math.min(
+      200,
+      Math.max(1, Math.floor(queryNumber(request, "limit") ?? 50))
+    )
+    const { committed } = await agents.items(id)
+    return searchHistory(committed, query, offset, limit)
   })
 
   router.post("/api/agent/answer", async (request) => {

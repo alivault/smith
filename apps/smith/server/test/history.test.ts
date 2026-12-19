@@ -19,10 +19,10 @@ type HistoryPage = {
   totalCount: number
   hasMoreBefore: boolean
   hasMoreAfter: boolean
-  items: Array<{ kind: string; text?: string }>
+  items: Array<{ itemKey: string; kind: string; text?: string }>
 }
 
-void test("history pages go back from `before` and forward from `after`", async () => {
+void test("history pages and search use the same item keys and indices", async () => {
   const data = await tempDir("smith-history-test-")
   const harness = await Harness.open(
     await openNodeSqliteStorage(join(data, "smith.sqlite")),
@@ -31,7 +31,7 @@ void test("history pages go back from `before` and forward from `after`", async 
   )
   const ids: string[] = []
   try {
-    for (const count of [7, 0]) {
+    for (const count of [7, 0, 55]) {
       const conversation = await harness.createConversation(
         {
           ownership: { kind: "ownerless" },
@@ -51,6 +51,62 @@ void test("history pages go back from `before` and forward from `after`", async 
                   {
                     role: "user",
                     content: [{ type: "text", text: `Message ${index}` }],
+                    timestamp: Date.now(),
+                  },
+                ],
+              })
+            }
+            if (count === 55) {
+              await tx.appendEntry(id, {
+                kind: "pi.assistant",
+                model: [
+                  {
+                    role: "assistant",
+                    content: [
+                      { type: "text", text: "Message from the assistant" },
+                      {
+                        type: "toolCall",
+                        id: "call",
+                        name: "bash",
+                        arguments: {},
+                      },
+                    ],
+                    api: "test",
+                    provider: "test",
+                    model: "test",
+                    usage: {
+                      input: 1,
+                      output: 1,
+                      cacheRead: 0,
+                      cacheWrite: 0,
+                      totalTokens: 2,
+                      cost: {
+                        input: 0,
+                        output: 0,
+                        cacheRead: 0,
+                        cacheWrite: 0,
+                        total: 0,
+                      },
+                    },
+                    stopReason: "toolUse",
+                    timestamp: Date.now(),
+                  },
+                ],
+              })
+              await tx.appendEntry(id, {
+                kind: "pi.tool-result",
+                model: [
+                  {
+                    role: "toolResult",
+                    toolCallId: "call",
+                    toolName: "bash",
+                    content: [
+                      {
+                        type: "text",
+                        text: `${"x".repeat(50000)}[Match.*] Message`,
+                      },
+                    ],
+                    isError: false,
                     timestamp: Date.now(),
                   },
                 ],
@@ -115,7 +171,62 @@ void test("history pages go back from `before` and forward from `after`", async 
     }
     const texts = (history: HistoryPage) =>
       history.items.map((item) => item.text)
-    const [long, empty] = ids as [string, string]
+    const [long, empty, mixed] = ids as [string, string, string]
+    const search = async (agent: string, query: string) => {
+      const response = await fetch(
+        `${url}/api/agent/search?agent=${agent}&${query}`
+      )
+      assert.equal(response.status, 200, log)
+      return (await response.json()) as {
+        total: number
+        items: Array<{
+          id: string
+          index: number
+          role: string
+          snippet: string
+        }>
+      }
+    }
+    const hits = await search(mixed, "q=message")
+    assert.equal(hits.total, 56)
+    assert.equal(hits.items.length, 50)
+    const tail = await page(mixed, "after=54")
+    assert.deepEqual(hits.items.slice(0, 2), [
+      {
+        id: tail.items[1]!.itemKey,
+        index: 55,
+        role: "assistant",
+        snippet: "Message from the assistant",
+      },
+      {
+        id: tail.items[0]!.itemKey,
+        index: 54,
+        role: "user",
+        snippet: "Message 54",
+      },
+    ])
+    const tool = await search(mixed, `q=${encodeURIComponent("[match.*]")}`)
+    assert.equal(tool.total, 1)
+    assert.equal(tool.items[0]?.id, tail.items[1]!.itemKey)
+    assert.equal(tool.items[0]?.index, 55)
+    assert.equal(tool.items[0]?.role, "tool")
+    assert.ok(tool.items[0]?.snippet.includes("[Match.*]"))
+    assert.ok(tool.items[0].snippet.length < 200)
+    const more = await search(mixed, "q=Message&offset=50&limit=2")
+    assert.equal(more.total, 56)
+    assert.deepEqual(
+      more.items.map((hit) => hit.index),
+      [5, 4]
+    )
+    assert.deepEqual(await search(long, "q=Message&offset=7"), {
+      total: 7,
+      items: [],
+    })
+    assert.deepEqual(await search(empty, "q=Message"), { total: 0, items: [] })
+    assert.equal(
+      (await fetch(`${url}/api/agent/search?agent=${long}&q=+`)).status,
+      400
+    )
 
     const manifest = (await (
       await fetch(`${url}/api/client/manifest`)
