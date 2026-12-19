@@ -267,7 +267,7 @@ const SNAPSHOT_SCRIPT = `(() => {
   }
   const headings = [...document.querySelectorAll("h1, h2, h3")].filter(visible).slice(0, 20).map((element) => element.tagName.toLowerCase() + ": " + element.innerText.replace(/\\s+/g, " ").trim().slice(0, 100))
   const text = (document.body?.innerText || "").replace(/\\n{3,}/g, "\\n\\n").trim().slice(0, 4000)
-  return { headings, elements: lines, text }
+  return { title: document.title, headings, elements: lines, text }
 })()`
 
 export type PageSnapshot = {
@@ -922,11 +922,13 @@ export interface AgentBrowser {
 
 /** Read a page: title, headings, numbered interactive elements, text. */
 export async function snapshotPage(page: Page): Promise<PageSnapshot> {
+  // Read the title from the same document. A second Playwright title()
+  // call can wait for an isolated world on a tab Chrome already had open.
   const result = (await page.evaluate(SNAPSHOT_SCRIPT)) as Omit<
     PageSnapshot,
-    "url" | "title"
+    "url"
   >
-  return { url: page.url(), title: await page.title(), ...result }
+  return { url: page.url(), ...result }
 }
 
 /**

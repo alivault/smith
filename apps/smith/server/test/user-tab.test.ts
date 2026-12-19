@@ -104,7 +104,7 @@ async function startHub(
   }
 }
 
-for (const stop of ["abort", "unshare"]) {
+for (const stop of ["abort", "unshare", "timeout"]) {
   void test(
     `a stuck first Chrome snapshot ends on ${stop}`,
     { timeout: 10_000 },
@@ -124,11 +124,12 @@ for (const stop of ["abort", "unshare"]) {
           },
         }) as never
       const host = new HostBridge()
+      let answer: string | undefined
       const harness = await openHarness(
         join(await tempDir(), "db.sqlite"),
         [createAskExtension(), createBrowserExtension(host)],
         (messages) =>
-          lastToolResult(messages) !== undefined
+          (answer = lastToolResult(messages)) !== undefined
             ? { text: "done" }
             : {
                 tools: [
@@ -162,8 +163,13 @@ for (const stop of ["abort", "unshare"]) {
         })
         await until(() => started, 2000)
         if (stop === "abort") void conversation.abort(ctx)
-        else other.close("User stopped sharing")
+        else if (stop === "unshare") other.close("User stopped sharing")
         await turn.wait(ctx)
+        if (stop === "timeout") {
+          assert.match(answer ?? "", /tab is still shared/)
+          assert.ok(userTabs.attachment(request.conversationId))
+          other.close("Done")
+        }
         assert.equal(userTabs.attachment(request.conversationId), undefined)
       } finally {
         release()

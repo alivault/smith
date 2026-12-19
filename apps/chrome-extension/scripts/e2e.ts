@@ -262,7 +262,11 @@ try {
   assert.ok((await post(grant)).ok, "fresh explicit grant must succeed")
   stop()
   const remoteDriver = await userTabs.driver(2)
-  assert.equal((await remoteDriver.page()).page.url(), page.url())
+  const remotePage = (await remoteDriver.page()).page
+  assert.equal(remotePage.url(), page.url())
+  const remoteSnapshot = await remoteDriver.snapshot(remotePage)
+  assert.equal(remoteSnapshot.title, "My bank")
+  assert.match(remoteSnapshot.elements.join("\n"), /button "Save"/)
   const detached = new Promise<void>((resolve) => {
     const unsubscribe = userTabs.watch(2, () => {
       if (userTabs.attachment(2)) return

@@ -182,6 +182,10 @@ type Attachment = {
   since: number
   driver?: Promise<UserTabDriver>
   socket?: WebSocket
+  // Counts only: never record page contents, expressions or CDP payloads.
+  mainContexts: number
+  evaluations: number
+  lastEvaluation?: number
 }
 
 export class UserTabs {
@@ -279,7 +283,13 @@ export class UserTabs {
       throw new Error("This agent does not wait for a tab")
     this.#requests.delete(conversationId)
     this.#end(conversationId, "Another tab replaced this one")
-    const attachment: Attachment = { link, tab, since: Date.now() }
+    const attachment: Attachment = {
+      link,
+      tab,
+      since: Date.now(),
+      mainContexts: 0,
+      evaluations: 0,
+    }
     this.#attachments.set(conversationId, attachment)
     this.#ended.delete(conversationId)
     link.onMessage((message) => {
@@ -287,6 +297,15 @@ export class UserTabs {
         attachment.tab = message.tab
         this.#emit(conversationId)
       } else if (message.type === "cdp") {
+        const event = message.message
+        if (event.method === "Runtime.executionContextCreated") {
+          const params = event.params as
+            | { context?: { auxData?: { isDefault?: boolean } } }
+            | undefined
+          if (params?.context?.auxData?.isDefault) attachment.mainContexts++
+        }
+        if (event.id !== undefined && event.id === attachment.lastEvaluation)
+          delete attachment.lastEvaluation
         const socket = attachment.socket
         if (socket && socket.readyState === socket.OPEN)
           socket.send(JSON.stringify(message.message))
@@ -313,6 +332,14 @@ export class UserTabs {
     return attachment
       ? { tab: attachment.tab, since: attachment.since }
       : undefined
+  }
+
+  logSlowRead(conversationId: number) {
+    const state = this.#attachments.get(conversationId)
+    if (!state) return
+    console.warn(
+      `[smith] s${conversationId} shared tab: slow snapshot; default contexts=${state.mainContexts}, evaluations=${state.evaluations}, last evaluation pending=${state.lastEvaluation !== undefined}`
+    )
   }
 
   /** Why the last share of a conversation ended. */
@@ -421,6 +448,14 @@ export class UserTabs {
         ) as Record<string, unknown>
       } catch {
         return
+      }
+      if (
+        (message.method === "Runtime.evaluate" ||
+          message.method === "Runtime.callFunctionOn") &&
+        typeof message.id === "number"
+      ) {
+        attachment.evaluations++
+        attachment.lastEvaluation = message.id
       }
       attachment.link.send({ type: "cdp", message })
     })

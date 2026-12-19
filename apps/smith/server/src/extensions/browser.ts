@@ -95,11 +95,13 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined) {
   })
 }
 
+class BrowserTimeout extends Error {}
+
 /** Reject when `work` takes longer than `ms`. */
 function withTimeout<T>(work: Promise<T>, ms: number, message: string) {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms)
+    timer = setTimeout(() => reject(new BrowserTimeout(message)), ms)
   })
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
 }
@@ -664,13 +666,26 @@ export function createBrowserExtension(
       const driver = await untilAborted(userTabs.driver(conversation), signal)
       const { page } = await driver.page()
       signal.throwIfAborted()
-      const snapshot = await withTimeout(
-        untilAborted(driver.snapshot(page), signal),
-        30_000,
-        "The first page snapshot timed out"
-      )
+      // Access is already granted. The initial snapshot is a convenience,
+      // not a condition of the grant. Stop and unshare still cancel it.
+      const snapshot = await untilAborted(
+        withTimeout(
+          driver.snapshot(page),
+          5_000,
+          "The first page snapshot timed out"
+        ),
+        signal
+      ).catch((error: unknown) => {
+        if (!(error instanceof BrowserTimeout) || signal.aborted || !current())
+          throw error
+        userTabs.logSlowRead(conversation)
+        return undefined
+      })
+      const preview = snapshot
+        ? clip(formatSnapshot(snapshot), 30_000)
+        : "The first snapshot was slow. The tab is still shared. Do not ask to share again. Try a targeted read or screenshot instead."
       return textResult(
-        `The user shared a tab of their Chrome. Your browser actions now go to this tab (u1), with the user's logins, until you call release_user_tab. Act only as the user asked.\n${clip(formatSnapshot(snapshot), 30_000)}`,
+        `The user shared a tab of their Chrome. Your browser actions now go to this tab (u1), with the user's logins, until you call release_user_tab. Act only as the user asked.\n${preview}`,
         { details: { questionId: api.callId, status: "answered" } }
       )
     } catch (error) {
