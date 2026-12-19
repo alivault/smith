@@ -85,7 +85,7 @@ import {
 } from "../core/question-text.ts"
 import type { OpenQuestion } from "../control/agent-route.ts"
 import { TimersDoc } from "./timers.ts"
-import { activeReports, waitingLabel } from "./waiting.ts"
+import { activeReports, isReport, waitingLabel } from "./waiting.ts"
 import { clip, deniedAction, errorResult, json, textResult } from "./util.ts"
 import { visiblePartText } from "../core/narration.ts"
 import { STOPPED_ANSWER } from "../control/agent-route.ts"
@@ -540,8 +540,67 @@ type ReportCheckpoint =
       asked?: string[]
     }
 
-/** How often a report task looks for a new `ask_user` question. */
-const QUESTION_POLL_MS = 500
+/** Listen before reading state so that no transition can fall in the gap.
+ * An observer never calls back into the harness while it publishes. */
+function childEvents(
+  harness: Pick<Harness, "observeCommits">,
+  target: ConversationId,
+  signal: AbortSignal,
+  questionsOnly: boolean
+) {
+  let wake!: () => void
+  let fired = false
+  let settling: NodeJS.Timeout | undefined
+  const changed = new Promise<void>((resolve) => {
+    wake = () => {
+      fired = true
+      resolve()
+    }
+  })
+  const observer = harness.observeCommits({
+    advance({ changes }) {
+      for (const change of changes) {
+        if (change.type === "document" && change.conversationId === target) {
+          const kind = change.record.kind
+          if (
+            kind === "smith.questions" ||
+            (!questionsOnly && kind === "pi.live")
+          )
+            return wake()
+          // Job exit is saved before its log is read and its notice submitted.
+          // Prefer the new run event; allow a stopped job or cancelled timer
+          // with no notice to settle too. This is a one-shot, not a poll.
+          if (
+            !questionsOnly &&
+            (kind === "smith.jobs" || kind === "smith.timers")
+          )
+            settling ??= setTimeout(wake, 3000)
+        }
+        if (
+          !questionsOnly &&
+          change.type === "task" &&
+          change.value.conversationId === target &&
+          isReport(change.value)
+        )
+          return wake()
+      }
+    },
+    end: wake,
+  })
+  signal.addEventListener("abort", wake, { once: true })
+  if (signal.aborted) wake()
+  return {
+    changed,
+    get fired() {
+      return fired
+    },
+    detach() {
+      clearTimeout(settling)
+      observer.detach()
+      signal.removeEventListener("abort", wake)
+    },
+  }
+}
 
 /**
  * Wait until the agent is idle or asks the user a new question in
@@ -551,7 +610,7 @@ const QUESTION_POLL_MS = 500
  */
 async function idleOrAsking(
   handle: { waitForIdle(context: Context): Promise<unknown> },
-  harness: Pick<Harness, "snapshot">,
+  harness: Pick<Harness, "snapshot" | "observeCommits">,
   target: ConversationId,
   asked: readonly string[],
   context: Context
@@ -564,15 +623,20 @@ async function idleOrAsking(
       if (!stop.signal.aborted || context.abortSignal?.aborted) throw error
     }
   )
-  const asking = (async () => {
+  const asking = async () => {
     while (!stop.signal.aborted) {
-      const open = await openQuestions(harness, target, scoped)
-      if (open.some((question) => !asked.includes(question.id ?? ""))) return
-      await sleep(QUESTION_POLL_MS, stop.signal).catch(() => undefined)
+      const events = childEvents(harness, target, stop.signal, true)
+      try {
+        const open = await openQuestions(harness, target, scoped)
+        if (open.some((question) => !asked.includes(question.id ?? ""))) return
+        await events.changed
+      } finally {
+        events.detach()
+      }
     }
-  })()
+  }
   try {
-    await Promise.race([idle, asking])
+    await Promise.race([idle, asking()])
   } finally {
     stop.abort()
   }
@@ -599,50 +663,59 @@ function createReportTask(host: HostBridge) {
         for (;;) {
           if (handle)
             await idleOrAsking(handle, services.harness, target, asked, context)
-          // An agent can answer several queued messages before it is idle.
-          // Each report gives the answer to its own message. Messages that
-          // join one turn share its answer: the answer key lets only one
-          // report of it through.
-          const own =
-            first && task.input.request
-              ? await answerTo(
-                  services.harness,
-                  target,
-                  task.input.request,
-                  context
-                )
-              : undefined
-          first = false
-          const found =
-            own ?? (await lastAnswerEntry(services.harness, target, context))
-          answer = found?.text ?? "(no answer)"
-          key = answerKey(answer, found?.id)
-          // A new open question: the report has the question's key, as the
-          // text before it can be an answer that the caller saw.
-          questions = (
-            await openQuestions(services.harness, target, context)
-          ).filter((question) => !asked.includes(question.id ?? ""))
-          if (questions[0]?.id) key = `q${questions[0].id}`
-          const needsInput =
-            questions.length > 0 ||
-            Boolean(
-              services.agents
-                .list({})
-                .find((agent) => agent.id === task.input.child)?.needsInput
-            )
-          const waiting = () => waitingOn(services.harness, target, context)
-          if (
-            !handle ||
-            questions.length > 0 ||
-            subagentMessageKind(answer, needsInput, await waiting()) !==
-              "waiting"
+          const events = childEvents(
+            services.harness,
+            target,
+            runtime.signal,
+            false
           )
-            break
-          // Sleep at least one time in each pass. If the agent is busy but
-          // the harness is idle, waitForIdle resolves at once, and without a
-          // sleep this loop never yields to the event loop.
-          do await sleep(WAITING_POLL_MS, runtime.signal)
-          while (!services.agents.isBusy(task.input.child) && (await waiting()))
+          try {
+            // An agent can answer several queued messages before it is idle.
+            // Each report gives the answer to its own message. Messages that
+            // join one turn share its answer: the answer key lets only one
+            // report of it through.
+            const own =
+              first && task.input.request
+                ? await answerTo(
+                    services.harness,
+                    target,
+                    task.input.request,
+                    context
+                  )
+                : undefined
+            const found =
+              own ?? (await lastAnswerEntry(services.harness, target, context))
+            answer = found?.text ?? "(no answer)"
+            key = answerKey(answer, found?.id)
+            // A new open question: the report has the question's key, as the
+            // text before it can be an answer that the caller saw.
+            questions = (
+              await openQuestions(services.harness, target, context)
+            ).filter((question) => !asked.includes(question.id ?? ""))
+            if (questions[0]?.id) key = `q${questions[0].id}`
+            const needsInput =
+              questions.length > 0 ||
+              Boolean(
+                services.agents
+                  .list({})
+                  .find((agent) => agent.id === task.input.child)?.needsInput
+              )
+            if (
+              !handle ||
+              questions.length > 0 ||
+              isQuestion(answer, needsInput)
+            )
+              break
+            const waiting = await waitingOn(services.harness, target, context)
+            runtime.signal.throwIfAborted()
+            // A new turn can start while we read the transcript.
+            if (!waiting && !events.fired) break
+            if (waiting) first = false
+            await events.changed
+            runtime.signal.throwIfAborted()
+          } finally {
+            events.detach()
+          }
         }
         await runtime.commit(
           () => ({
@@ -803,7 +876,7 @@ export function runningToolLines(
 /** The send result when the message answered an open question. */
 const ANSWERED_NOTE = " Your message answered its open ask_user question."
 
-/** How often a report task checks a waiting agent. */
+/** Compatibility with machines that expose only the long-poll endpoint. */
 const WAITING_POLL_MS = 3000
 
 /** The state of an agent for the agents list action. */
@@ -815,6 +888,7 @@ function status(item: {
 }) {
   if (item.needsInput) return "waiting for the user"
   if (item.busy) return "working"
+  if (item.waiting === "subagents") return "waiting for subagents"
   if (item.waiting) return `waiting on ${item.waiting}`
   return item.unread ? "idle, unread" : "idle"
 }
@@ -1860,19 +1934,9 @@ export function createAgentsExtension(host: HostBridge) {
       )
       .slice(0, 50)
     if (items.length === 0) return textResult(`No agents (${scope}).`)
-    const withWaiting = await Promise.all(
-      items.map(async (item) => {
-        if (item.busy || item.needsInput) return item
-        const waiting = await waitingOn(
-          services.harness,
-          conversationOf(item.id),
-          context
-        )
-        return waiting ? { ...item, waiting } : item
-      })
-    )
+    // Agents.list already includes the live waiting state for each agent.
     return textResult(
-      withWaiting
+      items
         .map(
           (item) =>
             `${item.id}${item.id === self ? " (you)" : ""} — ${item.title} [${status(item)}]${item.parent ? ` subagent of ${item.parent}` : ""}${item.worktreeBranch ? ` branch ${item.worktreeBranch}` : ""}\n  ${item.cwd}${

@@ -171,8 +171,8 @@ void test("only outstanding local and remote reports keep nested agents waiting 
       { last: 10, includeTools: false },
       ctx
     )
-    assert.match(text!, /final answer/)
-    assert.doesNotMatch(text!, /interim/)
+    assert.match(text!.text, /final answer/)
+    assert.doesNotMatch(text!.text, /interim/)
   } finally {
     await agents.flushMeta()
     await harness.close(ctx)
