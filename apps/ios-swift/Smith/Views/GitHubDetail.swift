@@ -94,7 +94,7 @@ struct GHDetail: View {
     } message: { _ in
       Text(item?.reference ?? "")
     }
-    .task(id: hub.revision) {
+    .ghRefresh(hub, live: pr) {
       if pr && !restored {
         if let data = UserDefaults.standard.data(forKey: key),
           let value = try? JSONDecoder().decode(GHReviewDraft.self, from: data)
@@ -104,11 +104,7 @@ struct GHDetail: View {
         restored = true
       }
       await load()
-      while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(item?.checks?.pending ?? 0 > 0 ? 12 : 60))
-        guard !Task.isCancelled else { return }
-        await load()
-      }
+      return (item?.checks?.pending ?? 0) > 0
     }
     .task {
       if pr && writable {

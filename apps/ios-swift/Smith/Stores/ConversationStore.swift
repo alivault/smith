@@ -215,6 +215,12 @@ final class ConversationStore {
             let outcome = self.state.apply(delta)
           #endif
           if outcome == .resync { self.restart() }
+        case .event(.githubChanged(let change)):
+          if let wake = change.wake {
+            if wake == self.state.agentId { self.githubWakeChange += 1 }
+          } else if let cwd = self.state.cwd, change.includes(cwd) {
+            self.githubChange += 1
+          }
         case .event(.gitChanged(let cwd, let root)):
           // This agent's folder, or its repository.
           if let mine = self.state.cwd, mine == cwd || root.map({ mine == $0 || mine.hasPrefix($0 + "/") }) == true {
@@ -346,6 +352,8 @@ final class ConversationStore {
   /// Counts the `git_changed` events of this agent's folder (the Changes
   /// tab loads again on each).
   var gitChange = 0
+  private(set) var githubChange = 0
+  private(set) var githubWakeChange = 0
 
   /// A file that the agent opened (`open_file`): the conversation shows a
   /// banner with Open; it does not switch tabs by itself.

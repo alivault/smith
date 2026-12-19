@@ -149,19 +149,15 @@ struct GHList: View {
       await loadLabels()
       await hub.loadRepo()
     }
-    .task(id: visible) { if visible { await loadLabels() } }
-    .task(id: [String(visible), filter, label, search, String(hub.revision)]) {
-      guard visible else { return }
+    .task(id: visible && hub.page == nil) { if visible && hub.page == nil { await loadLabels() } }
+    .ghRefresh(hub, enabled: visible && hub.page == nil, live: pr, key: [filter, label, search]) {
       if !search.isEmpty {
         try? await Task.sleep(for: .milliseconds(300))
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return false }
       }
       await load()
-      while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(60))
-        guard !Task.isCancelled else { return }
-        if hub.page == nil { await load() }
-      }
+      if !Task.isCancelled { await hub.refreshCounts() }
+      return false
     }
   }
 

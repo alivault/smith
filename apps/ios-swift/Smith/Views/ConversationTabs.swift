@@ -175,18 +175,25 @@ struct BranchPullRequest: View {
   let select: () -> Void
   @State private var open: Int?
 
-  private struct Result: Decodable { let info: GHCreateInfo }
+  private struct Result: Decodable {
+    struct PR: Decodable { let number: Int; let state: String }
+    let prs: [String: PR?]
+  }
 
   var body: some View {
     Button(open.map { "Open Pull Request #\($0)" } ?? "Create Pull Request", icon: .github) {
       if let open { hub.showPR(open) } else { hub.createPR() }
       select()
     }
-    .task(id: branch) {
-      open = nil
-      let result: Result? = try? await hub.work.get("pr/create-info")
-      guard !Task.isCancelled, result?.info.branch == branch else { return }
-      open = result?.info.openPr
+    .onChange(of: branch) { open = nil }
+    .ghRefresh(hub, key: [branch]) {
+      // The server caches branch summaries and invalidates them on a live change.
+      let result: Result? = try? await hub.work.get("branch-prs", query: [("branches", branch)])
+      if !Task.isCancelled, let result {
+        let pr = result.prs[branch] ?? nil
+        open = pr?.state == "CLOSED" ? nil : pr?.number
+      }
+      return false
     }
   }
 }

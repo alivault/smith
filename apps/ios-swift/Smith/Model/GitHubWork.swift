@@ -158,6 +158,16 @@ nonisolated struct GHWake: Decodable {
   }
 }
 
+nonisolated struct GitHubChange: Decodable, Sendable {
+  let root: String
+  let cwds: [String]
+  let wake: String?
+
+  func includes(_ cwd: String) -> Bool {
+    cwds.contains(cwd) || (!root.isEmpty && (cwd == root || cwd.hasPrefix(root + "/")))
+  }
+}
+
 nonisolated struct GHWork {
   let api: AgentAPI
   let cwd: String
@@ -174,11 +184,54 @@ nonisolated struct GHWork {
     var body = fields
     body["cwd"] = .string(cwd)
     if let number { body["number"] = .number(Double(number)) }
-    return try await api.client.post("/api/gh-" + route, body, query: [("context", api.context)], as: T.self)
+    // A worktree can take multiple 120 s fetch/checkout steps. Never replay a write.
+    let timeout: TimeInterval = route == "watch/view" ? 20 : 600
+    return try await api.client.post(
+      "/api/gh-" + route, body, query: [("context", api.context)], timeout: timeout, as: T.self)
   }
 
   func write(_ route: String, _ number: Int? = nil, _ fields: [String: JSONValue] = [:]) async throws {
     _ = try await post(route, number, fields, as: SmithClient.OK.self)
+  }
+
+  struct Merge: Decodable {
+    let state: String
+    let merged: Bool
+  }
+  struct Checkout: Decodable {
+    let branch: String
+    let note, agentId: String?
+  }
+
+  // A lost response, including an invalid success body, does not imply a failed write.
+  private func uncertain(_ error: APIError) -> Bool {
+    error.status < 400 || error.status == 408 || error.status >= 500
+  }
+
+  func merge(_ number: Int, fields: [String: JSONValue]) async throws -> Merge {
+    do {
+      return try await post("pr/merge", number, fields, as: Merge.self)
+    } catch let error as APIError where uncertain(error) {
+      struct Result: Decodable { let info: GHMergeInfo }
+      let result: Result? = try? await get("pr/merge-info", number)
+      let state = result?.info.state ?? "unknown"
+      return Merge(state: state, merged: state == "MERGED")
+    }
+  }
+
+  func checkout(_ number: Int, mode: String, branch: String) async throws -> Checkout? {
+    do {
+      return try await post("pr/checkout", number, ["mode": .string(mode)], as: Checkout.self)
+    } catch let error as APIError where uncertain(error) {
+      struct Result: Decodable { let info: GHCheckoutInfo }
+      let result: Result? = try? await get("pr/checkout-info", number)
+      guard let info = result?.info, info.branch == branch else { return nil }
+      if mode == "switch", info.current == branch {
+        return Checkout(branch: branch, note: nil, agentId: nil)
+      }
+      guard mode == "worktree", !info.worktree.isEmpty else { return nil }
+      return Checkout(branch: branch, note: "Worktree: \(info.worktree). Check the agent list for the new agent.", agentId: nil)
+    }
   }
 
   func items(pr: Bool, filter: String, label: String, search: String) async throws -> [GHItem] {
