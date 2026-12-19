@@ -20,6 +20,16 @@ final class GitHubRuns {
   }
 
   var available: Bool { repo?.available == true }
+  var work: GHWork { GHWork(api: api, cwd: cwd) }
+  var openAgent: ((String) -> Void)?
+  var newAgentDraft: ((String) -> Void)?
+  var insertPrompt: ((String) -> Void)?
+  var agentId: String?
+  var page: GHPage?
+  var revision = 0
+
+  func showPR(_ number: Int) { page = .detail(pr: true, number: number) }
+  func createPR() { page = .create(pr: true) }
 
   func loadRepo() async {
     do {
@@ -62,15 +72,14 @@ final class GitHubRuns {
   }
 }
 
-/// The web's GitHub tab, Actions segment: the runs of this branch or of all
-/// branches (running ones first); a tap opens a run. It loads again every
-/// 12 s while a run is queued or running, as the web does.
+/// Issues, pull requests and workflow runs for the conversation's repository.
 struct GitHubTab: View {
   let github: GitHubRuns
   let branch: String?
   let visible: Bool
   let open: (GitHubRun) -> Void
 
+  @AppStorage("smith.github.segment") private var segment = "issues"
   @AppStorage("smith.github.runFilter") private var filter = "branch"
   @Environment(\.openURL) private var openURL
 
@@ -80,7 +89,12 @@ struct GitHubTab: View {
     Group {
       if let repo = github.repo {
         if repo.available {
-          list(repo)
+          if DemoServer.isDemo(github.api.client) {
+            // The bundled server only provides the Actions fixtures.
+            list(repo)
+          } else {
+            content(repo)
+          }
         } else {
           unavailable(repo.reason)
         }
@@ -97,6 +111,49 @@ struct GitHubTab: View {
     .task(id: visible) {
       guard visible, github.repo == nil else { return }
       await github.loadRepo()
+    }
+  }
+
+  private func content(_ repo: GitHubRepo) -> some View {
+    @Bindable var hub = github
+    return VStack(spacing: 0) {
+      Picker("GitHub", selection: $segment) {
+        Text(repo.openIssues.map { "Issues \($0)" } ?? "Issues").tag("issues")
+        Text(repo.openPullRequests.map { "PRs \($0)" } ?? "Pull Requests").tag("prs")
+        Text("Actions").tag("actions")
+      }
+      .pickerStyle(.segmented)
+      .padding(.horizontal).padding(.vertical, 6)
+      if segment == "actions" {
+        list(repo)
+      } else if segment == "issues" && repo.issuesEnabled == false {
+        ContentUnavailableView("Issues Disabled", icon: .github,
+          description: Text("Issues are turned off for this repository."))
+      } else {
+        GHList(hub: github, pr: segment == "prs", visible: visible).id(segment)
+      }
+    }
+    .background(Color(.systemGroupedBackground))
+    .onChange(of: github.revision) { _, _ in Task { await github.loadRepo() } }
+    .onChange(of: github.page, initial: true) { _, page in
+      if let page { segment = page.pr ? "prs" : "issues" }
+    }
+    .sheet(item: $hub.page) { page in
+      NavigationStack {
+        Group {
+          switch page {
+          case .create(let pr): GHCreate(hub: github, pr: pr)
+          case .detail(let pr, let number):
+            GHDetail(hub: github, branch: branch, pr: pr, number: number)
+          }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Close", systemImage: "xmark") { github.page = nil }
+          }
+        }
+      }
     }
   }
 
