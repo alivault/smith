@@ -8,10 +8,13 @@ import { AppWindowIcon, GlobeIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { QuestionCardView } from "@/features/smith/agent/ask"
 import { emitSmithEvent } from "@/features/smith/agent/events"
+import { RemoteTabPicker } from "@/features/smith/agent/remote-tab-picker"
+import { useMachineId } from "@/lib/smith/machine-context"
 import {
   registerToolRenderer,
   toolArgs,
   toolDetails,
+  useToolRenderContext,
   type ToolRendererProps,
 } from "@/features/smith/tool-renderers/registry"
 import { ShowContent } from "@/features/smith/tool-renderers/show"
@@ -43,6 +46,8 @@ function UserTabCard({ block }: ToolRendererProps) {
   const questionId = details.questionId ?? block.callId ?? ""
   const waiting = block.running && details.status !== "answered"
   const [help, setHelp] = React.useState(false)
+  const machineId = useMachineId()
+  const agentId = useToolRenderContext().agentId?.replace(/^smith:/, "")
   return (
     <QuestionCardView
       block={block}
@@ -60,17 +65,29 @@ function UserTabCard({ block }: ToolRendererProps) {
       }}
       actions={
         <div className="space-y-2">
-          <Button size="sm" onClick={() => setHelp((value) => !value)}>
+          <Button
+            size="sm"
+            aria-expanded={help}
+            onClick={() => setHelp((value) => !value)}
+          >
             <AppWindowIcon />
             Share a tab
           </Button>
           {help ? (
-            <p className="text-xs text-muted-foreground">
-              In Chrome, go to the tab, click the Smith icon in the toolbar, and
-              choose this agent. The agent then uses that tab with your logins
-              until you stop it. To set up the extension, open Settings →
-              Browser extension.
-            </p>
+            <>
+              <p className="text-xs text-muted-foreground">
+                In Chrome, go to the tab, click the Smith icon in the toolbar,
+                and choose this agent. The agent then uses that tab with your
+                logins until you stop it. To set up the extension, open Settings
+                → Browser extension.
+              </p>
+              {agentId && details.status === "waiting" && questionId ? (
+                <RemoteTabPicker
+                  key={`${machineId}:${agentId}:${questionId}`}
+                  target={{ machineId, agentId }}
+                />
+              ) : null}
+            </>
           ) : null}
         </div>
       }
