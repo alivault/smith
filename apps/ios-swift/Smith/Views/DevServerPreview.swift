@@ -7,14 +7,14 @@ private let previewLog = Logger(subsystem: "net.aliabbas.smith", category: "forw
 /// The Preview of a dev server: a web view on `http://localhost:<port>`
 /// of this iPhone, which `LocalForwarder` sends through the hub to the
 /// server's machine, so cookies and OAuth callbacks bound to localhost
-/// work. The listener lives while the sheet shows and the app is in the
+/// work. The listener lives while the tab shows and the app is in the
 /// foreground. When the tunnel fails, the page loads from the hub's preview
 /// listener (Tailscale), with a note.
 struct DevServerPreview: View {
   let server: DevServer
   let hub: SmithClient
 
-  @Environment(\.dismiss) private var dismiss
+  let dismiss: () -> Void
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
   @State private var forwarder: LocalForwarder
@@ -26,7 +26,8 @@ struct DevServerPreview: View {
   @State private var fallback: String?
   @State private var copied = 0
 
-  init(server: DevServer, hub: SmithClient) {
+  init(server: DevServer, hub: SmithClient, dismiss: @escaping () -> Void) {
+    self.dismiss = dismiss
     self.server = server
     self.hub = hub
     _forwarder = State(initialValue: LocalForwarder(hub: hub, machine: server.machineId, port: server.port))

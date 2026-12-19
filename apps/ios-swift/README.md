@@ -109,15 +109,15 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   and a parent lists its subagents first on the Agent tab.
 - **Header**: Back (and the parent link) and one More button (…) with
   Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
-- **Tabs**: a system tab bar at the bottom of the conversation, with
-  icons only: Conversation, Agent, Changes, and Files (the web's phone order), and GitHub when the
-  folder's repository is on GitHub. Changes has a badge with the
-  count of changed files; Agent a badge with the jobs, timers, and
-  subagents that run. The tab bar is not on the agent list, and a page
-  that a tab pushes (a diff, a commit, a job's output) covers it.
+- **Tabs**: scroll the strip below the title. Conversation, Agent and
+  Changes stay in place. Agent counts running jobs, timers and subagents;
+  Changes counts changed files. Tap + for Browser, Preview, Files or
+  GitHub (for a GitHub repository). Tap × to close a tool or file tab.
+  In a wide iPad window, selecting a tool, Agent or Changes opens it
+  beside the chat. Tap Conversation to give the chat the full width.
 - **Files tab** (the web's Files tab): the agent's folder on its machine.
   Folders first, then files, with Lucide icons and the Git status colors
-  and letters of changed files; a folder or a file pushes its page. Search
+  and letters of changed files; a folder pushes its page, a file opens a tab. Search
   Files finds files of the project by name and path. A folder's title menu
   lists the folders above it and Agent's Folder; Up goes past the agent's
   folder to the folders outside it. A file shows its text (line numbers,
@@ -129,9 +129,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   version). When the agent calls `open_file`, a banner says "Agent opened
   <file>" with Open, which shows the file with its lines marked; the tool
   card has Open too. A link to a file in a message (`src/app.ts`,
-  `notes.md:12`, `#L3-L5`) opens it the same way. These push the file over
-  the tab where you are: Back returns there, at the same place. The file's
-  menu then has Show in Files (the Files tab, at the file's folder).
+  `notes.md:12`, `#L3-L5`) opens it the same way. These open a tab
+  for the path or select its existing tab. Its menu has Show in Files.
 - **Changes tab** (the web's Changes panel): the Git state of
   the agent's folder (its worktree), in one list. First the branch line
   (name, ↑ahead ↓behind), then the changed files ("No Changes" is one
@@ -220,8 +219,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **The agent's browser** (the web's `browser-panel.tsx`): the Agent tab
   has a Browser section when the agent has pages or a handoff waits. Each
   page has its favicon, title, and host; the shown page is marked and has
-  a live thumbnail (at most one frame a second). A tap pushes the live
-  view (over the tab bar): the frames of `/api/browser/ws` fitted to the
+  a live thumbnail (at most one frame a second). A tap opens the live
+  Browser tab: the frames of `/api/browser/ws` fitted to the
   width, with pinch zoom; a tap is a click at the page's point, a drag a
   wheel scroll, and the keyboard button types text and keys (Return,
   Delete, Tab, the arrows). A bottom bar has Back, Forward, Reload, the
@@ -363,7 +362,7 @@ checks and screenshots (they are not saved):
 | `-openSheet new\|archived\|settings`              | Open a sheet.                                                                                                        |
 | `-noNotificationPrompt YES`                       | Do not ask for notifications.                                                                                        |
 | `-openPanel YES`                                  | Open the Agent tab.                                                                                                  |
-| `-openTab changes\|history\|files\|agent\|github` | Open that tab (`history` scrolls Changes to History).                                                                |
+| `-openTab changes\|history\|files\|agent\|github` | Open that tab (`history` scrolls Changes to History). Also accepts `browser` and `preview`.                          |
 | `-smith.autoScroll YES`                           | Turn on Auto-Scroll to Latest.                                                                                       |
 | `-autoTabs YES`                                   | Go through the tabs twice, 2.5 s apart.                                                                              |
 | `-logPager YES`                                   | Print the Agent page's frames and the list's margins at each display frame.                                          |
@@ -555,6 +554,7 @@ Smith/
                          draws with them (scripts/diagram-libs.mjs)
   Views/                 SwiftUI views; ToolRenderers.swift: how each tool
                          call draws (the web's renderer registry)
+  Views/ConversationTabs.swift  the tab strip, open tabs and Preview picker
   Views/ChatList.swift   the conversation list: a UICollectionView with exact
                          heights, one row per block of a turn, one owner of
                          the offset (docs/list-rebuild.md)
@@ -599,6 +599,20 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   comes back to the foreground.
 
 ## Decisions
+
+- **One strip, one conversation** (`Views/ConversationView.swift` and
+  `Views/ConversationTabs.swift`). The chat stays mounted when a tool is
+  selected. In a regular detail column at least 680 pt wide it takes 54%
+  of the width; otherwise the tool covers it and it accepts no taps or
+  accessibility focus. The sidebar and window size determine the space
+  available, not the device model. Diffs, commits, jobs and subagents
+  push above the strip. Files has its own folder and search stack.
+  - The saved tab order belongs to the server, machine and agent. It
+    contains tool names and file paths, not file contents, sessions or
+    live connections. A fresh demo clears its own defaults.
+  - Opening an agent starts on Conversation, including a notification
+    for the current agent. Reopening a file selects its tab. A new
+    request for the same path can highlight different lines.
 
 - **A cell's new height waits for the next turn of the main queue**
   (`ChatController.reported`, `Views/ChatList.swift`). A cell reports its
@@ -804,18 +818,6 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   area only at the top and bottom: SwiftUI places it inside the iPad's
   sidebar and the Dynamic Island in landscape, as the old scroll view's
   content (before, the rows went under the iPad's sidebar).
-
-- **A page opened from a tab's content does not change the tab.** The
-  banner's Open, the `open_file` card's Open, a file link in a message, and
-  a job's name in a terminal line push their page over the tab where you
-  are (the page covers the tab bar), so Back returns there. Only a tap on
-  a tab changes the tab. Before, Open switched to Files first, and Back
-  went to Files. A file page opened this way has Show in Files in its
-  menu. The old list moved to its end within 0.1 s after Back (its rows
-  leave the lazy stack while covered, and SwiftUI scrolled again), so the
-  view keeps its offset from the push and puts it back after Back
-  (`covered`, `coveredOffset`); the blank-view guard waits while a page
-  covers the list.
 
 - **Tables as on the web** (`MarkdownTable.swift`, Tailwind Typography
   `prose-sm`). A custom `Layout` (`TableLayout`) does the browser's
@@ -1054,10 +1056,8 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   stays at the top as with the setting off (as the web's scroller does);
   once the reply fills the room below it, the view follows.
 
-- **The Files tab pushes over the tab bar**, as the Changes pages: the
-  conversation has one navigation stack. `ProjectFiles.path` is a list of
-  routes (a page at index i pushes the route at i + 1), so the title menu,
-  Up, and `open_file` can show any folder or file at once.
+- **Files navigation:** `ProjectFiles.path` holds folders and search.
+  Selecting a file from either sends a request to the tab strip.
   - The project's folders come from the file paths of `/api/files/tree`
     (Git aware); the folders outside it from `/api/files/list`, one at a
     time. A folder outside that is the agent's folder, or in it, shows as
@@ -1083,7 +1083,7 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
 
 - **The app forwards dev servers to its own localhost**, as `smith
   forward` (`server/src/forward/cli.ts`). `LocalForwarder` listens on
-  `127.0.0.1` and `::1` with `NWListener` while the Preview sheet shows
+  `127.0.0.1` and `::1` with `NWListener` while the Preview tab shows
   and the app is in the foreground. Each connection opens a WebSocket to
   the hub (`/api/preview/tunnel?machine=&port=`,
   `services/preview-tunnel.ts`) and the bytes go both ways unchanged.
@@ -1131,12 +1131,6 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
     `role: .cancel` toolbar buttons, the search field, the share sheet, the
     photo picker, text-selection menus, and the keyboard. Progress stays a
     `ProgressView`.
-
-- **The tab bar shows icons only.** Each tab's label is
-  `Label(name, systemImage:).labelStyle(.iconOnly)`, so the system bar
-  drops the names but keeps them for VoiceOver ("Changes, 3 items"). The
-  glass bar stays centered, the badges stay, and each tab keeps its full
-  hit area (98 × 54 pt).
 
 - **A choice question keeps its rows when you answer.** The waiting and
   the answered state draw the same `ChoiceRow`: a radio for one choice, a
@@ -1208,35 +1202,7 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
     on it, so a choice stays while the sheet is open. The typed message
     stays too.
 
-- **The tabs are a system `TabView` at the bottom** (the iOS 26 glass tab
-  bar), not the glass switcher under the navigation bar and the pager.
-  The `TabView` is inside the conversation's navigation stack (the detail
-  column's), not a stack in each tab:
-  - The title, Back, the parent link, and More stay in the one
-    navigation bar on every tab, and Back goes to the list (a stack in
-    each tab had no way back to the list in the collapsed split view).
-  - A diff, a commit, or a job's output goes on that stack, so it covers
-    the tab bar, as a push from a tab of a system app does. Back returns
-    to the same tab, with its scroll position.
-  - No swipe between the tabs: a tab-bar `TabView` has none (a swipe
-    right on the conversation is Back again).
-  - The composer is in the conversation's bottom bar, as before: the tab
-    content's safe area ends at the tab bar, so it sits right above it,
-    and with the keyboard up it sits on the keyboard (the tab bar is
-    under the keyboard). Not in `tabViewBottomAccessory`: that is one
-    short capsule, and the composer has several lines, images, the model
-    and context controls, and the jump row. No `tabBarMinimizeBehavior`:
-    a smaller tab bar does not give its room to the content, so the
-    composer would float above a gap.
-  - Each open of an agent starts on Conversation: from the list, a
-    notification, Archived, New Agent, or a parent or subagent link. An
-    open of the agent that already shows (a notification) resets the tab
-    too, and closes a pushed page (`openRequest`). `-openTab` and
-    `-openPanel` apply to the first open after launch only: read at each
-    open, a launch with `-openTab history` sent every agent of that
-    process to History.
-- **Changes comes after Conversation** (the order of the web's
-  panels: the work, then what it changed, then the agent). It loads the branch
+- **Changes comes after Agent.** It loads the branch
   line when the conversation opens (for the count on the tab), and the
   files and the history only when the tab shows. While it shows, it asks
   for the branch line each minute, as the web does: the server watches a

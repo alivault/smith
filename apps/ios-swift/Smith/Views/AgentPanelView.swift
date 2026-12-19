@@ -30,7 +30,7 @@ struct AgentPanelView: View {
   @State private var showUsage = false
   /// The dev servers of the hub's machines, and the one in the Preview.
   @State private var devServers = DevServersModel()
-  @State private var previewing: DevServer?
+  var onPreview: (DevServer) -> Void
   /// The stopped dev servers are open (folded at first).
   @State private var showStoppedServers = false
   /// Which sections are open: one choice for each section, for all agents.
@@ -83,9 +83,6 @@ struct AgentPanelView: View {
         try? await Task.sleep(for: .seconds(5))
       }
     }
-    .sheet(item: $previewing) { server in
-      DevServerPreview(server: server, hub: hub)
-    }
     #if DEBUG
       // Checks: `-openDevServer <port>` opens the Preview of that dev server.
       .task(id: devServers.servers.map(\.port)) {
@@ -94,7 +91,7 @@ struct AgentPanelView: View {
           let server = devServers.servers.first(where: { $0.port == port })
         else { return }
         devServers.openedForCheck = true
-        previewing = server
+        onPreview(server)
       }
     #endif
     // The 5h and weekly usage of the model's provider: again when the
@@ -237,14 +234,14 @@ struct AgentPanelView: View {
 
   private func devServerRow(_ server: DevServer) -> some View {
     Button {
-      previewing = server
+      onPreview(server)
     } label: {
       DevServerRow(server: server)
     }
     .buttonStyle(.plain)
     .disabled(!server.listening)
     .contextMenu {
-      Button("Open Preview", icon: .devServer) { previewing = server }
+      Button("Open Preview", icon: .devServer) { onPreview(server) }
       Button("Open in Safari", icon: .openWeb) {
         Task { if let url = try? await hub.previewURL(server) { await UIApplication.shared.open(url) } }
       }
