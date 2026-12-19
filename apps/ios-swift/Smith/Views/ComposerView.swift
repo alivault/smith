@@ -13,8 +13,17 @@ struct ComposerView: View {
   static let controlHeight: CGFloat = 36
 
   @Environment(ConversationStore.self) private var store
-  @State private var text = ""
-  @State private var images: [PromptImage] = []
+  private var draft: ComposerDraft { store.composerDraft }
+  private var text: String {
+    get { draft.text }
+    nonmutating set { draft.replace(newValue, skill: draft.skill) }
+  }
+  private var images: [PromptImage] {
+    get { draft.images }
+    nonmutating set { draft.images = newValue }
+  }
+  @State private var menu = ComposerMenu()
+  @State private var compacting = false
   @State private var picks: [PhotosPickerItem] = []
   @State private var showPhotos = false
   @State private var showCamera = false
@@ -22,7 +31,7 @@ struct ComposerView: View {
   /// The attach panel, and what to do when it has closed.
   @State private var showAttach = false
   @State private var afterAttach: AttachAction?
-  @State private var sending = false
+  private var sending: Bool { draft.sending || draft.importing > 0 }
   @State private var sent = 0
   @State private var stopped = 0
   @State private var focused = false
@@ -48,6 +57,7 @@ struct ComposerView: View {
 
   var body: some View {
     let state = store.state
+    let request = assistRequest
     VStack(spacing: 8) {
       if let error = store.error {
         HStack {
@@ -63,8 +73,12 @@ struct ComposerView: View {
       if !store.queue.isEmpty {
         QueueView(open: $showQueue)
       }
+      if menu.shown && menu.request == request {
+        ComposerMenuView(menu: menu, apply: apply)
+      }
       composer(state)
     }
+    .task(id: request) { await menu.load(request, api: store.api) }
     .padding(.horizontal, 12)
     .padding(.top, 8)
     .padding(.bottom, 8)
@@ -91,9 +105,11 @@ struct ComposerView: View {
     .onChange(of: store.state.streaming) { _, streaming in
       if !streaming { store.refreshProviderUsage() }
     }
-    .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) {
-      result in
-      if case .success(let urls) = result { loadFiles(urls) }
+    .fileImporter(isPresented: $showFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+      switch result {
+      case .success(let urls): loadFiles(urls)
+      case .failure(let error): store.error = error.localizedDescription
+      }
     }
     #if DEBUG
       .task {
@@ -136,9 +152,8 @@ struct ComposerView: View {
         .ignoresSafeArea()
     }
     .onChange(of: store.composerFill) { _, fill in
-      guard let fill else { return }
-      if let value = fill.text { text = value }
-      if !fill.images.isEmpty { images = fill.images }
+      guard fill != nil else { return }
+      menu.dismiss()
       focused = true
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
@@ -161,12 +176,39 @@ struct ComposerView: View {
 
   /// One Liquid Glass container: the images, the text, and the toolbar row.
   private func composer(_ state: ConversationState) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
+    @Bindable var draft = draft
+    return VStack(alignment: .leading, spacing: 10) {
+      if let skill = draft.skill {
+        Button { draft.skill = nil } label: {
+          HStack {
+            Image(systemName: "sparkles")
+            Text(skill).lineLimit(1)
+            Image(icon: .close)
+          }
+          .font(.subheadline)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 6)
+          .background(.thinMaterial, in: .capsule)
+          .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Remove skill \(skill)")
+      }
+      if draft.importing > 0 || compacting {
+        HStack {
+          ProgressView().controlSize(.small)
+          Text(draft.importing > 0 ? "Attaching files…" : "Compacting…").font(.footnote)
+        }
+      }
       if !images.isEmpty {
         attachments
       }
-      ComposerTextView(text: $text, placeholder: placeholder(state), focused: $focused, onPasteImages: add)
-        .padding(.horizontal, 4)
+      ComposerTextView(
+        text: $draft.text, placeholder: placeholder(state), focused: $focused, selection: $draft.selection,
+        menuOpen: menu.shown && menu.request == assistRequest, onKey: handleKey,
+        maxLines: menu.shown ? 3 : 8, onPasteImages: add
+      )
+      .id(ObjectIdentifier(draft))
+      .padding(.horizontal, 4)
       toolbar(state)
     }
     .padding(.top, 14)
@@ -446,74 +488,205 @@ struct ComposerView: View {
   }
 
   /// Add images (pasted, picked, or taken), processed off the main actor.
-  private func add(_ datas: [Data]) {
-    Task {
+  private func add(_ datas: [Data]) { process(datas, for: store) }
+
+  private func process(_ datas: [Data], for store: ConversationStore) {
+    let draft = store.composerDraft
+    draft.importing += 1
+    Task { [store] in
+      defer { draft.importing -= 1 }
       let processed = await Task.detached(priority: .userInitiated) {
         datas.compactMap { ImageProcessing.promptImage(from: $0) }
       }.value
       withAnimation(.snappy) {
-        images = Array((images + processed).prefix(ImageProcessing.maxImages))
+        draft.images = Array((draft.images + processed).prefix(ImageProcessing.maxImages))
+        if processed.count != datas.count { store.error = "Could not read one or more photos." }
       }
     }
   }
 
   private func pasteFromMenu() {
     let providers = UIPasteboard.general.itemProviders
-    Task {
+    let draft = draft
+    draft.importing += 1
+    Task { [store] in
+      defer { draft.importing -= 1 }
       var datas: [Data] = []
       for provider in providers {
         if let data = await PastingTextView.imageData(from: provider) { datas.append(data) }
       }
-      add(datas)
+      if datas.isEmpty { store.error = "Could not paste the image." }
+      else { process(datas, for: store) }
     }
   }
 
   private func load(_ items: [PhotosPickerItem]) {
     guard !items.isEmpty else { return }
     picks = []
-    Task {
+    let draft = draft
+    draft.importing += 1
+    Task { [store] in
+      defer { draft.importing -= 1 }
       var datas: [Data] = []
       for item in items {
         if let data = try? await item.loadTransferable(type: Data.self) { datas.append(data) }
       }
-      add(datas)
+      if datas.count != items.count { store.error = "Could not load one or more photos." }
+      process(datas, for: store)
     }
   }
 
   private func loadFiles(_ urls: [URL]) {
-    let datas = urls.compactMap { url -> Data? in
-      let scoped = url.startAccessingSecurityScopedResource()
-      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-      return try? Data(contentsOf: url)
+    let draft = draft
+    draft.importing += 1
+    Task { [store] in
+      defer { draft.importing -= 1 }
+      var failures: [String] = []
+      for url in urls {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+          let type = UTType(filenameExtension: url.pathExtension)
+          if let type, [.png, .jpeg, .gif, .webP, .heic, .heif].contains(type) {
+            guard draft.images.count < ImageProcessing.maxImages else {
+              throw APIError(status: 0, message: "Attach up to \(ImageProcessing.maxImages) images.")
+            }
+            let image = try await Task.detached(priority: .userInitiated) {
+              ImageProcessing.promptImage(from: try Data(contentsOf: url, options: .mappedIfSafe))
+            }.value
+            guard let image else { throw APIError(status: 0, message: "Could not read the image.") }
+            draft.images.append(image)
+          } else {
+            let path = try await store.client.upload(url, context: store.api.context)
+            draft.append(path: path)
+          }
+        } catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
+      }
+      if !failures.isEmpty { store.error = failures.joined(separator: "\n") }
+      if self.draft === draft { focused = true }
     }
-    add(datas)
+  }
+
+  // MARK: - Suggestions
+
+  private var commands: [ComposerCommand] {
+    ComposerCommand.commands(skills: store.composerSkills, hideThinking: store.state.hideThinkingBlock,
+                             hideTools: store.hideToolBlocks)
+  }
+
+  private var assistRequest: ComposerMenu.Request {
+    let query = focused ? ComposerQuery.current(text, selection: draft.selection, hasSkill: draft.skill != nil) : nil
+    return ComposerMenu.Request(store: ObjectIdentifier(store), query: query, commands: query?.kind == .slash ? commands : [])
+  }
+
+  private func apply(_ item: ComposerMenu.Item) {
+    guard let request = menu.request, request == assistRequest, let query = request.query else { return }
+    menu.dismiss()
+    switch item {
+    case .command(let command):
+      if let skill = command.skill { draft.replace("", skill: skill) }
+      else { draft.replace(String(text.prefix(while: \.isWhitespace)) + "/\(command.name) ") }
+    case .upload, .match:
+      let match: ComposerMatch?
+      if case .match(let value) = item { match = value } else { match = nil }
+      guard let (next, caret) = query.replacement(match, in: text) else { return }
+      draft.text = next
+      draft.selection = caret
+      if match == nil { showFiles = true }
+    }
+    focused = true
+  }
+
+  private func handleKey(_ key: ComposerKey) {
+    switch key {
+    case .next: menu.move(1)
+    case .previous: menu.move(-1)
+    case .dismiss: menu.dismiss()
+    case .accept:
+      if let item = menu.selected { apply(item) }
+    case .send, .followUp:
+      if let item = menu.selected, menu.request == assistRequest, menu.request?.query?.kind != .slash {
+        apply(item)
+      } else if store.state.waitsForAnswer { send(.steer) }
+      else if store.state.streaming { send(key == .followUp ? .followUp : .steer) }
+      else { send(nil) }
+    case .backspace:
+      if draft.skill != nil { draft.skill = nil }
+      else if !images.isEmpty { images.removeLast() }
+    }
+  }
+
+  /// Consume built-ins locally. Never forward a management command as a model prompt.
+  private func runCommand() -> Bool {
+    guard draft.skill == nil, let parsed = ComposerCommand.parse(text) else { return false }
+    let args = parsed.args.trimmingCharacters(in: .whitespacesAndNewlines)
+    var command = commands.first { $0.name == parsed.name }
+    if command == nil, menu.request == assistRequest, case .command(let selected) = menu.selected {
+      command = selected
+    }
+    guard let command else { return false }
+    if let skill = command.skill {
+      guard args.isEmpty else { return false }
+      draft.replace("", skill: skill)
+      return true
+    }
+    let name = command.name
+    if store.api.isDraft && !["login", "logout", "show-tools", "hide-tools", "show-thinking", "hide-thinking"].contains(name) {
+      store.error = "Start the agent before using /\(name)."
+    } else if !args.isEmpty && ["login", "logout", "clone", "fork", "tree"].contains(name) {
+      store.error = "/\(name) does not take arguments."
+    } else if !images.isEmpty && ["compact", "clone"].contains(name) {
+      store.error = "Remove the images before using /\(name)."
+    } else if name == "compact" && (compacting || store.state.compacting) {
+      store.error = "The conversation is already compacting."
+    } else {
+      draft.replace("")
+      menu.dismiss()
+      focused = false
+      if name == "compact" {
+        compacting = true
+        Task { [store] in
+          defer { compacting = false }
+          do {
+            if try await !store.api.compactConversation() { store.error = "There was nothing to compact." }
+          } catch { store.error = error.localizedDescription }
+        }
+      } else {
+        store.slashAction = SlashAction(name: name, args: args)
+      }
+    }
+    return true
   }
 
   // MARK: - Send
 
   private func send(_ behavior: AgentAPI.StreamingBehavior?) {
     guard hasContent, !sending else { return }
-    let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !runCommand() else { return }
+    let draft = draft
+    let original = draft.serialized
+    let message = original.trimmingCharacters(in: .whitespacesAndNewlines)
     let sentImages = images
-    text = ""
-    images = []
+    draft.sending = true
+    draft.replace("")
+    draft.images = []
     // The keyboard goes away, so that the message you sent can sit at the
     // top of the view with the reply under it.
     focused = false
-    sending = true
     sent += 1
     // The message shows now, in this frame (it does not wait for the
     // server), and moves to the top with the keyboard's going.
     let outgoing = store.beginSend(message, images: sentImages, behavior: behavior)
-    Task {
+    Task { [store] in
       do {
         try await store.send(message, images: sentImages, behavior: behavior, outgoing: outgoing)
       } catch {
-        text = message
-        images = sentImages
+        let next = draft.serialized
+        draft.restore(original + (next.isEmpty ? "" : "\n" + next))
+        draft.images = sentImages + draft.images
         store.error = error.localizedDescription
       }
-      sending = false
+      draft.sending = false
     }
   }
 }

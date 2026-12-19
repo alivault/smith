@@ -83,11 +83,15 @@ nonisolated struct SmithClient: Sendable, Hashable {
     return URLSession(configuration: configuration)
   }()
 
-  private func send<T: Decodable>(_ request: URLRequest, as: T.Type) async throws -> T {
+  private func send<T: Decodable>(_ request: URLRequest, file: URL? = nil, as: T.Type) async throws -> T {
     let data: Data
     let response: URLResponse
     do {
-      (data, response) = try await Self.session.data(for: request)
+      if let file {
+        (data, response) = try await Self.session.upload(for: request, fromFile: file)
+      } else {
+        (data, response) = try await Self.session.data(for: request)
+      }
     } catch let error as URLError where error.code == .timedOut {
       throw APIError(status: 0, message: "The server did not answer in time.")
     } catch {
@@ -122,14 +126,25 @@ nonisolated struct SmithClient: Sendable, Hashable {
   }
 
   func post<T: Decodable>(
-    _ path: String, _ body: [String: JSONValue] = [:], query: [(String, String)] = [], as: T.Type
+    _ path: String, _ body: [String: JSONValue] = [:], query: [(String, String)] = [], timeout: TimeInterval? = nil,
+    as: T.Type
   ) async throws -> T {
     var request = URLRequest(url: url(path, query))
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    if let timeout { request.timeoutInterval = timeout }
     request.httpBody = try JSONEncoder().encode(body)
     return try await send(request, as: T.self)
+  }
+
+  func upload(_ file: URL, context: String) async throws -> String {
+    struct Result: Decodable { let path: String }
+    var request = URLRequest(url: url("/api/upload", [("context", context), ("name", file.lastPathComponent)]))
+    request.httpMethod = "POST"
+    request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+    request.timeoutInterval = 300
+    return try await send(request, file: file, as: Result.self).path
   }
 
   private struct Failure: Decodable {
@@ -276,6 +291,24 @@ nonisolated struct AgentAPI: Sendable {
   }
 
   func abort() async throws { try await client.post("/api/abort", query: query) }
+
+  func composerMatches(_ token: ComposerQuery) async throws -> [ComposerMatch] {
+    struct Result: Decodable { let items: [ComposerMatch] }
+    let reference = token.kind == .reference
+    return try await client.post(
+      reference ? "/api/file-completions" : "/api/path-completions",
+      reference ? ["query": .string(token.prefix), "isQuotedPrefix": .bool(token.quoted)] : ["prefix": .string(token.prefix)],
+      query: query, as: Result.self
+    ).items.filter { !$0.value.isEmpty }
+  }
+
+  func compactConversation() async throws -> Bool {
+    struct Result: Decodable { let compacted: Bool }
+    return try await client.post(
+      "/api/slash-command", ["name": .string("compact"), "args": .string("")], query: query, timeout: 600,
+      as: Result.self
+    ).compacted
+  }
 
   /// Go back to before a user message, as the web's Edit does: the server
   /// forks the agent there (the stream follows the new agent) and returns

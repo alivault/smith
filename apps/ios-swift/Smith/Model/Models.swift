@@ -419,6 +419,7 @@ nonisolated struct UIStateInfo: Codable, Sendable, Hashable {
   var workingMessage: String?
   /// Images to put back in the composer, sent one time (after an edit).
   var editorImages: [EditorImage]?
+  var editorText: String?
 }
 
 nonisolated struct EditorImage: Codable, Sendable, Hashable {
@@ -470,6 +471,7 @@ nonisolated struct StateSync: Decodable, Sendable {
   var availableThinkingLevels: [String]?
   var availableModels: [ModelOption]?
   var hideThinkingBlock: Bool?
+  var availableSkills: [ComposerSkill]?
   var contextUsage: ContextUsage?
   var uiState: UIStateInfo?
 }
