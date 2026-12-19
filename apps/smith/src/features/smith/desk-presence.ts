@@ -3,7 +3,7 @@
  * now. While a computer is active, the page shows its own notices and the
  * hub sends no push (`server/src/services/presence.ts`, `services/notify.ts`).
  *
- * Active means: a desktop page (not touch-only, not the compact layout) that
+ * Active means: a page on a computer (not touch-only, any window width) that
  * is visible, has focus, and got input (pointer, key, wheel, touch) in the
  * last `DESK_IDLE_MS`. The page reports each change, and again every
  * `DESK_HEARTBEAT_MS` while it is active. The hub forgets a report after
@@ -13,14 +13,14 @@ import { hubUrl } from "@/lib/smith/machine"
 import { safeLocalStorageGetItem } from "@/lib/smith/storage"
 
 /** Input older than this does not count: the user left the desk. */
-export const DESK_IDLE_MS = 3 * 60_000
+export const DESK_IDLE_MS = 10 * 60_000
 /** The heartbeat while active; the hub keeps a report for 75 s. */
 export const DESK_HEARTBEAT_MS = 30_000
 /** A shorter idle time in milliseconds, for tests. */
 export const DESK_IDLE_STORAGE_KEY = "smith-desk-idle-ms"
 
 export type DeskState = {
-  /** A desktop page: not touch-only and not the compact layout. */
+  /** A page on a computer: not a touch-only device. */
   desktop: boolean
   visible: boolean
   focused: boolean
@@ -73,8 +73,8 @@ function report(clientId: string, active: boolean) {
 
 /**
  * Report this page's presence until the returned function runs. `desktop`
- * is false on a touch-only device and in the compact layout: such a page
- * never reports active.
+ * is false on a touch-only device: such a page never reports active. A
+ * narrow window on a computer reports like a wide one.
  */
 export function startDeskPresence({ desktop }: { desktop: boolean }) {
   const clientId = crypto.randomUUID()
@@ -86,14 +86,23 @@ export function startDeskPresence({ desktop }: { desktop: boolean }) {
   let deadline: ReturnType<typeof setTimeout> | undefined
   let heartbeat: ReturnType<typeof setInterval> | undefined
 
-  const state = (): DeskState => ({
-    desktop,
-    visible: document.visibilityState === "visible",
-    focused: document.hasFocus(),
-    lastInputAt,
-    now: Date.now(),
-    idleMs,
-  })
+  const state = (): DeskState => {
+    const now = Date.now()
+    const focused = document.hasFocus()
+    // Input inside an embedded page (the Browser pane, a Preview) does not
+    // reach this window. While such a frame has the focus, the user works
+    // in it: count it as input.
+    if (focused && document.activeElement instanceof HTMLIFrameElement)
+      lastInputAt = now
+    return {
+      desktop,
+      visible: document.visibilityState === "visible",
+      focused,
+      lastInputAt,
+      now,
+      idleMs,
+    }
+  }
 
   const update = () => {
     const current = state()

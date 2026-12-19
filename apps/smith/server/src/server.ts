@@ -205,6 +205,15 @@ export async function startServer(options: {
       ),
       silencePush: () =>
         runtime.settings.data.silencePhoneAtComputer && presence.isActive(),
+      pushNote: () => {
+        if (!runtime.settings.data.silencePhoneAtComputer)
+          return "silencing is off"
+        const { active, lastActiveAt } = presence.status()
+        if (active > 0) return `${active} computer(s) active`
+        return lastActiveAt
+          ? `no computer active; last active ${new Date(lastActiveAt).toLocaleTimeString()}`
+          : "no computer active since the server started"
+      },
     }
   )
   const browser = new BrowserManager(

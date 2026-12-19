@@ -152,6 +152,11 @@ export type NotifierOptions = {
    * server asks the setting and the presence of a computer (presence.ts).
    */
   silencePush?: () => boolean
+  /**
+   * Why push goes out or stays silent now, for the log line of each send
+   * (for example "no computer active; last active 16:02:11").
+   */
+  pushNote?: () => string
 }
 
 export class Notifier {
@@ -161,6 +166,7 @@ export class Notifier {
   readonly #dataDir: string
   readonly #apns: ApnsSender
   readonly #silencePush: () => boolean
+  readonly #pushNote: (() => string) | undefined
   #data: PushFile
 
   /** A function as third argument replaces Web Push delivery, for tests. */
@@ -169,7 +175,7 @@ export class Notifier {
     ntfyUrl: () => string,
     options: NotifierOptions | PushSender = {}
   ) {
-    const { sendPush, apns, silencePush } =
+    const { sendPush, apns, silencePush, pushNote } =
       typeof options === "function" ? { sendPush: options } : options
     this.#dataDir = dataDir
     this.#file = join(dataDir, "push.json")
@@ -178,6 +184,7 @@ export class Notifier {
       sendPush ?? ((...args) => webpush.sendNotification(...args))
     this.#apns = apns ?? new ApnsSender()
     this.#silencePush = silencePush ?? (() => false)
+    this.#pushNote = pushNote
     this.#data = this.#load()
   }
 
@@ -372,6 +379,10 @@ export class Notifier {
     options: SendOptions = {}
   ): Promise<SendResult> {
     const push = options.push ?? !this.#silencePush()
+    if (this.#pushNote && options.push === undefined)
+      console.log(
+        `[smith] notification ${push ? "pushed" : "in-app only"}: ${notification.title} (${this.#pushNote()})`
+      )
     const [webPush, apns, ntfy] = await Promise.all([
       push
         ? this.#sendWebPush(notification)

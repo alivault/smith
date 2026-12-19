@@ -31,7 +31,7 @@ describe("isDeskActive", () => {
   })
 
   it("ends after the idle time without input", () => {
-    expect(DESK_IDLE_MS).toBe(3 * 60_000)
+    expect(DESK_IDLE_MS).toBe(10 * 60_000)
     expect(isDeskActive({ ...desk, lastInputAt: now - DESK_IDLE_MS + 1 })).toBe(
       true
     )
@@ -40,7 +40,7 @@ describe("isDeskActive", () => {
     )
   })
 
-  it("is never active on a touch-only device or in the compact layout", () => {
+  it("is never active on a touch-only device", () => {
     expect(isDeskActive({ ...desk, desktop: false })).toBe(false)
   })
 })
