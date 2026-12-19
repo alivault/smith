@@ -40,16 +40,7 @@ struct ChangesView: View {
   var startAtHistory = false
   let open: (ChangesRoute) -> Void
 
-  @Environment(\.branchPullRequest) private var pullRequest
   @State private var fileFilter = ""
-  @State private var creatable: String?
-
-  private var branch: String? {
-    guard visible, let pullRequest, pullRequest.hub.available,
-      !DemoServer.isDemo(pullRequest.hub.api.client),
-      let branch = changes.status?.branch, !branch.isEmpty else { return nil }
-    return branch
-  }
 
   /// The commits that the tab shows; the rest are in Show All History.
   static let historyRows = 20
@@ -72,16 +63,6 @@ struct ChangesView: View {
           description: Text("\(Format.shortPath(changes.cwd)) is not in a Git repository."))
       } else {
         list
-      }
-    }
-    .task(id: "\(branch ?? ""):\(pullRequest?.hub.revision ?? 0)") {
-      creatable = nil
-      guard let branch, let pullRequest else { return }
-      while !Task.isCancelled {
-        let allowed = await pullRequest.canCreate(branch: branch)
-        guard !Task.isCancelled else { return }
-        creatable = allowed ? branch : nil
-        try? await Task.sleep(for: .seconds(60))
       }
     }
     .task(id: visible) {
@@ -119,9 +100,6 @@ struct ChangesView: View {
             .accessibilityHint("Switches the branch.")
             .accessibilityIdentifier("branch-line")
           }
-        }
-        if let branch, branch == creatable, let pullRequest {
-          Button("Create Pull Request", icon: .github, action: pullRequest.create)
         }
         filesSection
         historySection

@@ -155,29 +155,3 @@ struct ReviewLine: View {
     }
   }
 }
-
-struct BranchPullRequestAction {
-  let hub: GitHubRuns
-  let create: () -> Void
-}
-
-extension EnvironmentValues {
-  @Entry var branchPullRequest: BranchPullRequestAction? = nil
-}
-
-/// Match ChangesPrCard: never offer creation on an open or merged PR,
-/// or while the branch lookup is unavailable.
-extension BranchPullRequestAction {
-  private struct Summary: Decodable { let state: String }
-  private struct Response: Decodable { let prs: [String: Summary?] }
-
-  @MainActor func canCreate(branch: String) async -> Bool {
-    do {
-      let data: Response = try await hub.work.get("branch-prs", query: [("branches", branch)])
-      let summary = data.prs[branch] ?? nil
-      return summary == nil || summary?.state == "CLOSED"
-    } catch {
-      return false
-    }
-  }
-}
