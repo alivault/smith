@@ -575,8 +575,10 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   page. It plays from `/api/files/raw` with the file's version, through
   `/m/<id>/` for a remote machine. The route answers Range requests with
   206, which AVFoundation needs; it does not send HEAD, and Smith has no
-  app token, so the URL needs no header. As on the web, it does not
-  start by itself. Back stops it, except in Picture in Picture. A file
+  app token, so the URL needs no header. It starts to play as soon as
+  it is ready, with the `.playback` audio session (so it plays with the
+  Ring/Silent switch on silent), as in other video apps; the web's viewer
+  waits for Play. Back stops it, except in Picture in Picture. A file
   that AVFoundation cannot play (WebM, Ogg, a damaged file) shows why
   ("This video format cannot play on iPhone", or "This video cannot
   play" for a format that plays) with Share, which downloads the file

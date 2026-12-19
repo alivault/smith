@@ -9,8 +9,8 @@ private let log = Logger(subsystem: "net.aliabbas.smith", category: "media")
 /// controls, full screen, AirPlay, and Picture in Picture for a video. It
 /// plays from the machine's `/api/files/raw` URL (through `/m/<id>/` for a
 /// remote machine), which answers Range requests; Smith has no app token,
-/// so the URL needs no header. As the web's file viewer, it does not start
-/// by itself.
+/// so the URL needs no header. It starts to play as soon as it is ready, as
+/// in other video apps (the web's viewer waits for Play).
 ///
 /// A file that AVFoundation cannot play (WebM, Ogg, a damaged file) shows
 /// why, with Share: the share sheet opens the file in another app or saves
@@ -107,6 +107,7 @@ struct MediaFileView: View {
     try? session.setCategory(.playback, mode: media.isVideo ? .moviePlayback : .default)
     try? session.setActive(true)
     self.player = player
+    player.play()
   }
 
   /// The formats that AVFoundation plays: a file of these that fails is
