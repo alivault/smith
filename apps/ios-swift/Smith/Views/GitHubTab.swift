@@ -269,6 +269,8 @@ struct RunPage: View {
   let github: GitHubRuns
   let changes: GitChanges?
   @State var run: GitHubRun
+  /// The jobs' dividers start at their names (the state icon is 22 pt).
+  @ScaledMetric(relativeTo: .body) private var jobInset = 30.0
   @State private var error: String?
   @State private var failure: String?
   @Environment(\.openURL) private var openURL
@@ -302,9 +304,17 @@ struct RunPage: View {
       }
       if let jobs = run.jobs {
         Section("Jobs · \(jobs.count)") {
-          ForEach(jobs) { job in
-            JobRow(github: github, run: run.databaseId, job: job)
+          // One list row for all the jobs, with its own dividers: a cell
+          // boundary between two jobs drew a 1 px seam over the whole width.
+          VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(jobs.enumerated()), id: \.element.id) { index, job in
+              if index > 0 {
+                Divider().padding(.leading, jobInset).padding(.vertical, 11)
+              }
+              JobRow(github: github, run: run.databaseId, job: job)
+            }
           }
+          .alignmentGuide(.listRowSeparatorLeading) { [jobInset] in $0[.leading] + jobInset }
         }
       } else if error == nil {
         SmithSpinner(size: .md, label: "Loading the run").frame(maxWidth: .infinity)
@@ -391,50 +401,96 @@ private struct JobRow: View {
   let run: Int
   let job: GitHubJob
   @State private var open: Bool?
+  @ScaledMetric(relativeTo: .body) private var iconWidth = 22.0
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var log: GitHubJobLog?
   @State private var logError: String?
   @Environment(\.openURL) private var openURL
 
   var body: some View {
     let failed = job.state == .failure
-    DisclosureGroup(
-      isExpanded: Binding(get: { open ?? failed }, set: { open = $0 })
-    ) {
-      if job.steps.isEmpty {
-        Text("No steps yet.").font(.footnote).foregroundStyle(.secondary)
-      }
-      ForEach(job.steps) { step in
-        HStack(spacing: 8) {
-          RunStateIcon(state: step.state).font(.caption)
-          Text(step.name)
-            .font(.footnote)
-            .foregroundStyle(step.state == .skipped ? .secondary : .primary)
-            .lineLimit(2)
+    let expanded = open ?? failed
+    // The job and its open steps, with dividers inset to the text (a
+    // DisclosureGroup's child rows drew their separators at different
+    // places, some at the edge).
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 8) {
+          RunStateIcon(state: job.state)
+          Text(job.name).lineLimit(2).foregroundStyle(.primary)
           Spacer(minLength: 8)
-          Text(RunState.duration(step.startedAt, step.completedAt))
+          Text(RunState.duration(job.startedAt, job.completedAt))
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
+          Image(icon: .chevronRight)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tint)
+            .rotationEffect(.degrees(expanded ? 90 : 0))
+            .accessibilityHidden(true)
       }
-      if failed {
-        failedLog
-      }
-      if let url = URL(string: job.url), !job.url.isEmpty {
-        Button("Open the Job on GitHub", icon: .externalLink) { openURL(url) }
-          .font(.footnote)
-      }
-    } label: {
-      HStack(spacing: 8) {
-        RunStateIcon(state: job.state)
-        Text(job.name).lineLimit(2)
-        Spacer(minLength: 8)
-        Text(RunState.duration(job.startedAt, job.completedAt))
-          .font(.caption.monospacedDigit())
-          .foregroundStyle(.secondary)
+      .contentShape(.rect)
+      .onTapGesture {
+        withAnimation(.snappy(duration: 0.25)) { open = !expanded }
       }
       .accessibilityElement(children: .combine)
+      .accessibilityAction { open = !expanded }
+      .accessibilityValue(expanded ? "expanded" : "collapsed")
+      .accessibilityAddTraits(.isButton)
+      if expanded {
+        divider.padding(.top, 10)
+        steps.padding(.leading, iconWidth + 8)
+      }
     }
+  }
+
+  /// The steps, the failed log, and Open the Job on GitHub.
+  private var steps: some View {
+      VStack(alignment: .leading, spacing: 0) {
+        if job.steps.isEmpty {
+          Text("No steps yet.").font(.footnote).foregroundStyle(.secondary)
+            .padding(.vertical, 10)
+        }
+        ForEach(Array(job.steps.enumerated()), id: \.element.id) { index, step in
+          if index > 0 { divider }
+          // At the accessibility sizes the duration goes under the name,
+          // so the name does not break inside a word.
+          HStack(alignment: large ? .firstTextBaseline : .center, spacing: 8) {
+            RunStateIcon(state: step.state).font(.caption).frame(width: iconWidth)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(step.name)
+                .font(.footnote)
+                .foregroundStyle(step.state == .skipped ? .secondary : .primary)
+                .lineLimit(large ? nil : 2)
+              if large { duration(step) }
+            }
+            Spacer(minLength: 8)
+            if !large { duration(step) }
+          }
+          .padding(.vertical, 10)
+          .accessibilityElement(children: .combine)
+        }
+        if job.state == .failure {
+          failedLog.padding(.vertical, 10)
+        }
+        if let url = URL(string: job.url), !job.url.isEmpty {
+          divider
+          Button("Open the Job on GitHub", icon: .externalLink) { openURL(url) }
+            .font(.footnote)
+            .buttonStyle(.borderless)
+            .padding(.vertical, 10)
+        }
+      }
+  }
+
+  private var large: Bool { typeSize.isAccessibilitySize }
+
+  private func duration(_ step: GitHubStep) -> some View {
+    Text(RunState.duration(step.startedAt, step.completedAt))
+      .font(.caption.monospacedDigit())
+      .foregroundStyle(.secondary)
+  }
+
+  private var divider: some View {
+    Divider().padding(.leading, iconWidth + 8)
   }
 
   @ViewBuilder private var failedLog: some View {
@@ -442,13 +498,16 @@ private struct JobRow: View {
       if let log {
         if let text = log.log, !text.isEmpty {
           VStack(alignment: .leading, spacing: 4) {
+            // As the web (`whitespace-pre`, `overflow-auto`, `p-2`): long
+            // lines scroll sideways, and the padding is outside the scroll,
+            // so the text is cut 8 pt inside the box on every side.
             ScrollView([.vertical, .horizontal]) {
               Text(text)
                 .font(.caption2.monospaced())
                 .textSelection(.enabled)
-                .padding(8)
             }
             .frame(maxHeight: 260)
+            .padding(8)
             .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 8))
             if log.truncated == true {
               Text("The log is cut to its last lines.").font(.caption).foregroundStyle(.secondary)
