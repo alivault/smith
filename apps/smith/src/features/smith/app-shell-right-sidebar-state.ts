@@ -46,7 +46,8 @@ export function createInitialRightSidebarState(): AppShellRightSidebarState {
     fileActivePath: "",
     filePreviewPath: "",
     fileTabs: [],
-    fileTreeCollapsed: false,
+    // The tree next to an open file shows only when the user asks for it.
+    fileTreeCollapsed: true,
     fileTreeHistory: null,
     fileTreeReveal: 0,
   }
@@ -121,11 +122,6 @@ export function openRightSidebarFile(
       fileActivePath: path,
       filePreviewPath,
       fileTabs,
-      // The file tree stays open next to the file when the first file
-      // opens. After that, keep the user's choice.
-      fileTreeCollapsed: selectRightSidebarHasVisibleFiles(state)
-        ? state.fileTreeCollapsed
-        : false,
     }
   })
 }

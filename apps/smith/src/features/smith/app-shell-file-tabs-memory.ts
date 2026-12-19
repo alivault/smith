@@ -39,13 +39,22 @@ export type FileTabsSnapshot = Pick<
   | "fileTreeHistory"
 >
 
-type StoredFileTabs = Record<string, FileTabsSnapshot & { at: number }>
+/**
+ * As stored: `fileTreeShown` replaces `fileTreeCollapsed`, which older
+ * versions saved as false when the tree opened by itself with a file.
+ */
+type StoredSnapshot = Omit<FileTabsSnapshot, "fileTreeCollapsed"> & {
+  fileTreeShown?: boolean
+  at: number
+}
+
+type StoredFileTabs = Record<string, StoredSnapshot>
 
 const EMPTY_FILE_TABS: FileTabsSnapshot = {
   fileTabs: [],
   fileActivePath: "",
   filePreviewPath: "",
-  fileTreeCollapsed: false,
+  fileTreeCollapsed: true,
   fileTreeHistory: null,
 }
 
@@ -66,7 +75,7 @@ function readStored(machineId: string): StoredFileTabs {
 
 function cleanSnapshot(value: unknown): FileTabsSnapshot {
   if (!value || typeof value !== "object") return EMPTY_FILE_TABS
-  const entry = value as Partial<FileTabsSnapshot>
+  const entry = value as Partial<StoredSnapshot>
   const fileTabs = Array.isArray(entry.fileTabs)
     ? entry.fileTabs.filter(
         (path): path is string => typeof path === "string" && path !== ""
@@ -81,7 +90,8 @@ function cleanSnapshot(value: unknown): FileTabsSnapshot {
     fileTabs,
     filePreviewPath,
     fileActivePath: visible.includes(active) ? active : (visible[0] ?? ""),
-    fileTreeCollapsed: entry.fileTreeCollapsed === true,
+    // Hidden unless the user showed it.
+    fileTreeCollapsed: entry.fileTreeShown !== true,
     fileTreeHistory: cleanFileTreeHistory(entry.fileTreeHistory),
   }
 }
@@ -101,10 +111,17 @@ export function saveFileTabs(
   const empty =
     snapshot.fileTabs.length === 0 &&
     !snapshot.filePreviewPath &&
-    !snapshot.fileTreeCollapsed &&
+    snapshot.fileTreeCollapsed &&
     !snapshot.fileTreeHistory
   if (empty) delete stored[cwd]
-  else stored[cwd] = { ...snapshot, at: Date.now() }
+  else {
+    const { fileTreeCollapsed, ...rest } = snapshot
+    stored[cwd] = {
+      ...rest,
+      ...(fileTreeCollapsed ? {} : { fileTreeShown: true }),
+      at: Date.now(),
+    }
+  }
   const kept = Object.entries(stored)
     .sort(([, left], [, right]) => (right.at ?? 0) - (left.at ?? 0))
     .slice(0, PROJECT_LIMIT)
