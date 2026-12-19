@@ -29,6 +29,7 @@ import {
   registerAgentSection,
   type AgentSectionProps,
 } from "@/features/smith/agent/agent-panel"
+import { agentWaitingLabel } from "@/features/smith/agent-waiting"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import {
   FADE_UNDER_ACTIONS,
@@ -62,7 +63,7 @@ export type Subagent = {
   cwd: string
   busy: boolean
   needsInput: boolean
-  /** Its turn ended on a job, and it goes on when the job ends. */
+  /** What the idle subagent waits for before it continues. */
   waiting?: string
   worktreeBranch?: string
   messageCount: number
@@ -98,7 +99,7 @@ function SubagentStatus({ subagent }: { subagent: Subagent }) {
     return (
       <HourglassIcon
         className="size-3.5 shrink-0 text-muted-foreground"
-        aria-label={`Waiting on ${subagent.waiting}`}
+        aria-label={agentWaitingLabel(subagent.waiting)}
       />
     )
   // Done uses the blue dot of the left sidebar. Green is for jobs.
@@ -117,7 +118,7 @@ function SubagentStatus({ subagent }: { subagent: Subagent }) {
 function subagentStatusText(subagent: Subagent, now: number) {
   if (subagent.needsInput) return "Waiting for your answer"
   if (subagent.busy) return "Working"
-  if (subagent.waiting) return `Waiting on ${subagent.waiting}`
+  if (subagent.waiting) return agentWaitingLabel(subagent.waiting)
   return subagent.lastMessageAt
     ? `Done ${relativeTime(subagent.lastMessageAt, now)}`
     : "Idle"

@@ -1,5 +1,9 @@
 import { SmithMark } from "@/components/smith-mark"
 import * as React from "react"
+import {
+  agentWaitingLabel,
+  PENDING_AGENTS_LABEL,
+} from "@/features/smith/agent-waiting"
 import { copyAgentId } from "@/features/smith/copy-agent-id"
 import { createPortal } from "react-dom"
 
@@ -830,13 +834,13 @@ function SidebarAgentItem({
           <Spinner size="sm" aria-label="Agent working" />
         </span>
       ) : entry.waiting ? (
-        <TitleTooltip title={`Waiting on ${entry.waiting}`} side="right">
+        <TitleTooltip title={agentWaitingLabel(entry.waiting)} side="right">
           <span className={AGENT_STATUS_ICON_CLASS}>
             {/* A clock: the agent is not done. It goes on when the job
                 ends. The job's green dot is on this icon. */}
             <ClockIcon
               className="size-3.5 text-sidebar-foreground/70"
-              aria-label={`Waiting on ${entry.waiting}`}
+              aria-label={agentWaitingLabel(entry.waiting)}
             />
           </span>
         </TitleTooltip>
@@ -1622,7 +1626,7 @@ function ProjectCounts({
         {...shared}
         filter="pending"
         count={counts.pending}
-        title="Waiting on a job, timer, or watch"
+        title={PENDING_AGENTS_LABEL}
       >
         <ClockIcon className="size-3" />
       </ProjectCountButton>
@@ -3422,10 +3426,7 @@ function SplitProjectCounts({
   if (counts.pending > 0)
     parts.push(
       <span key="pending" className="flex items-center gap-1">
-        <ClockIcon
-          className="size-3"
-          aria-label="Waiting on a job, timer, or watch"
-        />
+        <ClockIcon className="size-3" aria-label={PENDING_AGENTS_LABEL} />
         {counts.pending}
       </span>
     )

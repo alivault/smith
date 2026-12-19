@@ -73,6 +73,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
 import { errorText, relativeTime } from "@/features/smith/agent/shared"
+import { PENDING_AGENTS_LABEL } from "@/features/smith/agent-waiting"
 import { fetchJson } from "@/features/smith/app-shell-utils"
 import { Switch } from "@/components/ui/switch"
 import { resetPreviewClient } from "@/features/smith/agent/preview-client"
@@ -323,7 +324,7 @@ function agentCounts(machine: MachineInfo) {
   )
   return {
     working: agents.filter((agent) => agent.busy && !agent.needsInput).length,
-    // Waits on a timer, a watch, or a job: not done yet, but not working.
+    // Not done yet, but not working.
     pending: agents.filter(
       (agent) => agent.waiting && !agent.busy && !agent.needsInput
     ).length,
@@ -458,7 +459,7 @@ function MachineCounts({
         activeOnly={activeOnly}
         filter="pending"
         count={pending}
-        title="Waiting on a job, timer, or watch"
+        title={PENDING_AGENTS_LABEL}
       >
         <ClockIcon className="size-3" />
       </MachineCountButton>
