@@ -107,7 +107,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   In a conversation, a subagent shows a link to its parent above the title,
   and a parent lists its subagents first on the Agent tab.
 - **Header**: Back (and the parent link) and one More button (…) with
-  Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
+  Search Conversation, Rename, Pin, Mark as Unread, and Archive or Restore,
+  on every tab. Search Conversation finds messages and tool output in this
+  session, newest first (`/api/agent/search`). Tap a result to return to
+  Conversation and highlight it. For an older result, the app loads one
+  page around the match. Scroll in either direction to load more.
 - **Tabs**: scroll the strip below the title. Conversation, Agent and
   Changes stay in place. Agent counts running jobs, timers and subagents;
   Changes counts changed files. Tap + for Browser, Terminal, Preview, Files,

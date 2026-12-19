@@ -220,6 +220,7 @@ struct AssistantTurnView: View {
   /// One block of the turn, with a key that stays while the turn grows.
   struct Entry: Identifiable {
     var id: String
+    var itemKey: String?
     var block: AssistantBlock
     var streaming: Bool
   }
@@ -234,7 +235,7 @@ struct AssistantTurnView: View {
         } else {
           base = block.blockKey ?? "\(item.itemKey ?? "item-\(itemIndex)"):\(blockIndex)"
         }
-        result.append(Entry(id: base, block: block, streaming: item.isStreaming))
+        result.append(Entry(id: base, itemKey: item.itemKey, block: block, streaming: item.isStreaming))
       }
     }
     return result.filter { entry in

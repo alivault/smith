@@ -398,13 +398,18 @@ nonisolated struct AgentAPI: Sendable {
     var items: [ConversationItem]
   }
 
-  /// The items before index `before` (at most `limit`).
+  func searchHistory(_ text: String, offset: Int) async throws -> ConversationMatches {
+    try await client.get(
+      "/api/agent/search", query + [("q", text), ("offset", String(offset)), ("limit", "50")])
+  }
+
   /// A page that starts at `after` (the first page, or a forward page).
   func history(after: Int, limit: Int) async throws -> HistoryPage {
     try await client.get(
       "/api/agent/history", query + [("after", String(after)), ("limit", String(limit))])
   }
 
+  /// The items before index `before` (at most `limit`).
   func history(before: Int, limit: Int) async throws -> HistoryPage {
     try await client.get(
       "/api/agent/history", query + [("before", String(before)), ("limit", String(limit))])

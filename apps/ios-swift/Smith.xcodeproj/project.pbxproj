@@ -40,6 +40,7 @@
 		336A408ADA134B892FFC4F25 /* DevServerPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A9FF27EBF6E2B83814AF700 /* DevServerPreview.swift */; };
 		349278587943DEEAD44AABA2 /* vega-lite.min.js in Resources */ = {isa = PBXBuildFile; fileRef = B3053BDFB944C01E585D0717 /* vega-lite.min.js */; };
 		34B3816749E5D5BECD262C46 /* ComposerTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56CE9671CBE595DE599B59AD /* ComposerTextView.swift */; };
+		371C3300DFAE36B1815A087D /* ConversationSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99681C6644236AFC485B13DC /* ConversationSearch.swift */; };
 		38FDF289634FCC63F5D3A584 /* MachineActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B85509701149C45EA01E6040 /* MachineActions.swift */; };
 		3BC03A50C1A7B733C097FFCA /* ExtensionRequestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7FCFAD876925B032229FA51 /* ExtensionRequestView.swift */; };
 		3DC66D202A0CF6472639CD91 /* Question.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15BDD66F14F6706C777AE331 /* Question.swift */; };
@@ -233,6 +234,7 @@
 		94024FB9633CAF7F05751280 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
 		9451866288241AE47A40845A /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
 		9502A3B120103E1445CEA29E /* SmithSpinner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmithSpinner.swift; sourceTree = "<group>"; };
+		99681C6644236AFC485B13DC /* ConversationSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSearch.swift; sourceTree = "<group>"; };
 		9A17EA0B08DC1AF003FBEBBD /* vega.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = vega.min.js; sourceTree = "<group>"; };
 		9B82360B8E33F9554F66A686 /* DemoContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoContent.swift; sourceTree = "<group>"; };
 		9CEA5FBABEC765D0B69F9D85 /* xterm-6.0.0-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "xterm-6.0.0-LICENSE.txt"; sourceTree = "<group>"; };
@@ -431,6 +433,7 @@
 				56CE9671CBE595DE599B59AD /* ComposerTextView.swift */,
 				94024FB9633CAF7F05751280 /* ComposerView.swift */,
 				CC1E5758B6C2DE01298DC33C /* ConnectView.swift */,
+				99681C6644236AFC485B13DC /* ConversationSearch.swift */,
 				DCD21E61134E6C132357788E /* ConversationTabs.swift */,
 				E4DED8ED5097F4C23FAB668F /* ConversationTreePage.swift */,
 				48F682AB9564B8D6289BE27A /* ConversationView.swift */,
@@ -642,6 +645,7 @@
 				34B3816749E5D5BECD262C46 /* ComposerTextView.swift in Sources */,
 				64A7881D7B3CA1973A1D91D9 /* ComposerView.swift in Sources */,
 				90A68C6869E0176BAE930FBB /* ConnectView.swift in Sources */,
+				371C3300DFAE36B1815A087D /* ConversationSearch.swift in Sources */,
 				B10D1DAFD35EF1284F5FA910 /* ConversationState.swift in Sources */,
 				6C5FDFC110ADCF61AF62CE9B /* ConversationStore.swift in Sources */,
 				D3F14FFD681A6C9B39A414BD /* ConversationTabs.swift in Sources */,

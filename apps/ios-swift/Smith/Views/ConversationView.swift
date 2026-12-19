@@ -76,6 +76,7 @@ struct ConversationView: View {
   }
   @State private var terminalJob: String?
   @State private var management: AgentManagement?
+  @State private var searchingConversation = false
   @AppStorage("openAgentFiles") private var openAgentFiles = false
   /// A subagent opened from its `spawn_subagent` row: pushed over this
   /// conversation, so Back returns to the same place.
@@ -140,6 +141,9 @@ struct ConversationView: View {
           .overlay(alignment: .top) { ExtensionNotice(store: store) }
           .sheet(item: .constant(store.extensionRequests.first)) { request in
             ExtensionRequestView(store: store, request: request).id(request.id)
+          }
+          .sheet(isPresented: $searchingConversation) {
+            ConversationSearch(store: store) { tab = .conversation }.id(store.api.agentPath)
           }
           .fullScreenCover(item: $lightbox.request) { request in
             LightboxView(images: request.images, namespace: imageSpace, current: request.start) { url in
@@ -563,6 +567,7 @@ struct ConversationView: View {
       canManage: agent != nil && !app.isDemo,
       action: { action in
         switch action {
+        case .search: searchingConversation = true
         case .rename:
           newName = title
           renaming = true
@@ -671,7 +676,7 @@ struct ConversationView: View {
   /// block of a turn (`ChatList.swift`).
   private func list(_ store: ConversationStore) -> some View {
     let state = store.state
-    let headRows = Self.rows(state.head)
+    let headRows = Self.rows(state.head, base: state.headOffset)
     let rows = headRows + Self.rows(state.tail, base: state.firstLoadedIndex)
     return CollectionConversationList(
       store: store, rows: rows, headRowCount: headRows.count, autoScroll: autoScroll, controller: chat
@@ -886,7 +891,7 @@ struct WorkingIndicator: View {
 
 private struct MoreMenu: View, Equatable {
   enum Action {
-    case rename, pin, unread, archive, restore
+    case search, rename, pin, unread, archive, restore
     case manage(AgentManagement.Action)
   }
 
@@ -902,6 +907,7 @@ private struct MoreMenu: View, Equatable {
 
   var body: some View {
     Menu {
+      Button("Search Conversation", icon: .search) { action(.search) }
       Button("Rename", icon: .rename) { action(.rename) }
       if let pinned {
         Button(pinned ? "Unpin" : "Pin", icon: pinned ? .unpin : .pin) { action(.pin) }

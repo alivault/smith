@@ -288,21 +288,57 @@ final class ConversationStore {
   /// The size of an older page, as on the web.
   static let pageSize = 50
 
+  var searchMatch: ConversationMatch?
+
+  /// Fetch at most one page, even for a result far from both loaded windows.
+  /// The history API uses itemKey, not the list's renderKey.
+  func revealMatch(_ match: ConversationMatch) async throws {
+    let path = api.agentPath
+    let target = match.hit.index
+    let stale = APIError(status: 0, message: "The conversation changed. Search again.")
+    func contains(_ items: [ConversationItem], from start: Int) -> Bool {
+      let i = target - start
+      guard items.indices.contains(i) else { return false }
+      switch items[i] {
+      case .user(let user): return user.itemKey == match.hit.id
+      case .assistant(let assistant): return assistant.itemKey == match.hit.id
+      case .other: return false
+      }
+    }
+    func loaded() -> Bool {
+      contains(state.head, from: state.headOffset) || contains(state.tail, from: state.firstLoadedIndex)
+    }
+    guard !editingMessage, state.loaded, target >= 0 else { throw stale }
+    if !loaded(), target < state.firstLoadedIndex {
+      let start = max(0, target - Self.pageSize / 2)
+      let page = try await api.history(after: start, limit: Self.pageSize)
+      try Task.checkCancellation()
+      guard !editingMessage, path == api.agentPath, contains(page.items, from: page.offset) else { throw stale }
+      if !loaded() { state.setHead(offset: page.offset, items: page.items) }
+    }
+    try Task.checkCancellation()
+    guard loaded() else { throw stale }
+    searchMatch = match
+  }
+
   /// Load the page before the tail (into the gap, when there is a head).
   /// `willInsert` runs just before the page goes in.
-  func loadOlder(limit: Int = pageSize, willInsert: () -> Void = {}) async {
-    guard !editingMessage, !loadingOlder, state.loaded, state.olderToLoad > 0 else { return }
+  func loadOlder(beforeHead: Bool = false) async {
+    let before = beforeHead ? state.headOffset : state.firstLoadedIndex
+    let available = beforeHead ? before : state.olderToLoad
+    guard !editingMessage, !loadingOlder, state.loaded, available > 0 else { return }
     let path = api.agentPath
     loadingOlder = true
     defer { loadingOlder = false }
-    let before = state.firstLoadedIndex
     await historyDelay()
     do {
-      let page = try await api.history(before: before, limit: min(limit, state.olderToLoad))
-      // The window may have moved while the request ran.
-      guard !editingMessage, api.agentPath == path, state.firstLoadedIndex == before else { return }
-      willInsert()
-      _ = state.prepend(offset: page.offset, items: page.items)
+      let page = try await api.history(before: before, limit: min(Self.pageSize, available))
+      guard !editingMessage, api.agentPath == path else { return }
+      if beforeHead {
+        state.prependHead(offset: page.offset, items: page.items)
+      } else if state.firstLoadedIndex == before {
+        _ = state.prepend(offset: page.offset, items: page.items)
+      }
     } catch {
       self.error = "Could not load earlier messages: \(error.localizedDescription)"
     }
@@ -334,7 +370,7 @@ final class ConversationStore {
     let path = api.agentPath
     loadingForward = true
     defer { loadingForward = false }
-    let after = state.head.count
+    let after = state.headEnd
     await historyDelay()
     do {
       let page = try await api.history(after: after, limit: min(Self.pageSize, state.firstLoadedIndex - after))

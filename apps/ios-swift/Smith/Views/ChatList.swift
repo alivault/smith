@@ -59,6 +59,12 @@ struct ChatSegment {
   var spacing: CGFloat
   /// What it shows, cheaply: a new value is a new height.
   var version: Int
+  var match: ConversationMatch?
+
+  mutating func highlight(_ match: ConversationMatch) {
+    self.match = match
+    version ^= match.id.hashValue
+  }
 }
 
 /// A part of a text: Markdown blocks, or some of a giant block.
@@ -131,6 +137,7 @@ enum ChatPart: Equatable {
     }
     fileprivate var hideTools = false
     fileprivate var reveal: URL?
+    fileprivate var matchID: UUID?
     fileprivate var rows: [String: Row] = [:]
     fileprivate var parts: [String: [(part: ChatPart, version: Int)]] = [:]
   }
@@ -140,7 +147,9 @@ enum ChatPart: Equatable {
     models: [ModelOption], streaming: Bool, working: (message: String?, startedAt: Double?)? = nil,
     environment: SegmentEnvironment, cache: Cache = Cache()
   ) -> [ChatSegment] {
-    if cache.hideTools != environment.hideTools || cache.reveal != environment.reveal?.url {
+    if cache.hideTools != environment.hideTools || cache.reveal != environment.reveal?.url
+      || cache.matchID != environment.match?.id {
+      cache.matchID = environment.match?.id
       cache.rows.removeAll()
       cache.hideTools = environment.hideTools
       cache.reveal = environment.reveal?.url
@@ -193,14 +202,24 @@ enum ChatPart: Equatable {
         hasher.combine(user.queued)
       }
       hasher.combine(streaming)
-      result.append(ChatSegment(id: row.id, rowID: row.id, kind: .user(row), spacing: gap, version: hasher.finalize()))
+      var segment = ChatSegment(id: row.id, rowID: row.id, kind: .user(row), spacing: gap, version: hasher.finalize())
+      if let match = environment.match, case .user(let user) = row.item, user.itemKey == match.hit.id {
+        segment.highlight(match)
+      }
+      result.append(segment)
       return
     }
     let turn = AssistantTurnView(items: row.assistants, hideThinking: hideThinking, models: models)
     // Reveal only the requested image's tool when tool calls are hidden.
     // Keep a live question actionable even with tool calls off.
     var revealingTool = false
-    let entries = turn.entries.filter { entry in
+    let all = turn.entries
+    let target = environment.match.flatMap { match in
+      all.first { $0.itemKey == match.hit.id && match.matches($0.block) }
+        ?? all.first { $0.itemKey == match.hit.id }
+    }
+    let entries = all.filter { entry in
+      if entry.id == target?.id { return true }
       guard case .tool(let tool) = entry.block else { return true }
       if environment.reveal != nil && environment.targets(tool.chatImages) {
         if tool.name != "show", tool.images?.isEmpty != false {
@@ -213,7 +232,9 @@ enum ChatPart: Equatable {
     }
     Diagrams.shared.prefetch(entries)
     let working = turn.working
-    let split = working || revealingTool ? nil : AssistantTurnView.answerStart(entries)
+    let split = working || revealingTool ? nil : AssistantTurnView.answerStart(entries).flatMap { start in
+      entries[..<start].contains { $0.id == target?.id } ? nil : start
+    }
     var first = true
     var spacing = gap
     func add(_ id: String, _ kind: ChatSegment.Kind, version: Int, space: CGFloat) {
@@ -243,7 +264,10 @@ enum ChatPart: Equatable {
         let key = "\(row.id)|\(entry.id)|\(text.isError == true)"
         let known = cache.parts[key] ?? []
         var versions: [(part: ChatPart, version: Int)] = []
-        for (index, part) in parts(text.text).enumerated() {
+        let chunks = parts(text.text)
+        let match = entry.id == target?.id ? environment.match : nil
+        let matchedPart = match.flatMap { chunks.firstIndex(where: $0.matches) } ?? 0
+        for (index, part) in chunks.enumerated() {
           let version: Int
           if index < known.count && known[index].part == part {
             version = known[index].version
@@ -267,6 +291,7 @@ enum ChatPart: Equatable {
             if table.range.lowerBound > 0 { gap = 0 }
           }
           add("\(entry.id)|\(index)", kind, version: version, space: gap)
+          if let match, index == matchedPart { result[result.count - 1].highlight(match) }
         }
         cache.parts[key] = versions
       } else {
@@ -276,6 +301,7 @@ enum ChatPart: Equatable {
         } else { false }
         add(revealDetails ? "revealed:\(entry.id)" : entry.id, .entry(entry),
             version: version(entry, hideThinking: hideThinking), space: space)
+        if let match = environment.match, entry.id == target?.id { result[result.count - 1].highlight(match) }
       }
     }
     if !working {
@@ -441,6 +467,7 @@ struct SegmentEnvironment {
   var hideTools = false
   var centerMessages = false
   var reveal: Lightbox.Reveal?
+  var match: ConversationMatch?
 
   @MainActor func targets(_ images: [ConversationImage]?) -> Bool {
     guard let reveal else { return false }
@@ -457,10 +484,21 @@ private struct SegmentCell: View {
   var report: ((CGFloat) -> Void)?
 
   var body: some View {
-    let view = SegmentView(
-      segment: segment, hideThinking: environment.hideThinking, centerMessages: environment.centerMessages,
-      models: state.availableModels,
-      streaming: state.streaming)
+    let view = VStack(spacing: 6) {
+      // Tools can be folded, or render structured details instead of raw output.
+      if let match = segment.match, match.hit.role == "tool" {
+        Text(match.hit.marked(match.query)).font(.caption.monospaced())
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+      }
+      SegmentView(
+        segment: segment, hideThinking: environment.hideThinking, centerMessages: environment.centerMessages,
+        models: state.availableModels, streaming: state.streaming)
+    }
+    .background {
+      if segment.match != nil {
+        RoundedRectangle(cornerRadius: 12).fill(.yellow.opacity(0.24)).padding(.horizontal, 6).padding(.vertical, -3)
+      }
+    }
     Group {
       if let report {
         view
@@ -616,7 +654,7 @@ struct CollectionConversationList<Bar: View>: View {
         environment: SegmentEnvironment(
           store: store, lightbox: lightbox, openURL: openURL, openAgentPath: openAgentPath,
           openSubagent: openSubagent, hideThinking: hideThinking,
-          hideTools: hideTools, centerMessages: centerMessages, reveal: lightbox?.reveal),
+          hideTools: hideTools, centerMessages: centerMessages, reveal: lightbox?.reveal, match: store.searchMatch),
         reduceMotion: reduceMotion
       )
       // Under the bars, as a scroll view is (the soft edges and the
@@ -896,6 +934,7 @@ final class ChatCollectionView: UICollectionView {
   /// Previous and Next, until Latest).
   private var roomFor: String?
   private var jumpTarget: String?
+  private var shownMatch: UUID?
   private var dragged = false
 
   static let gap: CGFloat = 38
@@ -1364,6 +1403,11 @@ final class ChatCollectionView: UICollectionView {
     guard view.bounds.width > 0 else { return }
     defer {
       if revealChanged, let reveal = environment.reveal { showInChat(reveal.url) }
+      if let match = environment.match, match.id != shownMatch,
+        let segment = segments.first(where: { $0.match?.id == match.id }) {
+        shownMatch = match.id
+        showSegment(segment)
+      }
     }
     let insetsChanged =
       abs(view.contentInset.top - insets.top) > 0.5 || abs(view.contentInset.bottom - insets.bottom) > 0.5
@@ -1706,8 +1750,9 @@ final class ChatCollectionView: UICollectionView {
       Task { @MainActor in
         if top > visibleHeight / 2 { await store.loadForward() } else { await store.loadOlder() }
       }
-    } else if !state.atStart, state.head.isEmpty, near(ChatSegments.edgeID) != nil {
-      Task { @MainActor in await store.loadOlder() }
+    } else if !state.atStart, near(ChatSegments.edgeID) != nil {
+      let beforeHead = !state.head.isEmpty
+      Task { @MainActor in await store.loadOlder(beforeHead: beforeHead) }
     }
   }
 
@@ -1725,6 +1770,10 @@ final class ChatCollectionView: UICollectionView {
       return false
     }
     guard let segment else { return }
+    showSegment(segment)
+  }
+
+  private func showSegment(_ segment: ChatSegment) {
     if frame(segment.id) == nil { layAll() }
     hold = .free
     jumpTarget = nil

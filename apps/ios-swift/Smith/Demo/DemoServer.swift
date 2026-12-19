@@ -316,6 +316,24 @@ final class DemoWorld: @unchecked Sendable {
           return value
         }
       ])
+    case ("GET", "/api/agent/search"):
+      guard let id = agentID, let agent = agents[id], let query = q("q") else { return missing() }
+      var hits: [[String: Any]] = []
+      for (index, item) in agent.data.items.enumerated().reversed() {
+        guard let key = item["itemKey"] as? String else { continue }
+        let blocks = item["blocks"] as? [[String: Any]] ?? [item]
+        for block in blocks where block["type"] as? String != "thinking" {
+          let values = ["output", "name", "summary", "text"].compactMap { block[$0] as? String }
+          guard let text = values.first(where: { $0.localizedCaseInsensitiveContains(query) }),
+            let match = text.range(of: query, options: .caseInsensitive) else { continue }
+          let role = item["kind"] as? String == "user" ? "user" : block["type"] as? String == "tool" ? "tool" : "assistant"
+          let snippet = text[..<match.lowerBound].suffix(80) + text[match] + text[match.upperBound...].prefix(80)
+          hits.append(["id": key, "index": index, "role": role, "snippet": String(snippet)])
+          break
+        }
+      }
+      let page = hits.dropFirst(Int(q("offset") ?? "") ?? 0).prefix(Int(q("limit") ?? "") ?? 50)
+      return json(["items": Array(page), "total": hits.count])
     case ("GET", "/api/agent/history"):
       guard let id = agentID, let agent = agents[id] else { return missing() }
       let items = agent.data.items

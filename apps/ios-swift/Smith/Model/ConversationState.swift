@@ -54,12 +54,13 @@ nonisolated struct ConversationState: Sendable, Equatable {
   /// window starts.
   var older: [ConversationItem] = []
 
-  /// The first items of the conversation, from Jump to First Message and
-  /// the forward pages after it (as on the web: `conversation-history-
-  /// window.ts`). Between the head and the tail (`older + items`) is a gap
+  /// An earlier window, starting at zero for Jump to First Message, or
+  /// around a search result. Between the head and the tail is a gap
   /// of items that are not loaded; when the gap closes, the head goes into
   /// `older` (the rows keep their IDs, so they do not move).
   var head: [ConversationItem] = []
+  private(set) var headOffset = 0
+  var headEnd: Int { head.isEmpty ? 0 : headOffset + head.count }
 
   /// What the conversation shows: the head, then the tail.
   var shown: [ConversationItem] { head + tail }
@@ -68,11 +69,11 @@ nonisolated struct ConversationState: Sendable, Equatable {
   /// The index of the first item of the tail.
   var firstLoadedIndex: Int { max(0, historyOffset - older.count) }
   /// True when the app has the first item of the conversation.
-  var atStart: Bool { firstLoadedIndex == 0 || !head.isEmpty }
+  var atStart: Bool { firstLoadedIndex == 0 || (!head.isEmpty && headOffset == 0) }
   /// True when items between the head and the tail are not loaded.
-  var hasGap: Bool { !head.isEmpty && head.count < firstLoadedIndex }
+  var hasGap: Bool { !head.isEmpty && headEnd < firstLoadedIndex }
   /// How many items before the tail are not loaded (down to the head).
-  var olderToLoad: Int { max(0, firstLoadedIndex - head.count) }
+  var olderToLoad: Int { max(0, firstLoadedIndex - headEnd) }
   /// True while an `ask_user` question waits for its answer. Then a
   /// message from the composer answers it (as on the web: the server takes
   /// a steer as the answer, with its images, and does not send it again).
@@ -114,7 +115,7 @@ nonisolated struct ConversationState: Sendable, Equatable {
       older = []
     } else if let i = head.firstIndex(where: matches), case .user(let user) = head[i] {
       message = user
-      historyOffset = 0
+      historyOffset = headOffset
       items = Array(head.prefix(i))
       older = []
       head = []
@@ -285,23 +286,30 @@ nonisolated struct ConversationState: Sendable, Equatable {
     let first = firstLoadedIndex
     guard offset < first, offset + page.count >= first else { return false }
     // Not the items that the head has.
-    let skip = max(0, head.count - offset)
+    let skip = max(0, headEnd - offset)
     older = Array(page.prefix(first - offset).dropFirst(skip)) + older
     reconcileHead()
     return true
   }
 
-  /// The first page (`after=0`): the head.
+  /// Replace the earlier window without disturbing the live tail.
   mutating func setHead(offset: Int, items page: [ConversationItem]) {
-    guard offset == 0, firstLoadedIndex > 0 else { return }
-    head = Array(page.prefix(firstLoadedIndex))
+    guard offset >= 0, offset < firstLoadedIndex else { return }
+    headOffset = offset
+    head = Array(page.prefix(firstLoadedIndex - offset))
     reconcileHead()
+  }
+
+  mutating func prependHead(offset: Int, items page: [ConversationItem]) {
+    guard !head.isEmpty, offset + page.count == headOffset else { return }
+    headOffset = offset
+    head = page + head
   }
 
   /// A forward page after the head. A page that does not start at the end
   /// of the head (it changed meanwhile) does nothing.
   mutating func appendHead(offset: Int, items page: [ConversationItem]) -> Bool {
-    guard !head.isEmpty, offset == head.count else { return false }
+    guard !head.isEmpty, offset == headEnd else { return false }
     head += page.prefix(max(0, firstLoadedIndex - offset))
     reconcileHead()
     return true
@@ -312,12 +320,12 @@ nonisolated struct ConversationState: Sendable, Equatable {
   /// starts; and when the gap closes, it joins the tail.
   private mutating func reconcileHead() {
     guard !head.isEmpty else { return }
-    if firstLoadedIndex <= 0 || historyTotalCount < head.count {
+    if firstLoadedIndex <= headOffset || historyTotalCount < headEnd {
       head = []
       return
     }
-    if head.count >= firstLoadedIndex {
-      older = Array(head.prefix(firstLoadedIndex)) + older
+    if headEnd >= firstLoadedIndex {
+      older = Array(head.prefix(firstLoadedIndex - headOffset)) + older
       head = []
     }
   }
