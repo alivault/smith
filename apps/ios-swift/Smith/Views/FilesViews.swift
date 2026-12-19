@@ -375,6 +375,8 @@ struct FileRow: View {
 
   static func icon(_ name: String) -> Icon {
     if FilePaths.isImage(name) { return .image }
+    if FilePaths.isVideo(name) { return .videoFile }
+    if FilePaths.isAudio(name) { return .audioFile }
     if FilePaths.isMarkdown(name) { return .textFile }
     let code: Set<String> = [
       "ts", "tsx", "js", "jsx", "mjs", "cjs", "swift", "py", "rb", "go", "rs", "java", "kt", "c", "h", "cpp", "m",

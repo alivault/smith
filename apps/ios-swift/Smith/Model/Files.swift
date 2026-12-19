@@ -23,9 +23,9 @@ nonisolated struct DirectoryListing: Decodable, Sendable {
   }
 }
 
-/// A file as `GET /api/files/read` answers it: the text, or an image (its
-/// bytes come from `/api/files/raw`). With the version the client has, an
-/// unchanged file comes without content.
+/// A file as `GET /api/files/read` answers it: the text, or an image, a
+/// video or an audio file (their bytes come from `/api/files/raw`). With
+/// the version the client has, an unchanged file comes without content.
 nonisolated struct FileContent: Decodable, Sendable, Equatable {
   var cwd: String?
   var path: String
@@ -35,11 +35,25 @@ nonisolated struct FileContent: Decodable, Sendable, Equatable {
   var version: String
   var unchanged: Bool?
   var image: ImageInfo?
+  var media: MediaInfo?
 
   nonisolated struct ImageInfo: Decodable, Sendable, Equatable {
     var mimeType: String
     var size: Double
   }
+
+  /// A video or an audio file (server `MEDIA_TYPES` in `services/files.ts`).
+  nonisolated struct MediaInfo: Decodable, Sendable, Equatable {
+    var mimeType: String
+    /// "video" or "audio".
+    var kind: String
+    var size: Double
+
+    var isVideo: Bool { kind == "video" }
+  }
+
+  /// Text that the page can show, copy and edit: not an image or media.
+  var text: String? { image == nil && media == nil ? content : nil }
 }
 
 /// A file to show, with the lines that a link or `open_file` asked for.
@@ -108,10 +122,15 @@ nonisolated enum FilePaths {
 
   static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "heic", "avif", "tif", "tiff"]
   static let markdownExtensions: Set<String> = ["md", "markdown", "mdx"]
+  /// The server's media types (`MEDIA_TYPES`): it answers these with `media`.
+  static let videoExtensions: Set<String> = ["mp4", "m4v", "mov", "webm", "ogv"]
+  static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus"]
 
   static func ext(_ path: String) -> String { (path as NSString).pathExtension.lowercased() }
   static func isImage(_ path: String) -> Bool { imageExtensions.contains(ext(path)) }
   static func isMarkdown(_ path: String) -> Bool { markdownExtensions.contains(ext(path)) }
+  static func isVideo(_ path: String) -> Bool { videoExtensions.contains(ext(path)) }
+  static func isAudio(_ path: String) -> Bool { audioExtensions.contains(ext(path)) }
 }
 
 extension SmithClient {
@@ -129,7 +148,8 @@ extension SmithClient {
     return try await get("/api/files/read", query, timeout: 30)
   }
 
-  /// The bytes of an image file.
+  /// The bytes of an image, video or audio file. The server answers Range
+  /// requests (206), which AVFoundation needs to play a video.
   func rawFileURL(cwd: String, path: String, version: String) -> URL {
     url("/api/files/raw", [("cwd", cwd), ("path", path), ("v", version)])
   }

@@ -132,6 +132,8 @@ struct Icon: Hashable, Sendable {
   static let notARepository = Icon("lucide.folder-x")
   static let file = Icon("lucide.file")
   static let textFile = Icon("lucide.file-text")
+  static let videoFile = Icon("lucide.file-video-camera")
+  static let audioFile = Icon("lucide.file-music")
   static let showLines = Icon("lucide.chevrons-up-down")
 
   // Machines and settings.

@@ -391,17 +391,20 @@ async function answer(request, response) {
     )
     write(chunk(id, {}, "tool_calls"))
   } else {
-    const answer = /\bgiant\b/i.test(userText)
-      ? GIANT
-      : /code samples/i.test(userText)
-        ? CODE_SAMPLES
-        : /\btables\b/i.test(userText)
-          ? TABLES
-          : /\bshort\b/i.test(userText)
-            ? "Done."
-            : /diagram/i.test(userText)
-              ? `${ANSWER}${DIAGRAM}`
-              : ANSWER
+    const say = /\bsay:\s*([\s\S]+)$/i.exec(userText)?.[1]
+    const answer = say
+      ? say
+      : /\bgiant\b/i.test(userText)
+        ? GIANT
+        : /code samples/i.test(userText)
+          ? CODE_SAMPLES
+          : /\btables\b/i.test(userText)
+            ? TABLES
+            : /\bshort\b/i.test(userText)
+              ? "Done."
+              : /diagram/i.test(userText)
+                ? `${ANSWER}${DIAGRAM}`
+                : ANSWER
     // "endless": the answer 30 times, a word each 120 ms (about 10
     // minutes), to open an agent while it streams.
     const endless = /\bendless\b/i.test(userText)

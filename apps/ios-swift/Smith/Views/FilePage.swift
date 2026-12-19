@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A file of the Files tab: text with line numbers, Markdown rendered
-/// (with Source), or an image. The lines that `open_file` or a link asked
+/// (with Source), an image, or a video or audio file in the system player
+/// (`MediaFileView`). The lines that `open_file` or a link asked
 /// for are marked and in view. While it shows, it checks the file every
 /// 3 s with its version (no content while it is the same), as the web does.
 /// "Show in Files" on a file page that was opened outside the Files tab:
@@ -25,17 +26,26 @@ struct FilePage: View {
   @State private var source = false
   @State private var editing = false
   @State private var copied = 0
+  @State private var sharing = false
+  @State private var shareError: String?
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.showInFiles) private var showInFiles
 
-  private var text: String? { content?.image == nil ? content?.content : nil }
+  private var text: String? { content?.text }
+
+  /// The bytes of an image or a media file, at its version.
+  private var rawURL: URL? {
+    content.map { files.client.rawFileURL(cwd: files.cwd, path: target.path, version: $0.version) }
+  }
 
   var body: some View {
     Group {
       if let error {
         ContentUnavailableView("Can't Show This File", icon: .file, description: Text(error))
       } else if let content {
-        if content.image != nil {
+        if let media = content.media, let rawURL {
+          MediaFileView(url: rawURL, media: media, name: target.name, sharing: sharing, onShare: share)
+        } else if content.image != nil {
           if let image {
             ZoomingImage(image: image, onTap: {})
               .accessibilityLabel(target.name)
@@ -78,6 +88,26 @@ struct FilePage: View {
       }
     }
     .sensoryFeedback(.success, trigger: copied)
+    .alert("Could Not Share", isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } })) {
+      Button("OK") {}
+    } message: {
+      Text(shareError ?? "")
+    }
+  }
+
+  /// Share a media file: it downloads first (the share sheet needs the
+  /// file), with a spinner in place of More.
+  private func share() {
+    guard let rawURL, !sharing else { return }
+    sharing = true
+    Task {
+      defer { sharing = false }
+      do {
+        try await FileShare.share(rawURL, name: target.name)
+      } catch {
+        shareError = error.localizedDescription
+      }
+    }
   }
 
   @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -93,35 +123,45 @@ struct FilePage: View {
       }
     }
     ToolbarItem(placement: .primaryAction) {
-      Menu {
-        if let text {
-          Button("Copy File", icon: .copy) {
-            UIPasteboard.general.string = text
-            copied += 1
-          }
-        }
-        Button("Copy Path", icon: .copy) {
-          UIPasteboard.general.string = content?.resolved ?? target.path
+      if sharing {
+        SmithSpinner(size: .md, label: "Preparing the file")
+      } else {
+        moreMenu
+      }
+    }
+  }
+
+  private var moreMenu: some View {
+    Menu {
+      if let text {
+        Button("Copy File", icon: .copy) {
+          UIPasteboard.general.string = text
           copied += 1
         }
-        if let text {
-          ShareLink(item: text, subject: Text(target.name)) { Label("Share", icon: .share) }
-        } else if let image {
-          let picture = Image(uiImage: image)
-          ShareLink(item: picture, preview: SharePreview(target.name, image: picture)) { Label("Share", icon: .share) }
-        }
-        if let showInFiles {
-          Button("Show in Files", icon: .filesTab) { showInFiles(target) }
-        }
-        if text != nil {
-          Divider()
-          Button("Edit", icon: .edit) { editing = true }
-        }
-      } label: {
-        Label("More", icon: .more)
       }
-      .accessibilityIdentifier("file-more")
+      Button("Copy Path", icon: .copy) {
+        UIPasteboard.general.string = content?.resolved ?? target.path
+        copied += 1
+      }
+      if let text {
+        ShareLink(item: text, subject: Text(target.name)) { Label("Share", icon: .share) }
+      } else if let image {
+        let picture = Image(uiImage: image)
+        ShareLink(item: picture, preview: SharePreview(target.name, image: picture)) { Label("Share", icon: .share) }
+      } else if content?.media != nil {
+        Button("Share…", icon: .share, action: share)
+      }
+      if let showInFiles {
+        Button("Show in Files", icon: .filesTab) { showInFiles(target) }
+      }
+      if text != nil {
+        Divider()
+        Button("Edit", icon: .edit) { editing = true }
+      }
+    } label: {
+      Label("More", icon: .more)
     }
+    .accessibilityIdentifier("file-more")
   }
 
   private func load() async {

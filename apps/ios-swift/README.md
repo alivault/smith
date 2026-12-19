@@ -398,7 +398,8 @@ streams a thinking block, "no tools" skips the `ls` tool call, and "ask"
 makes the model ask a question first (add "multi", "confirm", "text", or
 "form" for the other kinds; it asks again in a later turn). It has two
 models, Claude Opus 5.5 and Claude Sonnet 5 (shown as Opus 5.5 and Sonnet 5). "code samples" answers with a code block in
-each language. "endless" streams for about 10 minutes (to open an agent
+each language. "say: <text>" answers with that text (for
+links in a message). "endless" streams for about 10 minutes (to open an agent
 while it streams), and "long" streams the answer 100 times (about 2,000
 lines) as fast as it can (to measure with `-perf YES`). "call <tool> {json}" (several with ";;") calls those tools;
 `$JOB` in the JSON is the job that the turn's `job_start` started, so
@@ -563,6 +564,25 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   comes back to the foreground.
 
 ## Decisions
+
+- **Videos and audio files play in the system player**
+  (`Views/MediaPlayer.swift`). For a video or audio file, the server's
+  `/api/files/read` answers `media` (no text); the file page then shows
+  `AVPlayerViewController` with its controls, full screen and AirPlay,
+  and Picture in Picture on a device (the simulator does not support
+  it; the `audio` background mode in `Info.plist` lets it, and a sound,
+  play on outside the app). A file link in a message opens the same
+  page. It plays from `/api/files/raw` with the file's version, through
+  `/m/<id>/` for a remote machine. The route answers Range requests with
+  206, which AVFoundation needs; it does not send HEAD, and Smith has no
+  app token, so the URL needs no header. As on the web, it does not
+  start by itself. Back stops it, except in Picture in Picture. A file
+  that AVFoundation cannot play (WebM, Ogg, a damaged file) shows why
+  ("This video format cannot play on iPhone", or "This video cannot
+  play" for a format that plays) with Share, which downloads the file
+  for the share sheet (another app, Save to Files). More, Share does the
+  same for a file that plays. In the simulator, a video is ready to play
+  in 0.04 to 0.3 s and a WAV in 0.8 s, from the fake Smith.
 
 - **Each tool call reads as on the web** (`Model/ToolSummaries.swift`):
   the summaries of the web's renderers, ported function by function

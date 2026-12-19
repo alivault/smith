@@ -24,6 +24,7 @@
 		23AB6FD97C1BCD90ED5F8F50 /* MachineSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1258E58D1EDC5D5C55A66A4 /* MachineSetup.swift */; };
 		24A2C54E23F592F06D78CC80 /* Files.swift in Sources */ = {isa = PBXBuildFile; fileRef = 319A3793AEE12D55FFD9908F /* Files.swift */; };
 		272FF16638EA0E7803AF77A9 /* diagrams.html in Resources */ = {isa = PBXBuildFile; fileRef = AE7134327B18C78726C5BC49 /* diagrams.html */; };
+		2C77537CD26A94EBDEFFF214 /* MediaPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 350AB28D038FE20F30E9F35A /* MediaPlayer.swift */; };
 		2F57D00E9CFB2260CD7E2AFC /* SmithSpinner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9502A3B120103E1445CEA29E /* SmithSpinner.swift */; };
 		336A408ADA134B892FFC4F25 /* DevServerPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A9FF27EBF6E2B83814AF700 /* DevServerPreview.swift */; };
 		349278587943DEEAD44AABA2 /* vega-lite.min.js in Resources */ = {isa = PBXBuildFile; fileRef = B3053BDFB944C01E585D0717 /* vega-lite.min.js */; };
@@ -120,6 +121,7 @@
 		2EB3ABA5A062A35DBD7D3F91 /* ItemViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemViews.swift; sourceTree = "<group>"; };
 		2FBBDC06B9E55709110CFFC0 /* smile.caf */ = {isa = PBXFileReference; path = smile.caf; sourceTree = "<group>"; };
 		319A3793AEE12D55FFD9908F /* Files.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Files.swift; sourceTree = "<group>"; };
+		350AB28D038FE20F30E9F35A /* MediaPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPlayer.swift; sourceTree = "<group>"; };
 		366B9123BD9F6F4B09172CD8 /* ToolSummaries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolSummaries.swift; sourceTree = "<group>"; };
 		3671D57080AB38390C41EB5C /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
 		3CAC641EB282146EB7C6E202 /* TerminalCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalCall.swift; sourceTree = "<group>"; };
@@ -327,6 +329,7 @@
 				3671D57080AB38390C41EB5C /* MainView.swift */,
 				073225188836A9D8C53D2994 /* MarkdownTable.swift */,
 				901AEDA0E3802A4581BA6FDB /* MarkdownView.swift */,
+				350AB28D038FE20F30E9F35A /* MediaPlayer.swift */,
 				54F9C11F3DC1D3F373EEBABE /* ModelSheet.swift */,
 				10215EC2B92081944350A3B0 /* NewAgentView.swift */,
 				29E9A23CF8981FEA09B5B625 /* NotificationsSettingsView.swift */,
@@ -511,6 +514,7 @@
 				BF3F72AE4A8AFDE40C1F00F7 /* Markdown.swift in Sources */,
 				C6D18D859E968FAD758A306A /* MarkdownTable.swift in Sources */,
 				1C42D602FBFC24ACB812664E /* MarkdownView.swift in Sources */,
+				2C77537CD26A94EBDEFFF214 /* MediaPlayer.swift in Sources */,
 				7263D08BD3E80CA9B9381427 /* ModelSheet.swift in Sources */,
 				E13AE605C6301092F7AD2B48 /* Models.swift in Sources */,
 				E281F6A264E9A07F5C30B527 /* NewAgentView.swift in Sources */,
