@@ -1,8 +1,6 @@
 import Foundation
 
-// The GitHub tab's data: the repository (`/api/gh-repo`) and its Actions
-// runs (`/api/github/runs`, a run with its jobs, a job's failed log, run
-// again, cancel), as the web's `right-sidebar-actions*.ts`.
+// Repository and Actions models. Issues and pull requests are in GitHubWork.swift.
 
 /// The folder's GitHub repository, or why there is none (`GhRepo`).
 nonisolated struct GitHubRepo: Decodable, Sendable, Equatable {
@@ -11,6 +9,11 @@ nonisolated struct GitHubRepo: Decodable, Sendable, Equatable {
   var url: String?
   var reason: String?
   var defaultBranch: String?
+  var issuesEnabled: Bool?
+  var viewerLogin: String?
+  var viewerCanWrite: Bool?
+  var openIssues: Int?
+  var openPullRequests: Int?
 }
 
 /// A workflow run (`GhRun`); with `jobs` for one run (`GhRunDetail`).
