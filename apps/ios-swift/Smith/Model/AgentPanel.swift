@@ -5,6 +5,10 @@ import Foundation
 /// (`apps/smith/src/features/smith/agent/*`). Each part decodes on its own,
 /// so one part that changes shape does not hide the others.
 nonisolated struct AgentPanelState: Decodable, Sendable, Equatable {
+  var profile: String?
+  var scratch: [ScratchOutput] = []
+  var instructionPaths: [String] = []
+  var linearIssue: LinearLink?
   var todo: [TodoItem] = []
   var jobs: [AgentJob] = []
   var timers: [AgentTimer] = []
@@ -26,11 +30,22 @@ nonisolated struct AgentPanelState: Decodable, Sendable, Equatable {
     self.questions = questions
   }
 
-  private enum CodingKeys: String, CodingKey { case todo, jobs, timers, subagents, browser, questions }
+  private enum CodingKeys: String, CodingKey {
+    case todo, jobs, timers, subagents, browser, questions, profile, scratch, instructions, agent
+  }
+  private struct Info: Decodable { var linearIssue: LinearLink? }
+  private struct Instructions: Decodable {
+    struct File: Decodable { var path: String }
+    var files: [File]
+  }
   private struct Todo: Decodable { var items: [Lenient<TodoItem>]? }
 
   init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    profile = try? container.decode(String.self, forKey: .profile)
+    scratch = ((try? container.decode([Lenient<ScratchOutput>].self, forKey: .scratch)) ?? []).compactMap(\.value)
+    instructionPaths = (try? container.decode(Instructions.self, forKey: .instructions).files.map(\.path)) ?? []
+    linearIssue = try? container.decode(Info.self, forKey: .agent).linearIssue
     todo = ((try? container.decodeIfPresent(Todo.self, forKey: .todo))?.items ?? []).compactMap(\.value)
     jobs = ((try? container.decodeIfPresent([Lenient<AgentJob>].self, forKey: .jobs)) ?? []).compactMap(\.value)
     timers = ((try? container.decodeIfPresent([Lenient<AgentTimer>].self, forKey: .timers)) ?? []).compactMap(\.value)

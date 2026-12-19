@@ -151,6 +151,11 @@ nonisolated struct SmithClient: Sendable, Hashable {
     return try await send(request, as: T.self)
   }
 
+  func deleteScratch(agent: String, context: String, id: String?) async throws {
+    let target = id.map { ("id", $0) } ?? ("all", "1")
+    _ = try await delete("/api/agent/scratch", query: [("context", context), ("agent", agent), target], as: OK.self)
+  }
+
   func upload(_ file: URL, context: String) async throws -> String {
     struct Result: Decodable { let path: String }
     var request = URLRequest(url: url("/api/upload", [("context", context), ("name", file.lastPathComponent)]))
