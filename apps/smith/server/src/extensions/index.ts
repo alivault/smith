@@ -16,10 +16,13 @@ import { createSidebarExtension } from "./sidebar.ts"
 import { createAgentsExtension } from "./agents.ts"
 import { createTodoExtension } from "./todo.ts"
 import { createWatchExtension } from "./watch.ts"
+import type { OriginalImages } from "../services/original-images.ts"
 
 export type SmithExtensionOptions = {
   host: HostBridge
   dataDir: string
+  /** Where the browser keeps its full-size screenshots. */
+  originals?: OriginalImages
 }
 
 /** Services of Smith extensions that the HTTP API uses. */
@@ -43,7 +46,7 @@ export function createSmithExtensions(options: SmithExtensionOptions): {
       jobs.extension,
       scratchpad.extension,
       createAgentsExtension(host),
-      createBrowserExtension(host),
+      createBrowserExtension(host, options.originals),
       createOpenFileExtension(host),
       createTodoExtension(),
       createSidebarExtension(host),

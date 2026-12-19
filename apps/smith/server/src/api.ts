@@ -22,6 +22,7 @@ import { ClientItems } from "./core/client-items.ts"
 import { PromptTokenCounter } from "./core/prompt-tokens.ts"
 import { scopeText } from "./core/system-prompt.ts"
 import type { Runtime } from "./core/runtime.ts"
+import type { SidebarStateChange } from "./core/sidebar-state.ts"
 import {
   conversationIdOf,
   parseAgentId,
@@ -69,12 +70,15 @@ import { saveUpload } from "./services/uploads.ts"
 import { serverUpdate, webBuildId } from "./services/build-info.ts"
 import type { Updater } from "./services/self-update.ts"
 import { TailscaleDevices } from "./services/tailscale-devices.ts"
+import type { Presence } from "./services/presence.ts"
 
 export type ApiContext = {
   runtime: Runtime
   dataDir: string
   host: HostBridge
   notifier: Notifier
+  /** Whether the user works at a computer now (services/presence.ts). */
+  presence: Presence
   agents: Agents
   viewers: Viewers
   hub: EventHub
@@ -298,6 +302,7 @@ export function createApi(api: ApiContext) {
         "machine-setup",
         "tailscale-devices",
         "apns-push",
+        "linear",
       ],
     },
   }))
@@ -738,6 +743,8 @@ export function createApi(api: ApiContext) {
 
   // The sidebar layout that all devices share. `clientId` comes back in the
   // event, so the page that made the change can skip its own event.
+  // `POST /api/sidebar-state` takes `base`, the values that the page made
+  // its change from: then only the page's own operations go in.
   router.get("/api/sidebar-state", () => ({
     ok: true,
     ...runtime.sidebar.snapshot(),
@@ -750,7 +757,12 @@ export function createApi(api: ApiContext) {
         projects?: unknown
         pinnedAgentKeys?: unknown
         collapsedProjects?: unknown
+        base?: unknown
       }>()
+      const base =
+        body.base && typeof body.base === "object" && !Array.isArray(body.base)
+          ? (body.base as SidebarStateChange)
+          : undefined
       const change = {
         ...(body.projects !== undefined ? { projects: body.projects } : {}),
         ...(body.pinnedAgentKeys !== undefined
@@ -763,7 +775,7 @@ export function createApi(api: ApiContext) {
       const state =
         mode === "merge"
           ? runtime.sidebar.merge(change)
-          : runtime.sidebar.update(change)
+          : runtime.sidebar.update(change, base)
       hub.push({
         type: "sidebar_state",
         ...state,
@@ -1025,6 +1037,8 @@ export function createApi(api: ApiContext) {
 
   // An image of a saved message (`imagePath` in core/items.ts). History
   // entries do not change, so the browser can keep the image for good.
+  // `?size=full` answers with the full-size original that Smith kept when
+  // it shrank the image for the model, else with the image itself.
   router.get(
     "/api/agent-image/:agent/:entry/:index",
     async (request, response) => {
@@ -1038,18 +1052,30 @@ export function createApi(api: ApiContext) {
         (index !== "details" && (!Number.isInteger(index) || index < 0))
       )
         throw notFound("Unknown image")
-      const image = await agents.image(agent, entry!, index)
+      const full = request.query.get("size") === "full"
+      const image = await agents.image(agent, entry!, index, { full })
       if (!image) throw notFound("Unknown image")
+      const size = "bytes" in image ? image.bytes.length : image.size
       response.writeHead(200, {
         // Only raster types: an SVG opened from this origin could run script.
         "content-type": INLINE_IMAGE_TYPES.has(image.mimeType)
           ? image.mimeType
           : "application/octet-stream",
-        "content-length": image.bytes.length,
+        "content-length": size,
         "cache-control": "private, max-age=31536000, immutable",
         "x-content-type-options": "nosniff",
       })
-      response.end(request.method === "HEAD" ? undefined : image.bytes)
+      if (request.method === "HEAD") {
+        response.end()
+        return HANDLED
+      }
+      if ("bytes" in image) {
+        response.end(image.bytes)
+        return HANDLED
+      }
+      createReadStream(image.path)
+        .on("error", () => response.destroy())
+        .pipe(response)
       return HANDLED
     }
   )
@@ -2486,13 +2512,32 @@ export function createApi(api: ApiContext) {
     return { ok: true, devices: api.notifier.subscriptionCount }
   })
 
+  // Presence: a desktop page reports whether the user works in it
+  // (src/features/smith/desk-presence.ts). Only counts leave the hub.
+  router.get("/api/presence", () => ({ ok: true, ...api.presence.status() }))
+
+  router.post("/api/presence", async (request) => {
+    const body = await request.body<{ clientId?: unknown; active?: unknown }>()
+    const clientId = stringField(body.clientId)
+    if (!clientId || clientId.length > 100)
+      throw badRequest("clientId is required")
+    if (typeof body.active !== "boolean")
+      throw badRequest("active must be true or false")
+    api.presence.report(clientId, body.active)
+    return { ok: true, ...api.presence.status() }
+  })
+
   router.post("/api/push/test", async () => {
-    const result = await api.notifier.sendDetailed({
-      title: "Smith",
-      body: "Notifications work on this device.",
-      url: "/",
-      tag: "test",
-    })
+    const result = await api.notifier.sendDetailed(
+      {
+        title: "Smith",
+        body: "Notifications work on this device.",
+        url: "/",
+        tag: "test",
+      },
+      // A test goes to every device, also while a computer is active.
+      { push: true }
+    )
     return { ok: true, ...result }
   })
 
@@ -2600,6 +2645,7 @@ export function createApi(api: ApiContext) {
     }
     flag("notifyTurnDone")
     flag("notifyNeedsInput")
+    flag("silencePhoneAtComputer")
     flag("browserHeadless")
     number("scratchSpillKb", 0, 10_000)
     number("maxSubagents", 0, 50)
@@ -2920,12 +2966,17 @@ export function createApi(api: ApiContext) {
   )
 
   router.post("/api/agent/tree", async (request) => {
-    const body = await request.body<{ targetId?: string }>()
+    const body = await request.body<{
+      targetId?: string
+      clientEditor?: boolean
+    }>()
     const targetId = stringField(body.targetId)
     if (!targetId) throw badRequest("targetId is required")
     return {
       ok: true,
-      ...(await agents.navigate(requireAgent(request), targetId)),
+      ...(await agents.navigate(requireAgent(request), targetId, {
+        clientEditor: body.clientEditor === true,
+      })),
     }
   })
 
@@ -3026,6 +3077,7 @@ function agentSettings(runtime: Runtime) {
   return {
     notifyTurnDone: data.notifyTurnDone,
     notifyNeedsInput: data.notifyNeedsInput,
+    silencePhoneAtComputer: data.silencePhoneAtComputer,
     ntfyUrl: data.ntfyUrl,
     publicUrl: data.publicUrl,
     browserHeadless: data.browserHeadless,
@@ -3184,6 +3236,9 @@ function streamEvents(
         viewers.selectDraft(contextId, { agentKey: queryKey, cwd })
     }
     const agent = currentAgent()
+    // Watch before the first state sync: a transcript that its load would
+    // drop under memory pressure must stay for the page that shows it.
+    bindWatch(agent)
     const statePayload = agent
       ? await agents.stateSync(agent)
       : await agents.draftStateSync(
@@ -3223,7 +3278,6 @@ function streamEvents(
         }
       }
     }
-    bindWatch(agent)
     clientItems.reset(statePayload as Record<string, unknown>)
     stream.send(statePayload)
     stream.send(agentsPayload)

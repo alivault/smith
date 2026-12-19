@@ -43,6 +43,7 @@ import {
 import {
   defineExtension,
   type Extension,
+  type ToolNamespace,
   type ToolRegistration,
 } from "@earendil-works/pi-durable"
 
@@ -80,7 +81,6 @@ type Server = {
 
 export type McpExtension = {
   readonly extension: Extension
-  namespaces(): { name: string; description: string; prefix: string }[]
   onChange(listener: () => void): void
   status(): {
     name: string
@@ -185,11 +185,31 @@ function oauthProvider(
 }
 
 function toolName(server: string, tool: string) {
-  return `mcp__${server}__${tool}`.replace(/[^A-Za-z0-9_]/g, "_").slice(0, 64)
+  return `${namespaceName(server)}__${tool}`
+    .replace(/[^A-Za-z0-9_]/g, "_")
+    .slice(0, 64)
 }
 
-function namespace(server: string) {
-  return `mcp__${server.replace(/-/g, "_")}`
+/** The code mode namespace of a server's tools: their names start with it and `__`. */
+function namespaceName(server: string) {
+  return `mcp__${server}`.replace(/[^A-Za-z0-9_]/g, "_")
+}
+
+/**
+ * A server's code mode namespace. While the server connects, it is pending:
+ * a script's call to one of its tools waits for the tools to arrive.
+ */
+function namespace(server: Server, pending = false): ToolNamespace {
+  const instructions = server.client?.instructions?.trim()
+  return {
+    name: namespaceName(server.name),
+    description:
+      server.config.description ??
+      instructions?.split("\n")[0] ??
+      `MCP server ${server.name}`,
+    ...(instructions ? { instructions } : {}),
+    ...(pending ? { pending: true } : {}),
+  }
 }
 
 function resolveValue(value: string) {
@@ -234,6 +254,16 @@ function exposureOf(config: ServerConfig, tool: string): Exposure {
     if (regex.test(tool)) return normalizeExposure(exposure)
   }
   return normalizeExposure(config.exposure)
+}
+
+/** Whether no tool of the server can be reached, before its tools are known. */
+function hidesAllTools(config: ServerConfig) {
+  return (
+    normalizeExposure(config.exposure) === "hidden" &&
+    Object.values(config.toolExposure ?? {}).every(
+      (exposure) => normalizeExposure(exposure) === "hidden"
+    )
+  )
 }
 
 const CONFIG_FILE = "mcp.json"
@@ -332,6 +362,8 @@ export function createMcpExtension(
       console.warn(
         `[smith] MCP server ${server.name} is unavailable: ${server.error}`
       )
+      // Its namespace is no longer pending: calls to its tools fail at once.
+      changed()
     })
 
   for (const server of servers) {
@@ -430,17 +462,6 @@ export function createMcpExtension(
     get extension() {
       return extension
     },
-    namespaces: () =>
-      servers
-        .filter((server) => server.tools.length > 0)
-        .map((server) => ({
-          name: namespace(server.name),
-          description:
-            server.config.description ??
-            server.client?.instructions?.split("\n")[0] ??
-            `MCP server ${server.name}`,
-          prefix: `${namespace(server.name)}__`,
-        })),
     onChange: (listener) => {
       listeners.push(listener)
     },
@@ -580,12 +601,24 @@ async function connect(server: Server, store: OAuthStore) {
 
 function build(servers: Server[]): Extension {
   const tools: ToolRegistration[] = []
+  // Servers that still connect: their tools may still arrive.
+  const pending: ToolNamespace[] = []
   for (const server of servers) {
+    if (
+      server.config.enabled !== false &&
+      !hidesAllTools(server.config) &&
+      !server.client &&
+      server.error === undefined &&
+      !server.dropped
+    )
+      pending.push(namespace(server, true))
+    const serverNamespace = namespace(server)
     for (const tool of server.tools) {
       const exposure = exposureOf(server.config, tool.name)
       if (exposure === "hidden") continue
       tools.push({
         name: toolName(server.name, tool.name),
+        namespace: serverNamespace,
         description:
           tool.description ?? `${tool.name} from MCP server ${server.name}`,
         parameters: (tool.inputSchema ?? {
@@ -626,5 +659,5 @@ function build(servers: Server[]): Extension {
       })
     }
   }
-  return defineExtension({ name: "mcp", tools })
+  return defineExtension({ name: "mcp", tools, namespaces: pending })
 }

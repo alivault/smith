@@ -170,7 +170,7 @@ void test("PreviewClients finds the machine, a candidate, or the hub, and caches
         !value.headers["x-forwarded-for"],
     },
     machines,
-    localLabel: "hub-mac",
+    localLabel: () => "hub-mac",
     user: "ali",
     now: () => clock,
     lookup: async () => [],

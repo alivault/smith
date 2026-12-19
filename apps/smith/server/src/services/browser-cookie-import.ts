@@ -27,8 +27,10 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises"
-import { homedir, hostname, tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, join } from "node:path"
+
+import { plainHostname } from "../machines/local-label.ts"
 
 /** A cookie as Playwright takes it. */
 export type ImportedCookie = {
@@ -680,36 +682,39 @@ export type SecretReader = (
   platform: NodeJS.Platform
 ) => Promise<string | undefined>
 
-const readSecret: SecretReader = async (vendor, platform) => {
-  if (platform === "darwin") {
-    try {
-      // macOS asks the user to allow this; give them time.
-      const password = await run(
-        "security",
-        ["find-generic-password", "-w", "-s", vendor.keychain],
-        120_000
-      )
-      return password.trim() || undefined
-    } catch {
-      throw new Error(
-        `macOS on ${hostname().replace(/\.(local|lan)$/i, "")} did not unlock the cookies of ${vendor.name}. The password prompt shows on that Mac's own screen: try again while you are at it, enter the login password, and choose Allow.`
-      )
+/** `label` names this computer in the error (`machines/local-label.ts`). */
+const readSecret =
+  (label: () => string): SecretReader =>
+  async (vendor, platform) => {
+    if (platform === "darwin") {
+      try {
+        // macOS asks the user to allow this; give them time.
+        const password = await run(
+          "security",
+          ["find-generic-password", "-w", "-s", vendor.keychain],
+          120_000
+        )
+        return password.trim() || undefined
+      } catch {
+        throw new Error(
+          `macOS on ${label()} did not unlock the cookies of ${vendor.name}. The password prompt shows on that Mac's own screen: try again while you are at it, enter the login password, and choose Allow.`
+        )
+      }
     }
-  }
-  if (platform === "linux" && vendor.keyring) {
-    try {
-      const password = await run(
-        "secret-tool",
-        ["lookup", "application", vendor.keyring],
-        30_000
-      )
-      return password.trim() || undefined
-    } catch {
-      return undefined
+    if (platform === "linux" && vendor.keyring) {
+      try {
+        const password = await run(
+          "secret-tool",
+          ["lookup", "application", vendor.keyring],
+          30_000
+        )
+        return password.trim() || undefined
+      } catch {
+        return undefined
+      }
     }
+    return undefined
   }
-  return undefined
-}
 
 type ReadResult = {
   cookies: ImportedCookie[]
@@ -858,11 +863,13 @@ export class CookieImporter {
       home?: string
       platform?: NodeJS.Platform
       secret?: SecretReader
+      /** The label of this machine, for messages. */
+      label?: () => string
     } = {}
   ) {
     this.#home = options.home
     this.#platform = options.platform ?? process.platform
-    this.#secret = options.secret ?? readSecret
+    this.#secret = options.secret ?? readSecret(options.label ?? plainHostname)
   }
 
   profiles() {

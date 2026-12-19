@@ -130,10 +130,17 @@ export const ComposerContextUsage = React.memo(function ComposerContextUsage({
     agentStore,
     (state) => state.model?.provider
   )
+  const modelId = useSelector(agentStore, (state) => state.model?.id)
+  const modelName = useSelector(agentStore, (state) => state.model?.name)
+  const model = React.useMemo(
+    () => ({ id: modelId, name: modelName }),
+    [modelId, modelName]
+  )
   const view = useContextUsageView({
     activeAgentId,
     contextUsageStore,
     disabled: machineReadOnly,
+    model,
     modelProvider,
     viewerContextId,
   })

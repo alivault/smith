@@ -30,6 +30,8 @@ import { AppShellWindowEffectsHost } from "@/features/smith/app-shell-window-eff
 import { setBrowserMode } from "@/features/smith/agent/browser-preview"
 import { requestFileReveal } from "@/features/smith/file-reveal"
 import { useRememberedFileTabs } from "@/features/smith/app-shell-file-tabs-memory"
+import { readLastRightSidebarChoice } from "@/features/smith/right-sidebar-agent-state"
+import { useRightSidebarAgentState } from "@/features/smith/use-right-sidebar-agent-state"
 import { formatFileReference } from "@/lib/smith/file-references"
 import { fileTabPath } from "@/lib/smith/file-paths"
 import type { AppShellAddProjectDialogHandle } from "@/features/smith/app-shell-add-project-dialog"
@@ -124,6 +126,11 @@ import {
 } from "@/features/smith/project-file-edits"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import {
+  selectedTabRowItem,
+  selectTabRowItem,
+  type TabRowActions,
+} from "@/features/smith/tab-row"
+import {
   createAppShellSidebarStore,
   mergeSidebarAgentStatusMap,
   bindOptimisticSidebarAgentEntries,
@@ -211,7 +218,6 @@ import {
   HIDE_TOOL_BLOCKS_STORAGE_KEY,
   RECENT_PROJECTS_LIMIT,
   RECENT_PROJECTS_STORAGE_KEY,
-  RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
   TERMINAL_PANEL_OPEN_STORAGE_KEY,
   AGENT_DONE_DESKTOP_NOTIFICATIONS_ENABLED_STORAGE_KEY,
   AGENT_DONE_SOUND_ENABLED_STORAGE_KEY,
@@ -228,7 +234,6 @@ import {
   readStoredHideToolBlocks,
   readStoredPinnedAgentKeys,
   readStoredRecentProjects,
-  readStoredRightSidebarOpen,
   readStoredTerminalPanelOpen,
   readStoredAgentDoneDesktopNotificationsEnabled,
   readStoredAgentDoneSoundEnabled,
@@ -263,10 +268,22 @@ import {
   olderTailPageRequest,
   prependTailPage,
   type HistoryLoadKind,
+  type HistoryPage,
 } from "@/features/smith/conversation-history-window"
+import {
+  createHeadPrefetcher,
+  headChunk,
+  shouldPrefetchHeadWhenIdle,
+} from "@/features/smith/history-head-prefetch"
+import { whenIdle } from "@/lib/when-idle"
 import { settle } from "@/lib/settle"
+import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
+/** Run `task` after the next frame paints. */
+function afterNextPaint(task: () => void) {
+  window.requestAnimationFrame(() => window.setTimeout(task, 0))
+}
 
 /**
  * Show the pending prompts of the stores in the composer. This function is
@@ -343,7 +360,9 @@ function useAppShellAgentWorkspaceView({
     createSmithStore<AppShellUiState>(
       {
         currentTab: "conversation",
-        gitPanelOpen: false,
+        // On the desktop, the agent's choice replaces it before the first
+        // paint (use-right-sidebar-agent-state.ts).
+        gitPanelOpen: readLastRightSidebarChoice().open,
         terminalPanelOpen: false,
         initialLoadingAgentId: agentId || null,
         loadingAgentId: null,
@@ -366,10 +385,6 @@ function useAppShellAgentWorkspaceView({
     // A sidebar that the user opens gets priority over the left sidebar.
     if (nextOpen) focusShellSide("right")
     setStoreField(appUiStore, "gitPanelOpen", nextOpen)
-    safeLocalStorageSetItem(
-      RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
-      nextOpen ? "1" : "0"
-    )
   }
   const setTerminalPanelOpen: React.Dispatch<React.SetStateAction<boolean>> = (
     action
@@ -800,11 +815,104 @@ function useAppShellAgentWorkspaceView({
   const [conversationItemsStore] = React.useState<ConversationItemsStore>(() =>
     createConversationItemsStore(agentStore.state.items)
   )
+  const historyPageUrl = (
+    agentId: string,
+    searchParams: Record<string, number>
+  ) =>
+    buildRequestUrl("/api/agent/history", {
+      machineId,
+      contextId: viewerContextId,
+      agentId,
+      searchParams,
+    })
+  // The first page of the shown agent, loaded before a jump to the first
+  // message needs it (see `history-head-prefetch.ts`).
+  const [headPrefetcher] = React.useState(() =>
+    createHeadPrefetcher(async (agentId, limit) => {
+      const history = await fetchJson<
+        Extract<AgentHistoryResponse, { ok: true }>
+      >(historyPageUrl(agentId, { after: 0, limit }))
+      return history
+    })
+  )
+  const [prefetchHistoryHead] = React.useState(() => () => {
+    headPrefetcher.prefetch(agentStateRef.current)
+  })
+  /**
+   * Show a page of the history when the agent and its history did not
+   * change since `before`. The result tells whether the page is now shown.
+   */
+  const showHistoryPage = (
+    kind: HistoryLoadKind,
+    before: AgentState,
+    history: HistoryPage & { totalCount: number }
+  ) => {
+    const latestState = agentStateRef.current
+    if (
+      latestState.agentKey !== before.agentKey ||
+      latestState.historyOffset !== before.historyOffset ||
+      latestState.headItems !== before.headItems
+    ) {
+      return false
+    }
+    if (kind === "older") {
+      const tail = prependTailPage(latestState, history)
+      const nextState = {
+        ...latestState,
+        ...tail,
+        historyTotalCount: history.totalCount,
+      }
+      conversationItemsStore.setItems(nextState.items)
+      setAgentState(nextState)
+      return true
+    }
+    const headItems = appendHeadPage(latestState, history)
+    if (!headItems) return false
+    setAgentState({
+      ...latestState,
+      headItems,
+      historyTotalCount: history.totalCount,
+    })
+    return true
+  }
+  /**
+   * Show the next part of the head from the loaded first page (see
+   * `headChunk`). The rest follows in chunks, one after each paint. Undefined
+   * when the loaded page does not have these items.
+   */
+  const showPrefetchedHead = (
+    kind: HistoryLoadKind,
+    before: AgentState
+  ): boolean | undefined => {
+    if (kind === "older") return undefined
+    const chunk = headChunk(
+      headPrefetcher.ready(before),
+      kind === "first" ? 0 : before.headItems.length
+    )
+    if (!chunk) return undefined
+    const shown = showHistoryPage(kind, before, {
+      offset: chunk.offset,
+      items: chunk.items,
+      totalCount: before.historyTotalCount,
+    })
+    if (shown && chunk.more) {
+      const agentKey = before.agentKey
+      afterNextPaint(() => {
+        const current = agentStateRef.current
+        if (current.agentKey !== agentKey || historyLoadRef.current) return
+        if (!nextHeadPageRequest(current)) return
+        showPrefetchedHead("forward", current)
+      })
+    }
+    return shown
+  }
   /**
    * Load a page of the conversation: "older" goes back from the tail,
    * "first" loads the head (the first page), and "forward" adds the next
    * page to the head. One load runs at a time. The result tells whether the
-   * page is now shown.
+   * page is now shown. When the head was loaded before, "first" shows it at
+   * once, before the first `await`, so the caller can scroll in the same
+   * task.
    */
   const loadHistory = async (kind: HistoryLoadKind) => {
     const currentState = agentStateRef.current
@@ -817,68 +925,50 @@ function useAppShellAgentWorkspaceView({
           ? firstHeadPageRequest(currentState)
           : nextHeadPageRequest(currentState)
     if (!request) return false
+    const cached = showPrefetchedHead(kind, currentState)
+    if (cached !== undefined) return cached
 
-    const agentKey = currentState.agentKey
     historyLoadRef.current = kind
     setHistoryLoad(kind)
-    const result = await settle(
-      fetchJson<Extract<AgentHistoryResponse, { ok: true }>>(
-        buildRequestUrl("/api/agent/history", {
-          machineId,
-          contextId: viewerContextId,
-          agentId,
-          searchParams: request,
-        })
-      )
-    )
     let applied = false
-    if (!result.ok) {
-      const error = result.error
-      toast.error(
-        kind === "older"
-          ? "Could not load earlier messages"
-          : "Could not load the first messages",
-        {
-          description: error instanceof Error ? error.message : String(error),
-        }
-      )
+    const prefetched =
+      kind === "first" ? await headPrefetcher.pending(currentState) : null
+    if (prefetched) {
+      applied = showPrefetchedHead(kind, currentState) ?? false
     } else {
-      const history = result.value
-      const latestState = agentStateRef.current
-      // Show the page only when the agent and its history did not change
-      // while the request ran.
-      if (
-        latestState.agentKey === agentKey &&
-        latestState.historyOffset === currentState.historyOffset &&
-        latestState.headItems === currentState.headItems
-      ) {
-        if (kind === "older") {
-          const tail = prependTailPage(latestState, history)
-          const nextState = {
-            ...latestState,
-            ...tail,
-            historyTotalCount: history.totalCount,
+      const result = await settle(
+        fetchJson<Extract<AgentHistoryResponse, { ok: true }>>(
+          historyPageUrl(agentId, request)
+        )
+      )
+      if (!result.ok) {
+        const error = result.error
+        toast.error(
+          kind === "older"
+            ? "Could not load earlier messages"
+            : "Could not load the first messages",
+          {
+            description: error instanceof Error ? error.message : String(error),
           }
-          conversationItemsStore.setItems(nextState.items)
-          setAgentState(nextState)
-          applied = true
-        } else {
-          const headItems = appendHeadPage(latestState, history)
-          if (headItems) {
-            setAgentState({
-              ...latestState,
-              headItems,
-              historyTotalCount: history.totalCount,
-            })
-            applied = true
-          }
-        }
+        )
+      } else {
+        applied = showHistoryPage(kind, currentState, result.value)
       }
     }
     historyLoadRef.current = null
     setHistoryLoad(null)
     return applied
   }
+  // Load the head of a long conversation when the page is idle, so that a
+  // jump to the first message does not wait for the server.
+  const canLoadHistoryHead = useMachineFeature("conversation-history-after")
+  const idleHeadPrefetch = useSelector(agentStore, (state) =>
+    shouldPrefetchHeadWhenIdle(state) ? `${state.agentKey}` : undefined
+  )
+  React.useEffect(() => {
+    if (!idleHeadPrefetch || !canLoadHistoryHead) return
+    return whenIdle(() => headPrefetcher.prefetch(agentStateRef.current))
+  }, [idleHeadPrefetch, canLoadHistoryHead, headPrefetcher])
   const [workingStateStore] = React.useState<
     SmithStore<AppShellWorkingState | null>
   >(() => createSmithStore<AppShellWorkingState | null>(null, sameWorkingState))
@@ -1159,21 +1249,30 @@ function useAppShellAgentWorkspaceView({
     reorderRightSidebarFiles(rightSidebarStore, paths)
   }
 
+  // The stores that a tab of the mobile tab row changes (see tab-row.ts).
+  const mobileTabRowActions: TabRowActions = {
+    setView: setCurrentTab,
+    setSidebarTab: (tab) => setRightSidebarActiveTab(rightSidebarStore, tab),
+    setActiveFile: (path) =>
+      setStoreField(rightSidebarStore, "fileActivePath", path),
+  }
+
   const openRightSidebarTab = (
     tab: "agent" | "review" | "history" | "browser" | "issues"
   ) => {
-    // On mobile, the Agent panel and the browser have their own tabs.
-    if (isMobile && (tab === "agent" || tab === "browser")) {
-      setCurrentTab(tab)
+    if (isMobile) {
+      batch(() => {
+        // The desktop layout shows the sidebar after a change to it.
+        if (tab !== "agent" && tab !== "browser") setGitPanelOpen(true)
+        selectTabRowItem(tab, mobileTabRowActions)
+      })
       return
     }
     // The sidebar is open but hidden because the window is too narrow.
-    if (!isMobile && gitPanelOpen && !getShellLayout().rightShown)
-      focusShellSide("right")
+    if (gitPanelOpen && !getShellLayout().rightShown) focusShellSide("right")
     batch(() => {
       setRightSidebarActiveTab(rightSidebarStore, tab)
       setGitPanelOpen(true)
-      if (isMobile) setCurrentTab("git")
     })
   }
 
@@ -1186,17 +1285,15 @@ function useAppShellAgentWorkspaceView({
   const toggleRightSidebarPane = (pane: RightSidebarShortcutPane) => {
     const activeTab = rightSidebarStore.state.activeTab
     if (isMobile) {
-      // On mobile, the Agent panel has its own top-level tab.
-      if (pane === "agent") {
-        setCurrentTab((tab) => (tab === "agent" ? "conversation" : "agent"))
-        return
-      }
-      if (pane === "files")
-        setStoreField(rightSidebarStore, "fileActivePath", "")
-      setRightSidebarActiveTab(rightSidebarStore, pane)
-      setCurrentTab((tab) =>
-        tab === "git" && activeTab === pane ? "conversation" : "git"
-      )
+      // The pane is a tab of the mobile tab row.
+      const shown =
+        selectedTabRowItem({
+          view: appUiStore.state.currentTab,
+          sidebarTab: activeTab,
+          activeFilePath: rightSidebarStore.state.fileActivePath,
+          activeCommitDiffKey: "",
+        }) === pane
+      selectTabRowItem(shown ? "conversation" : pane, mobileTabRowActions)
       return
     }
 
@@ -1215,12 +1312,21 @@ function useAppShellAgentWorkspaceView({
     toggleRightSidebarPane("review")
   }
 
-  // Each folder keeps its own file tabs; the sidebar layout stays.
+  // Each agent keeps its sidebar: open or closed, and the shown tab.
+  const restoreRightSidebarQuietly = useRightSidebarAgentState({
+    machineId,
+    agentId,
+    isMobile,
+    appUiStore,
+    rightSidebarStore,
+  })
+  // Each folder keeps its own file tabs.
   useRememberedFileTabs({
     store: rightSidebarStore,
     machineId,
     viewerContextId,
     cwd: normalizeCwd(agentState.cwd),
+    restore: restoreRightSidebarQuietly,
   })
 
   const sidebarWorkspaceVersion = useAppShellSidebarValue(
@@ -1512,7 +1618,6 @@ function useAppShellAgentWorkspaceView({
 
   const applyStoredClientPreferences = () => {
     batch(() => {
-      setGitPanelOpen(readStoredRightSidebarOpen())
       setTerminalPanelOpen(readStoredTerminalPanelOpen())
       setStoredDraftProject(readStoredDraftProject(machineId) || "")
       setAgentDoneSoundEnabled(readStoredAgentDoneSoundEnabled())
@@ -2170,6 +2275,20 @@ function useAppShellAgentWorkspaceView({
     handleSelectAgent(detail.agentId)
   })
 
+  const userMessageEdit = useUserMessageEdit({
+    viewerContextId,
+    agentStateRef,
+    setAgentState,
+    conversationItemsStore,
+    composerPanelRef,
+    conversationFrameRef,
+    composerTextRef,
+    composerSkillRef,
+    composerImagesRef,
+    replaceComposerDraftRef,
+    setComposerImages,
+  })
+
   useAppShellAgentSync({
     viewerContextId,
     agentId,
@@ -2200,6 +2319,7 @@ function useAppShellAgentWorkspaceView({
     pendingUiRequestHandlerRef,
     dismissUiRequestRef,
     lastSyncedEditorTextRef,
+    pendingEdits: userMessageEdit.pendingEdits,
   })
 
   // The sidebar project of the agent. A worktree agent works in its
@@ -2556,32 +2676,16 @@ function useAppShellAgentWorkspaceView({
     const previousState = agentStateRef.current
     if (!previousState.draft || previousState.items.length > 0) return
 
-    machineLocalStorageSetItem(
-      machineId,
-      DRAFT_PROJECT_STORAGE_KEY,
-      nextProject
-    )
-    setStoredDraftProject(nextProject)
-    rememberRecentProject(nextProject)
-
-    const ownerKey = promptDraftKey({ cwd: nextProject })
-    const nextState = createOptimisticDraftAgentState({
-      previous: previousState,
-      cwd: nextProject,
-      ownerKey,
+    const promptText = serializeComposerDraft({
+      text: composerTextRef.current,
+      skillName: composerSkillRef.current,
     })
-    agentStateRef.current = nextState
-    conversationItemsStore.setItems(nextState.items)
-    setAgentState(nextState)
-
-    rememberStoredPromptDraft(
-      machineId,
-      nextState,
-      serializeComposerDraft({
-        text: composerTextRef.current,
-        skillName: composerSkillRef.current,
-      })
-    )
+    // Ask the server for the draft, as for a new agent. A draft that only
+    // this tab knows never gets ready, and a prompt sent to it waits
+    // forever.
+    void createAgent(nextProject)
+    // Keep the text that the user typed in the composer of the new draft.
+    rememberStoredPromptDraft(machineId, agentStateRef.current, promptText)
   }
 
   const addProjectPathForDialog = async (
@@ -3361,6 +3465,7 @@ function useAppShellAgentWorkspaceView({
     setThinkingLevel,
     submitPrompt,
     syncComposerDraft,
+    editUserMessage: userMessageEdit.editUserMessage,
     moveDraftToMachine: (targetMachine, project) => {
       const text = serializeComposerDraft({
         text: composerTextRef.current,
@@ -3900,6 +4005,7 @@ function useAppShellAgentWorkspaceView({
               void createAgent(cwdOverride)
             }}
             onLoadHistory={loadHistory}
+            onPrefetchHistoryHead={prefetchHistoryHead}
             onOpenAddProjectDialog={openAddProjectDialog}
             onCloseAllFileViewTabs={closeAllFileViewTabs}
             onCloseFileViewTab={closeFileViewTab}
@@ -3916,6 +4022,9 @@ function useAppShellAgentWorkspaceView({
             workingStateStore={workingStateStore}
             awaitingFirstTurn={awaitingFirstTurn}
             onValueChange={setCurrentTab}
+            onSelectMobileTab={(item) =>
+              selectTabRowItem(item, mobileTabRowActions)
+            }
           />
         </SidebarInset>
       </div>

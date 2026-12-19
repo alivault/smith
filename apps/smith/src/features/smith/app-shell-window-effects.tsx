@@ -10,6 +10,7 @@ import {
 import type { AppShellNotificationState } from "@/features/smith/app-shell-types"
 import {
   playAgentDoneSound,
+  prepareAgentDoneSound,
   primeAgentDoneSound,
   showAgentDoneDesktopNotification,
 } from "@/features/smith/agent-done-notifications"
@@ -21,6 +22,7 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
 import type { AgentDoneEvent } from "@/lib/smith/api"
+import { whenIdle } from "@/lib/when-idle"
 import { hasPushSubscription } from "@/features/smith/agent/push"
 
 /**
@@ -170,10 +172,12 @@ export function AppShellWindowEffectsHost({
       void primeAgentDoneSound()
     }
 
+    const cancelPrepare = whenIdle(prepareAgentDoneSound)
     window.addEventListener("pointerdown", handleInteraction, true)
     window.addEventListener("keydown", handleInteraction, true)
 
     return () => {
+      cancelPrepare()
       window.removeEventListener("pointerdown", handleInteraction, true)
       window.removeEventListener("keydown", handleInteraction, true)
     }

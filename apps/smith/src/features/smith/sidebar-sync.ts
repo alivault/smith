@@ -10,6 +10,15 @@
  * `smith:sidebar-state` event tells the stores of that machine to read it
  * again.
  *
+ * A page never sends a whole list in place of the server's list. It sends
+ * its new value with `base`, the value that it made the change from (the
+ * last value that it had from the server), and the server applies only the
+ * page's own operations: added, removed, and moved entries. So a page that
+ * changes a list before its first read of the server (for example, it adds
+ * the project of the agent that it opens) does not remove the projects that
+ * it did not see. The answer is the server's list, and it goes into local
+ * storage.
+ *
  * There is one sync for each machine, so several machines can sync at the
  * same time.
  */
@@ -52,6 +61,8 @@ const RETRY_DELAY_MS = 5000
 
 type SidebarStateResponse = SidebarStateSnapshot & { ok: true }
 
+const SYNC_FIELDS = Object.keys(KEY_BY_FIELD) as Array<SidebarSyncField>
+
 /** Identifies this page, so it can skip the events of its own changes. */
 const clientId =
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -71,9 +82,15 @@ class MachineSidebarSync {
   readonly #dirty = new Set<SidebarSyncField>()
   /** Fields that a request now sends; a read must not overwrite them. */
   readonly #sending = new Set<SidebarSyncField>()
+  /**
+   * For each field, the value that local changes start from: the last value
+   * from the server, or the stored value before the first read.
+   */
+  #base: Record<SidebarSyncField, unknown>
 
   constructor(machineId: string) {
     this.machineId = machineId
+    this.#base = this.#readAllLocal()
   }
 
   #url() {
@@ -91,7 +108,7 @@ class MachineSidebarSync {
     return readStoredCollapsedProjects(this.machineId)
   }
 
-  #readAllLocal() {
+  #readAllLocal(): Record<SidebarSyncField, unknown> {
     return {
       projects: this.#readLocal("projects"),
       pinnedAgentKeys: this.#readLocal("pinnedAgentKeys"),
@@ -121,15 +138,31 @@ class MachineSidebarSync {
     const fields = [...this.#dirty]
     this.#dirty.clear()
     for (const field of fields) this.#sending.add(field)
-    const body: Record<string, unknown> = { clientId }
-    for (const field of fields) body[field] = this.#readLocal(field)
+    const sent: Partial<Record<SidebarSyncField, unknown>> = {}
+    const base: Partial<Record<SidebarSyncField, unknown>> = {}
+    for (const field of fields) {
+      sent[field] = this.#readLocal(field)
+      base[field] = this.#base[field]
+    }
     try {
       const state = await fetchJson<SidebarStateResponse>(this.#url(), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ clientId, ...sent, base }),
       })
       this.#lastRevision = Math.max(this.#lastRevision, state.revision)
+      // The server's value can have more than this page sent: show it. A
+      // field that changed again meanwhile starts from the value sent.
+      const changed: Array<SidebarSyncField> = []
+      for (const field of fields) {
+        if (this.#dirty.has(field)) {
+          this.#base[field] = sent[field]
+          continue
+        }
+        this.#base[field] = state[field]
+        if (this.#writeLocal(field, state[field])) changed.push(field)
+      }
+      this.#emitChanged(changed)
     } catch {
       // Send it again later; a newer local change replaces the old value.
       for (const field of fields) this.#dirty.add(field)
@@ -151,21 +184,29 @@ class MachineSidebarSync {
     if (!force && state.revision <= this.#lastRevision) return
     this.#lastRevision = state.revision
     const changed: Array<SidebarSyncField> = []
+    for (const field of SYNC_FIELDS) {
+      if (this.#dirty.has(field) || this.#sending.has(field)) continue
+      this.#base[field] = state[field]
+      if (this.#writeLocal(field, state[field])) changed.push(field)
+    }
+    this.#emitChanged(changed)
+  }
+
+  /** Write a value from the server. Returns whether it changed. */
+  #writeLocal(field: SidebarSyncField, value: unknown) {
+    const next = JSON.stringify(value)
+    const key = KEY_BY_FIELD[field]
+    if (machineLocalStorageGetItem(this.machineId, key) === next) return false
     this.#applyingRemote = true
     try {
-      for (const field of Object.keys(
-        KEY_BY_FIELD
-      ) as Array<SidebarSyncField>) {
-        if (this.#dirty.has(field) || this.#sending.has(field)) continue
-        const next = JSON.stringify(state[field])
-        const key = KEY_BY_FIELD[field]
-        if (machineLocalStorageGetItem(this.machineId, key) === next) continue
-        machineLocalStorageSetItem(this.machineId, key, next)
-        changed.push(field)
-      }
+      machineLocalStorageSetItem(this.machineId, key, next)
     } finally {
       this.#applyingRemote = false
     }
+    return true
+  }
+
+  #emitChanged(changed: Array<SidebarSyncField>) {
     if (changed.length > 0)
       emitSmithEvent("smith:sidebar-state", {
         machineId: this.machineId,
@@ -183,7 +224,11 @@ class MachineSidebarSync {
       return
     }
     // The first sync of this browser: add its own lists to the shared state.
+    // The merge only adds, so the server has the lists sent: changes made
+    // while it runs start from them.
     this.#dirty.clear()
+    const local = this.#readAllLocal()
+    this.#base = { ...local }
     const merged = await fetchJson<SidebarStateResponse>(
       buildRequestUrl("/api/sidebar-state/merge", {
         machineId: this.machineId,
@@ -192,7 +237,7 @@ class MachineSidebarSync {
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ clientId, ...this.#readAllLocal() }),
+        body: JSON.stringify({ clientId, ...local }),
       }
     )
     machineLocalStorageSetItem(this.machineId, MERGED_STORAGE_KEY, "1")
@@ -213,7 +258,8 @@ class MachineSidebarSync {
       this.#ready = true
       if (this.#pendingEvent) this.#applyRemote(this.#pendingEvent)
       this.#pendingEvent = null
-      // Changes made while the first load ran win over the shared state.
+      // Send the changes made while the first load ran, as operations on
+      // the shared state.
       if (this.#dirty.size > 0) this.#scheduleFlush(0)
     }
     void attempt()
@@ -237,11 +283,14 @@ class MachineSidebarSync {
           this.#applyRemote(state, true)
           return
         }
-        // The server lost its copy: send this page's copy again.
-        for (const field of Object.keys(
-          KEY_BY_FIELD
-        ) as Array<SidebarSyncField>)
-          this.#dirty.add(field)
+        // The server lost its copy: send this page's copy again, as added
+        // to empty lists.
+        this.#base = {
+          projects: [],
+          pinnedAgentKeys: [],
+          collapsedProjects: {},
+        }
+        for (const field of SYNC_FIELDS) this.#dirty.add(field)
         this.#scheduleFlush(0)
       })
       .catch(() => undefined)

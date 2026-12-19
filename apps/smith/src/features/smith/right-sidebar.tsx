@@ -63,11 +63,23 @@ import type {
   RightSidebarProps,
   RightSidebarTabValue,
 } from "@/features/smith/right-sidebar-types"
-import { useIsMobile } from "@/hooks/use-mobile"
 import {
+  applyTabRowChange,
+  selectedSidebarItem,
+  selectedTabRowItem,
+  sidebarItemChange,
+  tabRowItemChange,
+  type TabRowItem,
+} from "@/features/smith/tab-row"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { useElementWidth } from "@/hooks/use-element-width"
+import {
+  MOBILE_BROWSER_TAB_STORAGE_KEY,
+  MOBILE_TERMINAL_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY,
+  RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
 } from "@/lib/smith"
@@ -78,10 +90,16 @@ import { BrowserPanel } from "@/features/smith/agent/browser-panel"
 import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
 import { usePreviewAddress } from "@/features/smith/agent/browser-preview"
 import { GitHubPanel } from "@/features/smith/right-sidebar-github"
+import {
+  LinearMarkIcon,
+  LinearPanel,
+} from "@/features/smith/right-sidebar-linear"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import type { GitCommitDiffMode, GitCommitDiffResponse } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { forgetRightSidebarTab } from "@/features/smith/right-sidebar-agent-state"
+export { preloadProjectFileEditor } from "@/features/smith/right-sidebar-project-files"
 
 type GitCommitDiffData = Extract<GitCommitDiffResponse, { ok: true }>
 type CommitDiffStyle = "unified" | "split"
@@ -109,6 +127,9 @@ type CommitDiffLineAnnotationMetadata =
 
 // The Files and GitHub tabs are closed until the user adds them with the +
 // button. The choice is for the window, not for one agent.
+// The narrowest file view next to the narrowest tree (220 px).
+const FILE_WITH_TREE_MIN_WIDTH = 280 + 220
+
 function useStoredTabOpen(key: string) {
   const [open, setOpenState] = React.useState(
     () => safeLocalStorageGetItem(key) === "1"
@@ -189,7 +210,6 @@ type RightSidebarLocalState = {
   inlineActiveFilePath: string
   openFileDialogOpen: boolean
   commitDiffTabs: Array<GitCommitDiffTab>
-  activeCommitDiffKey: string
 }
 
 type RightSidebarLocalAction =
@@ -197,8 +217,12 @@ type RightSidebarLocalAction =
   | { type: "set-inline-active-file"; path: string }
   | { type: "set-open-file-dialog-open"; open: boolean }
   | { type: "upsert-commit-diff-tab"; tab: GitCommitDiffTab }
-  | { type: "set-active-commit-diff-key"; key: string }
-  | { type: "close-commit-diff-keys"; keys: Array<string> }
+  | {
+      type: "close-commit-diff-keys"
+      keys: Array<string>
+      /** The shown commit diff closes, and no other tab can show. */
+      leaveTab: boolean
+    }
   | { type: "close-other-commit-diffs"; key: string }
   | { type: "reorder-commit-diffs"; keys: Array<string> }
   | { type: "reset-navigation"; resetActiveTab: boolean }
@@ -208,7 +232,6 @@ const initialRightSidebarLocalState = {
   inlineActiveFilePath: "",
   openFileDialogOpen: false,
   commitDiffTabs: [],
-  activeCommitDiffKey: "",
 } satisfies RightSidebarLocalState
 
 function rightSidebarLocalReducer(
@@ -232,31 +255,17 @@ function rightSidebarLocalReducer(
               existing.key === action.tab.key ? action.tab : existing
             )
           : [...state.commitDiffTabs, action.tab],
-        activeCommitDiffKey: action.tab.key,
         uncontrolledActiveTab: "commit-diff",
       }
-    case "set-active-commit-diff-key":
-      return { ...state, activeCommitDiffKey: action.key }
     case "close-commit-diff-keys": {
       const keySet = new Set(action.keys)
-      const firstClosedIndex = state.commitDiffTabs.findIndex((tab) =>
-        keySet.has(tab.key)
-      )
-      const nextTabs = state.commitDiffTabs.filter(
-        (tab) => !keySet.has(tab.key)
-      )
-      const nextActive = keySet.has(state.activeCommitDiffKey)
-        ? nextTabs[Math.max(0, firstClosedIndex - 1)] || nextTabs[0]
-        : undefined
       return {
         ...state,
-        commitDiffTabs: nextTabs,
-        activeCommitDiffKey: keySet.has(state.activeCommitDiffKey)
-          ? nextActive?.key || ""
-          : state.activeCommitDiffKey,
-        uncontrolledActiveTab: nextActive
-          ? state.uncontrolledActiveTab
-          : state.uncontrolledActiveTab === "commit-diff"
+        commitDiffTabs: state.commitDiffTabs.filter(
+          (tab) => !keySet.has(tab.key)
+        ),
+        uncontrolledActiveTab:
+          action.leaveTab && state.uncontrolledActiveTab === "commit-diff"
             ? "review"
             : state.uncontrolledActiveTab,
       }
@@ -267,7 +276,6 @@ function rightSidebarLocalReducer(
         commitDiffTabs: state.commitDiffTabs.filter(
           (tab) => tab.key === action.key
         ),
-        activeCommitDiffKey: action.key,
         uncontrolledActiveTab: "commit-diff",
       }
     case "reorder-commit-diffs": {
@@ -285,7 +293,6 @@ function rightSidebarLocalReducer(
         ...state,
         inlineActiveFilePath: "",
         commitDiffTabs: [],
-        activeCommitDiffKey: "",
         uncontrolledActiveTab: action.resetActiveTab
           ? "review"
           : state.uncontrolledActiveTab,
@@ -1034,6 +1041,7 @@ export function RightSidebar({
   active,
   activeFilePath = "",
   activeTab: controlledActiveTab,
+  activeCommitDiffKey = "",
   diffLineComments = EMPTY_RIGHT_SIDEBAR_DIFF_LINE_COMMENTS,
   filePreviewPath = "",
   fileTabs = EMPTY_RIGHT_SIDEBAR_FILE_TABS,
@@ -1042,6 +1050,7 @@ export function RightSidebar({
   fileTreeReveal = 0,
   onActiveFileChange,
   onActiveTabChange,
+  onActiveCommitDiffChange,
   onAddDiffLineComment,
   onCloseAllFiles,
   onCloseFile,
@@ -1053,6 +1062,7 @@ export function RightSidebar({
   onReorderFiles,
   onRevealFileInTree,
   showToolbar = true,
+  tabRow,
 }: RightSidebarProps) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
@@ -1073,6 +1083,18 @@ export function RightSidebar({
   const [githubTabOpen, setGithubTabOpen] = useStoredTabOpen(
     RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY
   )
+  const [linearTabOpen, setLinearTabOpen] = useStoredTabOpen(
+    RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY
+  )
+  const linearAvailable = useMachineFeature("linear")
+  // The Terminal and Browser tabs of the mobile row. They show after the
+  // user adds them from the + menu.
+  const [terminalTabOpen, setTerminalTabOpen] = useStoredTabOpen(
+    MOBILE_TERMINAL_TAB_STORAGE_KEY
+  )
+  const [mobileBrowserTabOpen, setMobileBrowserTabOpen] = useStoredTabOpen(
+    MOBILE_BROWSER_TAB_STORAGE_KEY
+  )
   const issuesAvailable = useMachineFeature("github-issues")
   const githubRepo = useGitHubRepo({
     viewerContextId,
@@ -1088,10 +1110,6 @@ export function RightSidebar({
   )
   const hasControlledActiveTab = controlledActiveTab !== undefined
   const activeTab = controlledActiveTab ?? localState.uncontrolledActiveTab
-  // A closed commit diff cannot stay the active tab.
-  const leaveCommitDiffTabEffectEvent = React.useEffectEvent(() => {
-    if (activeTab === "commit-diff") onActiveTabChange?.("review")
-  })
   const setActiveTab = (tab: RightSidebarTabValue) => {
     dispatchLocal({ type: "set-active-tab", tab })
     onActiveTabChange?.(tab)
@@ -1104,10 +1122,19 @@ export function RightSidebar({
   const panelHasCardChrome = showToolbar && !isMobile
   const currentFilePath = activeFilePath
   const hasOpenFileTabs = fileTabs.length > 0
-  const activeCommitDiffTab =
-    localState.commitDiffTabs.find(
-      (tab) => tab.key === localState.activeCommitDiffKey
-    ) ?? localState.commitDiffTabs[0]
+  const activeCommitDiffTab = localState.commitDiffTabs.find(
+    (tab) => tab.key === activeCommitDiffKey
+  )
+  // A commit diff that closed, or that the sidebar does not have (the
+  // stored tab of an agent, after a reload or in another folder), cannot
+  // stay the shown tab: Changes shows.
+  const commitDiffGone = activeTab === "commit-diff" && !activeCommitDiffTab
+  const leaveGoneCommitDiffEffectEvent = React.useEffectEvent(() => {
+    onActiveTabChange?.("review")
+  })
+  React.useLayoutEffect(() => {
+    if (commitDiffGone) leaveGoneCommitDiffEffectEvent()
+  }, [commitDiffGone])
   const fileDialogTreeQuery = useQuery({
     ...projectFileTreeQueryOptions({
       machineId,
@@ -1115,7 +1142,9 @@ export function RightSidebar({
       cwd: normalizedCwd,
     }),
     enabled: Boolean(
-      active && hasOpenFileTabs && viewerContextId && normalizedCwd
+      ((active && hasOpenFileTabs) || localState.openFileDialogOpen) &&
+      viewerContextId &&
+      normalizedCwd
     ),
     select: (data) => data.paths,
     notifyOnChangeProps: ["data"],
@@ -1134,19 +1163,30 @@ export function RightSidebar({
 
     const tab = createGitCommitDiffTab(request)
     dispatchLocal({ type: "upsert-commit-diff-tab", tab })
+    onActiveCommitDiffChange?.(tab.key)
     onActiveTabChange?.("commit-diff")
   }
 
   const closeCommitDiffKeys = (keys: Array<string>) => {
     const keySet = new Set(keys)
-    const closingActiveTab = keySet.has(localState.activeCommitDiffKey)
+    const closingActiveTab = keySet.has(activeCommitDiffKey)
+    const firstClosedIndex = localState.commitDiffTabs.findIndex((tab) =>
+      keySet.has(tab.key)
+    )
     const nextTabs = localState.commitDiffTabs.filter(
       (tab) => !keySet.has(tab.key)
     )
-    dispatchLocal({ type: "close-commit-diff-keys", keys })
-    if (closingActiveTab && nextTabs.length === 0) {
-      onActiveTabChange?.("review")
-    }
+    const nextActive = closingActiveTab
+      ? nextTabs[Math.max(0, firstClosedIndex - 1)] || nextTabs[0]
+      : undefined
+    dispatchLocal({
+      type: "close-commit-diff-keys",
+      keys,
+      leaveTab: closingActiveTab && !nextActive,
+    })
+    if (!closingActiveTab) return
+    onActiveCommitDiffChange?.(nextActive?.key || "")
+    if (!nextActive) onActiveTabChange?.("review")
   }
 
   const closeCommitDiff = (key: string) => {
@@ -1155,6 +1195,7 @@ export function RightSidebar({
 
   const closeOtherCommitDiffs = (key: string) => {
     dispatchLocal({ type: "close-other-commit-diffs", key })
+    onActiveCommitDiffChange?.(key)
     onActiveTabChange?.("commit-diff")
   }
 
@@ -1174,47 +1215,75 @@ export function RightSidebar({
     dispatchLocal({ type: "reorder-commit-diffs", keys })
   }
 
-  const handleTabStripActiveTabChange = (tab: RightSidebarTabValue) => {
-    if (isMobile && tab === "files") {
-      onActiveFileChange?.("")
-    }
-    setActiveTab(tab)
+  // The selected tab of the strip, and a tap on one of its tabs. In the
+  // mobile row, a tab of the sidebar is selected only while the page shows
+  // the sidebar, and a tap also shows the sidebar.
+  const sidebarSelection = {
+    sidebarTab: activeTab,
+    activeFilePath: currentFilePath,
+    activeCommitDiffKey: activeCommitDiffTab?.key || "",
+  }
+  const selectedTab = tabRow
+    ? selectedTabRowItem({ view: tabRow.view, ...sidebarSelection })
+    : selectedSidebarItem(sidebarSelection)
+  const selectTab = (item: TabRowItem) => {
+    applyTabRowChange(
+      tabRow ? tabRowItemChange(item) : sidebarItemChange(item),
+      {
+        setView: tabRow?.onViewChange,
+        setSidebarTab: setActiveTab,
+        setActiveFile: onActiveFileChange,
+        setActiveCommitDiff: (key) => onActiveCommitDiffChange?.(key),
+      }
+    )
   }
 
   const agentBusy = useAgentBusy(viewerContextId, agentId)
+  // The tree shows next to an open file only where both fit. A narrow
+  // sidebar shows the file alone, and has no tree toggle.
+  const { ref: fileRowRef, width: fileRowWidth } = useElementWidth()
+  const fileTreeFits = fileRowWidth >= FILE_WITH_TREE_MIN_WIDTH
 
-  // On mobile, the Agent panel and the browser have their own top-level tabs.
+  // The mobile row draws the Conversation, Changes and Agent tabs itself:
+  // they are fixed there, and must show before this lazy component loads.
+  // Browser and Terminal close, so the strip draws them, also in the row.
+  // On desktop, the Browser tab comes by itself when the agent uses its
+  // browser or the project has a preview. In the mobile row, it comes only
+  // from the + menu, or when the agent needs the user in its browser.
   const showBrowser =
-    !isMobile &&
     browserAvailable &&
-    (activeTab === "browser" ||
+    (selectedTab === "browser" ||
       Boolean(browserUse.handoff) ||
-      (!browserClosed && (browserUse.used || Boolean(previewAddress))))
+      (tabRow
+        ? mobileBrowserTabOpen
+        : !browserClosed && (browserUse.used || Boolean(previewAddress))))
+  // The terminal is a view of the page in the mobile layout only. Its tab
+  // shows also while the view is shown, for example from the header button.
+  const showTerminal =
+    Boolean(tabRow) && (terminalTabOpen || selectedTab === "terminal")
+  // After its tab closes, the page shows the first tab.
+  const leaveClosedTab = (item: TabRowItem) => {
+    if (selectedTab === item) selectTab(tabRow ? "conversation" : "review")
+  }
 
-  // The Files tab (the tree). On desktop it shows after the user adds it,
-  // or while the tree is the shown pane (for example from its shortcut).
-  const showFilesTab = isMobile
-    ? hasOpenFileTabs
-    : !hasOpenFileTabs && (filesTabOpen || activeTab === "files")
+  // The Files tab (the tree). It shows after the user adds it, or while the
+  // tree is the shown pane (for example from its shortcut). On desktop, the
+  // tree shows next to an open file, so there is no Files tab then.
+  const treeIsPane = isMobile || !hasOpenFileTabs
+  const treeShown = activeTab === "files" && !currentFilePath
+  const showFilesTab = treeIsPane && (filesTabOpen || treeShown)
   const githubTabAvailable =
     issuesAvailable && githubRepo.data?.available === true
   const showGithubTab =
     activeTab === "issues" || (githubTabAvailable && githubTabOpen)
-
-  const leaveAgentTabEffectEvent = React.useEffectEvent(() => {
-    setActiveTab("review")
-  })
-  React.useEffect(() => {
-    if (isMobile && (activeTab === "agent" || activeTab === "browser"))
-      leaveAgentTabEffectEvent()
-  }, [activeTab, isMobile])
+  const showLinearTab =
+    activeTab === "linear" || (linearAvailable && linearTabOpen)
 
   React.useEffect(() => {
     dispatchLocal({
       type: "reset-navigation",
       resetActiveTab: !hasControlledActiveTab,
     })
-    leaveCommitDiffTabEffectEvent()
   }, [hasControlledActiveTab, isMobile, normalizedCwd])
 
   return (
@@ -1233,18 +1302,13 @@ export function RightSidebar({
         )}
       >
         <RightSidebarTabStrip
-          activeCommitDiffKey={activeCommitDiffTab?.key || ""}
           cwd={normalizedCwd}
-          activeFilePath={currentFilePath}
-          activeTab={activeTab}
           commitDiffTabs={localState.commitDiffTabs}
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
-          onActiveCommitDiffChange={(key) =>
-            dispatchLocal({ type: "set-active-commit-diff-key", key })
-          }
-          onActiveFileChange={onActiveFileChange}
-          onActiveTabChange={handleTabStripActiveTabChange}
+          rowSlot={tabRow?.slot}
+          selected={selectedTab}
+          onSelect={selectTab}
           onCloseAllCommitDiffs={closeAllCommitDiffs}
           onCloseAllFiles={onCloseAllFiles}
           onCloseCommitDiff={closeCommitDiff}
@@ -1275,23 +1339,42 @@ export function RightSidebar({
               cwd={normalizedCwd}
             />
           }
-          showAgent={!isMobile && agentPanelAvailable}
+          showAgent={!tabRow && agentPanelAvailable}
           showBrowser={showBrowser}
           onCloseBrowser={() => {
-            setBrowserClosedFor((current) =>
-              new Set(current).add(agentId ?? "")
-            )
-            if (activeTab === "browser") setActiveTab("review")
+            if (tabRow) setMobileBrowserTabOpen(false)
+            else {
+              setBrowserClosedFor((current) =>
+                new Set(current).add(agentId ?? "")
+              )
+            }
+            leaveClosedTab("browser")
           }}
           onOpenBrowser={
-            !isMobile && browserAvailable && !showBrowser
+            browserAvailable && !showBrowser
               ? () => {
-                  setBrowserClosedFor((current) => {
-                    const next = new Set(current)
-                    next.delete(agentId ?? "")
-                    return next
-                  })
-                  setActiveTab("browser")
+                  if (tabRow) setMobileBrowserTabOpen(true)
+                  else {
+                    setBrowserClosedFor((current) => {
+                      const next = new Set(current)
+                      next.delete(agentId ?? "")
+                      return next
+                    })
+                  }
+                  selectTab("browser")
+                }
+              : undefined
+          }
+          showTerminal={showTerminal}
+          onCloseTerminal={() => {
+            setTerminalTabOpen(false)
+            leaveClosedTab("terminal")
+          }}
+          onOpenTerminal={
+            tabRow && !showTerminal
+              ? () => {
+                  setTerminalTabOpen(true)
+                  selectTab("terminal")
                 }
               : undefined
           }
@@ -1302,16 +1385,16 @@ export function RightSidebar({
               : undefined
           }
           showFiles={showFilesTab}
-          filesClosable={!isMobile}
           onCloseFiles={() => {
             setFilesTabOpen(false)
-            if (activeTab === "files") setActiveTab("review")
+            forgetRightSidebarTab(machineId, "files")
+            if (treeShown) setActiveTab("review")
           }}
           onOpenFiles={
-            !isMobile && !hasOpenFileTabs && !showFilesTab
+            treeIsPane && !showFilesTab
               ? () => {
                   setFilesTabOpen(true)
-                  setActiveTab("files")
+                  selectTab("files")
                 }
               : undefined
           }
@@ -1319,34 +1402,52 @@ export function RightSidebar({
           showIssues={showGithubTab}
           onCloseIssues={() => {
             setGithubTabOpen(false)
+            forgetRightSidebarTab(machineId, "issues")
             if (activeTab === "issues") setActiveTab("review")
           }}
           onOpenIssues={
             githubTabAvailable && !showGithubTab
               ? () => {
                   setGithubTabOpen(true)
-                  setActiveTab("issues")
+                  selectTab("issues")
                 }
               : undefined
           }
-          showReview
-        />
-        <div
-          className={
-            activeTab === "agent"
-              ? "min-h-0 flex-1 overflow-hidden bg-background"
-              : "hidden"
+          showLinear={showLinearTab}
+          linearIcon={<LinearMarkIcon />}
+          onCloseLinear={() => {
+            setLinearTabOpen(false)
+            leaveClosedTab("linear")
+          }}
+          onOpenLinear={
+            linearAvailable && !showLinearTab
+              ? () => {
+                  setLinearTabOpen(true)
+                  selectTab("linear")
+                }
+              : undefined
           }
-        >
-          <AgentPanel
-            active={active && activeTab === "agent"}
-            cwd={normalizedCwd}
-            onOpenFile={(path) => openFile(path, { pin: true })}
-            agentId={agentId}
-            draftModel={draftModel}
-            viewerContextId={viewerContextId}
-          />
-        </div>
+          showReview={!tabRow}
+        />
+        {tabRow ? null : (
+          // In the mobile layout, the Agent panel is a view of the page.
+          <div
+            className={
+              activeTab === "agent"
+                ? "min-h-0 flex-1 overflow-hidden bg-background"
+                : "hidden"
+            }
+          >
+            <AgentPanel
+              active={active && activeTab === "agent"}
+              cwd={normalizedCwd}
+              onOpenFile={(path) => openFile(path, { pin: true })}
+              agentId={agentId}
+              draftModel={draftModel}
+              viewerContextId={viewerContextId}
+            />
+          </div>
+        )}
         {activeTab === "issues" ? (
           <div className="min-h-0 flex-1 overflow-hidden bg-background">
             <GitHubPanel
@@ -1354,6 +1455,11 @@ export function RightSidebar({
               cwd={normalizedCwd}
               active={active}
             />
+          </div>
+        ) : null}
+        {activeTab === "linear" ? (
+          <div className="min-h-0 flex-1 overflow-hidden bg-background">
+            <LinearPanel viewerContextId={viewerContextId} active={active} />
           </div>
         ) : null}
         {activeTab === "browser" ? (
@@ -1459,11 +1565,16 @@ export function RightSidebar({
                 <FilePathBreadcrumb
                   path={currentFilePath}
                   fileTreeCollapsed={fileTreeCollapsed}
-                  onFileTreeCollapsedChange={onFileTreeCollapsedChange}
+                  onFileTreeCollapsedChange={
+                    fileTreeFits ? onFileTreeCollapsedChange : undefined
+                  }
                   onRevealInTree={onRevealFileInTree}
                 />
               ) : null}
-              <div className="flex min-h-0 flex-1 overflow-hidden">
+              <div
+                ref={fileRowRef}
+                className="flex min-h-0 flex-1 overflow-hidden"
+              >
                 {currentFilePath ? (
                   <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ProjectFileContent
@@ -1474,7 +1585,7 @@ export function RightSidebar({
                     />
                   </div>
                 ) : null}
-                {fileTreeCollapsed ? null : (
+                {fileTreeCollapsed || !fileTreeFits ? null : (
                   <ProjectFileTreePane
                     viewerContextId={viewerContextId}
                     cwd={normalizedCwd}

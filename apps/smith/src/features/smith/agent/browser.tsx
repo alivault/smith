@@ -121,7 +121,9 @@ function ImageResult({ block }: ToolRendererProps) {
     return <pre className="text-xs whitespace-pre-wrap">{block.output}</pre>
   return (
     <ShowContent
+      callId={block.callId}
       details={{ kind: "image", data: details.data, title: details.title }}
+      toolName={block.name}
     />
   )
 }

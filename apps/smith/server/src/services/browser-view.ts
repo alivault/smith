@@ -208,16 +208,21 @@ export class BrowserView {
         ack
       )
     })
+    // Frames at CSS size, as before the browser rendered at 2x: the view
+    // streams them, and 2x frames would be four times the pixels.
+    const viewport = page.viewportSize()
     await cdp.send("Page.startScreencast", {
       format: "jpeg",
       quality: 70,
       everyNthFrame: 1,
+      ...(viewport
+        ? { maxWidth: viewport.width, maxHeight: viewport.height }
+        : {}),
     })
     // The screencast sends a frame only when the page paints, so a page
     // that does not change would show nothing: send it one time first.
-    const viewport = page.viewportSize()
     const image = await page
-      .screenshot({ type: "jpeg", quality: 70 })
+      .screenshot({ type: "jpeg", quality: 70, scale: "css" })
       .catch(() => undefined)
     if (image && viewport && this.#cdp === cdp)
       this.#send({

@@ -27,6 +27,7 @@ import {
 import type { LocalhostForwardSetting } from "../services/preview-reverse.ts"
 import type { SidebarService } from "../services/sidebar.ts"
 import type { UserTabs } from "../services/user-tab.ts"
+import type { LocalMachineLabel } from "./local-label.ts"
 import { LOCAL_MACHINE_ID } from "./profiles.ts"
 import type { SetupJobs } from "./setup-jobs.ts"
 import { MachineUpdater, parseUpdateRequest } from "./update.ts"
@@ -199,6 +200,22 @@ export function addMachineServerRoutes(
       const value = stringField(body[key])
       return value ? { [key]: value } : {}
     }
+    const issue =
+      body.linearIssue && typeof body.linearIssue === "object"
+        ? (body.linearIssue as Record<string, unknown>)
+        : undefined
+    const linearIssue =
+      issue &&
+      stringField(issue.id) &&
+      stringField(issue.identifier) &&
+      typeof issue.url === "string"
+        ? {
+            id: String(issue.id),
+            identifier: String(issue.identifier),
+            title: typeof issue.title === "string" ? issue.title : "",
+            url: issue.url,
+          }
+        : undefined
     return {
       ok: true,
       ...(await ops.spawn({
@@ -210,6 +227,7 @@ export function addMachineServerRoutes(
         ...optional("thinking"),
         ...optional("profile"),
         ...(worktree ? { worktree } : {}),
+        ...(linearIssue ? { linearIssue } : {}),
       })),
     }
   })
@@ -220,6 +238,7 @@ export function addMachineServerRoutes(
       message?: unknown
       mode?: unknown
       requestId?: unknown
+      fromAgent?: unknown
     }>()
     const message = stringField(body.message)
     const requestId = stringField(body.requestId)
@@ -232,6 +251,7 @@ export function addMachineServerRoutes(
         message,
         requestId,
         mode: body.mode === "steer" ? "steer" : "followUp",
+        ...(body.fromAgent === true ? { fromAgent: true } : {}),
       })),
     }
   })
@@ -336,11 +356,14 @@ export function localMachine(
   agents: Agents,
   runtime: Runtime,
   viewers: Viewers,
-  startedAt: number
+  startedAt: number,
+  label: LocalMachineLabel
 ): MachineInfo {
   return {
     id: LOCAL_MACHINE_ID,
-    label: hostname().replace(/\.local$/, ""),
+    label: label.label(),
+    // The label after a reset: the Machines dialog shows it in the field.
+    defaultLabel: label.defaultLabel(),
     target: "",
     dataDir: null,
     enabled: true,
@@ -484,6 +507,8 @@ export function addHubRoutes(
     viewers: Viewers
     machines: MachineManager
     startedAt: number
+    /** The hub's own label (`local-label.ts`); it can be renamed. */
+    localLabel: LocalMachineLabel
     /** Tests give their own updater. */
     updater?: MachineUpdater
     /** The setup jobs of the web dialog. */
@@ -513,7 +538,13 @@ export function addHubRoutes(
       : machine
   const snapshot = () => ({
     machines: [
-      localMachine(agents, runtime, viewers, context.startedAt),
+      localMachine(
+        agents,
+        runtime,
+        viewers,
+        context.startedAt,
+        context.localLabel
+      ),
       ...updater.withStatus(machines.list()),
     ].map(withSetting),
     ...(machines.fileError ? { fileError: machines.fileError } : {}),
@@ -536,6 +567,7 @@ export function addHubRoutes(
     const stopRemote = machines.subscribe(send)
     const stopUpdates = updater.subscribe(send)
     const stopSetting = localhostForward?.subscribe(send)
+    const stopLabel = context.localLabel.subscribe(send)
     // The page also learns of a restart here: the event stream of a hidden
     // machine shell is closed.
     const stopRestart = hub.subscribe((event) => {
@@ -553,6 +585,7 @@ export function addHubRoutes(
       stopRemote()
       stopUpdates()
       stopSetting?.()
+      stopLabel()
       stopRestart()
       if (timer) clearTimeout(timer)
     })
@@ -576,6 +609,13 @@ export function addHubRoutes(
       return { ok: true, ...snapshot() }
     }
 
+  const rename = mutate((id, body) => {
+    const label = typeof body.label === "string" ? body.label : ""
+    if (label.trim().toLowerCase() === context.localLabel.label().toLowerCase())
+      throw new MachineError(400, `This hub has the label ${label.trim()}.`)
+    machines.rename(id, label)
+  })
+
   addMachineUpdateRoute(router, updater, snapshot)
   if (context.setups) addMachineSetupRoutes(router, context.setups)
 
@@ -595,12 +635,17 @@ export function addHubRoutes(
     "/api/machines/:id/retry",
     mutate((id) => machines.retry(id))
   )
-  router.post(
-    "/api/machines/:id/rename",
-    mutate((id, body) =>
-      machines.rename(id, typeof body.label === "string" ? body.label : "")
-    )
-  )
+  router.post("/api/machines/:id/rename", async (request) => {
+    const id = request.params.id ?? ""
+    if (id !== LOCAL_MACHINE_ID) return rename(request)
+    const body = await request.body<{ label?: unknown }>()
+    // An empty label goes back to the default.
+    const label = typeof body.label === "string" ? body.label.trim() : ""
+    if (label && machines.find(label))
+      throw badRequest(`A machine with the label ${label} exists.`)
+    await context.localLabel.set(label)
+    return { ok: true, ...snapshot() }
+  })
   router.post(
     "/api/machines/:id/enable",
     mutate((id) => machines.setEnabled(id, true))

@@ -44,6 +44,7 @@ import {
 import type { PendingQueueSaveRow } from "@/features/smith/pending-queue"
 import {
   appShortcut,
+  enterAddsLine,
   matchesShortcutEvent,
 } from "@/features/smith/keyboard-shortcuts"
 import {
@@ -737,6 +738,18 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     if (promptRef.current && promptRef.current.value !== composerText) {
       promptRef.current.value = composerText
     }
+    // A new text from outside (for example an edited message) goes on at
+    // its end.
+    if (
+      syncNonceChanged &&
+      promptRef.current &&
+      document.activeElement === promptRef.current
+    ) {
+      promptRef.current.setSelectionRange(
+        composerText.length,
+        composerText.length
+      )
+    }
     dismissMenus()
     refreshAssistStateRef.current()
     measureMultiline()
@@ -963,6 +976,9 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
         applyCompletion(selectedCompletionItem)
         return
       }
+
+      // A touch keyboard's Return key adds a line; the Send button sends.
+      if (enterAddsLine(event)) return
 
       if (
         !event.altKey &&

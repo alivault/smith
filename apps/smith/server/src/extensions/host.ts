@@ -9,6 +9,7 @@
 import type { ConversationId, Harness } from "@earendil-works/pi-durable"
 
 import type { AgentSearch } from "../core/agent-search.ts"
+import type { LinearIssueLink } from "../control/agent-route.ts"
 import type { ToolLimits } from "../core/profiles.ts"
 import type { PendingEdit } from "../core/agents.ts"
 import type { QueuedItem } from "../core/queue.ts"
@@ -42,8 +43,10 @@ export type HostAgents = {
       requestId?: string
       /** The agent that sends it, for the queue; default the user. */
       from?: string
+      /** From another agent: it answers an open `ask_user` question. */
+      fromAgent?: boolean
     }
-  ): Promise<{ queued: boolean }>
+  ): Promise<{ queued: boolean; answered?: boolean }>
   abort(id: string): Promise<void>
   /**
    * Put a message in the follow-up queue of an agent, after the queued
@@ -150,6 +153,8 @@ export type HostCreateOptions = {
   /** Show the agent under this project in the sidebar. */
   group?: string
   worktree?: { repoRoot: string; path: string; branch: string }
+  /** The Linear issue that the agent works on. */
+  linearIssue?: LinearIssueLink
 }
 
 export type HostEvents = {

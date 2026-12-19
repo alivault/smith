@@ -34,6 +34,28 @@ function hasTransientUserActivation() {
   return userActivation ? userActivation.isActive : true
 }
 
+/**
+ * WebKit (Safari, and every browser on iOS) starts audio only in a user
+ * gesture, so the context is made in the first gesture of the page
+ * (`primeAgentDoneSound`). Chrome and Firefox start it after any earlier
+ * gesture (sticky activation). In Chrome, making an AudioContext blocks the
+ * page for 200 to 300 ms, which made the first click of the page stutter, so
+ * there the context waits until a sound plays.
+ */
+function audioNeedsGesture() {
+  if (typeof navigator === "undefined") return true
+  const agent = navigator.userAgent
+  return /AppleWebKit/.test(agent) && !/(Chrome|Chromium|Edg)\//.test(agent)
+}
+
+/** Whether audio can start now (see `audioNeedsGesture`). */
+function canStartAudio() {
+  if (audioNeedsGesture()) return hasTransientUserActivation()
+  const userActivation =
+    typeof navigator === "undefined" ? undefined : navigator.userActivation
+  return userActivation ? userActivation.hasBeenActive : true
+}
+
 function getSharedAudioContext({
   requireUserActivation = false,
 }: {
@@ -43,7 +65,7 @@ function getSharedAudioContext({
   if (!AudioContextConstructor) return null
 
   if (!sharedAudioContext) {
-    if (requireUserActivation && !hasTransientUserActivation()) return null
+    if (requireUserActivation && !canStartAudio()) return null
     sharedAudioContext = new AudioContextConstructor()
   }
 
@@ -52,7 +74,7 @@ function getSharedAudioContext({
 
 async function ensureAudioContextRunning(audioContext: AudioContext) {
   if (audioContext.state === "suspended") {
-    if (!hasTransientUserActivation()) return false
+    if (!canStartAudio()) return false
 
     try {
       await audioContext.resume()
@@ -116,7 +138,25 @@ function playGeneratedAgentDoneSound(audioContext: AudioContext) {
   oscillator.stop(audioContext.currentTime + 0.3)
 }
 
+/**
+ * Make the audio context and load the sound before the first gesture, where
+ * audio needs one (see `audioNeedsGesture`). A context made without a
+ * gesture starts suspended, and the gesture only resumes it
+ * (`primeAgentDoneSound`). Made in the gesture, the context took the time of
+ * the first tap of the page: on an iPhone, the tap's result (for example a
+ * jump in the conversation) showed after it.
+ */
+export function prepareAgentDoneSound() {
+  if (!audioNeedsGesture()) return
+  const AudioContextConstructor = audioContextConstructor()
+  if (!AudioContextConstructor) return
+  sharedAudioContext ??= new AudioContextConstructor()
+  void loadAgentDoneSound(sharedAudioContext)
+}
+
 export async function primeAgentDoneSound() {
+  // Without the need of a gesture, the sound loads when it plays.
+  if (!audioNeedsGesture()) return true
   const audioContext = getSharedAudioContext({ requireUserActivation: true })
   if (!audioContext) return false
 

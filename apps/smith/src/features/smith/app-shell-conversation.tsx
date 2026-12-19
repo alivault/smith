@@ -1,4 +1,5 @@
 import * as React from "react"
+import { flushSync } from "react-dom"
 import { DnaLoader } from "@/components/ui/dna-loader-view"
 import {
   ArrowDownIcon,
@@ -77,15 +78,37 @@ import {
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
-import type { AgentState } from "@/lib/smith"
+import type { AgentState, ConversationItem } from "@/lib/smith"
 import { parseAgentNotice } from "@/lib/smith/agent-notice"
+import {
+  ConversationImageGalleryProvider,
+  ConversationImageGalleryView,
+  createConversationImageGalleryStore,
+  type ConversationImageGalleryStore,
+} from "@/features/smith/conversation-image-gallery"
+import { collectConversationImages } from "@/features/smith/conversation-images"
 
 export type AppShellConversationFrameHandle = {
   jumpToNextMessage: () => void
   jumpToPreviousMessage: () => void
   scrollConversationToBottom: () => void
   scrollConversationToTop: () => void
+  /**
+   * Show `items`, the shown items up to the row of `from` (an element in
+   * it), at once. Many rows go out in steps, after they hide.
+   */
+  cutConversation: (items: Array<ConversationItem>, from?: Element) => void
 }
+
+/**
+ * A cut of more items than this hides the rows at once, and removes them
+ * after the frame that shows the cut, while the rows are out of the page.
+ * React takes about 0.1 ms to remove a row. WebKit also restyles the page
+ * for each row that leaves it (about 5 ms a row in a long conversation,
+ * because of the `:has()` rules), so a cut of 1,000 rows in place took
+ * seconds. Rows that leave a detached element cost nothing there.
+ */
+const CUT_HIDE_ITEMS = 60
 
 function ConversationLatestMessageButton({
   conversationItemsStore,
@@ -142,6 +165,7 @@ function ConversationFirstMessageButton({
   draft,
   loading,
   onClick,
+  onIntent,
 }: {
   /** The first message is not loaded, and a click loads it. */
   canLoadFirst: boolean
@@ -149,6 +173,8 @@ function ConversationFirstMessageButton({
   draft: boolean
   loading: boolean
   onClick: () => void
+  /** The pointer or the focus came to the button: a click can come soon. */
+  onIntent: () => void
 }) {
   const hasMessages = useConversationHasMessages(conversationItemsStore)
   const scrollable = useMessageScrollerScrollable()
@@ -170,6 +196,9 @@ function ConversationFirstMessageButton({
         }
         aria-busy={loading || undefined}
         onClick={onClick}
+        onPointerEnter={canLoadFirst ? onIntent : undefined}
+        onPointerDown={canLoadFirst ? onIntent : undefined}
+        onFocus={canLoadFirst ? onIntent : undefined}
       >
         <ArrowUpIcon className="size-4" />
         {loading ? (
@@ -242,6 +271,7 @@ function ConversationJumpButtons({
   firstLoading,
   jumpStateStore,
   onFirst,
+  onFirstIntent,
   onLatest,
   onNext,
   onPrevious,
@@ -254,6 +284,7 @@ function ConversationJumpButtons({
   firstLoading: boolean
   jumpStateStore: MessageJumpStateStore
   onFirst: () => void
+  onFirstIntent: () => void
   onLatest: () => void
   onNext: () => void
   onPrevious: () => void
@@ -273,6 +304,7 @@ function ConversationJumpButtons({
           draft={draft}
           loading={firstLoading}
           onClick={onFirst}
+          onIntent={onFirstIntent}
         />
         <ConversationMessageJumpButton
           direction="previous"
@@ -303,6 +335,7 @@ type AppShellConversationAgentState = Pick<
   | "historyTotalCount"
   | "agentFile"
   | "agentId"
+  | "scrollScope"
   | "streaming"
 > & {
   /** The number of items in the head; see `conversation-history-window.ts`. */
@@ -319,6 +352,7 @@ function useAppShellConversationAgentState(store: SmithStore<AgentState>) {
       historyTotalCount: agentState.historyTotalCount,
       agentFile: agentState.agentFile,
       agentId: agentState.agentId,
+      scrollScope: agentState.scrollScope,
       streaming: agentState.streaming,
       headCount: agentState.headItems.length,
     }),
@@ -486,6 +520,7 @@ type AppShellConversationFrameProps = {
   historyLoad: HistoryLoadKind | null
   isAgentViewLoading: boolean
   onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
+  onPrefetchHistoryHead: () => void
   ref?: React.Ref<AppShellConversationFrameHandle>
   agentState: AppShellConversationAgentState
   viewportElementRef?: React.RefObject<HTMLElement | null>
@@ -544,10 +579,14 @@ function AppShellConversationFrame(props: AppShellConversationFrameProps) {
   // Remount the scroller for each agent so the opening position applies
   // again and no follow state leaks between agents.
   // The key also changes when the agent view finishes loading, because
-  // the scroller treats rows that arrive later as new turns.
-  const agentScrollKey = `${smithAgentScopeKey(props.agentState) || "none"}:${
-    props.isAgentViewLoading ? "loading" : "ready"
-  }`
+  // the scroller treats rows that arrive later as new turns. The
+  // replacement of an edit keeps the key (`scrollScope`): it is the same
+  // conversation, and a remount renders all rows again.
+  const agentScrollKey = `${
+    props.agentState.scrollScope ||
+    smithAgentScopeKey(props.agentState) ||
+    "none"
+  }:${props.isAgentViewLoading ? "loading" : "ready"}`
 
   return (
     <MessageScrollerProvider
@@ -572,6 +611,7 @@ function AppShellConversationScroller({
   historyLoad,
   isAgentViewLoading,
   onLoadHistory,
+  onPrefetchHistoryHead,
   ref,
   agentState,
   viewportElementRef,
@@ -598,9 +638,21 @@ function AppShellConversationScroller({
   )
 
   // A jump to the first message of a long conversation loads the first
-  // page (the head) and scrolls to it when it shows. Clicks while it loads
-  // do nothing.
+  // page (the head) and scrolls to it when its rows show. Clicks while it
+  // loads do nothing. A head that loaded before (see
+  // `history-head-prefetch.ts`) shows in the click: `flushSync` commits its
+  // rows, and the head scrolls to the top when they mount
+  // (`HistoryHeadShownContext`), before the frame paints.
   const scrollToTopWhenHeadShowsRef = React.useRef(false)
+  const scrollToTopRef = React.useRef(scrollConversationToTop)
+  React.useLayoutEffect(() => {
+    scrollToTopRef.current = scrollConversationToTop
+  })
+  const [onHeadShown] = React.useState(() => () => {
+    if (!scrollToTopWhenHeadShowsRef.current) return
+    scrollToTopWhenHeadShowsRef.current = false
+    scrollToTopRef.current()
+  })
   const jumpToFirstMessage = () => {
     if (!canLoadFirst) {
       scrollConversationToTop()
@@ -609,7 +661,11 @@ function AppShellConversationScroller({
     if (scrollToTopWhenHeadShowsRef.current) return
     stopScrollMomentum()
     scrollToTopWhenHeadShowsRef.current = true
-    void onLoadHistory("first").then((applied) => {
+    let loading: Promise<boolean> = Promise.resolve(false)
+    flushSync(() => {
+      loading = onLoadHistory("first")
+    })
+    void loading.then((applied) => {
       if (applied || !scrollToTopWhenHeadShowsRef.current) return
       // The page did not load: scroll to the top of what is loaded.
       scrollToTopWhenHeadShowsRef.current = false
@@ -617,21 +673,80 @@ function AppShellConversationScroller({
     })
   }
   const scrollToTopAfterHeadShows = React.useEffectEvent(() => {
-    scrollConversationToTop()
+    onHeadShown()
   })
   React.useLayoutEffect(() => {
     if (!scrollToTopWhenHeadShowsRef.current || agentState.headCount === 0) {
       return
     }
-    scrollToTopWhenHeadShowsRef.current = false
-    // The head rows render after this effect, from their store: scroll in
-    // the next frame, before it paints.
+    // The head rows render after this effect, from their store, and scroll
+    // when they mount. When they show no row, scroll in the next frame.
     window.requestAnimationFrame(() => scrollToTopAfterHeadShows())
   }, [agentState.headCount])
 
   React.useLayoutEffect(() => {
     if (viewportElementRef) viewportElementRef.current = viewport
   }, [viewport, viewportElementRef])
+
+  const cutRef = React.useRef<{ stop: () => void } | null>(null)
+  const cutConversation = (items: Array<ConversationItem>, from?: Element) => {
+    cutRef.current?.stop()
+    const content = viewport?.querySelector<HTMLElement>(
+      '[data-slot="message-scroller-content"]'
+    )
+    let row = from ?? null
+    while (row && row.parentElement !== content) row = row.parentElement
+    const shown = conversationItemsStore.getSnapshot().items
+    if (
+      !viewport ||
+      !content ||
+      !row ||
+      shown.length - items.length <= CUT_HIDE_ITEMS
+    ) {
+      conversationItemsStore.setItems(items)
+      return
+    }
+    // The rows from `row` on hide at once (see `styles.css`); they go after
+    // the next frame. Each row gets the attribute: a rule
+    // with a sibling selector (`~`) costs a walk back over the rows for each
+    // row at each style update.
+    const hidden: Array<Element> = []
+    for (let next: Element | null = row; next; next = next.nextElementSibling) {
+      next.setAttribute("data-smith-cut", "")
+      hidden.push(next)
+    }
+    let frame = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      window.cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      for (const element of hidden) element.removeAttribute("data-smith-cut")
+      if (cutRef.current === cut) cutRef.current = null
+    }
+    const cut = { stop }
+    cutRef.current = cut
+    const remove = () => {
+      // Something else showed other items (a failed edit, another agent).
+      if (conversationItemsStore.getSnapshot().items !== shown) {
+        stop()
+        return
+      }
+      const parent = content.parentNode
+      const after = content.nextSibling
+      const top = viewport.scrollTop
+      // React keeps the content element; only its rows change.
+      parent?.removeChild(content)
+      flushSync(() => conversationItemsStore.setItems(items))
+      parent?.insertBefore(content, after)
+      if (viewport.scrollTop !== top) viewport.scrollTop = top
+      stop()
+    }
+    // After the frame that shows the cut and the composer text.
+    frame = window.requestAnimationFrame(() => {
+      timer = setTimeout(remove, 0)
+    })
+  }
+  React.useEffect(() => () => cutRef.current?.stop(), [])
 
   React.useImperativeHandle(
     ref,
@@ -640,12 +755,14 @@ function AppShellConversationScroller({
       jumpToPreviousMessage,
       scrollConversationToBottom,
       scrollConversationToTop: jumpToFirstMessage,
+      cutConversation,
     }),
     [
       jumpToNextMessage,
       jumpToPreviousMessage,
       scrollConversationToBottom,
       jumpToFirstMessage,
+      cutConversation,
     ]
   )
 
@@ -663,7 +780,11 @@ function AppShellConversationScroller({
           !centerMessages && "pr-16 md:pr-[66px]"
         )}
       >
-        {isAgentViewLoading || agentState.headCount === 0 ? null : head}
+        {isAgentViewLoading || agentState.headCount === 0 ? null : (
+          <HistoryHeadShownContext value={onHeadShown}>
+            {head}
+          </HistoryHeadShownContext>
+        )}
         {isAgentViewLoading ? null : gapCount > 0 ? (
           <ConversationHistoryGap
             centerMessages={centerMessages}
@@ -700,6 +821,7 @@ function AppShellConversationScroller({
           firstLoading={historyLoad === "first"}
           jumpStateStore={jumpStateStore}
           onFirst={jumpToFirstMessage}
+          onFirstIntent={onPrefetchHistoryHead}
           onLatest={scrollConversationToBottom}
           onNext={jumpToNextMessage}
           onPrevious={jumpToPreviousMessage}
@@ -775,6 +897,9 @@ function AppShellMessagesWorkingIndicator({
 // The head rows sit above the scroller content (see `ConversationHistoryHead`),
 // so they are plain elements: the scroller must not see them as its rows.
 const ConversationPlainRowsContext = React.createContext(false)
+
+/** Called when the head rows mount (see `jumpToFirstMessage`). */
+const HistoryHeadShownContext = React.createContext<() => void>(() => {})
 
 function ConversationRow({
   children,
@@ -1147,6 +1272,11 @@ function ConversationHistoryHead({
     hideThinking,
     hideToolBlocks,
   })
+  const onShown = React.use(HistoryHeadShownContext)
+  const shown = groups.length > 0
+  React.useLayoutEffect(() => {
+    if (shown) onShown()
+  }, [shown, onShown])
   if (groups.length === 0) return null
   const columnClassName = centerMessages
     ? "mx-auto w-full max-w-[80ch]"
@@ -1357,6 +1487,7 @@ export const AppShellAgentConversation = React.memo(
     onCancelCompaction,
     onCreateAgent,
     onLoadHistory,
+    onPrefetchHistoryHead,
     agentStore,
     viewerContextId,
     workingStateStore,
@@ -1371,6 +1502,7 @@ export const AppShellAgentConversation = React.memo(
     onCancelCompaction: () => void
     onCreateAgent: () => void
     onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
+    onPrefetchHistoryHead: () => void
     agentStore: SmithStore<AgentState>
     viewerContextId: string
     workingStateStore: SmithStore<AppShellWorkingState | null>
@@ -1398,55 +1530,74 @@ export const AppShellAgentConversation = React.memo(
       headItemsStore.setItems(headItems)
     }, [headItems, headItemsStore, hideThinking, hideToolBlocks])
 
+    // One image gallery for the conversation. It reads the items only when
+    // it opens (and while it is open), not on each update.
+    const [imageGallery] = React.useState<ConversationImageGalleryStore>(() =>
+      createConversationImageGalleryStore(() => {
+        const { headItems: head, items } = agentStore.state
+        return collectConversationImages(
+          head.length > 0 ? [...head, ...items] : items,
+          { hideToolBlocks: displaySettingsStore.state.hideToolBlocks }
+        )
+      })
+    )
+
     return (
-      <AppShellConversationFrame
-        ref={conversationFrameRef}
-        autoScrollEnabled={autoScrollEnabled}
-        centerMessages={centerMessages}
-        conversationItemsStore={conversationItemsStore}
-        head={
-          <ConversationHistoryHead
-            centerMessages={centerMessages}
-            hideThinking={hideThinking}
-            hideToolBlocks={hideToolBlocks}
-            store={headItemsStore}
-          />
-        }
-        historyLoad={historyLoad}
-        isAgentViewLoading={isAgentViewLoading}
-        onLoadHistory={onLoadHistory}
-        agentState={agentState}
-        emptyState={
-          <AppShellConversationEmptyState
-            awaitingFirstTurn={awaitingFirstTurn}
-            conversationItemsStore={conversationItemsStore}
-            cwd={agentState.cwd}
-            draft={agentState.draft}
-            isAgentViewLoading={isAgentViewLoading}
-            isSubmitting={isSubmitting}
-            onCreateAgent={onCreateAgent}
-            streaming={agentState.streaming}
-            viewerContextId={viewerContextId}
-            workingStateStore={workingStateStore}
-          />
-        }
-      >
-        <AppShellConversationMessageStack
+      <ConversationImageGalleryProvider value={imageGallery}>
+        <AppShellConversationFrame
+          ref={conversationFrameRef}
+          autoScrollEnabled={autoScrollEnabled}
           centerMessages={centerMessages}
           conversationItemsStore={conversationItemsStore}
-          hideToolBlocks={hideToolBlocks}
-          agentStore={agentStore}
-          workingFooter={
-            <AppShellConversationWorkingFooter
+          head={
+            <ConversationHistoryHead
               centerMessages={centerMessages}
+              hideThinking={hideThinking}
+              hideToolBlocks={hideToolBlocks}
+              store={headItemsStore}
+            />
+          }
+          historyLoad={historyLoad}
+          isAgentViewLoading={isAgentViewLoading}
+          onLoadHistory={onLoadHistory}
+          onPrefetchHistoryHead={onPrefetchHistoryHead}
+          agentState={agentState}
+          emptyState={
+            <AppShellConversationEmptyState
+              awaitingFirstTurn={awaitingFirstTurn}
               conversationItemsStore={conversationItemsStore}
-              onCancelCompaction={onCancelCompaction}
+              cwd={agentState.cwd}
+              draft={agentState.draft}
+              isAgentViewLoading={isAgentViewLoading}
+              isSubmitting={isSubmitting}
+              onCreateAgent={onCreateAgent}
+              streaming={agentState.streaming}
+              viewerContextId={viewerContextId}
               workingStateStore={workingStateStore}
             />
           }
-          workingStateStore={workingStateStore}
+        >
+          <AppShellConversationMessageStack
+            centerMessages={centerMessages}
+            conversationItemsStore={conversationItemsStore}
+            hideToolBlocks={hideToolBlocks}
+            agentStore={agentStore}
+            workingFooter={
+              <AppShellConversationWorkingFooter
+                centerMessages={centerMessages}
+                conversationItemsStore={conversationItemsStore}
+                onCancelCompaction={onCancelCompaction}
+                workingStateStore={workingStateStore}
+              />
+            }
+            workingStateStore={workingStateStore}
+          />
+        </AppShellConversationFrame>
+        <ConversationImageGalleryView
+          agentStore={agentStore}
+          store={imageGallery}
         />
-      </AppShellConversationFrame>
+      </ConversationImageGalleryProvider>
     )
   }
 )

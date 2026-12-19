@@ -27,6 +27,11 @@ export type SmithSettingsData = {
   notifyTurnDone: boolean
   /** Notify devices when the agent asks a question. */
   notifyNeedsInput: boolean
+  /**
+   * Send no push (Web Push, APNs, ntfy) while the user works in Smith on a
+   * computer, where the page shows its own notice (services/presence.ts).
+   */
+  silencePhoneAtComputer: boolean
   /** An ntfy topic URL that gets the same notifications; empty is off. */
   ntfyUrl: string
   /** The address of Smith for links in notifications, for example a Tailscale URL. */
@@ -59,6 +64,7 @@ export const DEFAULT_SETTINGS: SmithSettingsData = {
   maxSubagentDepth: 3,
   notifyTurnDone: true,
   notifyNeedsInput: true,
+  silencePhoneAtComputer: true,
   ntfyUrl: "",
   publicUrl: "",
   browserHeadless: true,

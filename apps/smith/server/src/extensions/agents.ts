@@ -30,7 +30,7 @@
  */
 import { createHash, randomUUID } from "node:crypto"
 
-import type { Context } from "@earendil-works/chord/context"
+import { withAbortSignal, type Context } from "@earendil-works/chord/context"
 import Type from "typebox"
 import {
   AgentDoc,
@@ -77,6 +77,13 @@ import {
 } from "../core/profiles.ts"
 import { sandboxAvailable } from "../core/sandbox.ts"
 import { JobsDoc } from "./jobs.ts"
+import { pendingQuestions, QuestionsDoc, type QuestionsState } from "./ask.ts"
+import {
+  questionText,
+  questionView,
+  type QuestionView,
+} from "../core/question-text.ts"
+import type { OpenQuestion } from "../control/agent-route.ts"
 import { TimersDoc } from "./timers.ts"
 import { waitingLabel } from "./waiting.ts"
 import { clip, deniedAction, errorResult, json, textResult } from "./util.ts"
@@ -384,6 +391,44 @@ export async function waitingOn(
   return waitingLabel(jobs, timers)
 }
 
+/** The open `ask_user` questions of an agent on this machine, oldest first. */
+export async function openQuestions(
+  harness: Pick<Harness, "snapshot">,
+  conversationId: ConversationId,
+  context: Context
+): Promise<QuestionView[]> {
+  const state = await harness.snapshot(QuestionsDoc, conversationId, context)
+  return pendingQuestions(state as QuestionsState | undefined).map(questionView)
+}
+
+/** The question of a remote agent; an older Smith sends only labels. */
+function remoteQuestion(question: OpenQuestion | undefined) {
+  if (!question) return []
+  return [
+    question.view ?? {
+      prompt: question.prompt,
+      kind: question.options?.length ? "choice" : "text",
+      ...(question.options?.length
+        ? { options: question.options.map((label) => ({ label })) }
+        : {}),
+    },
+  ]
+}
+
+/**
+ * What another agent does with an open question: answer with a message,
+ * but only when the user's instructions give the answer.
+ */
+export function questionGuidance(name: string) {
+  return `Answer it with agents send (id ${name}): your message answers its question. Answer it yourself only when the user's instructions already give the answer. Otherwise ask the user with your own ask_user (the same question and options), then send the answer on. The user can also answer it in Smith.`
+}
+
+/** An open question and how to answer it, for agents read and wait. */
+function openQuestionBlock(name: string, questions: readonly QuestionView[]) {
+  if (questions.length === 0) return ""
+  return `${questionText(questions)}\n${questionGuidance(name)}`
+}
+
 /**
  * The text of a message from another agent for the follow-up queue,
  * marked as a question or as done.
@@ -394,6 +439,8 @@ export function reportMessage(input: {
   title: string
   answer: string
   needsInput: boolean
+  /** Its open `ask_user` questions, when it waits for the user. */
+  questions?: readonly QuestionView[]
   subagent: boolean
   /**
    * The end of an agent that the parent started: a done report reminds the
@@ -402,17 +449,25 @@ export function reportMessage(input: {
   archiveHint?: boolean
 }) {
   const who = `${input.subagent ? "Subagent" : "Agent"} ${input.name}`
+  const questions = input.needsInput ? (input.questions ?? []) : []
   const question = isQuestion(input.answer, input.needsInput)
   const head = question
     ? `[${who}: question] ${input.title}`
     : `[${who}: done${input.answer === STOPPED_ANSWER ? ", stopped" : ""}] ${input.title}`
   return [
     head,
-    clip(input.answer, 12_000),
+    questions.length > 0 && input.answer === "(no answer)"
+      ? ""
+      : clip(input.answer, questions.length > 0 ? 4000 : 12_000),
+    questions.length > 0
+      ? `It waits for the user in ask_user.\n\n${questionText(questions)}\n\n${questionGuidance(input.name)}`
+      : "",
     question
-      ? input.needsInput
-        ? `It waits for the user in its ask_user question. You can also answer with agents send (id ${input.name}).`
-        : `Answer it with agents send (id ${input.name}). To give it a tool, use agents send with add.`
+      ? questions.length > 0
+        ? ""
+        : input.needsInput
+          ? `It waits for the user in its ask_user question. You can also answer with agents send (id ${input.name}).`
+          : `Answer it with agents send (id ${input.name}). To give it a tool, use agents send with add.`
       : input.archiveHint
         ? `(When its work is merged or you no longer need it, archive it: agents archive ${input.name}.)`
         : "",
@@ -467,13 +522,58 @@ export async function answerTo(
 }
 
 type ReportCheckpoint =
-  | { phase: "wait" }
+  | {
+      phase: "wait"
+      /** The `ask_user` questions that were reported; newest last. */
+      asked?: string[]
+    }
   | {
       phase: "report"
       answer: string
       /** The `answerKey` of the answer; absent in tasks of older versions. */
       answerKey?: string
+      /** With a report of an open `ask_user` question: the question. */
+      questions?: QuestionView[]
+      asked?: string[]
     }
+
+/** How often a report task looks for a new `ask_user` question. */
+const QUESTION_POLL_MS = 500
+
+/**
+ * Wait until the agent is idle or asks the user a new question in
+ * `ask_user` (one that is not in `asked`). An agent that waits in `ask_user`
+ * is busy, so the parent would get its question only after the user
+ * answered it.
+ */
+async function idleOrAsking(
+  handle: { waitForIdle(context: Context): Promise<unknown> },
+  harness: Pick<Harness, "snapshot">,
+  target: ConversationId,
+  asked: readonly string[],
+  context: Context
+) {
+  const stop = new AbortController()
+  const scoped = withAbortSignal(stop.signal, context)
+  const idle = handle.waitForIdle(scoped).then(
+    () => undefined,
+    (error: unknown) => {
+      if (!stop.signal.aborted || context.abortSignal?.aborted) throw error
+    }
+  )
+  const asking = (async () => {
+    while (!stop.signal.aborted) {
+      const open = await openQuestions(harness, target, scoped)
+      if (open.some((question) => !asked.includes(question.id ?? ""))) return
+      await sleep(QUESTION_POLL_MS, stop.signal).catch(() => undefined)
+    }
+  })()
+  try {
+    await Promise.race([idle, asking])
+  } finally {
+    stop.abort()
+  }
+}
 
 function createReportTask(host: HostBridge) {
   return defineTask<ReportInput, ReportCheckpoint, null>({
@@ -486,13 +586,16 @@ function createReportTask(host: HostBridge) {
         const services = await host.ready(runtime.signal)
         const target = conversationOf(task.input.child)
         const handle = await runtime.conversation(target, context)
+        const asked = task.state.checkpoint.asked ?? []
         let answer: string
         let key: string
+        let questions: QuestionView[]
         let first = true
         // A turn that ends on a timer, a watch, or a job is `waiting`: wait
         // until the agent works again and ends with a question or done.
         for (;;) {
-          if (handle) await handle.waitForIdle(context)
+          if (handle)
+            await idleOrAsking(handle, services.harness, target, asked, context)
           // An agent can answer several queued messages before it is idle.
           // Each report gives the answer to its own message. Messages that
           // join one turn share its answer: the answer key lets only one
@@ -511,14 +614,23 @@ function createReportTask(host: HostBridge) {
             own ?? (await lastAnswerEntry(services.harness, target, context))
           answer = found?.text ?? "(no answer)"
           key = answerKey(answer, found?.id)
-          const needsInput = Boolean(
-            services.agents
-              .list({})
-              .find((agent) => agent.id === task.input.child)?.needsInput
-          )
+          // A new open question: the report has the question's key, as the
+          // text before it can be an answer that the caller saw.
+          questions = (
+            await openQuestions(services.harness, target, context)
+          ).filter((question) => !asked.includes(question.id ?? ""))
+          if (questions[0]?.id) key = `q${questions[0].id}`
+          const needsInput =
+            questions.length > 0 ||
+            Boolean(
+              services.agents
+                .list({})
+                .find((agent) => agent.id === task.input.child)?.needsInput
+            )
           const waiting = () => waitingOn(services.harness, target, context)
           if (
             !handle ||
+            questions.length > 0 ||
             subagentMessageKind(answer, needsInput, await waiting()) !==
               "waiting"
           )
@@ -532,48 +644,82 @@ function createReportTask(host: HostBridge) {
         await runtime.commit(
           () => ({
             status: "running",
-            checkpoint: { phase: "report", answer, answerKey: key },
+            checkpoint: {
+              phase: "report",
+              answer,
+              answerKey: key,
+              ...(questions.length > 0 ? { questions } : {}),
+              ...(asked.length > 0 ? { asked } : {}),
+            },
           }),
           context
         )
       },
       report: async (task, runtime, context) => {
         const { input } = task
+        const checkpoint = task.state.checkpoint
         const services = await host.ready(runtime.signal)
-        const needsInput = Boolean(
-          services.agents.list({}).find((agent) => agent.id === input.child)
-            ?.needsInput
+        const questions = checkpoint.questions ?? []
+        const target = conversationOf(input.child)
+        // A report of a question: after it, wait for the agent's next answer
+        // or question. A question that was answered meanwhile is not sent.
+        const reported = questions.flatMap((question) =>
+          question.id ? [question.id] : []
         )
+        const stillOpen =
+          reported.length === 0 ||
+          (await openQuestions(services.harness, target, context)).some(
+            (question) => reported.includes(question.id ?? "")
+          )
+        const needsInput =
+          questions.length > 0 ||
+          Boolean(
+            services.agents.list({}).find((agent) => agent.id === input.child)
+              ?.needsInput
+          )
         // Tree navigation can replace the parent after the spawn.
         const parent = currentAgent(services, input.parent)
-        await sendReport(
-          services,
-          {
-            parent,
-            agent: input.child,
-            key: task.state.checkpoint.answerKey,
-            fallbackKey: input.key,
-            message: () =>
-              reportMessage({
-                name: input.child,
-                title: input.childTitle,
-                answer: task.state.checkpoint.answer,
-                needsInput,
-                subagent:
-                  services.agents.has(input.child) &&
-                  services.agents.meta(input.child).parent === parent,
-                archiveHint:
-                  services.agents.has(input.child) &&
-                  services.agents.meta(input.child).parent === parent,
-              }),
-          },
-          context
-        )
+        if (stillOpen)
+          await sendReport(
+            services,
+            {
+              parent,
+              agent: input.child,
+              key: checkpoint.answerKey,
+              fallbackKey: input.key,
+              message: () =>
+                reportMessage({
+                  name: input.child,
+                  title: input.childTitle,
+                  answer: checkpoint.answer,
+                  needsInput,
+                  questions,
+                  subagent:
+                    services.agents.has(input.child) &&
+                    services.agents.meta(input.child).parent === parent,
+                  archiveHint:
+                    services.agents.has(input.child) &&
+                    services.agents.meta(input.child).parent === parent,
+                }),
+            },
+            context
+          )
         await runtime.commit(
-          () => ({
-            status: "terminal",
-            outcome: { status: "completed", result: null },
-          }),
+          () =>
+            reported.length > 0
+              ? {
+                  status: "running",
+                  checkpoint: {
+                    phase: "wait",
+                    asked: [...(checkpoint.asked ?? []), ...reported].slice(
+                      -20
+                    ),
+                  },
+                }
+              : {
+                  status: "terminal",
+                  outcome: { status: "completed", result: null },
+                },
           context
         )
       },
@@ -611,6 +757,8 @@ type RemoteAgent = {
   cwd: string
   busy: boolean
   needsInput: boolean
+  /** Its open `ask_user` question, when it waits for the user. */
+  question?: OpenQuestion
   /** What the agent waits on: a timer, a watch, or a job. */
   waiting?: string
   worktree?: { path: string; branch: string }
@@ -640,6 +788,9 @@ export function runningToolLines(
     return `${ran}${tool.name === "bash" ? "" : " (bash)"}${silent >= 60_000 ? `, no output for ${formatDuration(silent)}` : ""}: ${commandLine(call.command, 120)}`
   })
 }
+
+/** The send result when the message answered an open question. */
+const ANSWERED_NOTE = " Your message answered its open ask_user question."
 
 /** How often a report task checks a waiting agent. */
 const WAITING_POLL_MS = 3000
@@ -729,14 +880,16 @@ function sleep(ms: number, signal?: AbortSignal) {
 }
 
 /**
- * Wait until a remote agent is idle, with long polls. Undefined when the
- * deadline passes first. Network errors end the wait with an error.
+ * Wait until a remote agent is idle, or waits for the user in an
+ * `ask_user` question that is not in `asked`, with long polls. Undefined
+ * when the deadline passes first. Network errors end the wait with an error.
  */
 async function remoteWait(
   connection: RemoteConnection,
   id: string,
   deadline: number | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  asked: readonly string[] = []
 ) {
   for (;;) {
     if (signal?.aborted) throw signal.reason ?? new Error("Aborted")
@@ -747,7 +900,13 @@ async function remoteWait(
       `/api/machine/agent/wait?id=${encodeURIComponent(id)}&timeoutMs=${Math.min(25_000, left)}`,
       { timeoutMs: 45_000 }
     )) as RemoteAgent & { idle: boolean; answer?: string; answerId?: number }
-    if (result.idle) return result
+    if (
+      result.idle ||
+      (result.needsInput &&
+        result.question &&
+        !asked.includes(result.question.id))
+    )
+      return result
   }
 }
 
@@ -761,11 +920,18 @@ type RemoteReportInput = {
 }
 
 type RemoteReportCheckpoint =
-  | { phase: "wait" }
+  | {
+      phase: "wait"
+      /** The `ask_user` questions that were reported; newest last. */
+      asked?: string[]
+    }
   | {
       phase: "report"
       answer: string
       needsInput: boolean
+      /** An open question, when the agent waits in `ask_user`. */
+      question?: OpenQuestion
+      asked?: string[]
       /** The `answerKey` of the answer; absent in tasks of older versions. */
       answerKey?: string
     }
@@ -785,6 +951,8 @@ function createRemoteReportTask(host: HostBridge) {
         let answer: string | undefined
         let answerId: number | undefined
         let needsInput = false
+        let question: OpenQuestion | undefined
+        const asked = task.state.checkpoint.asked ?? []
         for (;;) {
           const services = await host.ready(runtime.signal)
           const connection = services.machines?.find(task.input.machine)
@@ -798,15 +966,21 @@ function createRemoteReportTask(host: HostBridge) {
               connection,
               task.input.child,
               undefined,
-              runtime.signal
+              runtime.signal,
+              asked
             )
             if (result) {
               answer = result.answer ?? "(no answer)"
               answerId = result.answerId
               needsInput = result.needsInput
+              question =
+                result.question && !asked.includes(result.question.id)
+                  ? result.question
+                  : undefined
               if (
+                question ||
                 subagentMessageKind(answer, needsInput, result.waiting) !==
-                "waiting"
+                  "waiting"
               )
                 break
               await sleep(WAITING_POLL_MS, runtime.signal)
@@ -824,7 +998,11 @@ function createRemoteReportTask(host: HostBridge) {
               phase: "report",
               answer,
               needsInput,
-              answerKey: answerKey(answer, answerId),
+              ...(question ? { question } : {}),
+              ...(asked.length > 0 ? { asked } : {}),
+              answerKey: question
+                ? `q${question.id}`
+                : answerKey(answer, answerId),
             },
           }),
           context
@@ -850,17 +1028,25 @@ function createRemoteReportTask(host: HostBridge) {
                 title: input.childTitle,
                 answer: checkpoint.answer,
                 needsInput: checkpoint.needsInput,
+                questions: remoteQuestion(checkpoint.question),
                 subagent: false,
                 archiveHint: input.key.startsWith("spawn"),
               }),
           },
           context
         )
+        // After a question, wait for the agent's next answer or question.
+        const asked = checkpoint.question
+          ? [...(checkpoint.asked ?? []), checkpoint.question.id].slice(-20)
+          : undefined
         await runtime.commit(
-          () => ({
-            status: "terminal",
-            outcome: { status: "completed", result: null },
-          }),
+          () =>
+            asked
+              ? { status: "running", checkpoint: { phase: "wait", asked } }
+              : {
+                  status: "terminal",
+                  outcome: { status: "completed", result: null },
+                },
           context
         )
       },
@@ -1357,7 +1543,7 @@ export function createAgentsExtension(host: HostBridge) {
       const { connection, id } = remote.target
       const name = remoteName(connection, id)
       const from = agentIdOf(api.conversationId)
-      let sent: RemoteAgent
+      let sent: RemoteAgent & { answered?: boolean }
       try {
         sent = (await connection.request("POST", "/api/machine/agent/prompt", {
           body: {
@@ -1365,8 +1551,9 @@ export function createAgentsExtension(host: HostBridge) {
             message: `[Message from agent ${from} on the hub${noticeNote}] ${message}`,
             mode: args.mode ?? "followUp",
             requestId: callRequestId(api),
+            fromAgent: true,
           },
-        })) as RemoteAgent
+        })) as RemoteAgent & { answered?: boolean }
       } catch (error) {
         return errorResult(
           error instanceof Error ? error.message : String(error)
@@ -1396,7 +1583,7 @@ export function createAgentsExtension(host: HostBridge) {
           context
         )
         return textResult(
-          `Sent to agent ${name}. Its answer comes to you as a message.`,
+          `Sent to agent ${name}.${sent.answered ? ANSWERED_NOTE : ""} Its answer comes to you as a message.`,
           {
             details: {
               agentId: id,
@@ -1490,21 +1677,22 @@ export function createAgentsExtension(host: HostBridge) {
         `Sent to your parent agent ${target}. It gets the message in its follow-up queue. Keep working: its answer, if any, comes as a message.`,
         { details: { agentId: target } }
       )
-    } else {
-      await services.agents.prompt(target, {
-        message: `[Message from agent ${from}${noticeNote}] ${granted ? `${granted} ` : ""}${message}`,
-        images: [],
-        streamingBehavior: args.mode ?? "followUp",
-        requestId: `send:${api.callId}`,
-        from,
-      })
     }
+    const sent = await services.agents.prompt(target, {
+      message: `[Message from agent ${from}${noticeNote}] ${granted ? `${granted} ` : ""}${message}`,
+      images: [],
+      streamingBehavior: args.mode ?? "followUp",
+      requestId: `send:${api.callId}`,
+      from,
+      fromAgent: true,
+    })
+    const answered = sent.answered ? ANSWERED_NOTE : ""
     const title =
       services.agents.list({}).find((item) => item.id === target)?.title ??
       target
     if (args.noReply)
       return textResult(
-        `Delivered to agent ${target}. Its answer stays in its own conversation.`,
+        `Delivered to agent ${target}.${answered} Its answer stays in its own conversation.`,
         { details: { agentId: target, title } }
       )
     if (!args.wait) {
@@ -1520,7 +1708,7 @@ export function createAgentsExtension(host: HostBridge) {
         context
       )
       return textResult(
-        `Sent to agent ${target}. Its answer comes to you as a message.`,
+        `Sent to agent ${target}.${answered} Its answer comes to you as a message.`,
         { details: { agentId: target, title } }
       )
     }
@@ -1577,6 +1765,15 @@ export function createAgentsExtension(host: HostBridge) {
             ...(result.running ?? []).map((line) => `Now: ${line}`),
             "",
             clip(result.text || "(no messages)", 40_000),
+            ...(result.needsInput && result.question
+              ? [
+                  "",
+                  openQuestionBlock(
+                    remoteName(connection, id),
+                    remoteQuestion(result.question)
+                  ),
+                ]
+              : []),
           ].join("\n")
         )
       } catch (error) {
@@ -1616,13 +1813,21 @@ export function createAgentsExtension(host: HostBridge) {
     }
     const meta = services.agents.meta(target)
     const running = runningToolLines(services.agents, target)
+    const questions = await openQuestions(
+      services.harness,
+      conversationOf(target),
+      context
+    )
+    const asks =
+      services.agents.isBusy(target) || summary?.needsInput ? questions : []
     return textResult(
       [
-        `Agent ${target}: ${summary?.title ?? ""} (${summary?.busy ? "working" : "idle"}${summary?.needsInput ? ", waiting for the user" : ""})`,
+        `Agent ${target}: ${summary?.title ?? ""} (${summary?.busy ? "working" : "idle"}${summary?.needsInput || asks.length > 0 ? ", waiting for the user" : ""})`,
         `Directory: ${meta.cwd}${meta.worktree ? ` (worktree, branch ${meta.worktree.branch})` : ""}`,
         ...running.map((line) => `Now: ${line}`),
         "",
         clip(text || "(no messages)", 40_000),
+        ...(asks.length > 0 ? ["", openQuestionBlock(target, asks)] : []),
       ].join("\n")
     )
   }
@@ -1823,8 +2028,11 @@ export function createAgentsExtension(host: HostBridge) {
     name: string
     /** The delivered-list name of the agent. */
     agent: string
-    state: "working" | "idle" | "waiting" | "unknown"
+    /** `question`: it waits for the user in `ask_user`. */
+    state: "working" | "idle" | "waiting" | "question" | "unknown"
     waiting?: string
+    /** With state `question`: its open questions. */
+    questions?: QuestionView[]
     answer?: string
     key?: string
     error?: string
@@ -1847,6 +2055,14 @@ export function createAgentsExtension(host: HostBridge) {
           context.abortSignal
         )
         if (!result) return { name, agent, state: "working" }
+        if (!result.idle)
+          return {
+            name,
+            agent,
+            state: "question",
+            questions: remoteQuestion(result.question),
+            ...(result.question ? { key: `q${result.question.id}` } : {}),
+          }
         const answer = result.answer ?? "(no answer)"
         return {
           name,
@@ -1866,8 +2082,22 @@ export function createAgentsExtension(host: HostBridge) {
       }
     }
     const { id } = target
-    if (services.agents.isBusy(id))
-      return { name: id, agent: id, state: "working" }
+    if (services.agents.isBusy(id)) {
+      const questions = await openQuestions(
+        services.harness,
+        conversationOf(id),
+        context
+      )
+      return questions.length > 0
+        ? {
+            name: id,
+            agent: id,
+            state: "question",
+            questions,
+            key: `q${questions[0]!.id}`,
+          }
+        : { name: id, agent: id, state: "working" }
+    }
     const waiting = await waitingOn(
       services.harness,
       conversationOf(id),
@@ -1947,6 +2177,7 @@ export function createAgentsExtension(host: HostBridge) {
     // `any` waits for an answer that the caller has not seen yet; `all`
     // waits until no agent works.
     const arrived = async (state: WaitState) => {
+      if (state.state === "question") return true
       const how = await known(state)
       return how === "new" || how === "queued"
     }
@@ -1970,8 +2201,9 @@ export function createAgentsExtension(host: HostBridge) {
       )
     }
     const hows = await Promise.all(states.map(known))
+    const asking = states.some((state) => state.state === "question")
     const finished = args.any
-      ? hows.some((how) => how === "new" || how === "queued")
+      ? asking || hows.some((how) => how === "new" || how === "queued")
       : states.every((state) => state.state !== "working")
     // The caller sees the new answers now: no report sends them again, and
     // the reports that are still queued are taken back.
@@ -1979,7 +2211,10 @@ export function createAgentsExtension(host: HostBridge) {
       services.agents,
       api,
       states.flatMap((state, index) =>
-        (hows[index] === "new" || hows[index] === "queued") && state.key
+        (hows[index] === "new" ||
+          hows[index] === "queued" ||
+          state.state === "question") &&
+        state.key
           ? [{ agent: state.agent, key: state.key }]
           : []
       ),
@@ -1992,10 +2227,14 @@ export function createAgentsExtension(host: HostBridge) {
       return withdrawn.has(`${state.agent}:${state.key}`) ? "new" : "read"
     })
     const rank = { new: 0, read: 1, shown: 1, none: 2 } as const
+    const order = (item: { state: WaitState; how: keyof typeof rank }) =>
+      item.state.state === "question" ? -1 : rank[item.how]
     const parts = states
       .map((state, index) => ({ state, how: shown[index]! }))
-      .toSorted((a, b) => rank[a.how] - rank[b.how])
+      .toSorted((a, b) => order(a) - order(b))
       .map(({ state, how }) => {
+        if (state.state === "question")
+          return `## ${state.name} (waits for the user in ask_user)\n${openQuestionBlock(state.name, state.questions ?? []) || "(its question did not come)"}`
         if (state.state === "unknown")
           return `## ${state.name} (unknown: ${state.error})`
         if (state.state === "working") return `## ${state.name} (still working)`
@@ -2007,7 +2246,9 @@ export function createAgentsExtension(host: HostBridge) {
       })
     const head = finished
       ? args.any
-        ? "An agent has a new answer."
+        ? asking
+          ? "An agent waits for the user."
+          : "An agent has a new answer."
         : "No agent works now."
       : `Timed out after ${args.timeout}s.`
     return textResult(`${head}\n\n${parts.join("\n\n")}`)
@@ -2451,8 +2692,8 @@ export function createAgentsExtension(host: HostBridge) {
       "list (scope: subagents (default), project, all, archived);",
       "search (the messages of all agents, also archived, that match query; scope project: this project only; use it before work that may be done already);",
       "read (the last messages of id; last (default 6), include_tools; entry: the messages around a search hit);",
-      "wait (until no agent of ids works, or with any: until one has an answer you have not seen; returns their answers);",
-      "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. With wait, the result is its answer; else its answer comes to you as a message. noReply: a notice: its answer stays in its own conversation and does not come to you (for agents that are not yours, when you only tell them something; not with wait). add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. A message to your parent always goes into its follow-up queue);",
+      "wait (until no agent of ids works, or with any: until one has an answer you have not seen; returns their answers; an agent that waits for the user in ask_user ends the wait, with its question);",
+      "send (message to id: your subagent, your parent, or another agent. mode followUp (default): after its current work; steer: into its current work at its next tool call, and you cannot take it back. With wait, the result is its answer; else its answer comes to you as a message. noReply: a notice: its answer stays in its own conversation and does not come to you (for agents that are not yours, when you only tell them something; not with wait). add and remove change your subagent's tools, e.g. add ['ask_user'] answers a request for a tool. A message to an agent that waits in ask_user answers its question, in both modes. A message to your parent always goes into its follow-up queue);",
       "queue (the messages that wait in the follow-up queue of id, with item IDs: all for your subagents, else only yours);",
       "unsend (take item out of the queue of id before the agent gets it: any item of your subagents, else only yours);",
       "edit (change the message or mode of item in the queue of id; same rule as unsend); move (put item at position in the queue of your subagent id). Edit and move give the items new IDs;",

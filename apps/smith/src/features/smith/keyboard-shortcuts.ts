@@ -7,6 +7,27 @@ import {
 
 export const isMacPlatform = detectPlatform() === "mac"
 
+// True on a phone or a tablet with no mouse or trackpad. There, the Return key
+// of the keyboard adds a line in the composer, and the Send button sends. A
+// hardware keyboard sends with Cmd+Enter or Ctrl+Enter.
+export function isTouchOnlyDevice() {
+  if (typeof window === "undefined" || !window.matchMedia) return false
+  return (
+    window.matchMedia("(pointer: coarse)").matches &&
+    !window.matchMedia("(any-pointer: fine)").matches
+  )
+}
+
+// Does this Enter key press add a line instead of sending?
+export function enterAddsLine(event: {
+  shiftKey: boolean
+  metaKey: boolean
+  ctrlKey: boolean
+}) {
+  if (event.shiftKey) return true
+  return isTouchOnlyDevice() && !event.metaKey && !event.ctrlKey
+}
+
 // The modifier for Smith shortcuts. On macOS, Control is free because the
 // browser uses Command. On Windows and Linux, the browser uses Control, so
 // Smith uses Alt.

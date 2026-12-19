@@ -38,6 +38,7 @@ import {
   postAgentJson,
   useAgentExtensions,
 } from "@/features/smith/agent/agent-extensions"
+import { SubagentQuestion } from "@/features/smith/agent/subagent-question-card"
 import {
   errorText,
   IconAction,
@@ -315,6 +316,9 @@ function SpawnCard({ block }: ToolRendererProps) {
           </Button>
         ) : null}
       </div>
+      {live?.needsInput && details.agentId ? (
+        <SubagentQuestion subagentId={details.agentId} title={title} />
+      ) : null}
       {hasDetails ? (
         <TraceCollapsibleContent className="space-y-1.5 text-xs">
           {goal ? (

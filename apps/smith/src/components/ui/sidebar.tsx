@@ -368,13 +368,7 @@ function SidebarProvider({
       <div
         data-slot="sidebar-wrapper"
         data-sidebar-state={state}
-        style={
-          {
-            ...style,
-            "--sidebar-width": sidebarDisplayWidth,
-            "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
-          } as React.CSSProperties
-        }
+        style={style}
         className={cn(
           "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
           className
@@ -407,7 +401,17 @@ function Sidebar({
     setOpenMobile,
     setOpenMobileSettled,
     sidebarResizing,
+    sidebarDisplayWidth,
   } = useSidebar()
+  const mobilePopupRef = React.useRef<HTMLDivElement>(null)
+  // The width variables live on the sidebar, not on the wrapper of the
+  // page: a change of a custom property makes the browser compute the
+  // style of each element under it again, and the wrapper holds the whole
+  // conversation (about 600 ms in WebKit for a long one).
+  const widthStyle = {
+    "--sidebar-width": sidebarDisplayWidth,
+    "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
+  } as React.CSSProperties
 
   if (collapsible === "none") {
     return (
@@ -418,6 +422,7 @@ function Sidebar({
           className
         )}
         {...props}
+        style={{ ...widthStyle, ...props.style }}
       >
         {children}
       </div>
@@ -433,11 +438,22 @@ function Sidebar({
         {...props}
       >
         <SheetContent
+          ref={mobilePopupRef}
+          // Focus the sheet, not its first button. The default does this
+          // only after a tap on a trigger. After a swipe, it would focus
+          // the first button and show its focus ring and tooltip. The sheet
+          // is a container, so it shows no focus ring (outline-none).
+          initialFocus={mobilePopupRef}
+          // The sidebar stays in the page while it is closed, so it opens
+          // at once and can follow the finger from the first frame.
+          keepMounted
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          // The sheet slides in over its full width, and follows the finger
+          // during a swipe (sidebar-swipe.ts and styles.css).
+          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] outline-none data-ending-style:opacity-100 data-starting-style:opacity-100 data-[side=left]:data-ending-style:-translate-x-full data-[side=left]:data-starting-style:-translate-x-full data-[side=right]:data-ending-style:translate-x-full data-[side=right]:data-starting-style:translate-x-full [&>button]:hidden"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
@@ -468,6 +484,7 @@ function Sidebar({
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
+      style={widthStyle}
     >
       {/* This is what handles the sidebar gap on desktop */}
       <div

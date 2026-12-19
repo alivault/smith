@@ -70,7 +70,7 @@ async function startHub(
   const extensionHub = new BrowserExtensionHub({
     dataDir,
     local: userTabs,
-    localLabel: "this computer",
+    localLabel: () => "this computer",
     ...(machines ? { machines } : {}),
   })
   const security = new Security("127.0.0.1")

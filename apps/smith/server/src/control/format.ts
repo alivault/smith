@@ -2,12 +2,31 @@
  * Text for the MCP server and the `smith agent` command: agent lists and
  * the results of runs.
  */
+import { questionText } from "../core/question-text.ts"
 import type {
   AgentInfo,
   AgentListItem,
+  OpenQuestion,
   RunState,
   WaitResult,
 } from "./agent-route.ts"
+
+/**
+ * The open question of an agent as text. A server of an older version
+ * sends only the prompt and the option labels.
+ */
+export function openQuestionText(question: OpenQuestion | undefined) {
+  if (!question) return ""
+  return questionText([
+    question.view ?? {
+      prompt: question.prompt,
+      kind: question.options?.length ? "choice" : "text",
+      ...(question.options?.length
+        ? { options: question.options.map((label) => ({ label })) }
+        : {}),
+    },
+  ])
+}
 
 /** The state of a listed agent, in a few words. */
 export function listState(item: AgentListItem) {
@@ -71,7 +90,12 @@ export function formatWaitResult(
     case "failed":
       return `${head} failed.\n\n${result.answer ?? ""}`.trim()
     case "needs_input":
-      return `${head} waits for an answer from the user. Answer it in Smith, or send the answer as a steer message.`
+      return [
+        `${head} waits for an answer from the user. Answer it in Smith, or send the answer as a steer message.`,
+        openQuestionText(result.question),
+      ]
+        .filter(Boolean)
+        .join("\n\n")
     case "waiting":
       return `${head} waits on ${result.waiting ?? "a job"}. It goes on when that ends.`
     case "working":

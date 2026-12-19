@@ -14,6 +14,8 @@
  */
 import { getHeapStatistics } from "node:v8"
 import type { JsonValue } from "@earendil-works/chord/json"
+
+import type { LinearIssueLink } from "../control/agent-route.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import {
   getSupportedThinkingLevels,
@@ -40,6 +42,7 @@ import {
   type SubmissionId,
 } from "@earendil-works/pi-durable"
 import { resizeImage } from "@earendil-works/pi-coding-agent"
+import type { OriginalImages } from "../services/original-images.ts"
 
 import {
   cleanupCandidate,
@@ -90,7 +93,7 @@ import {
   entryStartsItem,
   isUserInputEntry,
   detailsImage,
-  itemsFromEntries,
+  ItemsBuilder,
   messageImages,
   messageText,
   runningToolCalls,
@@ -172,6 +175,8 @@ export type AgentMeta = {
   group?: string
   /** The git worktree that this agent made and works in. */
   worktree?: { repoRoot: string; path: string; branch: string }
+  /** The Linear issue that the agent works on. */
+  linearIssue?: LinearIssueLink
 }
 
 export const AgentMetaDoc = defineDoc<AgentMeta>({
@@ -208,6 +213,8 @@ export type AgentListEntry = {
   unread: boolean
   parent?: string
   worktreeBranch?: string
+  /** The identifier of the agent's Linear issue, such as ABC-123. */
+  linearIssue?: string
   /** The agent waits for an answer from the user. */
   needsInput?: boolean
   /** What an idle agent waits on: jobs that report their exit. */
@@ -225,7 +232,10 @@ export type PendingMessage = {
 
 type Transcript = {
   entries: EntryRecord[]
+  /** The items of `entries`; undefined after an entry arrived. */
   items?: ConversationItem[]
+  /** Builds `items`, and adds the entries that arrive later. */
+  builder?: ItemsBuilder
   /** About how much memory the entries use (string lengths). */
   bytes: number
 }
@@ -236,6 +246,14 @@ const MAX_TRANSCRIPTS = 24
 const MAX_TRANSCRIPT_BYTES = 512 * 1024 * 1024
 /** Drop transcripts when the heap uses more than this share of its limit. */
 const HEAP_HIGH = 0.6
+
+/** The heap use and limit, in bytes. Tests replace it. */
+export type HeapUsage = () => { used: number; limit: number }
+
+function v8HeapUsage() {
+  const heap = getHeapStatistics()
+  return { used: heap.used_heap_size, limit: heap.heap_size_limit }
+}
 
 /** About how much memory a parsed JSON value uses: string lengths and a little for each node. */
 export function approximateBytes(value: unknown): number {
@@ -336,16 +354,24 @@ function fnv1a(parts: string[]) {
 /**
  * Shrink a prompt image to the model limits (2000 px, 4.5 MB). The API refuses
  * images larger than this when a request has many images, so a large pasted
- * screenshot would break the agent later.
+ * screenshot would break the agent later. The full-size image goes to
+ * `originals`, for the user's image viewer.
  */
-async function fitImage(image: ImageContent): Promise<ImageContent> {
+async function fitImage(
+  image: ImageContent,
+  originals: OriginalImages | undefined
+): Promise<ImageContent> {
   try {
-    const resized = await resizeImage(
-      Buffer.from(image.data, "base64"),
-      image.mimeType
-    )
+    const bytes = Buffer.from(image.data, "base64")
+    const resized = await resizeImage(bytes, image.mimeType)
     if (!resized?.wasResized) return image
-    return { type: "image", mimeType: resized.mimeType, data: resized.data }
+    const fitted: ImageContent = {
+      type: "image",
+      mimeType: resized.mimeType,
+      data: resized.data,
+    }
+    await originals?.keep(fitted, { bytes, mimeType: image.mimeType })
+    return fitted
   } catch {
     return image
   }
@@ -353,7 +379,8 @@ async function fitImage(image: ImageContent): Promise<ImageContent> {
 
 /** The valid images of a request, fitted to the model limits. */
 async function promptImages(
-  images: PromptImageInput[]
+  images: PromptImageInput[],
+  originals: OriginalImages | undefined
 ): Promise<ImageContent[]> {
   const valid = images.flatMap((image) => {
     let data = typeof image.data === "string" ? image.data.trim() : ""
@@ -367,14 +394,15 @@ async function promptImages(
     if (!data || !/^image\//i.test(mimeType)) return []
     return [{ type: "image" as const, mimeType, data }]
   })
-  return Promise.all(valid.map(fitImage))
+  return Promise.all(valid.map((image) => fitImage(image, originals)))
 }
 
 async function userContent(
   text: string,
-  images: PromptImageInput[]
+  images: PromptImageInput[],
+  originals?: OriginalImages
 ): Promise<string | (TextContent | ImageContent)[]> {
-  const fitted = await promptImages(images)
+  const fitted = await promptImages(images, originals)
   if (fitted.length === 0) return text
   return [...(text ? [{ type: "text" as const, text }] : []), ...fitted]
 }
@@ -457,10 +485,14 @@ function replaceContentText(content: unknown, text: string) {
 }
 
 /** The content of a queued prompt after an edit of its text or images. */
-async function editedContent(content: JsonValue, edit: PendingEdit) {
+async function editedContent(
+  content: JsonValue,
+  edit: PendingEdit,
+  originals: OriginalImages | undefined
+) {
   if (edit.images) {
     const text = edit.text ?? messageText({ content } as never)
-    return (await userContent(text, edit.images)) as JsonValue
+    return (await userContent(text, edit.images, originals)) as JsonValue
   }
   if (edit.text === undefined) return content
   return replaceContentText(content, edit.text) as JsonValue
@@ -527,6 +559,7 @@ export class Agents implements HostAgents {
   /** The same times while they stream, before their entry arrives. */
   readonly #streamTimes = new StreamTimes()
   #stateKinds: Set<string> | undefined
+  readonly #heapUsage: HeapUsage
   #flushScheduled = false
   #agentsTimer: NodeJS.Timeout | undefined
 
@@ -534,8 +567,10 @@ export class Agents implements HostAgents {
     runtime: Runtime,
     hub: EventHub,
     viewers: Viewers,
-    partTimes: PartTimesStore = new PartTimesStore()
+    partTimes: PartTimesStore = new PartTimesStore(),
+    heapUsage: HeapUsage = v8HeapUsage
   ) {
+    this.#heapUsage = heapUsage
     this.#runtime = runtime
     this.#hub = hub
     this.#viewers = viewers
@@ -770,7 +805,8 @@ export class Agents implements HostAgents {
       }
       const transcript: Transcript = { entries, bytes }
       this.#transcripts.set(id, transcript)
-      this.#evictTranscripts()
+      // Keep the transcript that this load is for: a request waits for it.
+      this.#evictTranscripts(id)
       return transcript
     } finally {
       this.#arrivals.delete(id)
@@ -792,24 +828,29 @@ export class Agents implements HostAgents {
   /**
    * Keep the cache inside its count and byte limits, and drop more when the
    * heap is near its limit. The least recently used go first; transcripts that
-   * a client watches or an agent turn uses stay.
+   * a client watches or an agent turn uses stay, and so does `keep` (the
+   * transcript that a request uses now).
    */
-  #evictTranscripts() {
+  #evictTranscripts(keep?: string) {
     let bytes = 0
     for (const transcript of this.#transcripts.values())
       bytes += transcript.bytes
-    const heap = getHeapStatistics()
-    const heapHigh = heap.used_heap_size > heap.heap_size_limit * HEAP_HIGH
+    // A dropped transcript frees its memory only at the next garbage
+    // collection, so the heap does not show it yet. Count its bytes as freed,
+    // and stop when the heap is back under the line.
+    const heap = this.#heapUsage()
+    let heapOver = heap.used - heap.limit * HEAP_HIGH
     const over = () =>
       this.#transcripts.size > MAX_TRANSCRIPTS ||
       bytes > MAX_TRANSCRIPT_BYTES ||
-      heapHigh
+      heapOver > 0
     if (!over()) return
     for (const [id, transcript] of this.#transcripts) {
       if (!over()) break
-      if (this.#watched(id) || this.isBusy(id)) continue
+      if (id === keep || this.#watched(id) || this.isBusy(id)) continue
       this.#transcripts.delete(id)
       bytes -= transcript.bytes
+      heapOver -= transcript.bytes
     }
   }
 
@@ -845,7 +886,7 @@ export class Agents implements HostAgents {
           transcript.entries.push(entry)
           transcript.bytes += approximateBytes(entry)
           delete transcript.items
-          this.#evictTranscripts()
+          this.#evictTranscripts(id)
         } else {
           this.#arrivals.get(id)?.push(entry)
         }
@@ -1055,12 +1096,13 @@ export class Agents implements HostAgents {
     if (instructions.length > 0)
       state.instructions = { cwd: meta.cwd, files: instructions }
     state.profile = meta.profile ?? "full"
-    if (meta.parent || meta.worktree) {
+    if (meta.parent || meta.worktree || meta.linearIssue) {
       state.agent = {
         ...(meta.parent && this.#metas.has(meta.parent)
           ? { parent: { id: meta.parent, title: this.#title(meta.parent) } }
           : {}),
         ...(meta.worktree ? { worktree: meta.worktree } : {}),
+        ...(meta.linearIssue ? { linearIssue: meta.linearIssue } : {}),
       }
     }
     return state
@@ -1687,6 +1729,7 @@ export class Agents implements HostAgents {
       unread: unread.has(id),
       ...(meta.parent ? { parent: meta.parent } : {}),
       ...(meta.worktree ? { worktreeBranch: meta.worktree.branch } : {}),
+      ...(meta.linearIssue ? { linearIssue: meta.linearIssue.identifier } : {}),
       ...(this.#needsInput.has(id) ? { needsInput: true } : {}),
       ...(this.#waiting.has(id) ? { waiting: this.#waiting.get(id) } : {}),
       ...(this.#jobs.has(id) ? { jobs: this.#jobs.get(id) } : {}),
@@ -1931,37 +1974,75 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** Items with the current tool round and the in-flight answer applied. */
-  async items(id: string) {
+  /**
+   * The committed items. The builder adds the entries that arrived since the
+   * last call, so a long history is not built again for each new entry.
+   */
+  async #committedItems(id: string) {
     const transcript = await this.transcript(id)
-    transcript.items ??= itemsFromEntries(
-      transcript.entries,
-      id,
-      this.#entryTimes
-    )
+    if (!transcript.items) {
+      const builder = (transcript.builder ??= new ItemsBuilder(
+        id,
+        this.#entryTimes
+      ))
+      builder.add(transcript.entries, builder.entryCount)
+      transcript.items = builder.items()
+    }
+    return transcript.items
+  }
+
+  /**
+   * The committed items from `start` to `end` (`range` picks them from the
+   * total; default all) with the current tool round applied, and the
+   * in-flight answer. Only the picked items get the tool round: a page of a
+   * long history does not copy all of it.
+   */
+  async items(
+    id: string,
+    range: (total: number) => { start: number; end: number } = (total) => ({
+      start: 0,
+      end: total,
+    })
+  ) {
+    const all = await this.#committedItems(id)
+    const total = all.length
+    const { start, end } = range(total)
     const live = await this.#doc(id, "live")
     const busy = live?.run !== undefined
     const toolStart = this.#toolStart(id)
-    const withTools = applyLiveTools(transcript.items, live, busy, toolStart)
+    const lastAssistant = all.findLast((item) => item.kind === "assistant")
+    const withTools = applyLiveTools(
+      all.slice(start, end),
+      live,
+      busy,
+      toolStart,
+      lastAssistant
+    )
     const streaming = streamingItem(
       live,
       toolStart,
       this.#streamTimes.streaming(id)
     )
     this.#streaming.set(id, streaming)
-    return { committed: withTools, streaming }
+    return { committed: withTools, start, end, total, streaming }
   }
 
   async stateSync(id: string, options: EditorContent = {}) {
     const meta = this.meta(id)
     const transcript = await this.transcript(id)
-    const { committed, streaming } = await this.items(id)
+    const {
+      committed: items,
+      start: offset,
+      total,
+      streaming,
+    } = await this.items(id, (count) => ({
+      start: Math.max(0, count - INITIAL_HISTORY_ITEMS),
+      end: count,
+    }))
     const live = await this.#doc(id, "live")
     const inbox = await this.#doc(id, "inbox")
     const agentState = await this.#doc(id, "agent")
     const busy = live?.run !== undefined
-    const offset = Math.max(0, committed.length - INITIAL_HISTORY_ITEMS)
-    const items = committed.slice(offset)
     if (streaming) items.push(streaming)
     const modelRef = agentState?.model ?? this.defaultModel()
     const contextUsage = this.#contextUsage(transcript.entries, modelRef)
@@ -1997,7 +2078,7 @@ export class Agents implements HostAgents {
       ],
       items,
       historyOffset: offset,
-      historyTotalCount: committed.length,
+      historyTotalCount: total,
       hideThinkingBlock: this.#runtime.settings.data.hideThinkingBlock,
       ...(modelRef ? { model: this.#modelOption(modelRef) } : {}),
       thinkingLevel: agentState?.thinkingLevel ?? this.defaultThinkingLevel(),
@@ -2066,17 +2147,19 @@ export class Agents implements HostAgents {
     page: { before?: number; after?: number },
     limit: number
   ) {
-    const { committed } = await this.items(id)
-    const total = committed.length
-    let offset: number
-    let end: number
-    if (page.after !== undefined) {
-      offset = Math.min(Math.max(0, Math.floor(page.after)), total)
-      end = Math.min(offset + limit, total)
-    } else {
-      end = Math.min(Math.max(0, page.before ?? total), total)
-      offset = Math.max(0, end - limit)
-    }
+    const {
+      committed,
+      start: offset,
+      end,
+      total,
+    } = await this.items(id, (total) => {
+      if (page.after !== undefined) {
+        const start = Math.min(Math.max(0, Math.floor(page.after)), total)
+        return { start, end: Math.min(start + limit, total) }
+      }
+      const end = Math.min(Math.max(0, page.before ?? total), total)
+      return { start: Math.max(0, end - limit), end }
+    })
     return {
       ok: true,
       offset,
@@ -2085,7 +2168,7 @@ export class Agents implements HostAgents {
       totalCount: total,
       hasMoreBefore: offset > 0,
       hasMoreAfter: end < total,
-      items: committed.slice(offset, end),
+      items: committed,
     }
   }
 
@@ -2122,6 +2205,7 @@ export class Agents implements HostAgents {
         ? { group: options.group }
         : {}),
       ...(options.worktree ? { worktree: options.worktree } : {}),
+      ...(options.linearIssue ? { linearIssue: options.linearIssue } : {}),
     }
     const conversation = await this.#harness.createConversation(
       {
@@ -2196,6 +2280,11 @@ export class Agents implements HostAgents {
       requestId?: string
       /** Who sends it, for the queue (see `QueueOrigin`); default the user. */
       from?: string
+      /**
+       * A message from another agent (`agents send`): it answers an open
+       * `ask_user` question also as a follow-up.
+       */
+      fromAgent?: boolean
     }
   ) {
     const meta = this.meta(id)
@@ -2215,11 +2304,14 @@ export class Agents implements HostAgents {
     const busy = this.isBusy(id)
     // A steer answers an open question, with its images. The answer reaches
     // the model as the result of ask_user, so it is not sent again as a
-    // message. A follow-up waits for the turn to end, so it does not answer
-    // the question.
+    // message. A follow-up of the user waits for the turn to end, so it does
+    // not answer the question. A message from another agent (`agents send`)
+    // answers it in both modes: in the queue, it would wait behind the
+    // question until the user answers.
+    const fromAgent = Boolean(input.fromAgent)
     if (
       busy &&
-      input.streamingBehavior !== "followUp" &&
+      (fromAgent || input.streamingBehavior !== "followUp") &&
       this.#needsInput.has(id) &&
       expanded.trim()
     ) {
@@ -2228,11 +2320,12 @@ export class Agents implements HostAgents {
         conversationIdOf(id),
         undefined,
         expanded.trim(),
-        "chat",
+        fromAgent ? "agent" : "chat",
         ctx,
-        await promptImages(input.images)
+        await promptImages(input.images, this.#runtime.originals)
       )
-      if (answered) return { queued: false, pendingId: undefined }
+      if (answered)
+        return { queued: false, pendingId: undefined, answered: true }
     }
     // An idle agent has no tool that waits for an answer: the open
     // questions are left over, so the new prompt closes them.
@@ -2245,7 +2338,11 @@ export class Agents implements HostAgents {
     const submission = await conversation.submit(
       {
         type: "input",
-        content: await userContent(expanded, input.images),
+        content: await userContent(
+          expanded,
+          input.images,
+          this.#runtime.originals
+        ),
         whenBusy: input.streamingBehavior ?? (busy ? "steer" : "followUp"),
         ...(input.requestId ? { requestId: input.requestId } : {}),
       },
@@ -2352,7 +2449,7 @@ export class Agents implements HostAgents {
       value,
       "ui",
       ctx,
-      await promptImages(images)
+      await promptImages(images, this.#runtime.originals)
     )
     if (!answered) throw conflict("The question is already closed")
   }
@@ -2656,7 +2753,11 @@ export class Agents implements HostAgents {
           continue
         }
         named.add(pendingKey)
-        const content = await editedContent(item.content, edit)
+        const content = await editedContent(
+          item.content,
+          edit,
+          this.#runtime.originals
+        )
         if (contentIsEmpty(content)) continue
         next.push({
           ...item,
@@ -2665,7 +2766,11 @@ export class Agents implements HostAgents {
         })
         continue
       }
-      const content = await userContent(edit.text ?? "", edit.images ?? [])
+      const content = await userContent(
+        edit.text ?? "",
+        edit.images ?? [],
+        this.#runtime.originals
+      )
       if (contentIsEmpty(content)) continue
       next.push({
         id: nextId++,
@@ -2757,7 +2862,11 @@ export class Agents implements HostAgents {
         }
         named.add(edit.pendingId)
         withdraw.push(item)
-        const content = await editedContent(item.content, edit)
+        const content = await editedContent(
+          item.content,
+          edit,
+          this.#runtime.originals
+        )
         if (contentIsEmpty(content)) continue
         plan.push({
           item,
@@ -2767,7 +2876,11 @@ export class Agents implements HostAgents {
         })
         continue
       }
-      const content = await userContent(edit.text ?? "", edit.images ?? [])
+      const content = await userContent(
+        edit.text ?? "",
+        edit.images ?? [],
+        this.#runtime.originals
+      )
       if (contentIsEmpty(content)) continue
       plan.push({
         content,
@@ -3157,17 +3270,34 @@ export class Agents implements HostAgents {
     }))
   }
 
-  /** Image `index` of history entry `entryId`, for `imagePath` URLs. */
-  async image(id: string, entryId: string, index: number | "details") {
+  /**
+   * Image `index` of history entry `entryId`, for `imagePath` URLs. With
+   * `full`, its full-size original when Smith kept one (see
+   * `services/original-images.ts`), else the image itself.
+   */
+  async image(
+    id: string,
+    entryId: string,
+    index: number | "details",
+    options: { full?: boolean } = {}
+  ): Promise<
+    | { mimeType: string; bytes: Buffer }
+    | { mimeType: string; path: string; size: number }
+    | undefined
+  > {
     const { entry } = await this.#entry(id, entryId)
     const message = entry?.model?.[0] as { details?: unknown } | undefined
     const image =
       index === "details"
         ? detailsImage(message?.details)
         : messageImages(message as never)[index]
-    return image
-      ? { mimeType: image.mimeType, bytes: Buffer.from(image.data, "base64") }
-      : undefined
+    if (!image) return undefined
+    const bytes = Buffer.from(image.data, "base64")
+    if (options.full) {
+      const original = await this.#runtime.originals?.find(bytes)
+      if (original) return original
+    }
+    return { mimeType: image.mimeType, bytes }
   }
 
   async #entry(id: string, entryId: string) {
@@ -3260,7 +3390,7 @@ export class Agents implements HostAgents {
     this.#docs.set(id, {})
     if (seed && !this.#transcripts.has(id) && !this.#loading.has(id)) {
       this.#transcripts.set(id, seed)
-      this.#evictTranscripts()
+      this.#evictTranscripts(id)
     }
     const transcript = await this.transcript(id)
     const summary = summarize(transcript.entries)
@@ -3317,8 +3447,17 @@ export class Agents implements HostAgents {
    * Move an agent to another point of its tree. The agent continues in a
    * fork at that point: after a user message's parent (its text returns to the
    * editor), or at any other entry.
+   *
+   * With `clientEditor`, the client put the message in its composer and cut
+   * its conversation already (an edit that shows at once). The answer then
+   * carries the images, and the replacement's first state carries no
+   * editor content, so it cannot overwrite what the user typed meanwhile.
    */
-  async navigate(id: string, targetId: string) {
+  async navigate(
+    id: string,
+    targetId: string,
+    options: { clientEditor?: boolean } = {}
+  ) {
     if (this.isBusy(id))
       throw badRequest(
         "Wait for the agent to finish before navigating the tree."
@@ -3388,20 +3527,30 @@ export class Agents implements HostAgents {
         this.#viewers.selectAgent(contextId, replacement)
     }
     this.#scheduleAgentsBroadcast()
-    this.#watchOnce(replacement, editor)
+    this.#watchOnce(replacement, options.clientEditor ? {} : editor, id)
     return {
       cancelled: false,
       aborted: false,
+      agentId: replacement,
       ...(editor.editorText !== undefined
         ? { editorText: editor.editorText }
+        : {}),
+      ...(options.clientEditor && editor.editorImages
+        ? { editorImages: editor.editorImages }
         : {}),
     }
   }
 
-  /** Publish a new agent's first state with optional editor content. */
-  #watchOnce(id: string, editor: EditorContent = {}) {
+  /**
+   * Publish a new agent's first state with optional editor content.
+   * `replaces` names the agent that it continues (a tree move), so a client
+   * that shows that agent can keep its view.
+   */
+  #watchOnce(id: string, editor: EditorContent = {}, replaces?: string) {
     void this.stateSync(id, editor).then((payload) => {
-      this.#hub.push(payload, { agentId: id })
+      this.#hub.push(replaces ? { ...payload, replaces } : payload, {
+        agentId: id,
+      })
     })
   }
 }

@@ -60,6 +60,11 @@ export type MachineAgentSummary = {
 export type MachineInfo = {
   id: string
   label: string
+  /**
+   * The hub's own machine: its label without a custom one (the computer
+   * name). An empty rename goes back to it.
+   */
+  defaultLabel?: string
   target: string
   dataDir: string | null
   enabled: boolean

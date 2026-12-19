@@ -242,10 +242,15 @@ function usePreviewClient() {
 }
 
 /** Load a URL in a tab that the click opened, or open a new one. */
-function navigateTab(tab: Window | null, url: string) {
+/**
+ * Send a tab that the click opened (blank) to its URL. Navigate first, then
+ * cut the link back to this page: Chrome does not navigate a tab whose
+ * `opener` was set to null before.
+ */
+export function navigateTab(tab: Window | null, url: string) {
   if (tab) {
-    tab.opener = null
     tab.location.href = url
+    tab.opener = null
   } else window.open(url, "_blank", "noopener,noreferrer")
 }
 
@@ -259,6 +264,28 @@ function clientForwardError(
 }
 
 /** Whether the dev servers of a machine load from localhost now. */
+/**
+ * The hosts (`http://localhost`) that this page reached. A browser blocks a
+ * host, not a port (mixed content, local network access), so one answer
+ * holds for all ports.
+ */
+const reachedHosts = new Set<string>()
+
+/**
+ * Whether the page can load frames from the host of `url`. The check loads
+ * the page itself (`HEAD /`), and the answer of a dev server that renders on
+ * the server can take seconds: ask only for the first port of a host. If a
+ * frame does not load later, the frame check falls back (see
+ * `LOCALHOST_LOAD_CHECK_MS`).
+ */
+async function canReachHost(url: URL) {
+  const host = `${url.protocol}//${url.hostname}`
+  if (reachedHosts.has(host)) return true
+  const reached = await canReach(url.origin)
+  if (reached) reachedHosts.add(host)
+  return reached
+}
+
 async function loadsFromLocalhost(machineId: string) {
   const pageHostname = window.location.hostname
   const loadFrom = readLoadFrom(machineId)
@@ -457,11 +484,15 @@ export function directPreviewUrl(
   address: { port: number; path: string }
 ) {
   const loadFrom = readLoadFrom(machineId)
+  const client = previewClientAnswer()
+  // Without the hub's answer, the route can be wrong: "helper" in place of
+  // the hub's forward to this computer. The caller then asks the hub.
+  if (!client) return undefined
   const route = tabRoute({
     targetMachineId: machineId,
     pageHostname: window.location.hostname,
     loadFrom,
-    client: previewClientAnswer(),
+    client,
   })
   if (route === "localhost") return localhostUrl(address)
   if (route === "helper")
@@ -1103,7 +1134,7 @@ export function PreviewPanel({
         let localhost = Boolean(viaLocal) || fromLocalhost
         // An https page can block an http://localhost frame (Safari), and
         // Chrome can ask for local network access. Check it first.
-        if (localhost && !(await canReach(new URL(src).origin))) {
+        if (localhost && !(await canReachHost(new URL(src)))) {
           if (readLoadFrom(machineId) !== "auto")
             throw new Error(
               viaHelper
@@ -1173,6 +1204,8 @@ export function PreviewPanel({
   // A blocked frame does not fire `load`. When the frame from localhost does
   // not load in time and the browser cannot reach localhost, use Tailscale.
   const frameLoadedRef = React.useRef("")
+  /** The frame that fired `load`: until then, a spinner shows. */
+  const [loadedFrameKey, setLoadedFrameKey] = React.useState("")
   const frameLocalhost = Boolean(opened?.localhost)
   React.useEffect(() => {
     if (!frameKey || !frameLocalhost) return
@@ -1180,6 +1213,8 @@ export function PreviewPanel({
       if (frameLoadedRef.current === frameKey) return
       void canReach(frameOrigin).then((reached) => {
         if (reached || frameLoadedRef.current === frameKey) return
+        const url = new URL(frameOrigin)
+        reachedHosts.delete(`${url.protocol}//${url.hostname}`)
         if (readLoadFrom(machineId) !== "auto") {
           setError(
             readLoadFrom(machineId) === "forward"
@@ -1856,6 +1891,17 @@ export function PreviewPanel({
         </div>
       ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col bg-muted/30">
+        {opened && frameKey !== loadedFrameKey && !error ? (
+          // The old page stays until the new one shows: a dev server that
+          // renders on the server can take seconds.
+          <div
+            role="status"
+            aria-label="Loading the page"
+            className="pointer-events-none absolute top-2 right-2 z-10 rounded-full bg-background/90 p-1.5 shadow-sm"
+          >
+            <Spinner className="size-3.5" />
+          </div>
+        ) : null}
         {opened ? (
           // The same tree for all viewports, so that a change of the
           // viewport does not load the page again.
@@ -1906,6 +1952,7 @@ export function PreviewPanel({
                 allow="clipboard-read; clipboard-write; fullscreen"
                 onLoad={() => {
                   frameLoadedRef.current = frameKey
+                  setLoadedFrameKey(frameKey)
                 }}
               />
             </div>

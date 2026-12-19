@@ -25,12 +25,17 @@ import type {
   PromptImage,
 } from "@/lib/smith"
 import { sameConversationImages } from "@/lib/smith/sync"
+import { copyMarkdownToClipboard } from "@/lib/markdown-clipboard"
 import {
   CodeBlock,
   copyTextToClipboard,
   MarkdownBlock,
 } from "@/features/smith/markdown-renderer"
-import { ImageLightbox } from "@/features/smith/image-lightbox"
+import { useConversationImageOpener } from "@/features/smith/conversation-image-gallery"
+import {
+  userImageId,
+  userItemImageKey,
+} from "@/features/smith/conversation-images"
 import {
   ToolResultImages,
   useConversationImageSrc,
@@ -101,6 +106,7 @@ import {
   type AgentNoticeTone,
 } from "@/lib/smith/agent-notice"
 import { emitSmithEvent } from "@/features/smith/agent/events"
+import { NoticeQuestion } from "@/features/smith/agent/subagent-question-card"
 import { FileLinkText, LinkifiedOutput } from "@/features/smith/file-links"
 import {
   formatFileReference,
@@ -870,6 +876,7 @@ type ToolBlockHeaderSnapshot = {
   /** The counts of a finished test run in a shell call. */
   testCounts: { passed: number; failed: number } | null
   images: ConversationImage[]
+  callId: string | undefined
   openStateKey: string
   callStartedAt: number | undefined
   startedAt: number | undefined
@@ -944,6 +951,7 @@ function buildToolBlockHeaderSnapshot(
       toolRenderer(block.name) && !toolRenderer(block.name)?.showImages
         ? EMPTY_TOOL_IMAGES
         : (block.images ?? EMPTY_TOOL_IMAGES),
+    callId: block.callId,
     openStateKey: rememberedToolCollapsibleStateKey(block),
     callStartedAt: block.callStartedAt,
     startedAt: block.startedAt,
@@ -970,6 +978,7 @@ function sameToolBlockHeaderSnapshot(
     left.testCounts?.passed === right.testCounts?.passed &&
     left.testCounts?.failed === right.testCounts?.failed &&
     sameConversationImages(left.images, right.images) &&
+    left.callId === right.callId &&
     left.openStateKey === right.openStateKey &&
     left.callStartedAt === right.callStartedAt &&
     left.startedAt === right.startedAt &&
@@ -1626,7 +1635,11 @@ function ToolBlockCardContent({
   const CustomSummary = toolRenderer(header.name)?.Summary
 
   return (
-    <Tool open={isOpen} onOpenChange={setIsOpen}>
+    <Tool
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      data-tool-call-id={header.callId}
+    >
       <ToolHeader
         callStartedAt={header.callStartedAt}
         endedAt={header.endedAt}
@@ -1658,7 +1671,11 @@ function ToolBlockCardContent({
       <ToolContent>
         <ToolBlockCardStoreBody blockKey={blockKey} store={store} />
       </ToolContent>
-      <ToolResultImages images={header.images} />
+      <ToolResultImages
+        callId={header.callId}
+        images={header.images}
+        toolName={header.name}
+      />
     </Tool>
   )
 }
@@ -1790,8 +1807,15 @@ function AgentNoticeCard({
   const agentId = notice.agentId
   // A message from an agent needs no state word; a job or a timer does.
   const state = notice.state.startsWith("message") ? null : notice.state
+  // The question of a subagent that still waits for it: its card, so the
+  // user can answer here.
+  const asks =
+    notice.kind === "agent" &&
+    notice.state === "question" &&
+    agentId !== undefined &&
+    isLocalAgentId(agentId)
 
-  return (
+  const card = (
     // A light box sets notices apart from the tool and thinking lines.
     <TraceCollapsible
       data-conversation-row="true"
@@ -1868,6 +1892,17 @@ function AgentNoticeCard({
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )
+  if (!asks) return card
+  return (
+    <>
+      {card}
+      <NoticeQuestion
+        agentId={agentId}
+        body={notice.body}
+        title={notice.summary}
+      />
+    </>
+  )
 }
 
 function AgentNoticeBody({
@@ -1939,16 +1974,11 @@ function PromptMessageCard({
 }) {
   const labelText = userMessageLabel(item)
   const imageSrc = useConversationImageSrc()
-  const [selectedImageIndex, setSelectedImageIndex] = React.useState<
-    number | null
-  >(null)
-  const selectedImage =
-    selectedImageIndex === null
-      ? null
-      : (item.images[selectedImageIndex] ?? null)
+  const openerProps = useConversationImageOpener()
+  const imageKey = userItemImageKey(item)
 
   return (
-    <Message align="end" className="text-[length:inherit]">
+    <Message align="end" className="group/user-message text-[length:inherit]">
       <MessageContent className="gap-0">
         <Bubble className="mr-2 max-w-[calc(100%-0.5rem)] sm:max-w-[80%]">
           <BubbleContent className="overflow-visible rounded-[22px] border-0 px-5 py-2.5 text-[length:inherit] leading-[inherit] corner-round">
@@ -1982,7 +2012,15 @@ function PromptMessageCard({
                     key={`${image.url}:${index}`}
                     type="button"
                     className="max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-primary-foreground/20 bg-primary-foreground/10 p-0 transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary-foreground/70 focus-visible:ring-offset-2 focus-visible:ring-offset-primary focus-visible:outline-none"
-                    onClick={() => setSelectedImageIndex(index)}
+                    {...openerProps({
+                      // Without a key, the gallery finds it by its URL.
+                      id: imageKey
+                        ? userImageId(imageKey, index)
+                        : `url:${image.url}`,
+                      url: image.url,
+                      alt: "Prompt upload",
+                      label: "Your message",
+                    })}
                   >
                     <img
                       src={imageSrc(image)}
@@ -2001,21 +2039,6 @@ function PromptMessageCard({
         </Bubble>
         <UserMessageFooter copyText={item.text} entryId={item.forkEntryId} />
       </MessageContent>
-      {selectedImage ? (
-        <ImageLightbox
-          open={true}
-          onOpenChange={(open) => {
-            if (!open) setSelectedImageIndex(null)
-          }}
-          imageSrc={imageSrc(selectedImage)}
-          imageAlt="Prompt upload"
-          index={selectedImageIndex ?? 0}
-          count={item.images.length}
-          onIndexChange={setSelectedImageIndex}
-          title="Prompt upload preview"
-          description="Expanded preview of an image attached to a user message."
-        />
-      ) : null}
     </Message>
   )
 }
@@ -2071,8 +2094,11 @@ function CollapsibleUserText({ children }: { children: React.ReactNode }) {
 }
 
 export type UserMessageActions = {
-  /** Fork at the message's parent and put its text back in the composer. */
-  editUserMessage?: (entryId: string) => void
+  /**
+   * Fork at the message's parent and put its text back in the composer.
+   * `source` is the clicked element, in the message's row.
+   */
+  editUserMessage?: (entryId: string, source?: Element) => void
   /** True while the agent works; the server refuses tree moves then. */
   editDisabled?: boolean
 }
@@ -2095,8 +2121,10 @@ function UserMessageFooter({
 
   return (
     // Left of the bubble's tail and close under the bubble, in the corner
-    // that the tail leaves free.
-    <MessageFooter className="-mt-0.5 mr-7 gap-1 px-0">
+    // that the tail leaves free. With a mouse, the buttons show only while
+    // the pointer is on the message or a button has focus; they keep their
+    // space, so nothing moves.
+    <MessageFooter className="-mt-0.5 mr-7 gap-1 px-0 transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-hover/user-message:opacity-100 pointer-fine:focus-within:opacity-100">
       {canEdit && entryId && editUserMessage ? (
         <TitleTooltip
           title={
@@ -2111,7 +2139,7 @@ function UserMessageFooter({
             className="text-muted-foreground"
             disabled={editDisabled}
             aria-label="Edit user message"
-            onClick={() => editUserMessage(entryId)}
+            onClick={(event) => editUserMessage(entryId, event.currentTarget)}
           >
             <PencilIcon />
           </Button>
@@ -2391,10 +2419,14 @@ function finalAnswerStartIndex(groups: Array<AssistantBlockDescriptor>) {
 
 /** The work before the final answer, in one collapsed row. */
 function AssistantWorkGroup({
+  callIds,
   children,
   label,
   openStateKey,
 }: {
+  /** The tool calls in the group, so "Show in chat" of the image gallery
+   * can open the group (see `conversation-image-gallery.tsx`). */
+  callIds: string
   children: React.ReactNode
   label: string
   openStateKey: string
@@ -2405,6 +2437,7 @@ function AssistantWorkGroup({
     <div
       data-conversation-assistant-block="true"
       data-conversation-assistant-block-type="work"
+      data-work-call-ids={callIds || undefined}
     >
       <ChainOfThought open={isOpen} onOpenChange={setIsOpen}>
         <ChainOfThoughtHeader label={label} />
@@ -2432,6 +2465,17 @@ function AssistantBlockGroupsView({
   const renderedBlocks = useAssistantBlockGroups(store)
   const answerStart = workLabel ? finalAnswerStartIndex(renderedBlocks) : -1
   const workGroups = answerStart > 0 ? renderedBlocks.slice(0, answerStart) : []
+  // Only when the blocks change, not on each streamed token.
+  const workCallIds = React.useMemo(() => {
+    if (answerStart <= 0) return ""
+    const ids: string[] = []
+    for (const descriptor of renderedBlocks.slice(0, answerStart)) {
+      if (descriptor.blockType !== "tool") continue
+      const block = store.getBlock(descriptor.key)
+      if (block?.type === "tool" && block.callId) ids.push(block.callId)
+    }
+    return ids.join(" ")
+  }, [answerStart, renderedBlocks, store])
 
   const lastGroup = renderedBlocks.at(-1)
   const renderGroup = (descriptor: AssistantBlockDescriptor) => (
@@ -2450,6 +2494,7 @@ function AssistantBlockGroupsView({
   return (
     <>
       <AssistantWorkGroup
+        callIds={workCallIds}
         label={workLabel}
         openStateKey={`work:${workGroups[0]!.key}`}
       >
@@ -2463,10 +2508,13 @@ function AssistantBlockGroupsView({
 function MessageFooterCopyButton({
   className,
   idleLabel,
+  markdown = false,
   text,
 }: {
   className?: string
   idleLabel: string
+  /** The text is Markdown: copy it rendered too, for rich text apps. */
+  markdown?: boolean
   text: string
 }) {
   const [copyState, setCopyState] = React.useState<"idle" | "copied" | "error">(
@@ -2478,7 +2526,9 @@ function MessageFooterCopyButton({
     if (!canCopy) return
 
     try {
-      await copyTextToClipboard(text)
+      await (markdown
+        ? copyMarkdownToClipboard(text)
+        : copyTextToClipboard(text))
       setCopyState("copied")
       window.setTimeout(() => setCopyState("idle"), 1400)
     } catch {
@@ -2533,6 +2583,7 @@ function AssistantMessageFooter({
         <MessageFooterCopyButton
           className="-ml-2"
           idleLabel="Copy assistant message"
+          markdown
           text={copyText}
         />
       ) : null}

@@ -60,6 +60,25 @@ void test("the client reads the reports of agents as notices", () => {
     assert.equal(question?.body, "Question: may I push?\nOptions: yes, no.")
     assert.match(question?.hint ?? "", /agents send \(id s7\)/)
   }
+
+  // The report of an ask_user question: the question is the body, and the
+  // guidance is the hint.
+  const asked = parseAgentNotice(
+    reportMessage({
+      name: "s7",
+      title: "Helper",
+      answer: "(no answer)",
+      needsInput: true,
+      questions: [{ id: "c1", prompt: "May I push?", kind: "confirm" }],
+      subagent: true,
+    })
+  )
+  assert.equal(asked?.state, "question")
+  assert.equal(
+    asked?.body.trim(),
+    "It waits for the user in ask_user.\n\nOpen question (ask_user, confirm):\nMay I push?\nAnswer yes or no."
+  )
+  assert.match(asked?.hint ?? "", /^Answer it with agents send \(id s7\)/)
 })
 
 void test("the client reads messages and stalls of agents as notices", () => {

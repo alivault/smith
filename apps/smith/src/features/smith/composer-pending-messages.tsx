@@ -45,6 +45,7 @@ import {
   readFileAsPromptImage,
 } from "@/features/smith/app-shell-utils"
 import { promptImageKey } from "@/features/smith/conversation-view"
+import { enterAddsLine } from "@/features/smith/keyboard-shortcuts"
 import { parseAgentNotice } from "@/lib/smith/agent-notice"
 import {
   appendQueueRow,
@@ -668,7 +669,7 @@ export const ComposerPendingMessages = React.memo(
         return
       }
 
-      if (event.key === "Enter" && !event.shiftKey) {
+      if (event.key === "Enter" && !enterAddsLine(event)) {
         handled()
         save()
         return

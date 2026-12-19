@@ -172,9 +172,15 @@ function renameLegacyFiles(dataDir: string) {
   return renamed
 }
 
-/** `"pico.x"` → `"smith.x"` in a JSON string column. */
-const KIND_COLUMN = `'"smith.' || substr(kind, ${LEGACY_NAME.length + 3})`
-const KIND_COLUMN_MATCH = `substr(kind, 1, ${LEGACY_NAME.length + 2}) = '"${LEGACY_NAME}.'`
+/**
+ * `pico.x` → `smith.x` in an indexed `kind` column. Pi Durable 1.8 stores it
+ * as plain text; older versions stored a JSON string (`"pico.x"`), which a
+ * database keeps until Pi Durable opens it.
+ */
+const KIND_COLUMN = `CASE WHEN substr(kind, 1, 1) = '"'
+  THEN '"smith.' || substr(kind, ${LEGACY_NAME.length + 3})
+  ELSE 'smith.' || substr(kind, ${LEGACY_NAME.length + 2}) END`
+const KIND_COLUMN_MATCH = `(substr(kind, 1, ${LEGACY_NAME.length + 2}) = '"${LEGACY_NAME}.' OR substr(kind, 1, ${LEGACY_NAME.length + 1}) = '${LEGACY_NAME}.')`
 /** `pico.x` → `smith.x` in the `kind` field of a JSON record. */
 const KIND_FIELD = `json_set(record, '$.kind', 'smith.' || substr(json_extract(record, '$.kind'), ${LEGACY_NAME.length + 2}))`
 const KIND_FIELD_MATCH = `substr(json_extract(record, '$.kind'), 1, ${LEGACY_NAME.length + 1}) = '${LEGACY_NAME}.'`

@@ -132,6 +132,20 @@ export async function removeApnsDevice(viewerContextId: string, id: string) {
   )
 }
 
+/** Whether a computer is active now (server/src/services/presence.ts). */
+export type PresenceStatus = {
+  /** The computers (pages) that are active now. */
+  active: number
+  /** When a computer was last active; 0 for never. */
+  lastActiveAt: number
+}
+
+export async function presenceStatus(viewerContextId: string) {
+  return fetchJson<PresenceStatus>(
+    buildHubRequestUrl("/api/presence", { contextId: viewerContextId })
+  )
+}
+
 /** The answer of `/api/push/test`: the counts of each channel. */
 export type PushTestResult = {
   delivered: number

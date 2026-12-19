@@ -25,7 +25,6 @@
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import type { IncomingMessage } from "node:http"
-import { hostname } from "node:os"
 import { connect as netConnect, type Socket } from "node:net"
 import { basename } from "node:path"
 import type { Duplex } from "node:stream"
@@ -550,6 +549,7 @@ export class PreviewTunnels {
   readonly #servers: PreviewServers
   readonly #limits: TunnelLimits
   readonly #connectLocal: (port: number) => Promise<Socket>
+  readonly #localLabel: () => string
   readonly #sockets = new WebSocketServer({
     noServer: true,
     perMessageDeflate: false,
@@ -565,12 +565,15 @@ export class PreviewTunnels {
   constructor(options: {
     machines: Pick<MachineManager, "get" | "list">
     servers: PreviewServers
+    /** The hub's own label now (`machines/local-label.ts`). */
+    localLabel: () => string
     limits?: Partial<TunnelLimits>
     /** The connection to a port of this machine; tests change it. */
     connectLocal?: (port: number) => Promise<Socket>
   }) {
     this.#machines = options.machines
     this.#servers = options.servers
+    this.#localLabel = options.localLabel
     this.#limits = { ...DEFAULT_LIMITS, ...options.limits }
     this.#connectLocal = options.connectLocal ?? connectLoopback
   }
@@ -665,7 +668,7 @@ export class PreviewTunnels {
     const machines: ForwardableMachine[] = [
       {
         id: LOCAL_MACHINE_ID,
-        label: hostname().replace(/\.(local|lan)$/i, ""),
+        label: this.#localLabel(),
         state: "online",
         tunnel: true,
       },

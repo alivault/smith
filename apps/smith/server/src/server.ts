@@ -37,6 +37,8 @@ import {
   type BrowserViewInput,
 } from "./services/browser-view.ts"
 import { Notifier } from "./services/notify.ts"
+import { eventNotifications } from "./services/notify-events.ts"
+import { Presence } from "./services/presence.ts"
 import { UserTabs } from "./services/user-tab.ts"
 import {
   BrowserExtensionHub,
@@ -54,11 +56,7 @@ import {
   type TerminalEvent,
 } from "./services/terminal.ts"
 import { Security } from "./security.ts"
-import {
-  MachineManager,
-  type RemoteEvent,
-  type TransportFactory,
-} from "./machines/manager.ts"
+import { MachineManager, type TransportFactory } from "./machines/manager.ts"
 import { MachineProxy } from "./machines/proxy.ts"
 import { listeningPorts } from "./services/dev-server-url.ts"
 import {
@@ -86,6 +84,7 @@ import {
   TailscaleServe,
   tailscaleHttpsHost,
 } from "./services/tailscale-serve.ts"
+import { LocalMachineLabel } from "./machines/local-label.ts"
 import { addHubRoutes, addMachineServerRoutes } from "./machines/routes.ts"
 import { currentLauncher, SetupJobs } from "./machines/setup-jobs.ts"
 import type { SetupTransport } from "./machines/setup.ts"
@@ -96,6 +95,13 @@ import { AgentSearch } from "./core/agent-search.ts"
 import { loginPath } from "./services/child-env.ts"
 import { SearchIndex } from "./services/search-index.ts"
 import { addMcpRoutes } from "./control/mcp.ts"
+import {
+  addLinearRoutes,
+  LinearIntegration,
+  machineBackends,
+} from "./services/linear-routes.ts"
+import { LinearSessions } from "./services/linear-sessions.ts"
+import { WebhookListener } from "./services/linear-webhook.ts"
 import { isUpdateChannel, isVersion, Updater } from "./services/self-update.ts"
 import {
   addSidebarRoutes,
@@ -183,6 +189,9 @@ export async function startServer(options: {
     })
     if (kept) console.log(`[smith] the pty-host kept ${kept} terminal(s)`)
   }
+  // Whether the user works in Smith on a computer: then the page shows its
+  // own notice, and the hub sends no push.
+  const presence = new Presence()
   // SMITH_APNS_ORIGIN sends APNs to a local fake server, for tests.
   const apnsOrigin = process.env.SMITH_APNS_ORIGIN?.trim()
   const notifier = new Notifier(
@@ -194,6 +203,17 @@ export async function startServer(options: {
           ? { origins: { production: apnsOrigin, development: apnsOrigin } }
           : {}
       ),
+      silencePush: () =>
+        runtime.settings.data.silencePhoneAtComputer && presence.isActive(),
+      pushNote: () => {
+        if (!runtime.settings.data.silencePhoneAtComputer)
+          return "silencing is off"
+        const { active, lastActiveAt } = presence.status()
+        if (active > 0) return `${active} computer(s) active`
+        return lastActiveAt
+          ? `no computer active; last active ${new Date(lastActiveAt).toLocaleTimeString()}`
+          : "no computer active since the server started"
+      },
     }
   )
   const browser = new BrowserManager(
@@ -203,6 +223,9 @@ export async function startServer(options: {
   // Tabs of the user's own Chrome, for this machine's agents
   // (services/user-tab.ts).
   const userTabs = new UserTabs()
+  // The hub's own label (machines/local-label.ts); the user can rename it.
+  const localLabel = await LocalMachineLabel.load(options.paths.dataDir)
+  const label = () => localLabel.label()
   const machines = new MachineManager({
     machinesFile: options.paths.machinesFile,
     machinesDir: options.paths.machinesDir,
@@ -225,111 +248,19 @@ export async function startServer(options: {
     launcher: options.launcher ?? currentLauncher(),
     ...(options.setupTransport ? { transport: options.setupTransport } : {}),
   })
-  hub.subscribe((event) => notifyFromEvent(event.payload))
-  /** The words of a notification for a job that needs the user. */
-  const jobNotice = (payload: Record<string, unknown>) => {
-    if (payload.reason !== "job") return undefined
-    const name = typeof payload.jobName === "string" ? payload.jobName : "job"
-    const prompt =
-      typeof payload.prompt === "string" && payload.prompt.trim()
-        ? payload.prompt.trim()
-        : "Type in its terminal"
-    return { title: `${name} needs you`, body: prompt }
-  }
-  const agentLink = (agentId: unknown, machineId?: string) => {
-    const base = runtime.settings.data.publicUrl.replace(/\/+$/, "")
-    const query = new URLSearchParams()
-    if (machineId) query.set("machine", machineId)
-    if (typeof agentId === "string") query.set("agent", agentId)
-    const path = query.size ? `/?${query.toString()}` : "/"
-    return base ? `${base}${path}` : path
-  }
-  /** Web Push for a remote agent; the title names the machine. */
-  const notifyFromRemote = ({ machine, payload }: RemoteEvent) => {
-    const settings = runtime.settings.data
-    const id = typeof payload.agentId === "string" ? payload.agentId : ""
-    const title =
-      (typeof payload.title === "string" ? payload.title : undefined) ??
-      machine.summary?.agents.find((agent) => agent.id === id)?.title ??
-      "Agent"
-    if (payload.type === "agent_done" && payload.reason === "agent") {
-      // The agent goes on when its timer, watch, or job fires.
-      if (!settings.notifyTurnDone || payload.waiting) return
-      void notifier.send(
-        {
-          title:
-            payload.outcome === "error"
-              ? `Smith (${machine.label}): turn failed`
-              : `Smith (${machine.label}): turn finished`,
-          body: title,
-          url: agentLink(id || undefined, machine.id),
-          tag: `done-${machine.id}-${id}`,
-          level: payload.outcome === "error" ? "error" : "success",
-          machineId: machine.id,
-          ...(id ? { agentId: id } : {}),
-        },
-        { ntfy: false }
-      )
-    } else if (payload.type === "agent_status" && payload.needsInput === true) {
-      if (!settings.notifyNeedsInput) return
-      const job = jobNotice(payload)
-      void notifier.send(
-        {
-          title: job
-            ? `Smith (${machine.label}): ${job.title}`
-            : `Smith (${machine.label}): the agent asks a question`,
-          body: job ? `${job.body} · ${title}` : title,
-          url: agentLink(id || undefined, machine.id),
-          tag: `ask-${machine.id}-${id}`,
-          level: "warning",
-          machineId: machine.id,
-          ...(id ? { agentId: id } : {}),
-        },
-        { ntfy: false }
-      )
-    }
-  }
-  machines.onRemoteEvent(notifyFromRemote)
-  const notifyFromEvent = (payload: {
-    type: string
-    [key: string]: unknown
-  }) => {
-    const settings = runtime.settings.data
-    if (payload.type === "agent_done" && payload.reason === "agent") {
-      // The agent goes on when its timer, watch, or job fires.
-      if (!settings.notifyTurnDone || payload.waiting) return
-      void notifier.send({
-        title:
-          payload.outcome === "error"
-            ? "Smith: turn failed"
-            : "Smith: turn finished",
-        body: typeof payload.title === "string" ? payload.title : "Agent",
-        url: agentLink(payload.agentId),
-        tag: `done-${String(payload.agentId)}`,
-        level: payload.outcome === "error" ? "error" : "success",
-        machineId: LOCAL_MACHINE_ID,
-        ...(typeof payload.agentId === "string"
-          ? { agentId: payload.agentId }
-          : {}),
-      })
-    } else if (payload.type === "agent_status" && payload.needsInput === true) {
-      if (!settings.notifyNeedsInput) return
-      const id = typeof payload.agentId === "string" ? payload.agentId : ""
-      const title = agents.has(id)
-        ? (agents.list({}).find((item) => item.id === id)?.title ?? "Agent")
-        : "Agent"
-      const job = jobNotice(payload)
-      void notifier.send({
-        title: job ? `Smith: ${job.title}` : "Smith: the agent asks a question",
-        body: job ? `${job.body} · ${title}` : title,
-        url: agentLink(payload.agentId),
-        tag: `ask-${id}`,
-        level: "warning",
-        machineId: LOCAL_MACHINE_ID,
-        ...(id ? { agentId: id } : {}),
-      })
-    }
-  }
+  // Notifications for agent events, of this hub and of remote machines.
+  const eventNotices = eventNotifications({
+    notifier,
+    settings: () => runtime.settings.data,
+    agentTitle: (id) =>
+      agents.has(id)
+        ? agents.list({}).find((item) => item.id === id)?.title
+        : undefined,
+    localMachineId: LOCAL_MACHINE_ID,
+  })
+  const agentLink = eventNotices.agentLink
+  hub.subscribe((event) => eventNotices.fromEvent(event.payload))
+  machines.onRemoteEvent(eventNotices.fromRemote)
   // Search across agents; the index fills in the background.
   const searchIndex = new SearchIndex(
     options.paths.searchIndex,
@@ -413,6 +344,7 @@ export async function startServer(options: {
     dataDir: options.paths.dataDir,
     host,
     notifier,
+    presence,
     agents,
     viewers,
     hub,
@@ -445,8 +377,38 @@ export async function startServer(options: {
     ops,
     userTabs,
   })
-  addMcpRoutes(router, { ops, machines })
+  addMcpRoutes(router, { ops, machines, localLabel })
   addSidebarRoutes(router, sidebar)
+  // Linear: Smith as an app user of the user's workspace
+  // (services/linear-routes.ts).
+  const linear = new LinearIntegration({
+    file: join(options.paths.dataDir, "linear.json"),
+    backendFor: machineBackends(ops, machines),
+    publicUrl: () => runtime.settings.data.publicUrl,
+  })
+  addLinearRoutes(router, linear)
+  // Linear agent sessions: a webhook listener on its own port (Tailscale
+  // Funnel makes only it public), and the bridge to agents
+  // (services/linear-sessions.ts).
+  const linearSessions = new LinearSessions({
+    file: join(options.paths.dataDir, "linear-sessions.json"),
+    service: linear.service,
+    config: () => linear.store.data,
+    backendFor: (machineId) => linear.backendFor(machineId),
+    agentUrl: (machineId, agentId) => linear.agentUrl(machineId, agentId),
+  })
+  const linearWebhook = new WebhookListener({
+    secret: () => linear.store.data.webhookSecret,
+    onEvent: (payload) => void linearSessions.handle(payload),
+  })
+  const listenForLinear = () => {
+    if (linear.store.data.webhookSecret)
+      void linearWebhook.listen(linear.store.webhookPort)
+    else void linearWebhook.close()
+  }
+  linear.webhookStatus = () =>
+    linear.store.data.webhookSecret ? linearWebhook.status() : undefined
+  linear.onWebhookSettings = listenForLinear
   // "Open dev servers at localhost on this computer", per machine.
   const localhostForward = new LocalhostForwardSetting(
     join(options.paths.dataDir, "localhost-forward.json")
@@ -458,6 +420,7 @@ export async function startServer(options: {
     viewers,
     machines,
     startedAt: Date.now(),
+    localLabel,
     setups,
     localhostForward,
     sidebar,
@@ -486,7 +449,11 @@ export async function startServer(options: {
     if (event.payload.type === "preview_available")
       previewServers.record(event.payload)
   })
-  const tunnels = new PreviewTunnels({ machines, servers: previewServers })
+  const tunnels = new PreviewTunnels({
+    machines,
+    servers: previewServers,
+    localLabel: label,
+  })
   // A machine route: the hub asks each machine for its dev servers.
   router.get("/api/preview/servers", async () => ({
     ok: true,
@@ -500,14 +467,13 @@ export async function startServer(options: {
   // Whether the browser runs on this machine (services/same-device.ts). Then
   // it can load the previews of this machine from http://localhost.
   const sameDevice = new SameDevice()
-  const localLabel = hostname().replace(/\.(local|lan)$/i, "")
   // The machine that the browser runs on (services/preview-client.ts), and
   // the forwards of dev servers to localhost there
   // (services/preview-reverse.ts).
   const previewClients = new PreviewClients({
     sameDevice,
     machines,
-    localLabel,
+    localLabel: label,
   })
   const reverseListeners = new ReverseListeners()
   const reverseForwards = new ReverseForwards({
@@ -515,7 +481,7 @@ export async function startServer(options: {
     tunnels,
     setting: localhostForward,
     local: reverseListeners,
-    localLabel,
+    localLabel: label,
   })
   // The forwarded ports of all machines, for the Machines dialog.
   const forwardsStatus = new PreviewForwardsStatus({
@@ -524,7 +490,7 @@ export async function startServer(options: {
     servers: previewServers,
     label: (machineId) =>
       machineId === "local"
-        ? localLabel
+        ? localLabel.label()
         : (machines.get(machineId)?.profile.label ?? machineId),
   })
   router.get("/api/preview/forwards", async () => ({
@@ -548,7 +514,7 @@ export async function startServer(options: {
   const extensionHub = new BrowserExtensionHub({
     dataDir: options.paths.dataDir,
     local: userTabs,
-    localLabel,
+    localLabel: label,
     machines,
   })
   // A machine route: the agents here that wait for a tab, for the hub.
@@ -685,7 +651,7 @@ export async function startServer(options: {
   }))
   // Cookies from the user's own browsers for the agent's browser
   // (services/browser-cookie-import.ts). Cookie values never leave the server.
-  const cookieImporter = new CookieImporter()
+  const cookieImporter = new CookieImporter({ label })
   const userError = (error: unknown) =>
     new ApiError(400, error instanceof Error ? error.message : String(error))
   const profileIdOf = (value: unknown) => {
@@ -703,7 +669,7 @@ export async function startServer(options: {
     // The computer whose browsers these are: the dialog names it, because
     // the user may sit at another one.
     computer: {
-      name: hostname().replace(/\.(local|lan)$/i, ""),
+      name: localLabel.label(),
       platform: process.platform,
     },
   }))
@@ -1144,6 +1110,7 @@ export async function startServer(options: {
     })
   } catch (error) {
     gitWatcher.stop()
+    localLabel.close()
     githubWatcher.stop()
     terminals.shutdown()
     await runtime.close()
@@ -1151,6 +1118,9 @@ export async function startServer(options: {
   }
   machines.start()
   searchIndex.start()
+  listenForLinear()
+  // Remote machines connect first.
+  const resumeLinear = setTimeout(() => linearSessions.resume(), 5000)
   // Free idle memory when the machine is short of it (Linux).
   const pressure = new MemoryPressure({
     terminals,
@@ -1197,9 +1167,13 @@ export async function startServer(options: {
         host.stopping = true
         updater.stop()
         pressure.stop()
+        clearTimeout(resumeLinear)
+        linearSessions.close()
+        await linearWebhook.close()
         ui.cancelAll()
         auth.cancelLogins()
         gitWatcher.stop()
+        localLabel.close()
         githubWatcher.stop()
         terminals.shutdown()
         setups.close()

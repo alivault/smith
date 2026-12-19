@@ -27,6 +27,14 @@ import {
   parseFileReference,
   type FileReference,
 } from "@/lib/smith/file-references"
+import {
+  LinearIssueAnchor,
+  useLinearLinkKeys,
+} from "@/features/smith/linear-issue-link"
+import {
+  linearIssueFromHref,
+  remarkLinearIssues,
+} from "@/lib/smith/linear-links"
 import { hubUrl } from "@/lib/smith/machine"
 import { cn } from "@/lib/utils"
 
@@ -88,6 +96,19 @@ type MarkdownAnchorProps = React.ComponentProps<"a"> & {
 }
 
 function MarkdownAnchor(props: MarkdownAnchorProps) {
+  const issue = linearIssueFromHref(props.href)
+  if (issue && props.href) {
+    const { children, href, className } = props
+    return (
+      <LinearIssueAnchor identifier={issue} href={href} className={className}>
+        {children}
+      </LinearIssueAnchor>
+    )
+  }
+  return <ScopedAnchor {...props} />
+}
+
+function ScopedAnchor(props: MarkdownAnchorProps) {
   const scope = useFileLinkScope()
   const reference = React.useMemo(
     () => (scope ? parseFileLinkHref(props.href) : undefined),
@@ -717,6 +738,21 @@ const MarkdownChunk = React.memo(function MarkdownChunk({
   streaming: boolean
   text: string
 }) {
+  // Issue IDs such as ABC-123 of the connected Linear workspace become links.
+  const linearKeys = useLinearLinkKeys()
+  const remarkPlugins = React.useMemo(() => {
+    const base = breaks
+      ? MARKDOWN_REMARK_PLUGINS_WITH_BREAKS
+      : MARKDOWN_REMARK_PLUGINS
+    if (linearKeys.teamKeys.length === 0 || !linearKeys.urlKey) return base
+    return [
+      ...base,
+      [
+        remarkLinearIssues,
+        { keys: linearKeys.teamKeys, urlKey: linearKeys.urlKey },
+      ],
+    ] as NonNullable<ReactMarkdownProps["remarkPlugins"]>
+  }, [breaks, linearKeys])
   const renderingContext = {
     ...(streaming
       ? { completedFenceRanges: collectCompleteFencedCodeRanges(text) }
@@ -728,9 +764,7 @@ const MarkdownChunk = React.memo(function MarkdownChunk({
     <MarkdownRenderingContext value={renderingContext}>
       <MemoizedReactMarkdown
         rehypePlugins={MARKDOWN_REHYPE_PLUGINS}
-        remarkPlugins={
-          breaks ? MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : MARKDOWN_REMARK_PLUGINS
-        }
+        remarkPlugins={remarkPlugins}
         components={MARKDOWN_COMPONENTS}
         urlTransform={markdownUrlTransform}
       >

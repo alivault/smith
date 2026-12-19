@@ -112,6 +112,20 @@ type ProviderUsageWindow = {
   resetsIn?: string
   /** How much of the window passed, for the pace marker. */
   elapsedPercent?: number
+  /** A limit for one model only, for example "Fable". */
+  model?: string
+}
+
+/** Whether a limit for one model applies to the agent's model. */
+function windowAppliesToModel(
+  window: ProviderUsageWindow,
+  model: { id?: string; name?: string } | undefined
+) {
+  if (!window.model || !model) return false
+  const wanted = window.model.toLowerCase()
+  return [model.id, model.name].some((value) =>
+    value?.toLowerCase().includes(wanted)
+  )
 }
 
 type ProviderUsageResponse = {
@@ -502,7 +516,12 @@ function isFiveHourProviderUsageWindow(window: ProviderUsageWindow) {
   return label === "5h" || label === "5hr" || label.includes("five")
 }
 
+function isModelWeeklyWindow(window: ProviderUsageWindow) {
+  return / week$/i.test(window.label)
+}
+
 function isWeeklyProviderUsageWindow(window: ProviderUsageWindow) {
+  if (window.model) return false
   const label = window.label.trim().toLowerCase().replace(/\s+/g, "")
   return (
     label === "week" ||
@@ -516,14 +535,24 @@ function getContextUsageRings(
   contextPercent: number | null,
   fiveHourUsage: ComposerContextUsageQuotaSnapshot | null,
   weeklyUsage: ComposerContextUsageQuotaSnapshot | null,
-  providerUsageWindows: Array<ProviderUsageWindow>
+  providerUsageWindows: Array<ProviderUsageWindow>,
+  model: { id?: string; name?: string } | undefined
 ): Array<ContextUsageRing> {
   const fiveHourProviderUsage = providerUsageWindows.find(
     isFiveHourProviderUsageWindow
   )
-  const weeklyProviderUsage = providerUsageWindows.find(
-    isWeeklyProviderUsageWindow
+  const allModelsWeekly = providerUsageWindows.find(isWeeklyProviderUsageWindow)
+  // The agent's model can have its own weekly limit. The ring shows the
+  // limit that the agent reaches first.
+  const modelWeekly = providerUsageWindows.find(
+    (window) =>
+      windowAppliesToModel(window, model) && isModelWeeklyWindow(window)
   )
+  const weeklyProviderUsage =
+    modelWeekly &&
+    (!allModelsWeekly || modelWeekly.usedPercent >= allModelsWeekly.usedPercent)
+      ? modelWeekly
+      : allModelsWeekly
   const fiveHourPercent =
     fiveHourProviderUsage?.usedPercent ?? fiveHourUsage?.percent ?? null
   const weeklyPercent =
@@ -556,9 +585,11 @@ function getContextUsageRings(
       label:
         weeklyProviderUsage?.label === "Week"
           ? "Weekly usage"
-          : weeklyProviderUsage
-            ? `${weeklyProviderUsage.label} usage`
-            : (weeklyUsage?.label ?? "Weekly usage"),
+          : weeklyProviderUsage?.model
+            ? `${weeklyProviderUsage.model} weekly usage`
+            : weeklyProviderUsage
+              ? `${weeklyProviderUsage.label} usage`
+              : (weeklyUsage?.label ?? "Weekly usage"),
       percent: clampContextUsageRingPercent(weeklyPercent),
       pacePercent: weeklyProviderUsage?.elapsedPercent,
     })
@@ -577,7 +608,8 @@ export type ContextUsageView = ReturnType<typeof buildContextUsageView>
 
 function buildContextUsageView(
   contextUsage: ComposerContextUsageSnapshot,
-  providerUsageWindows: Array<ProviderUsageWindow>
+  providerUsageWindows: Array<ProviderUsageWindow>,
+  model: { id?: string; name?: string } | undefined
 ) {
   const {
     backgroundAt,
@@ -601,7 +633,8 @@ function buildContextUsageView(
     percent,
     fiveHourUsage,
     weeklyUsage,
-    providerUsageWindows
+    providerUsageWindows,
+    model
   )
   const compactAtPercent =
     compactAt == null ? null : (compactAt / contextWindow) * 100
@@ -650,12 +683,15 @@ export function useContextUsageView({
   activeAgentId,
   contextUsageStore = emptyContextUsageStore,
   disabled = false,
+  model,
   modelProvider,
   viewerContextId,
 }: {
   activeAgentId?: string
   contextUsageStore?: ComposerContextUsageStore
   disabled?: boolean
+  /** The agent's model: a limit for one model applies only to it. */
+  model?: { id?: string; name?: string }
   modelProvider?: string
   viewerContextId: string
 }): ContextUsageView | null {
@@ -684,7 +720,11 @@ export function useContextUsageView({
   })
 
   if (disabled || !contextUsage) return null
-  return buildContextUsageView(contextUsage, providerUsageQuery.data ?? [])
+  return buildContextUsageView(
+    contextUsage,
+    providerUsageQuery.data ?? [],
+    model
+  )
 }
 
 /**

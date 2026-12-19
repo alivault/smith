@@ -89,7 +89,8 @@ export type Question = {
 type AskDetails = {
   questionId: string
   status: "waiting" | "answered" | "cancelled"
-  answer?: { text: string; via: "ui" | "chat"; value?: AnswerValue }
+  /** `agent`: another agent answered with a message (`agents send`). */
+  answer?: { text: string; via: "ui" | "chat" | "agent"; value?: AnswerValue }
 }
 
 /** The chosen labels of an answer, and the typed answer that no option has. */
@@ -682,7 +683,9 @@ export function QuestionCardView({
         ? (question.options ?? [])
         : []
   const rawValue =
-    details.answer?.via === "chat" ? undefined : details.answer?.value
+    details.answer?.via === "chat" || details.answer?.via === "agent"
+      ? undefined
+      : details.answer?.value
   const answeredValue =
     question.kind === "confirm" && typeof rawValue === "string"
       ? rawValue === "yes"
@@ -861,16 +864,25 @@ export function QuestionCardView({
               <span className="block text-xs text-muted-foreground">
                 {details.answer?.via === "chat"
                   ? "You answered in chat"
-                  : "Your answer"}
+                  : details.answer?.via === "agent"
+                    ? "Another agent answered"
+                    : "Your answer"}
               </span>
               <span className="whitespace-pre-wrap">
                 {details.answer?.text ??
-                  block.output.replace(/^The user answered[^:]*: /, "")}
+                  block.output.replace(
+                    /^(?:The user answered[^:]*|Another agent answered[^:]*): /,
+                    ""
+                  )}
               </span>
             </div>
           ) : null}
           {block.images?.length ? (
-            <ToolResultImages images={block.images} />
+            <ToolResultImages
+              callId={block.callId}
+              images={block.images}
+              toolName={block.name}
+            />
           ) : null}
         </div>
       ) : (

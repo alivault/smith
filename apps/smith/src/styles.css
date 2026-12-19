@@ -143,6 +143,12 @@
   --pane-safe-bottom: 0px;
 }
 
+/* An edit of a user message hides the rows from the message on at once, and
+   removes them in steps (`cutConversation` in app-shell-conversation.tsx). */
+[data-smith-cut] {
+  display: none !important;
+}
+
 /* A spacer, not padding: WebKit does not always add the end padding of a
    flex or grid scroll container to its scroll area. */
 @utility safe-scroll-end {
@@ -301,4 +307,43 @@
 .user-markdown .not-prose {
   background-color: var(--background);
   color: var(--foreground);
+}
+
+/*
+ * The mobile sidebar follows the finger during a swipe. The swipe sets the
+ * attribute on the root element, and the place of the sidebar and of its
+ * backdrop in their inline styles (sidebar-swipe.ts). When the finger
+ * lifts, they go away and the sheet's own transition takes the sidebar to
+ * its end. The opening rules hold until the script places the sidebar.
+ */
+html[data-sidebar-drag] [data-sidebar="sidebar"][data-mobile="true"] {
+  transition: none !important;
+  will-change: translate;
+}
+html[data-sidebar-drag="opening"] [data-sidebar="sidebar"][data-mobile="true"] {
+  translate: -100% 0 !important;
+}
+html[data-sidebar-drag] [data-slot="sheet-overlay"] {
+  transition: none !important;
+}
+html[data-sidebar-drag="opening"] [data-slot="sheet-overlay"] {
+  opacity: 0 !important;
+}
+
+/*
+ * The blink of the CodeMirror cursor. CodeMirror's base theme has these
+ * rules too, but codemirror-styles.ts keeps them out of the style sheet
+ * that CodeMirror adds when the first editor opens: in WebKit, a new
+ * @keyframes rule makes the browser compute the style of the whole page
+ * again (about 550 ms with a long conversation).
+ */
+@keyframes cm-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes cm-blink2 {
+  50% {
+    opacity: 0;
+  }
 }

@@ -1,4 +1,6 @@
 import * as React from "react"
+import { preloadableLazy } from "@/lib/preloadable-lazy"
+import { createPortal } from "react-dom"
 import {
   type FileTreeDirectoryHandle,
   type FileTreeItemHandle,
@@ -25,6 +27,7 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { copyMarkdownToClipboard } from "@/lib/markdown-clipboard"
 import { toast } from "@/lib/smith/toast"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -39,6 +42,7 @@ import {
   DiffIcon,
   HistoryIcon,
   GlobeIcon,
+  SquareTerminalIcon,
   LocateFixedIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
@@ -104,6 +108,21 @@ import {
 import { formatBytes } from "@/features/smith/resources-dialog"
 import { useDirtyProjectFilePaths } from "@/features/smith/project-file-edits"
 import { smithQueryKeys } from "@/features/smith/query-keys"
+import {
+  BrowserTabIcon,
+  PaneTab,
+  TAB_CLOSE_BUTTON_CLASS,
+  TAB_TOUCH_CLOSE_CLASS,
+  TAB_TOUCH_SELECT_CLASS,
+  useRevealTabInRow,
+} from "@/features/smith/pane-tab"
+import {
+  commitDiffKeyOfTabRowItem,
+  commitDiffTabRowItem,
+  filePathOfTabRowItem,
+  fileTabRowItem,
+  type TabRowItem,
+} from "@/features/smith/tab-row"
 import {
   ProjectFileIconSprite,
   ProjectFileTypeIcon,
@@ -171,9 +190,16 @@ const EMPTY_GIT_STATUS: Array<GitStatusEntry> = []
 const EMPTY_RIGHT_SIDEBAR_FILE_TABS: Array<string> = []
 const EMPTY_COMMIT_DIFF_TABS: Array<GitCommitDiffTab> = []
 
-const ProjectFileEditor = React.lazy(
-  () => import("@/features/smith/project-file-editor")
-)
+const projectFileEditor = preloadableLazy(async () => {
+  const module = await import("@/features/smith/project-file-editor")
+  return module.default
+})
+const ProjectFileEditor = projectFileEditor.Component
+
+/** Load the file editor's code (CodeMirror) before the first file opens. */
+export function preloadProjectFileEditor() {
+  return projectFileEditor.preload()
+}
 const SAVE_SHORTCUT_LABEL = formatShortcutLabel("Mod+S")
 
 const PROJECT_FILE_QUERY_STALE_TIME_MS = 1000 * 30
@@ -1271,7 +1297,11 @@ export function ProjectFileContent({
             </>
           ) : image || media ? null : (
             <>
-              <CopyFileButton text={content} disabled={!canEdit} />
+              <CopyFileButton
+                text={content}
+                markdown={isMarkdownFile}
+                disabled={!canEdit}
+              />
               <Button
                 type="button"
                 variant="outline"
@@ -1403,17 +1433,17 @@ function FileViewerTabContent({
   dragListeners,
   dragAttributes,
   index,
-  onActiveFileChange,
-  onActiveTabChange,
   onCloseAllFiles,
   onCloseFile,
   onCloseFilesToRight,
   onCloseOtherFiles,
   onPinFile,
   onRevealFile,
+  onSelect,
   path,
   preview,
   tabCount,
+  touch = false,
 }: {
   active: boolean
   /** The file has unsaved changes. */
@@ -1422,8 +1452,6 @@ function FileViewerTabContent({
   dragListeners?: ReturnType<typeof useSortable>["listeners"]
   dragAttributes?: ReturnType<typeof useSortable>["attributes"]
   index: number
-  onActiveFileChange?: (path: string) => void
-  onActiveTabChange: (tab: RightSidebarTabValue) => void
   onCloseAllFiles?: () => void
   onCloseFile?: (path: string) => void
   onCloseFilesToRight?: (path: string) => void
@@ -1432,28 +1460,35 @@ function FileViewerTabContent({
   onPinFile?: (path: string) => void
   /** Show the file in the file tree. */
   onRevealFile?: (path: string) => void
+  onSelect?: () => void
   path: string
   preview: boolean
   tabCount: number
+  /** The tab is in the mobile row (see `PaneTab`). */
+  touch?: boolean
 }) {
+  const revealRef = useRevealTabInRow(active, touch)
   const tab = (
     <div
+      ref={revealRef as React.Ref<HTMLDivElement>}
       className={cn(
         "group/file-tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
         active && "bg-muted text-foreground",
-        dragging && "border-transparent shadow-none ring-0"
+        dragging && "border-transparent shadow-none ring-0",
+        touch && "select-none"
       )}
       {...dragAttributes}
       {...dragListeners}
     >
       <button
         type="button"
+        aria-pressed={active}
         title={displayFilePath(path)}
-        className="flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left"
-        onClick={() => {
-          onActiveTabChange("files")
-          onActiveFileChange?.(path)
-        }}
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left",
+          touch && TAB_TOUCH_SELECT_CLASS
+        )}
+        onClick={onSelect}
         onDoubleClick={() => {
           if (preview) onPinFile?.(path)
         }}
@@ -1465,23 +1500,41 @@ function FileViewerTabContent({
           {fileNameFromPath(path)}
         </span>
       </button>
-      <button
-        type="button"
-        aria-label={dirty ? `Close ${path} (unsaved changes)` : `Close ${path}`}
-        className={cn(TAB_CLOSE_BUTTON_CLASS, dirty && "opacity-100")}
-        onClick={() => {
-          onCloseFile?.(path)
-        }}
-      >
-        {dirty ? (
-          <>
-            <span className="size-2 rounded-full bg-foreground/70 group-hover/file-tab:hidden" />
-            <XIcon className="hidden size-3 group-hover/file-tab:block" />
-          </>
-        ) : (
-          <XIcon className="size-3" />
-        )}
-      </button>
+      {touch && !active ? (
+        // No hover on a touch screen: only the selected tab has the close
+        // button. A dot still marks unsaved changes.
+        dirty ? (
+          <span
+            role="img"
+            aria-label="Unsaved changes"
+            className="mr-2 -ml-1 size-2 shrink-0 rounded-full bg-foreground/70"
+          />
+        ) : null
+      ) : (
+        <button
+          type="button"
+          aria-label={
+            dirty ? `Close ${path} (unsaved changes)` : `Close ${path}`
+          }
+          className={cn(
+            TAB_CLOSE_BUTTON_CLASS,
+            dirty && "opacity-100",
+            touch && TAB_TOUCH_CLOSE_CLASS
+          )}
+          onClick={() => {
+            onCloseFile?.(path)
+          }}
+        >
+          {dirty && !touch ? (
+            <>
+              <span className="size-2 rounded-full bg-foreground/70 group-hover/file-tab:hidden" />
+              <XIcon className="hidden size-3 group-hover/file-tab:block" />
+            </>
+          ) : (
+            <XIcon className="size-3" />
+          )}
+        </button>
+      )}
     </div>
   )
 
@@ -1521,34 +1574,17 @@ function FileViewerTabContent({
   )
 }
 
-function fileViewerTabId(path: string) {
-  return `file:${path}`
-}
-
-function commitDiffViewerTabId(key: string) {
-  return `commit-diff:${key}`
-}
-
-function filePathFromViewerTabId(id: string) {
-  return id.startsWith("file:") ? id.slice("file:".length) : ""
-}
-
-function commitDiffKeyFromViewerTabId(id: string) {
-  return id.startsWith("commit-diff:") ? id.slice("commit-diff:".length) : ""
-}
-
 function SortableFileViewerTab(props: {
   active: boolean
   dirty: boolean
   index: number
-  onActiveFileChange?: (path: string) => void
-  onActiveTabChange: (tab: RightSidebarTabValue) => void
   onCloseAllFiles?: () => void
   onCloseFile?: (path: string) => void
   onCloseFilesToRight?: (path: string) => void
   onCloseOtherFiles?: (path: string) => void
   onPinFile?: (path: string) => void
   onRevealFile?: (path: string) => void
+  onSelect?: () => void
   path: string
   preview: boolean
   tabCount: number
@@ -1560,7 +1596,7 @@ function SortableFileViewerTab(props: {
     setNodeRef,
     transform,
     transition,
-  } = useSortable({ id: fileViewerTabId(props.path) })
+  } = useSortable({ id: fileTabRowItem(props.path) })
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -1586,31 +1622,34 @@ function CommitDiffViewerTab({
   dragListeners,
   dragAttributes,
   index,
-  onActiveCommitDiffChange,
-  onActiveTabChange,
   onCloseAllCommitDiffs,
   onCloseCommitDiff,
   onCloseCommitDiffsToRight,
   onCloseOtherCommitDiffs,
+  onSelect,
   tab,
   tabCount,
+  touch = false,
 }: {
   active: boolean
   dragging?: boolean
   dragListeners?: ReturnType<typeof useSortable>["listeners"]
   dragAttributes?: ReturnType<typeof useSortable>["attributes"]
   index: number
-  onActiveCommitDiffChange?: (key: string) => void
-  onActiveTabChange: (tab: RightSidebarTabValue) => void
   onCloseAllCommitDiffs?: () => void
   onCloseCommitDiff?: (key: string) => void
   onCloseCommitDiffsToRight?: (key: string) => void
   onCloseOtherCommitDiffs?: (key: string) => void
+  onSelect?: () => void
   tab: GitCommitDiffTab
   tabCount: number
+  /** The tab is in the mobile row (see `PaneTab`). */
+  touch?: boolean
 }) {
+  const revealRef = useRevealTabInRow(active, touch)
   const tabNode = (
     <div
+      ref={revealRef as React.Ref<HTMLDivElement>}
       className={cn(
         "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground",
         active && "bg-muted text-foreground",
@@ -1621,12 +1660,13 @@ function CommitDiffViewerTab({
     >
       <button
         type="button"
+        aria-pressed={active}
         title={tab.title}
-        className="flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left"
-        onClick={() => {
-          onActiveCommitDiffChange?.(tab.key)
-          onActiveTabChange("commit-diff")
-        }}
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left",
+          touch && TAB_TOUCH_SELECT_CLASS
+        )}
+        onClick={onSelect}
       >
         {tab.path ? (
           <ProjectFileTypeIcon path={tab.path} />
@@ -1635,16 +1675,18 @@ function CommitDiffViewerTab({
         )}
         <span className="block min-w-0 truncate">{tab.title}</span>
       </button>
-      <button
-        type="button"
-        aria-label={`Close ${tab.title}`}
-        className={TAB_CLOSE_BUTTON_CLASS}
-        onClick={() => {
-          onCloseCommitDiff?.(tab.key)
-        }}
-      >
-        <XIcon className="size-3" />
-      </button>
+      {touch && !active ? null : (
+        <button
+          type="button"
+          aria-label={`Close ${tab.title}`}
+          className={cn(TAB_CLOSE_BUTTON_CLASS, touch && TAB_TOUCH_CLOSE_CLASS)}
+          onClick={() => {
+            onCloseCommitDiff?.(tab.key)
+          }}
+        >
+          <XIcon className="size-3" />
+        </button>
+      )}
     </div>
   )
 
@@ -1679,12 +1721,11 @@ function CommitDiffViewerTab({
 function SortableCommitDiffViewerTab(props: {
   active: boolean
   index: number
-  onActiveCommitDiffChange?: (key: string) => void
-  onActiveTabChange: (tab: RightSidebarTabValue) => void
   onCloseAllCommitDiffs?: () => void
   onCloseCommitDiff?: (key: string) => void
   onCloseCommitDiffsToRight?: (key: string) => void
   onCloseOtherCommitDiffs?: (key: string) => void
+  onSelect?: () => void
   tab: GitCommitDiffTab
   tabCount: number
 }) {
@@ -1695,7 +1736,7 @@ function SortableCommitDiffViewerTab(props: {
     setNodeRef,
     transform,
     transition,
-  } = useSortable({ id: commitDiffViewerTabId(props.tab.key) })
+  } = useSortable({ id: commitDiffTabRowItem(props.tab.key) })
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -1717,13 +1758,13 @@ function SortableCommitDiffViewerTab(props: {
 }
 
 function FileViewerTabOverlay({
-  activeFilePath,
+  active,
   activePath,
   dirty,
   filePreviewPath,
   fileTabs,
 }: {
-  activeFilePath?: string
+  active: boolean
   activePath: string
   dirty: boolean
   filePreviewPath: string
@@ -1734,11 +1775,10 @@ function FileViewerTabOverlay({
 
   return (
     <FileViewerTabContent
-      active={activeFilePath === activePath}
+      active={active}
       dirty={dirty}
       dragging
       index={index}
-      onActiveTabChange={() => {}}
       path={activePath}
       preview={filePreviewPath === activePath}
       tabCount={fileTabs.length}
@@ -1758,7 +1798,6 @@ function CommitDiffViewerTabOverlay({
       active={active}
       dragging
       index={0}
-      onActiveTabChange={() => {}}
       tab={tab}
       tabCount={1}
     />
@@ -1766,16 +1805,10 @@ function CommitDiffViewerTabOverlay({
 }
 
 export function RightSidebarTabStrip({
-  activeCommitDiffKey = "",
-  activeFilePath,
-  activeTab,
   commitDiffTabs = EMPTY_COMMIT_DIFF_TABS,
   cwd = "",
   filePreviewPath = "",
   fileTabs = EMPTY_RIGHT_SIDEBAR_FILE_TABS,
-  onActiveCommitDiffChange,
-  onActiveFileChange,
-  onActiveTabChange,
   onCloseAllCommitDiffs,
   onCloseAllFiles,
   onCloseCommitDiff,
@@ -1786,9 +1819,13 @@ export function RightSidebarTabStrip({
   onCloseOtherFiles,
   onCloseBrowser,
   onOpenBrowser,
-  filesClosable = false,
+  onCloseTerminal,
+  onOpenTerminal,
   onCloseIssues,
   onOpenIssues,
+  onCloseLinear,
+  onOpenLinear,
+  linearIcon,
   onCloseFiles,
   onOpenFiles,
   onOpenFileDialog,
@@ -1796,8 +1833,11 @@ export function RightSidebarTabStrip({
   onRevealFile,
   onReorderCommitDiffs,
   onReorderFiles,
+  onSelect,
   agentBusy = false,
   reviewTabExtra,
+  rowSlot,
+  selected,
   showAgent = false,
   showBrowser = false,
   browserFavicon,
@@ -1805,19 +1845,15 @@ export function RightSidebarTabStrip({
   showFiles = false,
   showHistory = false,
   showIssues = false,
+  showLinear = false,
   showReview = false,
+  showTerminal = false,
 }: {
-  activeCommitDiffKey?: string
-  activeFilePath?: string
-  activeTab: RightSidebarTabValue
   commitDiffTabs?: Array<GitCommitDiffTab>
   /** The directory of the file tabs. It finds files with unsaved changes. */
   cwd?: string
   filePreviewPath?: string
   fileTabs?: Array<string>
-  onActiveCommitDiffChange?: (key: string) => void
-  onActiveFileChange?: (path: string) => void
-  onActiveTabChange: (tab: RightSidebarTabValue) => void
   onCloseAllCommitDiffs?: () => void
   onCloseAllFiles?: () => void
   onCloseCommitDiff?: (key: string) => void
@@ -1830,11 +1866,18 @@ export function RightSidebarTabStrip({
   onCloseBrowser?: () => void
   /** Add the Browser tab again; set while it is not shown. */
   onOpenBrowser?: () => void
+  /** Close the Terminal tab. The terminals keep running. */
+  onCloseTerminal?: () => void
+  /** Add the Terminal tab again; set while it is not shown. */
+  onOpenTerminal?: () => void
   onCloseIssues?: () => void
   /** Add the GitHub tab; set while it is not shown. */
   onOpenIssues?: () => void
-  /** The Files tab has a close button (desktop). */
-  filesClosable?: boolean
+  onCloseLinear?: () => void
+  /** Add the Linear tab; set while it is not shown. */
+  onOpenLinear?: () => void
+  /** The icon of the Linear tab (its module loads with the sidebar). */
+  linearIcon?: React.ReactNode
   onCloseFiles?: () => void
   /** Add the Files tab; set while it is not shown. */
   onOpenFiles?: () => void
@@ -1845,11 +1888,21 @@ export function RightSidebarTabStrip({
   onRevealFile?: (path: string) => void
   onReorderCommitDiffs?: (keys: Array<string>) => void
   onReorderFiles?: (paths: Array<string>) => void
+  /** The user chose a tab. */
+  onSelect: (item: TabRowItem) => void
   /** Show a dot on the Agent tab while the agent has live work there. */
   agentBusy?: boolean
-  /** Shown after the Agent tab label, for example the plan progress. */
   /** Shown after the Changes tab label, for example the changed file count. */
   reviewTabExtra?: React.ReactNode
+  /**
+   * The mobile layout has one tab row for the page. There the strip draws
+   * its tabs into this element of the row (null: the row is not there yet),
+   * for a touch screen: no drag to reorder, and the close button shows on
+   * the selected tab only.
+   */
+  rowSlot?: HTMLElement | null
+  /** The selected tab, or null when none of the strip's tabs is. */
+  selected: TabRowItem | null
   showAgent?: boolean
   /** The Browser tab: the live view of the agent's browser. */
   showBrowser?: boolean
@@ -1861,10 +1914,14 @@ export function RightSidebarTabStrip({
   showHistory?: boolean
   /** The GitHub tab: the issues and pull requests of the project. */
   showIssues?: boolean
+  /** The Linear tab: the user's Linear issues. */
+  showLinear?: boolean
   showReview?: boolean
+  /** The Terminal tab. Only the mobile row has one. */
+  showTerminal?: boolean
 }) {
+  const inRow = rowSlot !== undefined
   const renderTab = ({
-    active: activeOverride,
     extra,
     icon,
     indicator,
@@ -1872,113 +1929,63 @@ export function RightSidebarTabStrip({
     onClose,
     value,
   }: {
-    active?: boolean
     extra?: React.ReactNode
-    /** A 16 px icon before the label. */
     icon?: React.ReactNode
     indicator?: string
     label: string
     /** A close button, as on file tabs. */
     onClose?: () => void
-    value: RightSidebarTabValue
+    value: ClosablePaneValue
   }) => {
-    const active = activeOverride ?? activeTab === value
-    if (onClose) {
-      const closeOthers = (keep: RightSidebarTabValue | null) => {
-        if (keep !== "issues" && showIssues) onCloseIssues?.()
-        if (keep !== "browser" && showBrowser) onCloseBrowser?.()
-        if (keep !== "files" && showFiles && filesClosable) onCloseFiles?.()
-        if (hasOpenFiles) onCloseAllFiles?.()
-        if (hasOpenCommitDiffs) onCloseAllCommitDiffs?.()
-        if (keep) onActiveTabChange(keep)
-      }
-      const tab = (
-        <div
-          className={cn(
-            "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-            active && "bg-muted text-foreground"
-          )}
-        >
-          <button
-            type="button"
-            aria-pressed={active}
-            className="inline-flex items-center gap-1.5 pr-1.5 pl-2.5 [&_svg]:size-4 [&_svg]:shrink-0"
-            onClick={() => {
-              onActiveTabChange(value)
-            }}
-          >
-            {icon}
-            {label}
-            {extra}
-            {indicator ? (
-              <span
-                role="img"
-                aria-label={indicator}
-                className="ml-1.5 size-1.5 rounded-full bg-primary"
-              />
-            ) : null}
-          </button>
-          <button
-            type="button"
-            aria-label={`Close ${label}`}
-            className={TAB_CLOSE_BUTTON_CLASS}
-            onClick={onClose}
-          >
-            <XIcon className="size-3" />
-          </button>
-        </div>
-      )
-      // The same menu as on file tabs. "Others" are the other tabs that
-      // close: GitHub, Browser, Files, and the file and diff tabs.
-      return (
-        <ContextMenu key={value}>
-          <ContextMenuTrigger render={tab} />
-          <ContextMenuContent className="w-44">
-            <ContextMenuItem onClick={onClose}>Close</ContextMenuItem>
-            <ContextMenuItem onClick={() => closeOthers(value)}>
-              Close others
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem onClick={() => closeOthers(null)}>
-              Close all
-            </ContextMenuItem>
-          </ContextMenuContent>
-        </ContextMenu>
-      )
-    }
-    return (
-      <button
+    const tab = (
+      <PaneTab
         key={value}
-        type="button"
-        aria-pressed={active}
-        className={cn(
-          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground [&_svg]:size-4 [&_svg]:shrink-0",
-          active && "bg-muted text-foreground"
-        )}
-        onClick={() => {
-          onActiveTabChange(value)
-        }}
-      >
-        {icon}
-        {label}
-        {extra}
-        {indicator ? (
-          <span
-            role="img"
-            aria-label={indicator}
-            className="ml-1.5 size-1.5 rounded-full bg-primary"
-          />
-        ) : null}
-      </button>
+        active={selected === value}
+        extra={extra}
+        icon={icon}
+        indicator={indicator}
+        label={label}
+        onClose={onClose}
+        onSelect={() => onSelect(value)}
+        touch={inRow}
+      />
+    )
+    if (!onClose) return tab
+    const closeOthers = (keep: ClosablePaneValue | null) => {
+      if (keep !== "issues" && showIssues) onCloseIssues?.()
+      if (keep !== "linear" && showLinear) onCloseLinear?.()
+      if (keep !== "browser" && showBrowser) onCloseBrowser?.()
+      if (keep !== "terminal" && showTerminal) onCloseTerminal?.()
+      if (keep !== "files" && showFiles) onCloseFiles?.()
+      if (hasOpenFiles) onCloseAllFiles?.()
+      if (hasOpenCommitDiffs) onCloseAllCommitDiffs?.()
+      if (keep) onSelect(keep)
+    }
+    // The same menu as on file tabs. "Others" are the other tabs that
+    // close: GitHub, Browser, Terminal, Files, and the file and diff tabs.
+    return (
+      <ContextMenu key={value}>
+        <ContextMenuTrigger render={tab} />
+        <ContextMenuContent className="w-44">
+          <ContextMenuItem onClick={onClose}>Close</ContextMenuItem>
+          <ContextMenuItem onClick={() => closeOthers(value)}>
+            Close others
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onClick={() => closeOthers(null)}>
+            Close all
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
     )
   }
 
-  const fileTabIds = fileTabs.map(fileViewerTabId)
+  const fileTabIds = fileTabs.map(fileTabRowItem)
   const commitDiffTabIds = commitDiffTabs.map((tab) =>
-    commitDiffViewerTabId(tab.key)
+    commitDiffTabRowItem(tab.key)
   )
   const availableMixedTabIds = [...fileTabIds, ...commitDiffTabIds]
-  const availableMixedTabIdSet = new Set(availableMixedTabIds)
+  const availableMixedTabIdSet = new Set<string>(availableMixedTabIds)
   const [mixedTabOrder, setMixedTabOrder] = React.useState<Array<string>>([])
   const [activeDragTabId, setActiveDragTabId] = React.useState("")
   const mixedTabIds = [
@@ -2046,17 +2053,17 @@ export function RightSidebarTabStrip({
           value: "issues",
         })
       : null,
+    linear: showLinear
+      ? renderTab({
+          icon: linearIcon,
+          label: "Linear",
+          onClose: onCloseLinear,
+          value: "linear",
+        })
+      : null,
     browser: showBrowser
       ? renderTab({
-          icon: browserFavicon ? (
-            <img
-              src={browserFavicon}
-              alt=""
-              className="size-4 shrink-0 rounded-[3px] object-contain"
-            />
-          ) : (
-            <GlobeIcon />
-          ),
+          icon: <BrowserTabIcon favicon={browserFavicon} />,
           indicator: browserIndicator,
           label: "Browser",
           onClose: onCloseBrowser,
@@ -2065,10 +2072,9 @@ export function RightSidebarTabStrip({
       : null,
     files: showFiles
       ? renderTab({
-          active: activeTab === "files" && (!hasOpenFiles || !activeFilePath),
           icon: <FolderTreeIcon />,
           label: "Files",
-          onClose: filesClosable ? onCloseFiles : undefined,
+          onClose: onCloseFiles,
           value: "files",
         })
       : null,
@@ -2077,6 +2083,20 @@ export function RightSidebarTabStrip({
     const node = paneTabNodes[value]
     return node ? [{ value, node }] : []
   })
+  // The mobile row has no stored order. Browser and Terminal are views of
+  // the page there, so they come first, after the row's fixed tabs.
+  const rowTabNodes = [
+    paneTabNodes.browser,
+    showTerminal
+      ? renderTab({
+          icon: <SquareTerminalIcon />,
+          label: "Terminal",
+          onClose: onCloseTerminal,
+          value: "terminal",
+        })
+      : null,
+    ...paneTabs.flatMap((tab) => (tab.value === "browser" ? [] : [tab.node])),
+  ]
   const handlePaneTabDragEnd = (event: DragEndEvent) => {
     const activeId = String(event.active.id) as PaneTabValue
     const overId = event.over ? (String(event.over.id) as PaneTabValue) : null
@@ -2112,13 +2132,13 @@ export function RightSidebarTabStrip({
     setMixedTabOrder(nextMixedTabIds)
     onReorderFiles?.(
       nextMixedTabIds.flatMap((id) => {
-        const path = filePathFromViewerTabId(id)
+        const path = filePathOfTabRowItem(id)
         return path ? [path] : []
       })
     )
     onReorderCommitDiffs?.(
       nextMixedTabIds.flatMap((id) => {
-        const key = commitDiffKeyFromViewerTabId(id)
+        const key = commitDiffKeyOfTabRowItem(id)
         return key ? [key] : []
       })
     )
@@ -2128,32 +2148,166 @@ export function RightSidebarTabStrip({
     setActiveDragTabId("")
   }
 
-  return (
-    <div className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2">
-      {hasFileTypeIconTabs ? <ProjectFileIconSprite /> : null}
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        modifiers={FILE_TAB_DRAG_OVERLAY_MODIFIERS}
-        onDragEnd={handlePaneTabDragEnd}
-      >
-        <SortableContext
-          items={paneTabs.map((tab) => tab.value)}
-          strategy={horizontalListSortingStrategy}
+  // A file tab or a commit diff tab: a sortable tab on desktop, a plain
+  // tab in the mobile row.
+  const renderMixedTab = (id: string) => {
+    const path = filePathOfTabRowItem(id)
+    if (path) {
+      const props = {
+        active: selected === id,
+        dirty: dirtyFilePaths.includes(path),
+        index: fileTabs.indexOf(path),
+        onCloseAllFiles,
+        onCloseFile,
+        onCloseFilesToRight,
+        onCloseOtherFiles,
+        onPinFile,
+        onRevealFile,
+        onSelect: () => onSelect(fileTabRowItem(path)),
+        path,
+        preview: filePreviewPath === path,
+        tabCount: fileTabs.length,
+      }
+      return inRow ? (
+        <FileViewerTabContent key={id} {...props} touch />
+      ) : (
+        <SortableFileViewerTab key={id} {...props} />
+      )
+    }
+
+    const commitDiffKey = commitDiffKeyOfTabRowItem(id)
+    const tab = commitDiffTabs.find(
+      (candidate) => candidate.key === commitDiffKey
+    )
+    if (!tab) return null
+
+    const props = {
+      active: selected === id,
+      index: commitDiffTabs.findIndex((candidate) => candidate.key === tab.key),
+      onCloseAllCommitDiffs,
+      onCloseCommitDiff,
+      onCloseCommitDiffsToRight,
+      onCloseOtherCommitDiffs,
+      onSelect: () => onSelect(commitDiffTabRowItem(tab.key)),
+      tab,
+      tabCount: commitDiffTabs.length,
+    }
+    return inRow ? (
+      <CommitDiffViewerTab key={id} {...props} touch />
+    ) : (
+      <SortableCommitDiffViewerTab key={id} {...props} />
+    )
+  }
+
+  // The fade at the left of the "+" shows only while tabs hide under it.
+  const { ref: stripRef, hidesEnd: stripHidesTabs } = useScrollEndHidden()
+  const addTabButtonClass = cn(
+    ADD_TAB_BUTTON_CLASS,
+    inRow && ADD_TAB_BUTTON_TOUCH_CLASS
+  )
+  const addTabButton =
+    onOpenBrowser ||
+    onOpenTerminal ||
+    onOpenFiles ||
+    onOpenIssues ||
+    onOpenLinear ? (
+      <DropdownMenu>
+        <TitleTooltip title="Add a tab">
+          <DropdownMenuTrigger
+            render={
+              <button
+                type="button"
+                aria-label="Add a tab"
+                className={addTabButtonClass}
+              />
+            }
+          >
+            +
+          </DropdownMenuTrigger>
+        </TitleTooltip>
+        <DropdownMenuContent align="end" className="w-44">
+          {onOpenIssues ? (
+            <DropdownMenuItem onClick={onOpenIssues}>
+              <GitHubMarkIcon />
+              GitHub
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenLinear ? (
+            <DropdownMenuItem onClick={onOpenLinear}>
+              {linearIcon}
+              Linear
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenBrowser ? (
+            <DropdownMenuItem onClick={onOpenBrowser}>
+              <GlobeIcon />
+              Browser
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenTerminal ? (
+            <DropdownMenuItem onClick={onOpenTerminal}>
+              <SquareTerminalIcon />
+              Terminal
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenFiles ? (
+            <DropdownMenuItem onClick={onOpenFiles}>
+              <FolderTreeIcon />
+              Files
+            </DropdownMenuItem>
+          ) : null}
+          {onOpenFileDialog ? (
+            <DropdownMenuItem onClick={onOpenFileDialog}>
+              <FileIcon />
+              Open File…
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : onOpenFileDialog ? (
+      <TitleTooltip title="Open a file">
+        <button
+          type="button"
+          aria-label="Open a file"
+          className={addTabButtonClass}
+          onClick={onOpenFileDialog}
         >
-          {paneTabs.map((tab) => (
-            <SortablePaneTab key={tab.value} id={tab.value}>
-              {tab.node}
-            </SortablePaneTab>
-          ))}
-        </SortableContext>
-      </DndContext>
+          +
+        </button>
+      </TitleTooltip>
+    ) : null
+  const tabs = (
+    <>
+      {hasFileTypeIconTabs ? <ProjectFileIconSprite /> : null}
+      {inRow ? (
+        rowTabNodes
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={FILE_TAB_DRAG_OVERLAY_MODIFIERS}
+          onDragEnd={handlePaneTabDragEnd}
+        >
+          <SortableContext
+            items={paneTabs.map((tab) => tab.value)}
+            strategy={horizontalListSortingStrategy}
+          >
+            {paneTabs.map((tab) => (
+              <SortablePaneTab key={tab.value} id={tab.value}>
+                {tab.node}
+              </SortablePaneTab>
+            ))}
+          </SortableContext>
+        </DndContext>
+      )}
       {hasOpenFiles || hasOpenCommitDiffs ? (
         <span className="mx-1 shrink-0 text-xs text-border" aria-hidden="true">
           |
         </span>
       ) : null}
-      {hasMixedTabs ? (
+      {!hasMixedTabs ? null : inRow ? (
+        mixedTabIds.map(renderMixedTab)
+      ) : (
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -2165,147 +2319,94 @@ export function RightSidebarTabStrip({
             items={mixedTabIds}
             strategy={horizontalListSortingStrategy}
           >
-            {mixedTabIds.map((id) => {
-              const path = filePathFromViewerTabId(id)
-              if (path) {
-                return (
-                  <SortableFileViewerTab
-                    key={id}
-                    active={activeTab === "files" && activeFilePath === path}
-                    dirty={dirtyFilePaths.includes(path)}
-                    index={fileTabs.indexOf(path)}
-                    onActiveFileChange={onActiveFileChange}
-                    onActiveTabChange={onActiveTabChange}
-                    onCloseAllFiles={onCloseAllFiles}
-                    onCloseFile={onCloseFile}
-                    onCloseFilesToRight={onCloseFilesToRight}
-                    onCloseOtherFiles={onCloseOtherFiles}
-                    onPinFile={onPinFile}
-                    onRevealFile={onRevealFile}
-                    path={path}
-                    preview={filePreviewPath === path}
-                    tabCount={fileTabs.length}
-                  />
-                )
-              }
-
-              const commitDiffKey = commitDiffKeyFromViewerTabId(id)
-              const tab = commitDiffTabs.find(
-                (candidate) => candidate.key === commitDiffKey
-              )
-              if (!tab) return null
-
-              return (
-                <SortableCommitDiffViewerTab
-                  key={id}
-                  active={
-                    activeTab === "commit-diff" &&
-                    activeCommitDiffKey === tab.key
-                  }
-                  index={commitDiffTabs.findIndex(
-                    (candidate) => candidate.key === tab.key
-                  )}
-                  onActiveCommitDiffChange={onActiveCommitDiffChange}
-                  onActiveTabChange={onActiveTabChange}
-                  onCloseAllCommitDiffs={onCloseAllCommitDiffs}
-                  onCloseCommitDiff={onCloseCommitDiff}
-                  onCloseCommitDiffsToRight={onCloseCommitDiffsToRight}
-                  onCloseOtherCommitDiffs={onCloseOtherCommitDiffs}
-                  tab={tab}
-                  tabCount={commitDiffTabs.length}
-                />
-              )
-            })}
+            {mixedTabIds.map(renderMixedTab)}
           </SortableContext>
           <DragOverlay
             dropAnimation={null}
             modifiers={FILE_TAB_DRAG_OVERLAY_MODIFIERS}
           >
-            {filePathFromViewerTabId(activeDragTabId) ? (
+            {filePathOfTabRowItem(activeDragTabId) ? (
               <FileViewerTabOverlay
-                activeFilePath={activeFilePath}
-                activePath={filePathFromViewerTabId(activeDragTabId)}
+                active={selected === activeDragTabId}
+                activePath={filePathOfTabRowItem(activeDragTabId)}
                 dirty={dirtyFilePaths.includes(
-                  filePathFromViewerTabId(activeDragTabId)
+                  filePathOfTabRowItem(activeDragTabId)
                 )}
                 filePreviewPath={filePreviewPath}
                 fileTabs={fileTabs}
               />
-            ) : commitDiffKeyFromViewerTabId(activeDragTabId) ? (
+            ) : commitDiffKeyOfTabRowItem(activeDragTabId) ? (
               <CommitDiffViewerTabOverlay
-                active={
-                  activeTab === "commit-diff" &&
-                  activeCommitDiffKey ===
-                    commitDiffKeyFromViewerTabId(activeDragTabId)
-                }
+                active={selected === activeDragTabId}
                 tab={
                   commitDiffTabs.find(
                     (candidate) =>
                       candidate.key ===
-                      commitDiffKeyFromViewerTabId(activeDragTabId)
+                      commitDiffKeyOfTabRowItem(activeDragTabId)
                   ) || commitDiffTabs[0]
                 }
               />
             ) : null}
           </DragOverlay>
         </DndContext>
+      )}
+      {/* The "+" sticks to the right end. On desktop it sits in a backing
+          that reaches the strip's edge, and the tabs fade out under a
+          gradient at its left, so no tab shows beside or behind it. A
+          sticky inset counts from inside the strip's padding, so the
+          backing sticks at -right-2 to cover the padding too. */}
+      {inRow ? (
+        addTabButton
+      ) : addTabButton ? (
+        <div
+          data-fade={stripHidesTabs ? "" : undefined}
+          className="sticky -right-2 -mr-2 flex shrink-0 items-center self-stretch bg-background pr-2 pl-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
+        >
+          {addTabButton}
+        </div>
       ) : null}
-      {onOpenBrowser || onOpenFiles || onOpenIssues ? (
-        <DropdownMenu>
-          <TitleTooltip title="Add a tab">
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label="Add a tab"
-                  className={ADD_TAB_BUTTON_CLASS}
-                />
-              }
-            >
-              +
-            </DropdownMenuTrigger>
-          </TitleTooltip>
-          <DropdownMenuContent align="end" className="w-44">
-            {onOpenIssues ? (
-              <DropdownMenuItem onClick={onOpenIssues}>
-                <GitHubMarkIcon />
-                GitHub
-              </DropdownMenuItem>
-            ) : null}
-            {onOpenBrowser ? (
-              <DropdownMenuItem onClick={onOpenBrowser}>
-                <GlobeIcon />
-                Browser
-              </DropdownMenuItem>
-            ) : null}
-            {onOpenFiles ? (
-              <DropdownMenuItem onClick={onOpenFiles}>
-                <FolderTreeIcon />
-                Files
-              </DropdownMenuItem>
-            ) : null}
-            {onOpenFileDialog ? (
-              <DropdownMenuItem onClick={onOpenFileDialog}>
-                <FileIcon />
-                Open File…
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : onOpenFileDialog ? (
-        <TitleTooltip title="Open a file">
-          <button
-            type="button"
-            aria-label="Open a file"
-            className={ADD_TAB_BUTTON_CLASS}
-            onClick={onOpenFileDialog}
-          >
-            +
-          </button>
-        </TitleTooltip>
-      ) : null}
+    </>
+  )
+
+  if (inRow) return rowSlot ? createPortal(tabs, rowSlot) : null
+
+  return (
+    <div
+      ref={stripRef}
+      className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2"
+    >
+      {tabs}
     </div>
   )
+}
+
+/**
+ * Whether a sideways scroller hides content past its right end: it
+ * overflows and is not scrolled to the end.
+ */
+function useScrollEndHidden() {
+  const [element, setElement] = React.useState<HTMLElement | null>(null)
+  const [hidesEnd, setHidesEnd] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (!element) return
+    const update = () =>
+      setHidesEnd(
+        element.scrollLeft + element.clientWidth < element.scrollWidth - 1
+      )
+    update()
+    const resize = new ResizeObserver(update)
+    resize.observe(element)
+    // The tabs change without a size change of the strip.
+    const mutation = new MutationObserver(update)
+    mutation.observe(element, { childList: true, subtree: true })
+    element.addEventListener("scroll", update, { passive: true })
+    return () => {
+      resize.disconnect()
+      mutation.disconnect()
+      element.removeEventListener("scroll", update)
+    }
+  }, [element])
+  return { ref: setElement, hidesEnd }
 }
 
 /** A video or audio file, played with the browser's own controls. */
@@ -2369,11 +2470,14 @@ const PANE_TAB_VALUES = [
   "review",
   "history",
   "issues",
+  "linear",
   "browser",
   "files",
 ] as const satisfies ReadonlyArray<RightSidebarTabValue>
 
 type PaneTabValue = (typeof PANE_TAB_VALUES)[number]
+// The tabs that `renderTab` draws: the panes, and Terminal in the mobile row.
+type ClosablePaneValue = PaneTabValue | "terminal"
 
 const PANE_TAB_ORDER_STORAGE_KEY = "smith-right-sidebar-tab-order"
 
@@ -2433,14 +2537,15 @@ function SortablePaneTab({
   )
 }
 
-// The close button of a tab shows on hover (and keyboard focus) only. Its
-// space stays, so the tab does not change width.
-const TAB_CLOSE_BUTTON_CLASS =
-  "mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 group-hover/tab:opacity-100 group-hover/file-tab:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
-
 // It sticks to the right edge when the tabs scroll, so it is always there.
 const ADD_TAB_BUTTON_CLASS =
-  "sticky right-0 inline-flex size-7 shrink-0 bg-background items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+
+// In the mobile row, it reaches the right edge of the screen (the row has
+// no padding there), the tabs fade out under its left edge, and its tap
+// area is 44 px high.
+const ADD_TAB_BUTTON_TOUCH_CLASS =
+  "sticky right-0 w-10 rounded-none bg-background shadow-[-8px_0_8px_-2px_var(--background)] before:absolute before:inset-x-0 before:-inset-y-2.5"
 
 function clampProjectFileTreeWidth(width: number) {
   if (!Number.isFinite(width)) return PROJECT_FILE_TREE_DEFAULT_WIDTH
@@ -2720,9 +2825,12 @@ function OutsideProjectMarker() {
 /** Copy the whole file as text (the Markdown source of a Markdown file). */
 function CopyFileButton({
   text,
+  markdown = false,
   disabled,
 }: {
   text: string
+  /** A Markdown file: copy it rendered too, for rich text apps. */
+  markdown?: boolean
   disabled?: boolean
 }) {
   const [copied, setCopied] = React.useState(false)
@@ -2740,7 +2848,9 @@ function CopyFileButton({
         aria-label={copied ? "Copied" : "Copy file"}
         disabled={disabled}
         onClick={() => {
-          void copyTextToClipboard(text).then(
+          void (
+            markdown ? copyMarkdownToClipboard(text) : copyTextToClipboard(text)
+          ).then(
             () => setCopied(true),
             (error: unknown) =>
               toast.error(

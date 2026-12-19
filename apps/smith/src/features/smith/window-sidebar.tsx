@@ -8,6 +8,7 @@ import { SidebarMachineGroups } from "@/features/smith/machines"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import { ProjectActions, OtherMachineProjects } from "@/features/smith/sidebar"
 import { useSidebarLayout } from "@/features/smith/sidebar-display-settings"
+import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
 import { SplitSidebarBody } from "@/features/smith/sidebar-split-layout"
 import { sidebarSlotRef } from "@/features/smith/sidebar-slots"
 import { openMachine, queueMachineAction } from "@/lib/smith/machine"
@@ -26,6 +27,7 @@ import { MachineProvider } from "@/lib/smith/machine-context"
  */
 export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   const { isMobile } = useSidebar()
+  useSidebarSwipe()
   const split = useSidebarLayout() === "split"
   const machineGroups = (
     <SidebarMachineGroups

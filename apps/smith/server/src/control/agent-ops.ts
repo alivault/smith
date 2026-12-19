@@ -22,6 +22,7 @@ import {
 
 import type { AgentSearch, AgentSearchInput } from "../core/agent-search.ts"
 import { conversationIdOf, type Agents } from "../core/agents.ts"
+import { questionView } from "../core/question-text.ts"
 import type { Runtime } from "../core/runtime.ts"
 import type { EventHub } from "../events.ts"
 import {
@@ -32,6 +33,11 @@ import {
   transcriptText,
   waitingOn,
 } from "../extensions/agents.ts"
+import {
+  pendingQuestions,
+  QuestionsDoc,
+  type QuestionsState,
+} from "../extensions/ask.ts"
 import { badRequest, notFound } from "../http.ts"
 import { findProfile } from "../core/profiles.ts"
 import * as files from "../services/files.ts"
@@ -42,6 +48,7 @@ import {
   type AgentBackend,
   type AgentInfo,
   type AgentListItem,
+  type OpenQuestion,
   type PromptInput,
   type RunInfo,
   type RunState,
@@ -258,6 +265,7 @@ export class LocalAgentOps implements AgentBackend {
           ...(thinking ? { thinkingLevel: thinking } : {}),
           ...(profile ? { profile } : {}),
           ...(input.name?.trim() ? { name: input.name.trim() } : {}),
+          ...(input.linearIssue ? { linearIssue: input.linearIssue } : {}),
           ...(worktree
             ? {
                 worktree: {
@@ -283,14 +291,19 @@ export class LocalAgentOps implements AgentBackend {
     if (!input.message.trim()) throw badRequest("message is required")
     if (!input.requestId) throw badRequest("requestId is required")
     const request = `hub:${input.requestId}`
-    await this.#agents.prompt(id, {
+    const sent = await this.#agents.prompt(id, {
       message: input.message,
       images: [],
       streamingBehavior: input.mode === "steer" ? "steer" : "followUp",
       requestId: request,
       from: "external",
+      ...(input.fromAgent ? { fromAgent: true } : {}),
     })
-    return { ...this.info(id), request }
+    return {
+      ...this.info(id),
+      request,
+      ...(sent.answered ? { answered: true } : {}),
+    }
   }
 
   async read(input: { id: string; last?: number; includeTools?: boolean }) {
@@ -304,7 +317,9 @@ export class LocalAgentOps implements AgentBackend {
       },
       BACKGROUND_CONTEXT
     )
-    return { ...this.info(id), text: text ?? "" }
+    const info = this.info(id)
+    const question = info.needsInput ? await this.#openQuestion(id) : undefined
+    return { ...info, text: text ?? "", ...(question ? { question } : {}) }
   }
 
   /**
@@ -412,14 +427,40 @@ export class LocalAgentOps implements AgentBackend {
       : undefined
     const waiting =
       idle || state === "waiting" ? await this.#waitingOf(id) : undefined
+    const question =
+      state === "needs_input" || info.needsInput
+        ? await this.#openQuestion(id)
+        : undefined
     const result: WaitResult = {
       ...info,
       idle,
+      ...(question ? { question } : {}),
       ...(answer !== undefined ? { answer: answer.text } : {}),
       ...(answer?.id !== undefined ? { answerId: Number(answer.id) } : {}),
       ...(waiting ? { waiting } : {}),
     }
     return { ...result, state: state ?? stateOf(result) }
+  }
+
+  /** The oldest open `ask_user` question of an agent. */
+  async #openQuestion(id: string): Promise<OpenQuestion | undefined> {
+    const state = (await this.#runtime.harness.snapshot(
+      QuestionsDoc,
+      conversationIdOf(id),
+      BACKGROUND_CONTEXT
+    )) as QuestionsState | undefined
+    const question = pendingQuestions(state)[0]
+    if (!question) return undefined
+    const options = [
+      ...(question.options ?? []).map((option) => option.label),
+      ...(question.fields ?? []).map((field) => field.label ?? field.name),
+    ]
+    return {
+      id: question.id,
+      prompt: question.prompt,
+      ...(options.length > 0 ? { options } : {}),
+      view: questionView(question),
+    }
   }
 
   async stop(id: string) {

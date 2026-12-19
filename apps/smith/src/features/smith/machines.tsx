@@ -787,6 +787,14 @@ function MachineGroup({
   )
 }
 
+/**
+ * Whether an empty label is a reset: the hub goes back to its default label
+ * (the computer name). Another machine needs a label.
+ */
+function canResetLabel(machine: MachineInfo) {
+  return machine.id === LOCAL_MACHINE_ID
+}
+
 /** A text field that renames a machine. Return saves; Escape cancels. */
 function MachineLabelField({
   machine,
@@ -810,7 +818,7 @@ function MachineLabelField({
     if (doneRef.current) return
     doneRef.current = true
     const next = ref.current?.value.trim() ?? ""
-    if (save && next && next !== machine.label)
+    if (save && next !== machine.label && (next || canResetLabel(machine)))
       void machineAction(machine.id, "rename", { label: next })
     onDone()
   }
@@ -818,6 +826,7 @@ function MachineLabelField({
     <Input
       ref={ref}
       defaultValue={machine.label}
+      placeholder={machine.defaultLabel}
       aria-label={`Name of ${machine.label}`}
       className="h-6 min-w-0 flex-1 px-1.5 text-xs md:text-xs"
       onBlur={() => finish(true)}
@@ -1124,9 +1133,9 @@ function MachineContextMenu({
           >
             Manage machines…
           </ContextMenuItem>
+          <ContextMenuItem onClick={onRename}>Rename…</ContextMenuItem>
           {local ? null : (
             <>
-              <ContextMenuItem onClick={onRename}>Rename…</ContextMenuItem>
               <ContextMenuItem
                 onClick={() =>
                   void machineAction(
@@ -1534,7 +1543,7 @@ function MachineRow({
   const approval = machineNeedsApproval(machine)
   const saveLabel = () => {
     const next = label.trim()
-    if (!next || next === machine.label) {
+    if (next === machine.label || (!next && !canResetLabel(machine))) {
       setLabel(machine.label)
       return
     }
@@ -1544,25 +1553,22 @@ function MachineRow({
     <div className="space-y-2 py-3">
       <div className="flex items-center gap-2">
         <MachineStateDot state={machine.state} />
+        <Input
+          value={label}
+          placeholder={machine.defaultLabel}
+          aria-label={`Label of ${machine.label}`}
+          className="h-7 min-w-0 flex-1"
+          onChange={(event) => setLabel(event.target.value)}
+          onBlur={saveLabel}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur()
+          }}
+        />
         {local ? (
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">
-            {machine.label}{" "}
-            <span className="font-normal text-muted-foreground">
-              (this hub)
-            </span>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            this hub
           </span>
-        ) : (
-          <Input
-            value={label}
-            aria-label={`Label of ${machine.label}`}
-            className="h-7 min-w-0 flex-1"
-            onChange={(event) => setLabel(event.target.value)}
-            onBlur={saveLabel}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur()
-            }}
-          />
-        )}
+        ) : null}
         <span className="shrink-0 text-xs text-muted-foreground">
           {machineStateLabel(machine)}
           {version ? ` · ${version}` : ""}

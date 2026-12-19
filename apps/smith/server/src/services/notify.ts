@@ -102,6 +102,19 @@ export type SubscribeOptions = {
   userAgent?: string
 }
 
+/** The options of one send. */
+export type SendOptions = {
+  /** False skips ntfy, for example for a remote machine that has its own. */
+  ntfy?: boolean
+  /**
+   * False sends nothing: no Web Push, APNs, or ntfy. True sends to every
+   * device always (a test notification). Without it, the notifier asks its
+   * `silencePush` option: true while the user works in Smith on a computer,
+   * where the page shows its own notice.
+   */
+  push?: boolean
+}
+
 /**
  * Whether a stored subscription comes from the browser with this user agent.
  * Older entries kept only the first 80 characters of the user agent as label.
@@ -134,6 +147,16 @@ export type NotifierOptions = {
   sendPush?: PushSender
   /** The APNs sender; tests give one with a local APNs server. */
   apns?: ApnsSender
+  /**
+   * Whether to skip phones and tablets now (see `SendOptions.phones`). The
+   * server asks the setting and the presence of a computer (presence.ts).
+   */
+  silencePush?: () => boolean
+  /**
+   * Why push goes out or stays silent now, for the log line of each send
+   * (for example "no computer active; last active 16:02:11").
+   */
+  pushNote?: () => string
 }
 
 export class Notifier {
@@ -142,6 +165,8 @@ export class Notifier {
   readonly #sendPush: PushSender
   readonly #dataDir: string
   readonly #apns: ApnsSender
+  readonly #silencePush: () => boolean
+  readonly #pushNote: (() => string) | undefined
   #data: PushFile
 
   /** A function as third argument replaces Web Push delivery, for tests. */
@@ -150,7 +175,7 @@ export class Notifier {
     ntfyUrl: () => string,
     options: NotifierOptions | PushSender = {}
   ) {
-    const { sendPush, apns } =
+    const { sendPush, apns, silencePush, pushNote } =
       typeof options === "function" ? { sendPush: options } : options
     this.#dataDir = dataDir
     this.#file = join(dataDir, "push.json")
@@ -158,6 +183,8 @@ export class Notifier {
     this.#sendPush =
       sendPush ?? ((...args) => webpush.sendNotification(...args))
     this.#apns = apns ?? new ApnsSender()
+    this.#silencePush = silencePush ?? (() => false)
+    this.#pushNote = pushNote
     this.#data = this.#load()
   }
 
@@ -341,24 +368,29 @@ export class Notifier {
     return this.#apnsDevices.some((item) => item.token === clean)
   }
 
-  /**
-   * Send to every device; returns how many received it. `ntfy: false` sends
-   * Web Push and APNs only, for example for a remote machine that has its
-   * own ntfy.
-   */
-  async send(notification: Notification, options: { ntfy?: boolean } = {}) {
+  /** Send to every device (see `SendOptions`); returns how many received it. */
+  async send(notification: Notification, options: SendOptions = {}) {
     return (await this.sendDetailed(notification, options)).delivered
   }
 
   /** Like `send`, with the counts and errors of each channel. */
   async sendDetailed(
     notification: Notification,
-    options: { ntfy?: boolean } = {}
+    options: SendOptions = {}
   ): Promise<SendResult> {
+    const push = options.push ?? !this.#silencePush()
+    if (this.#pushNote && options.push === undefined)
+      console.log(
+        `[smith] notification ${push ? "pushed" : "in-app only"}: ${notification.title} (${this.#pushNote()})`
+      )
     const [webPush, apns, ntfy] = await Promise.all([
-      this.#sendWebPush(notification),
-      this.#sendApns(notification),
-      options.ntfy === false
+      push
+        ? this.#sendWebPush(notification)
+        : Promise.resolve({ sent: 0, failed: 0, removed: 0 }),
+      push
+        ? this.#sendApns(notification)
+        : Promise.resolve({ sent: 0, failed: 0, removed: 0, errors: [] }),
+      options.ntfy === false || !push
         ? Promise.resolve({ sent: 0 })
         : this.#sendNtfy(notification),
     ])

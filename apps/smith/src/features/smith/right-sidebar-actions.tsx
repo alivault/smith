@@ -46,9 +46,9 @@ import {
   ageText,
   formatAge,
   formatFullDate,
-  useElementWidth,
   useToolbarButtonSize,
 } from "@/features/smith/right-sidebar-issues"
+import { useElementWidth } from "@/hooks/use-element-width"
 import type { AvailableRepo } from "@/features/smith/right-sidebar-issues-data"
 import {
   BucketIcon,

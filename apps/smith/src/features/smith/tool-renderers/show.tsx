@@ -4,7 +4,11 @@ import { FileDiff } from "@pierre/diffs/react"
 import { ExternalLinkIcon } from "lucide-react"
 
 import { Spinner } from "@/components/ui/spinner"
-import { ImageLightbox } from "@/features/smith/image-lightbox"
+import { useConversationImageOpener } from "@/features/smith/conversation-image-gallery"
+import {
+  detailsImageId,
+  toolImageLabel,
+} from "@/features/smith/conversation-images"
 import { MarkdownBlock } from "@/features/smith/markdown-renderer"
 import { useSmithDiffThemeOptions } from "@/features/smith/smith-diff-theme"
 import {
@@ -178,40 +182,59 @@ export function DiffView({ patch }: { patch: string }) {
   )
 }
 
-function ImageView({ src: data, title }: { src: string; title?: string }) {
+function ImageView({
+  callId,
+  src: data,
+  title,
+  toolName,
+}: {
+  callId?: string
+  src: string
+  title?: string
+  toolName?: string
+}) {
   // The server gives a saved image as a path on its machine.
   const src = machineApiUrl(useMachineId(), data)
-  const [open, setOpen] = React.useState(false)
+  const openerProps = useConversationImageOpener()
   return (
-    <>
-      <button
-        type="button"
-        aria-label={`Show ${title ?? "the image"} larger`}
-        className="rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        onClick={() => setOpen(true)}
-      >
-        <img
-          src={src}
-          alt={title ?? "Image"}
-          loading="lazy"
-          decoding="async"
-          className="max-h-96 max-w-full rounded-md border object-contain"
-        />
-      </button>
-      {open ? (
-        <ImageLightbox
-          imageAlt={title ?? "Image"}
-          imageSrc={src}
-          onOpenChange={setOpen}
-          open={open}
-          title={title ?? "Image"}
-        />
-      ) : null}
-    </>
+    <button
+      type="button"
+      aria-label={`Show ${title ?? "the image"} larger`}
+      className="rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      {...openerProps({
+        // Without a call ID, the gallery finds the image by its URL.
+        id: callId ? detailsImageId(callId) : `url:${data}`,
+        url: data,
+        alt: title ?? "Image",
+        label:
+          !toolName || toolName === "show"
+            ? title
+              ? `show · ${title}`
+              : "show"
+            : toolImageLabel(toolName),
+      })}
+    >
+      <img
+        src={src}
+        alt={title ?? "Image"}
+        loading="lazy"
+        decoding="async"
+        className="max-h-96 max-w-full rounded-md border object-contain"
+      />
+    </button>
   )
 }
 
-export function ShowContent({ details }: { details: ShowDetails }) {
+export function ShowContent({
+  callId,
+  details,
+  toolName,
+}: {
+  details: ShowDetails
+  /** The tool call, so an image opens the conversation's gallery at it. */
+  callId?: string
+  toolName?: string
+}) {
   const { kind, data, title } = details
   const fallback = (
     <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -238,7 +261,14 @@ export function ShowContent({ details }: { details: ShowDetails }) {
     case "markdown":
       return <MarkdownBlock text={String(data)} />
     case "image":
-      return <ImageView src={String(data)} title={title} />
+      return (
+        <ImageView
+          callId={callId}
+          src={String(data)}
+          title={title}
+          toolName={toolName}
+        />
+      )
     case "diff":
       return <DiffView patch={String(data)} />
     default:
@@ -263,7 +293,11 @@ function ShowCard({ block }: ToolRendererProps) {
           {block.output || "Nothing to show."}
         </pre>
       ) : (
-        <ShowContent details={details as ShowDetails} />
+        <ShowContent
+          callId={block.callId}
+          details={details as ShowDetails}
+          toolName={block.name}
+        />
       )}
     </div>
   )

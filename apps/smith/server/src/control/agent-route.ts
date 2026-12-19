@@ -11,6 +11,7 @@ import type {
   AgentSearchResult,
   AroundResult,
 } from "../core/agent-search.ts"
+import type { QuestionView } from "../core/question-text.ts"
 
 /**
  * The state of a run:
@@ -53,6 +54,14 @@ export type AgentListItem = {
   running?: string[]
 }
 
+/** The Linear issue of an agent; the agent header links to it. */
+export type LinearIssueLink = {
+  id: string
+  identifier: string
+  title: string
+  url: string
+}
+
 export type SpawnInput = {
   goal: string
   requestId: string
@@ -62,6 +71,7 @@ export type SpawnInput = {
   thinking?: string
   profile?: string
   worktree?: boolean | { branch?: string; base?: string }
+  linearIssue?: LinearIssueLink
 }
 
 export type PromptInput = {
@@ -69,13 +79,30 @@ export type PromptInput = {
   message: string
   requestId: string
   mode?: "followUp" | "steer"
+  /** From an agent (`agents send`): it answers an open question. */
+  fromAgent?: boolean
 }
 
-/** A started run: the agent, and the request ID of its message. */
-export type RunInfo = AgentInfo & { request?: string }
+/**
+ * A started run: the agent, and the request ID of its message. `answered`:
+ * the message answered an open `ask_user` question.
+ */
+export type RunInfo = AgentInfo & { request?: string; answered?: boolean }
+
+/** The open `ask_user` question of an agent that needs input. */
+export type OpenQuestion = {
+  id: string
+  prompt: string
+  /** The labels of the options, or of the form fields. */
+  options?: string[]
+  /** All of the question, for another agent (see `core/question-text.ts`). */
+  view?: QuestionView
+}
 
 export type WaitResult = AgentInfo & {
   idle: boolean
+  /** With state `needs_input`: the question, when the agent asks one. */
+  question?: OpenQuestion
   state?: RunState
   answer?: string
   answerId?: number
@@ -91,7 +118,7 @@ export interface AgentBackend {
     id: string
     last?: number
     includeTools?: boolean
-  }): Promise<AgentInfo & { text: string }>
+  }): Promise<AgentInfo & { text: string; question?: OpenQuestion }>
   /**
    * One wait of at most `timeoutMs` (a long poll). With `request`, the run
    * of that message; else the agent's newest run.
@@ -229,7 +256,7 @@ export class RouteAgentBackend implements AgentBackend {
     return (await this.#request(
       "GET",
       `/api/machine/agent/read?${query.toString()}`
-    )) as AgentInfo & { text: string }
+    )) as AgentInfo & { text: string; question?: OpenQuestion }
   }
 
   async wait(input: {

@@ -69,6 +69,7 @@ async function hub(options: {
       options.machines ??
       ({ get: () => undefined, list: () => [] } as unknown as MachineManager),
     servers: options.servers,
+    localLabel: () => "hub-mac",
     ...(options.limits ? { limits: options.limits } : {}),
   })
   const server = createServer((_request, response) => response.end())

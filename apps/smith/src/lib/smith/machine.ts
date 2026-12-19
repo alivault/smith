@@ -23,11 +23,15 @@ const MACHINE_ID_PATTERN = /^m_[a-z0-9]{4,32}$/
 const HUB_PATHS = [
   "/api/highlight",
   "/api/push/",
+  // Whether the user works at a computer (desk-presence.ts).
+  "/api/presence",
   "/api/machines",
   // The hub shows dev servers of all machines (preview-proxy.ts).
   "/api/preview/",
   // The Chrome extension pairs with the hub (browser-extension.ts).
   "/api/browser/extensions",
+  // Linear is connected to the hub (services/linear-routes.ts).
+  "/api/linear/",
 ]
 
 /** A machine ID from the URL; `local` for a missing or bad value. */
@@ -182,6 +186,7 @@ const MACHINE_SCOPED_KEYS = new Set([
   "smith-prompt-drafts",
   "smith-sidebar-state-merged",
   "smith-preview-load-from",
+  "smith-right-sidebar-agents",
 ])
 
 export function isMachineScopedStorageKey(key: string) {

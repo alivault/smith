@@ -10,7 +10,10 @@ export {
   RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_FILE_TREE_WIDTH_STORAGE_KEY,
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
+  MOBILE_BROWSER_TAB_STORAGE_KEY,
+  MOBILE_TERMINAL_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
+  RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY,
   RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
@@ -38,7 +41,6 @@ export {
   readStoredPinnedAgentKeys,
   readStoredPromptDraft,
   readStoredRecentProjects,
-  readStoredRightSidebarOpen,
   readStoredTerminalPanelOpen,
   readStoredTerminalTabs,
   readStoredAgentDoneDesktopNotificationsEnabled,
@@ -341,6 +343,12 @@ export type AgentState = {
    * `historyOffset`; see `conversation-history-window.ts`.
    */
   headItems: Array<ConversationItem>
+  /**
+   * The page's key of the conversation view, when it is not the agent's:
+   * the replacement of an edit keeps the view of the agent that it replaces
+   * (see `user-message-edit.ts`). Not from the server.
+   */
+  scrollScope?: string
   agentId?: string
   agentKey?: string
   agentName?: string
@@ -426,6 +434,8 @@ export type StateSyncPayload = {
   availableModels?: Array<ModelOption>
   availableSkills?: Array<SkillOption>
   agentId?: string
+  /** The agent that this agent replaces, after a tree move (an edit). */
+  replaces?: string
   agentFile?: string
   agentName?: string
   /** Set only when the agent is archived. */

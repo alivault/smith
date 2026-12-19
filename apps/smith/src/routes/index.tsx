@@ -8,6 +8,7 @@ import { PortalContainerProvider } from "@/components/ui/portal-container"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { SmithAppShell } from "@/features/smith/app-shell"
 import { BrowserColorSchemeSync } from "@/features/smith/browser-color-scheme-sync"
+import { DeskPresenceReporter } from "@/features/smith/desk-presence-reporter"
 import { MachinesDialogController } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
 import { UiShowFollower } from "@/features/smith/ui-show-follower"
@@ -168,6 +169,7 @@ function App() {
         }}
       />
       <BrowserColorSchemeSync />
+      <DeskPresenceReporter />
       <ServerConnectionPill />
     </SidebarProvider>
   )

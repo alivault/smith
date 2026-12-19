@@ -33,6 +33,7 @@ import { registerAgentSection } from "@/features/smith/agent/agent-panel"
 import {
   devServerTabUrl,
   directPreviewUrl,
+  navigateTab,
   showPreview,
 } from "@/features/smith/agent/browser-preview"
 import { checkForwardHelper } from "@/features/smith/agent/forward-helper"
@@ -139,11 +140,7 @@ async function openInNewTab(
   // Open the tab in the click, so the browser does not block it.
   const tab = window.open("", "_blank")
   try {
-    const url = await devServerTabUrl(machineId, address)
-    if (tab) {
-      tab.opener = null
-      tab.location.href = url
-    } else window.open(url, "_blank", "noopener,noreferrer")
+    navigateTab(tab, await devServerTabUrl(machineId, address))
   } catch (error) {
     tab?.close()
     toast.error(errorText(error))

@@ -5,7 +5,8 @@
  *   machine list [--json]
  *   machine status [<id-or-label>] [--json]
  *   machine reconnect <id-or-label>
- *   machine rename <id-or-label> --label L
+ *   machine rename <id-or-label> --label L   (`local` is this hub; an empty
+ *                                            label resets it)
  *   machine enable|disable|remove <id-or-label>
  *   machine update [<id-or-label> | --all] [--version V | --latest]
  *
@@ -18,9 +19,17 @@ import { readFileSync } from "node:fs"
 import { createInterface } from "node:readline/promises"
 
 import { serverPaths, VERSION, type ServerPaths } from "../config.ts"
+import {
+  hubFile,
+  localMachineLabelSync,
+  readComputerNameSync,
+  plainHostname,
+  writeCustomLabel,
+} from "./local-label.ts"
 import type { MachineInfo } from "./manager.ts"
 import {
   findProfile,
+  LOCAL_MACHINE_ID,
   labelFromTarget,
   machineDir,
   newMachineId,
@@ -61,6 +70,7 @@ const USAGE = `Usage:
   smith machine status [<id-or-label>] [--json]
   smith machine reconnect <id-or-label>
   smith machine rename <id-or-label> --label L
+  smith machine rename local --label L | --reset
   smith machine enable|disable|remove <id-or-label>
   smith machine update [<id-or-label> | --all] [--version V | --latest]
 
@@ -68,6 +78,8 @@ const USAGE = `Usage:
 MagicDNS name, or ssh://user@host:2222. Smith uses your SSH config, keys, and
 agent. It does not store passwords or keys.
 --data-dir is the Smith data directory on the remote machine (default ~/.smith).
+"local" is this hub. Its default label is the computer name; --reset (or an
+empty --label) goes back to it.
 Use --hub-dir for the data directory of this hub.
 
 update installs Smith on a machine, or on all machines, and restarts it.
@@ -524,6 +536,57 @@ async function updateCommand(argv: string[], paths: ServerPaths) {
   if (!ok) process.exitCode = 1
 }
 
+/** Whether `name` is the hub: `local`, or its label when no profile has it. */
+function isHub(paths: ServerPaths, list: MachineProfile[], name: string) {
+  if (name === LOCAL_MACHINE_ID) return true
+  if (findProfile(list, name)) return false
+  return (
+    name.trim().toLowerCase() ===
+    localMachineLabelSync(paths.dataDir).toLowerCase()
+  )
+}
+
+/**
+ * `smith machine rename local --label L`: through the running hub, so that
+ * open pages show the label at once; else in `hub.json` directly.
+ */
+async function renameHub(paths: ServerPaths, options: Options) {
+  const raw = options.get("label")
+  const reset = options.get("reset") === true
+  if (raw === true || (raw === undefined && !reset))
+    throw new Error(
+      "Give a label, or --reset.\n  smith machine rename local --label L | --reset"
+    )
+  const label = reset ? "" : String(raw).trim()
+  if (label && findProfile(readProfiles(paths.machinesFile), label))
+    throw new Error(`A machine with the label ${label} exists.`)
+  const result = await hubCall(
+    paths,
+    "POST",
+    `/api/machines/${LOCAL_MACHINE_ID}/rename`,
+    { body: { label } }
+  )
+  if (result && !result.ok)
+    throw new Error(
+      typeof result.data.error === "string"
+        ? result.data.error
+        : "The hub could not rename itself."
+    )
+  if (!result) {
+    const fallback = readComputerNameSync() ?? plainHostname()
+    writeCustomLabel(
+      hubFile(paths.dataDir),
+      label && label !== fallback ? label : undefined
+    )
+  }
+  const now = localMachineLabelSync(paths.dataDir)
+  log(
+    label
+      ? `Renamed this hub to ${now}.`
+      : `This hub has its default label again: ${now}.`
+  )
+}
+
 export async function machineCommand(argv: string[], hubDir: string) {
   const { positional, options } = parse(argv)
   const paths = serverPaths(stringOption(options, "hub-dir") ?? hubDir)
@@ -617,11 +680,20 @@ export async function machineCommand(argv: string[], hubDir: string) {
       return
     }
     case "rename": {
+      if (name && isHub(paths, profiles(), name)) {
+        await renameHub(paths, options)
+        return
+      }
       const label = stringOption(options, "label")
       if (!name || !label) throw new Error(USAGE)
       const other = findProfile(profiles(), label)
       if (other && other.id !== requireProfile().id)
         throw new Error(`A machine with the label ${label} exists.`)
+      if (
+        label.toLowerCase() ===
+        localMachineLabelSync(paths.dataDir).toLowerCase()
+      )
+        throw new Error(`This hub has the label ${label}.`)
       const profile = edit((entry) => {
         entry.label = label
       })

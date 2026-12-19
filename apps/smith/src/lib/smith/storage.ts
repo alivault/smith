@@ -33,6 +33,7 @@ export const AUTO_SCROLL_ENABLED_STORAGE_KEY = "smith-auto-scroll"
 export const RIGHT_SIDEBAR_OPEN_STORAGE_KEY = "smith-right-sidebar-open"
 export const RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY =
   "smith-right-sidebar-active-tab"
+export const RIGHT_SIDEBAR_AGENTS_STORAGE_KEY = "smith-right-sidebar-agents"
 export const RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY = "smith-right-sidebar-widths"
 export const RIGHT_SIDEBAR_FILE_TREE_WIDTH_STORAGE_KEY =
   "smith-right-sidebar-file-tree-width"
@@ -44,6 +45,10 @@ export const RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY =
   "smith-right-sidebar-files-tab"
 export const RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY =
   "smith-right-sidebar-github-tab"
+export const RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY =
+  "smith-right-sidebar-linear-tab"
+export const MOBILE_TERMINAL_TAB_STORAGE_KEY = "smith-mobile-terminal-tab"
+export const MOBILE_BROWSER_TAB_STORAGE_KEY = "smith-mobile-browser-tab"
 export const AGENT_SECTIONS_OPEN_STORAGE_KEY = "smith-agent-sections-open"
 export const TERMINAL_PANEL_OPEN_STORAGE_KEY = "smith-terminal-panel-open"
 export const TERMINAL_PANEL_HEIGHT_STORAGE_KEY = "smith-terminal-panel-height"
@@ -488,10 +493,6 @@ export function readStoredAutoScrollEnabled() {
   // Off by default, as in the shadcn MessageScroller: a new turn pins to the
   // top and the reply grows past the bottom without moving the view.
   return safeLocalStorageGetItem(AUTO_SCROLL_ENABLED_STORAGE_KEY) === "1"
-}
-
-export function readStoredRightSidebarOpen() {
-  return safeLocalStorageGetItem(RIGHT_SIDEBAR_OPEN_STORAGE_KEY) === "1"
 }
 
 export function readStoredTerminalPanelOpen() {

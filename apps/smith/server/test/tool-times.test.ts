@@ -190,3 +190,37 @@ void test("a streaming message's calls have no start until they run", () => {
   assert.equal(a?.startedAt, undefined)
   assert.equal(b?.startedAt, 5_000)
 })
+
+void test("a call without a result ends when a later assistant message exists", () => {
+  // The user closed a question with a chat message: its call has no result,
+  // and the agent works on a later turn.
+  const items = itemsFromEntries(
+    [
+      assistant(1, ["ask"], { timestamp: 1_000, durationMs: 500 }),
+      assistant(2, ["b"], { timestamp: 5_000, durationMs: 500 }),
+    ] as never,
+    "abc"
+  )
+  const live = {
+    run: {},
+    tools: [{ callId: "b", name: "bash", status: "running", output: "" }],
+  }
+  const [ask, b] = tools(applyLiveTools(items, live as never, true))
+  assert.equal(ask?.running, false)
+  assert.equal(ask?.isError, true)
+  assert.equal(ask?.output, "Interrupted")
+  assert.equal(b?.running, true)
+})
+
+void test("a call of the last assistant message that has not started still waits", () => {
+  const items = itemsFromEntries(
+    [assistant(1, ["a", "b"], { timestamp: 1_000, durationMs: 500 })] as never,
+    "abc"
+  )
+  const live = {
+    run: {},
+    tools: [{ callId: "a", name: "bash", status: "running", output: "" }],
+  }
+  const [, b] = tools(applyLiveTools(items, live as never, true))
+  assert.equal(b?.running, true)
+})
