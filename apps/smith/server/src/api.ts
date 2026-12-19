@@ -2769,6 +2769,8 @@ export function createApi(api: ApiContext) {
     return {
       ok: true,
       profiles: agents.profiles(),
+      // The effective list cannot distinguish built-ins from user overrides.
+      custom: runtime.settings.data.profiles ?? {},
       current: id
         ? (agents.meta(id).profile ?? "full")
         : (viewers.get(contextId)?.activeDraft?.profile ?? "full"),

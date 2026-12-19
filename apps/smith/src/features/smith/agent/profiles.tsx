@@ -69,7 +69,12 @@ function ProfileIcon({
   )
 }
 
-type ProfilesResponse = { ok: true; profiles: Array<Profile>; current: string }
+type ProfilesResponse = {
+  ok: true
+  profiles: Array<Profile>
+  current: string
+  custom?: Record<string, Omit<Profile, "name">>
+}
 
 /** The profiles, and the current one of the agent or of the draft. */
 export function useProfiles(
@@ -210,7 +215,7 @@ function ProfilesPage({ viewerContextId }: SettingsPageProps) {
   const open = useOpenSettingsPage()
   const query = useProfiles(viewerContextId)
   const profiles = query.data?.profiles ?? []
-  const custom = customProfiles(profiles)
+  const custom = query.data?.custom ?? customProfiles(profiles)
   const edit = () => open({ key: "agent-profiles-edit" })
   return (
     <SettingsListPage
@@ -253,7 +258,7 @@ function EditProfilesPage({ viewerContextId }: SettingsPageProps) {
   const queryClient = useQueryClient()
   const query = useProfiles(viewerContextId)
   if (!query.data) return null
-  const custom = customProfiles(query.data.profiles)
+  const custom = query.data.custom ?? customProfiles(query.data.profiles)
   return (
     <SettingsEditPage
       multiline
