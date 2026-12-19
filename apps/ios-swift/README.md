@@ -79,9 +79,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Smith) show in the sheet. Repair Connection (a heading's menu or the
   machine's page, for sign-in, a stopped Smith, or a missing Smith)
   starts the same flow for that machine. A failed step shows the error,
-  Details, Retry, and Back. A step that needs a terminal (SSH asks for a
-  password) shows "Open Smith on the Web" to finish it there. The new
-  machine shows in the list live.
+  Details, Retry, and Back. A step that needs terminal input opens the
+  setup terminal. The new machine shows in the list live.
 - **Agents**: grouped by project in the order of the web sidebar, with a
   Pinned section, the time of the last activity, and the state (working,
   waiting for you, pending, unread). Search, pull to refresh, and live
@@ -111,10 +110,21 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
 - **Tabs**: scroll the strip below the title. Conversation, Agent and
   Changes stay in place. Agent counts running jobs, timers and subagents;
-  Changes counts changed files. Tap + for Browser, Terminal, Preview, Files or
-  GitHub (for a GitHub repository). Tap × to close a tool or file tab.
+  Changes counts changed files. Tap + for Browser, Terminal, Preview, Files,
+  Linear or GitHub. Tap × to close a tool or file tab.
   In a wide iPad window, selecting a tool, Agent or Changes opens it
   beside the chat. Tap Conversation to give the chat the full width.
+- **Linear**: connect a workspace and map teams or projects in Settings.
+  The Linear tab lists issues. Tap an issue, the ticket in an agent's
+  header, or a linked ticket in a reply to open its details and comments.
+  Confirm Start Agent to open a new worktree on the mapped machine.
+- **Drafts and settings**: choose a tool profile and preview the system
+  prompt in New Agent. Settings for a machine include Browser (import
+  cookies) and Browser Extension (pairings, shared tabs and requests).
+- **Editing**: Edit on a sent message puts its text in the composer and
+  moves the conversation back. The replacement agent keeps the open view.
+  Tap a line number in a file or diff to add an unsent comment. Use Show
+  in Chat in the image viewer to return to the message with that image.
 - **Files tab** (the web's Files tab): the agent's folder on its machine.
   Folders first, then files, with Lucide icons and the Git status colors
   and letters of changed files; a folder pushes its page, a file opens a tab. Search
@@ -123,7 +133,7 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   folder to the folders outside it. A file shows its text (line numbers,
   monospaced, selectable, sideways scroll), Markdown rendered (with
   Source), or an image (pinch to zoom); a binary or too large file says
-  so. Its menu has Copy File, Copy Path, Share, and Edit (a plain editor;
+  so. Its menu has Copy File, Copy Path, Share, and Edit (find and replace;
   Save checks the version: on a conflict, Overwrite or Reload). An open
   file reloads when it changes on disk (a check every 3 s with its
   version). When the agent calls `open_file`, a banner says "Agent opened
@@ -365,7 +375,7 @@ checks and screenshots (they are not saved):
 | `-openSheet new\|archived\|settings`              | Open a sheet.                                                                                                        |
 | `-noNotificationPrompt YES`                       | Do not ask for notifications.                                                                                        |
 | `-openPanel YES`                                  | Open the Agent tab.                                                                                                  |
-| `-openTab changes\|history\|files\|agent\|github` | Open that tab (`history` scrolls Changes to History). Also accepts `browser`, `terminal` and `preview`.              |
+| `-openTab changes\|history\|files\|agent\|github` | Open that tab (`history` scrolls Changes to History). Also accepts `browser`, `terminal`, `linear` and `preview`.    |
 | `-smith.autoScroll YES`                           | Turn on Auto-Scroll to Latest.                                                                                       |
 | `-autoTabs YES`                                   | Go through the tabs twice, 2.5 s apart.                                                                              |
 | `-logPager YES`                                   | Print the Agent page's frames and the list's margins at each display frame.                                          |
@@ -558,6 +568,8 @@ Smith/
   Views/                 SwiftUI views; ToolRenderers.swift: how each tool
                          call draws (the web's renderer registry)
   Views/ConversationTabs.swift  the tab strip, open tabs and Preview picker
+  Views/LinearPane.swift  hub issues, issue detail and Start Agent
+  Views/LinearReferences.swift  team keys and links in conversation Markdown
   Views/ChatList.swift   the conversation list: a UICollectionView with exact
                          heights, one row per block of a turn, one owner of
                          the offset (docs/list-rebuild.md)
@@ -602,6 +614,17 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   comes back to the foreground.
 
 ## Decisions
+
+- **Agent identity and navigation identity are separate.** Editing changes
+  the selected agent and the targets of Git and GitHub actions. Keep the
+  same navigation stack, chat and composer. Lock the draft folder and
+  machine during the first send. Register the project on the draft's
+  machine, not whichever machine the list happens to show.
+- **Use the hub for Linear, not the agent's machine.** An issue can start
+  an agent on another machine. Open the machine and path from the response.
+  Apply `/api/linear/keys` to parsed Markdown, outside the shared cache.
+  Existing links and inline code stay intact. A tap opens issue details
+  instead of the web's hover card. Open in Linear still opens the URL.
 
 - **One destination per action.** Job links, the Agent tab and a job's
   focus request all select that job in Terminal. The Open Files That Agents
@@ -2180,28 +2203,14 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
 
 ## Not done
 
-- Terminals, files, pull requests, and settings beyond the server address
-  (by design for this version).
-- In the agent's browser: cookie import from your Chrome, a page of your
-  own Chrome that the agent uses (the app says so, with no frames), file
-  uploads (a note), and a long press (right click).
-- In the Files tab: syntax colors, new files and folders, rename and
-  delete, and more than one open file.
-- In the Changes tab: the side-by-side diff, syntax colors in a diff,
-  comments on diff lines, staging single lines or hunks, and fetch (as on
+- In the Changes tab: staging single lines or hunks, and fetch (as on
   the web, Pull shows only when the last fetch saw the branch behind).
   A fold of a commit's diff shows its count but does not open
   (the patch has no text for it).
-- The terminal of a machine setup (SSH asks for a password): finish it in
-  Smith on the web. Moving an agent between machines. Hiding machines in the list and their order (the web's
-  sidebar preferences).
-- Project collapse and project reorder.
-- Editing the images of a queued message, adding a new row inside the
-  queue (as the web's queue editor does).
-- The model name next to the copy button of a turn (the web shows it).
-- On the Agent tab: the agent's profile, instructions, and tools, and a
-  new timer or watch.
-- Extension dialogs (`extension_ui_request`: confirm, select, input).
+- In Files: create, rename or delete files and folders.
+- Move an agent to a different machine. Hide or reorder machines in the sidebar.
+- Edit a queued message's images or insert a new message inside the queue.
+- On the Agent tab: creating a new timer or watch.
 - The device's own name in the hub's list: iOS gives "iPhone" without the
   user-assigned device name entitlement, which Apple must grant.
 - Syntax colors for other languages (they show as plain monospaced text).

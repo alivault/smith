@@ -51,12 +51,12 @@ private struct MarkdownBlockView: View, Equatable {
   private func view(for block: MarkdownBlock) -> some View {
     switch block {
     case .heading(let level, let text):
-      Text(MarkdownBlock.inline(text))
+      ConversationInline(text: text)
         .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
         .padding(.top, 4)
         .accessibilityAddTraits(.isHeader)
     case .paragraph(let text):
-      Text(MarkdownBlock.inline(text))
+      ConversationInline(text: text)
         .fixedSize(horizontal: false, vertical: true)
     case .code(let language, let code):
       CodeBlockView(language: language, code: code)
@@ -68,12 +68,12 @@ private struct MarkdownBlockView: View, Equatable {
           .foregroundStyle(.secondary)
           .monospacedDigit()
           .frame(minWidth: 14, alignment: .trailing)
-        Text(MarkdownBlock.inline(text))
+        ConversationInline(text: text)
           .fixedSize(horizontal: false, vertical: true)
       }
       .padding(.leading, CGFloat(depth) * 16)
     case .quote(let text):
-      Text(MarkdownBlock.inline(text))
+      ConversationInline(text: text)
         .foregroundStyle(.secondary)
         .padding(.leading, 12)
         .overlay(alignment: .leading) {

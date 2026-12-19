@@ -48,7 +48,10 @@ struct ConversationView: View {
   var onArchived: () -> Void
   /// Open another agent (the parent or a subagent).
   var onOpen: (String) -> Void = { _ in }
+  var openMachineAgent: (AgentRef) -> Void
   var newDraft: (ProjectRef, String) -> Void
+  @Environment(LinearReferences.self) private var linear
+  @State private var issuePreview: LinearLink?
   /// Grows at each open of this agent (the list, a notification, a link):
   /// an open while the agent shows starts on Conversation too.
   var openRequest = 0
@@ -107,6 +110,7 @@ struct ConversationView: View {
           .environment(\.openAgentPath, OpenAgentPathAction(run: onOpen))
           .environment(\.openSubagent, OpenAgentPathAction { pushedAgent = PushedAgent(path: $0) })
           .environment(\.openChanges, OpenAgentPathAction { _ in tab = .changes })
+          .environment(\.addSourceComment, commentAction(store))
           .onAppear { setUpLightbox(store) }
           .modifier(SlashActions(store: store, agentAction: handleCommand))
           .onChange(of: store.revealJob) { _, job in
@@ -125,6 +129,10 @@ struct ConversationView: View {
           // A link to a file in a message: the file tab (see
           // `fileLink`). Other links open as before.
           .environment(\.openURL, OpenURLAction { url in
+            if let issue = linear.reference(url, session: store.panel?.linearIssue) {
+              issuePreview = issue
+              return .handled
+            }
             guard let target = Self.fileLink(url) else { return .systemAction }
             store.fileToShow = target
             return .handled
@@ -135,6 +143,7 @@ struct ConversationView: View {
           }
           .fullScreenCover(item: $lightbox.request) { request in
             LightboxView(images: request.images, namespace: imageSpace, current: request.start) { url in
+              tab = .conversation
               lightbox.reveal = Lightbox.Reveal(url: url)
             }
           }
@@ -169,9 +178,22 @@ struct ConversationView: View {
           .frame(maxWidth: 260)
         }
       }
+      if let issue = store?.panel?.linearIssue {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button { issuePreview = issue } label: {
+            Text(issue.identifier).font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+          }
+          .accessibilityLabel("\(issue.identifier): \(issue.title)")
+          .accessibilityIdentifier("linear-session")
+        }
+      }
       ToolbarItem(placement: .primaryAction) {
         moreMenu
       }
+    }
+    .sheet(item: $issuePreview) { issue in
+      LinearIssueSheet(hub: agents.client.on(SmithClient.localMachine), reference: issue, onOpen: openMachineAgent)
+        .presentationDetents([.medium, .large])
     }
     .sheet(item: $management) { item in
       AgentManagementView(target: item, agents: agents, onOpen: onOpen, onArchived: onArchived)
@@ -196,7 +218,10 @@ struct ConversationView: View {
       WindowProbe { inWindow in
         if inWindow { store?.start() } else { store?.stop() }
       })
-    .onChange(of: currentPath) { old, new in onReplacement(old, new) }
+    .onChange(of: currentPath) { old, new in
+      if let store { tabs.save(store) }
+      onReplacement(old, new)
+    }
     .task(id: agentPath) {
       // Back from a pushed page runs this task again (a covered page's
       // tasks end): the same conversation keeps its store and its list
@@ -204,6 +229,7 @@ struct ConversationView: View {
       if store != nil { return }
       let store = ConversationStore.open(
         client: agents.client, context: app.context(for: agentPath), agentPath: agentPath)
+      store.linearReferences = linear
       tabs.restore(store)
       self.store = store
       if chat.opened { chat = ChatController() }
@@ -227,6 +253,7 @@ struct ConversationView: View {
           case "history":
             tab = .changes
             startAtHistory = true
+          case "linear": tab = .linear
           case "terminal": tab = .terminal
           case "browser": tab = .browser
           case "preview": tab = .preview
@@ -354,11 +381,19 @@ struct ConversationView: View {
     }
   }
 
+  private func commentAction(_ store: ConversationStore) -> AddSourceCommentAction {
+    AddSourceCommentAction { comment in
+      changesRoute = nil
+      tab = .conversation
+      store.addSourceComment(comment)
+    }
+  }
+
   @ViewBuilder private func panel(_ store: ConversationStore) -> some View {
     switch tab {
     case .conversation: EmptyView()
     case .agent:
-      AgentPanelView(onOpen: onOpen, onOpenJob: showJob) { server in
+      AgentPanelView(onOpen: onOpen, onOpenJob: showJob, openMachineAgent: openMachineAgent) { server in
         preview = server
         tab = .preview
       }
@@ -399,8 +434,7 @@ struct ConversationView: View {
     case .terminal:
       TerminalPane(store: store, requestedJob: $terminalJob)
     case .linear:
-      // SLOT: LinearPane(store: store)
-      EmptyView()
+      LinearPane(store: store, onOpen: openMachineAgent)
     }
   }
 
@@ -412,15 +446,16 @@ struct ConversationView: View {
     .sensoryFeedback(.error, trigger: changes?.failures ?? 0)
     // The Git state of the agent's folder: its branch line at once (the
     // count on Diffs), again on each `git_changed` of the folder.
-    .task(id: store.state.cwd) {
-      guard let cwd = store.state.cwd, changes?.cwd != cwd else { return }
+    .task(id: [store.state.cwd, currentPath]) {
+      guard let cwd = store.state.cwd,
+        changes?.cwd != cwd || changes?.api.agentPath != currentPath else { return }
       let value = GitChanges(api: store.api, cwd: cwd)
       changes = value
       let project = ProjectFiles(client: store.client, cwd: cwd)
       project.openFile = { [weak conversation = store] in conversation?.fileToShow = $0 }
       files = project
       let hub = GitHubRuns(api: store.api, cwd: cwd)
-      hub.agentId = store.state.agentId ?? agents.agent(path: agentPath)?.id
+      hub.agentId = store.state.agentId ?? agents.agent(path: currentPath)?.id
       hub.openAgent = { [onOpen] id in onOpen(id.hasPrefix("smith:") ? id : "smith:" + id) }
       let projectRef = ProjectRef(store.client.machine, cwd)
       hub.newAgentDraft = { [newDraft] text in newDraft(projectRef, text) }
@@ -458,7 +493,11 @@ struct ConversationView: View {
       await files?.load()
     }
     .navigationDestination(item: $changesRoute) { route in
-      if let changes { ChangesDestination(changes: changes, route: route) }
+      if let changes {
+        ChangesDestination(changes: changes, route: route)
+          .environment(store)
+          .environment(\.addSourceComment, commentAction(store))
+      }
     }
     .navigationDestination(item: $pushedRun) { run in
       if let github { RunPage(github: github, changes: changes, run: run) }
@@ -468,7 +507,8 @@ struct ConversationView: View {
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
     .navigationDestination(item: $pushedAgent) { pushed in
-      ConversationView(agentPath: pushed.path, onArchived: { pushedAgent = nil }, onOpen: onOpen, newDraft: newDraft)
+      ConversationView(agentPath: pushed.path, onArchived: { pushedAgent = nil }, onOpen: onOpen,
+        openMachineAgent: openMachineAgent, newDraft: newDraft)
     }
     .onChange(of: store.browserRequest) { _, request in
       guard let request else { return }
@@ -717,7 +757,7 @@ struct ConversationView: View {
   }
 
   private func manage(_ action: AgentManagement.Action) {
-    guard let agent = agents.agent(path: agentPath), !app.isDemo, store?.state.archived != true else {
+    guard let agent = agents.agent(path: currentPath), !app.isDemo, store?.state.archived != true else {
       store?.error = "This action is unavailable for this agent."
       return
     }

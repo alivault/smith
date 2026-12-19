@@ -9,6 +9,7 @@ struct MainView: View {
   @State private var wasInBackground = false
   @Environment(\.openURL) private var openURL
   let machines: MachinesStore
+  @State private var linear = LinearReferences()
   @State private var selection: AgentRef?
   /// An edit changes the sidebar selection, not the navigation stack,
   /// scroll position or first responder of the open conversation.
@@ -61,7 +62,7 @@ struct MainView: View {
         SmithLoader()
       } else if let selection {
         let route = replacement.flatMap { $0.current == selection ? $0.original : nil } ?? selection
-        // Diffs, jobs and subagents push above both panes. The detail's
+        // Diffs and subagents push above both panes. The detail's
         // available width, after the sidebar, decides whether to split.
         NavigationStack {
           ConversationView(
@@ -72,7 +73,7 @@ struct MainView: View {
               replacement = (route, next)
               self.selection = next
             }, onArchived: { self.selection = nil },
-            onOpen: { open(AgentRef(selection.machine, $0)) },
+            onOpen: { open(AgentRef(selection.machine, $0)) }, openMachineAgent: open,
             newDraft: { project, text in
               newAgentRequest = NewAgentRequest(project: project, prompt: text)
             }, openRequest: openRequest)
@@ -85,8 +86,13 @@ struct MainView: View {
           description: Text("Choose an agent, or start a new one."))
       }
     }
+    .background { BrowserColorSchemeSync() }
     .environment(agents)
     .environment(machines)
+    .environment(linear)
+    .task(id: settingsRequest?.id) {
+      if settingsRequest == nil { await linear.load(machines.hub) }
+    }
     // An item, so that the sheet gets the project of this tap.
     .onChange(of: showNewAgent) { _, show in
       guard show else { return }

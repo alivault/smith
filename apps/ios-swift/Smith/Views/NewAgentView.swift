@@ -34,6 +34,8 @@ struct NewAgentView: View {
 
   private var key: DraftKey { DraftKey(machine: machineId, cwd: cwd, reachable: machines.machine(machineId)?.reachable != false, retry: retry) }
 
+  private var starting: Bool { draft?.composerDraft.sending == true || draft?.startedAgentPath != nil }
+
   private static let other = "\u{0}other"
 
   private var cwd: String {
@@ -89,6 +91,7 @@ struct NewAgentView: View {
         if project == Self.other || agents.projects.isEmpty {
           FolderChoice(client: agents.client, path: $otherPath).id(machineId)
         }
+        if readyKey == key, let draft { AgentProfileSection(store: draft) }
         if readyKey == key, gitFolder != nil {
           Section {
             Toggle("New Git Worktree", isOn: Binding(get: { worktree }, set: { saveWorktree($0) }))
@@ -110,14 +113,14 @@ struct NewAgentView: View {
           }
         }
       }
-      .disabled(saving)
-      .interactiveDismissDisabled(saving)
+      .disabled(saving || starting)
+      .interactiveDismissDisabled(saving || starting)
       .navigationTitle("New Agent")
       .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel", role: .cancel) { dismiss() }
+          Button("Cancel", role: .cancel) { dismiss() }.disabled(saving || starting)
         }
       }
       // The conversation's composer, on the draft: Send starts the agent.
@@ -145,13 +148,14 @@ struct NewAgentView: View {
       }
       // A draft for each machine and folder (a typed folder after a pause).
       .task(id: key) {
+        guard !starting else { return }
         await makeDraft()
       }
       .onChange(of: draft?.startedAgentPath) { _, path in
         guard let path, let draft else { return }
         started += 1
-        let agents = agents
-        let folder = draft.state.cwd ?? cwd
+        let agents = machines.store(draft.client.machine)
+        let folder = draft.state.cwd ?? readyKey?.cwd ?? cwd
         draft.stop()
         Task { await agents.ensureProject(folder) }
         dismiss()
@@ -159,7 +163,7 @@ struct NewAgentView: View {
       }
       .onChange(of: agents.projects) { _, projects in
         // The list loaded after the sheet opened.
-        if project == Self.other && otherPath.isEmpty, let first = projects.first { project = first }
+        if !starting && project == Self.other && otherPath.isEmpty, let first = projects.first { project = first }
       }
     }
   }
@@ -188,7 +192,7 @@ struct NewAgentView: View {
     Binding(
       get: { machineId },
       set: { next in
-        guard next != machineId else { return }
+        guard !starting, next != machineId else { return }
         machine = next
         otherPath = ""
         project = machines.store(next).projects.first ?? Self.other

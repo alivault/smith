@@ -10,6 +10,7 @@ struct AgentPanelView: View {
   var onOpen: (String) -> Void
   /// Select this job in the Terminal pane.
   var onOpenJob: (String) -> Void = { _ in }
+  var openMachineAgent: (AgentRef) -> Void
 
   @State private var stopping: AgentJob?
   @State private var cancelling: AgentTimer?
@@ -229,7 +230,7 @@ struct AgentPanelView: View {
     List {
       usageSection
       if let issue = panel.linearIssue {
-        Section("Linear") { LinearSessionRow(issue: issue, hub: hub) }
+        Section("Linear") { LinearSessionRow(issue: issue, hub: hub, onOpen: openMachineAgent) }
       }
       if !panel.subagents.isEmpty {
         let open = sections.isOpen(AgentSections.subagents)

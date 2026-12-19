@@ -93,7 +93,12 @@ struct LinearPane: View {
     .scrollDismissesKeyboard(.immediately)
     .task { await load() }
     .refreshable { await load() }
-    .sheet(isPresented: $settings, onDismiss: { Task { await load() } }) {
+    .sheet(isPresented: $settings, onDismiss: {
+      Task {
+        await store.linearReferences?.load(hub)
+        await load()
+      }
+    }) {
       NavigationStack {
         LinearSettingsView(hub: hub).toolbar { Button("Done") { settings = false } }
       }
@@ -213,15 +218,16 @@ private struct IssueActions: View {
 struct LinearSessionRow: View {
   let issue: LinearLink
   let hub: SmithClient
+  let onOpen: (AgentRef) -> Void
   @State private var showing = false
   var body: some View {
     Button("\(issue.identifier) · \(issue.title)") { showing = true }
       .contextMenu { IssueActions(reference: issue) }
-      .sheet(isPresented: $showing) { LinearIssueSheet(hub: hub, reference: issue) }
+      .sheet(isPresented: $showing) { LinearIssueSheet(hub: hub, reference: issue, onOpen: onOpen) }
   }
 }
 
-private struct LinearIssueSheet: View {
+struct LinearIssueSheet: View {
   let hub: SmithClient
   let reference: LinearLink
   var onOpen: ((AgentRef) -> Void)? = nil
@@ -295,6 +301,8 @@ private struct LinearIssueSheet: View {
           Menu("Issue Actions", systemImage: "ellipsis") { IssueActions(reference: reference) }
         }
       }
+      // The toolbar's Open in Linear must not open this preview again.
+      .environment(\.openURL, OpenURLAction { _ in .systemAction })
       .interactiveDismissDisabled(starting)
       .sheet(isPresented: $settings, onDismiss: { Task { await load() } }) {
         NavigationStack {

@@ -291,4 +291,3 @@ struct AutoJumpTarget: ViewModifier {
     #endif
   }
 }
-

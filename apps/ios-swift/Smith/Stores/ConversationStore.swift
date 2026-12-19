@@ -34,6 +34,11 @@ final class ConversationStore {
   /// The host presents the native action or sheet and clears this request.
   var slashAction: SlashAction?
   var hideToolBlocks = false
+  var linearReferences: LinearReferences?
+
+  func addSourceComment(_ comment: SourceComment) {
+    insertPrompt(comment.prompt)
+  }
 
   /// A server-side hide also suppresses thinking when the local switch is off.
   func showThinking() async {
