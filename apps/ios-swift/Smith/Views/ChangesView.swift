@@ -8,6 +8,8 @@ enum ChangesRoute: Hashable, Identifiable {
   case commit(GitCommit)
   /// The whole history, a page at a time.
   case allHistory
+  /// A commit against HEAD (`head`) or its parent (`previous`).
+  case compare(GitCommit, mode: String)
 
   var id: Self { self }
 }
@@ -24,9 +26,11 @@ enum DiffSource: Hashable {
   }
 }
 
-/// The Changes tab, as the web's: the branch line, the changed files of
-/// the agent's folder, then its latest commits (History, which folds), read
-/// only. "Show All History" pushes the whole history.
+/// The Changes tab, as the web's: the branch line (a tap: Branches), the
+/// changed files of the agent's folder (swipe or touch and hold: Stage,
+/// Unstage, Discard), then its latest commits (History, which folds; touch
+/// and hold: the commit actions). Commit, Pull, Push, and the bulk actions
+/// float over the bottom. "Show All History" pushes the whole history.
 struct ChangesView: View {
   let changes: GitChanges
   /// The tab shows: it loads only then (and each minute, so the server
@@ -42,6 +46,12 @@ struct ChangesView: View {
   /// History is open (for all agents).
   @AppStorage("smith.changesHistoryOpen") private var historyOpen = true
   @State private var scrolledToHistory = false
+  @State private var committing = false
+  @State private var showBranches = false
+  @State private var failure: GitFailure?
+  @State private var discardFile: GitFile?
+  @State private var dialogs = CommitDialogs()
+  @Environment(ConversationStore.self) private var store: ConversationStore?
 
   var body: some View {
     Group {
@@ -78,7 +88,15 @@ struct ChangesView: View {
         }
         if let status = changes.status {
           Section {
-            BranchLine(status: status)
+            Button {
+              showBranches = true
+            } label: {
+              BranchLine(status: status)
+            }
+            .foregroundStyle(.primary)
+            .disabled(changes.busy != nil)
+            .accessibilityHint("Switches the branch.")
+            .accessibilityIdentifier("branch-line")
           }
         }
         filesSection
@@ -87,6 +105,22 @@ struct ChangesView: View {
       .listStyle(.insetGrouped)
       .scrollEdgeEffectStyle(.soft, for: .all)
       .refreshable { await changes.refresh() }
+      .safeAreaInset(edge: .bottom) {
+        GitActionBar(changes: changes, commit: { committing = true }, report: { failure = $0 })
+      }
+      .sheet(isPresented: $committing) {
+        CommitSheet(changes: changes)
+      }
+      .sheet(isPresented: $showBranches) {
+        BranchPicker(changes: changes)
+      }
+      .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+        Button("OK") {}
+      } message: {
+        Text(failure?.message ?? "")
+      }
+      .commitDialogs($dialogs, changes: changes)
+      .gitNotice(changes)
       .onChange(of: changes.commitsLoaded && changes.filesLoaded, initial: true) { _, loaded in
         guard startAtHistory, loaded, !scrolledToHistory else { return }
         scrolledToHistory = true
@@ -122,9 +156,40 @@ struct ChangesView: View {
           Button {
             open(.diff(.workTree(files), index: index))
           } label: {
-            GitFileRow(file: file, workTree: true)
+            GitFileRow(file: file, workTree: true, busy: busyText(file))
           }
           .foregroundStyle(.primary)
+          .swipeActions(edge: .leading) {
+            if file.canStage {
+              Button("Stage", icon: .stage) { stage(file, "stage") }
+                .tint(.green)
+            } else if file.canUnstage {
+              Button("Unstage", icon: .unstage) { stage(file, "unstage") }
+                .tint(.orange)
+            }
+          }
+          .swipeActions(edge: .trailing) {
+            // No destructive role: the row stays until the discard is confirmed.
+            Button("Discard", icon: .discard) { discardFile = file }
+              .tint(.red)
+          }
+          .contextMenu {
+            fileMenu(file)
+          }
+          // On the row, so its arrow points at the file.
+          .confirmationDialog(
+            "Discard changes to \(file.name)?",
+            isPresented: Binding(get: { discardFile == file }, set: { if !$0 { discardFile = nil } }),
+            titleVisibility: .visible
+          ) {
+            Button("Discard Changes", role: .destructive) { discard(file) }
+            Button("Cancel", role: .cancel) {}
+          } message: {
+            Text(
+              file.status.hasPrefix("??")
+                ? "This deletes the untracked file. This cannot be undone from Smith."
+                : "This restores the file to its last commit. This cannot be undone from Smith.")
+          }
           .id(index == files.count - 1 ? Self.historyID : file.id)
         }
       }
@@ -146,14 +211,16 @@ struct ChangesView: View {
             .foregroundStyle(.secondary)
         } else {
           ForEach(changes.commits.prefix(Self.historyRows)) { commit in
-            CommitButton(commit: commit) { open(.commit(commit)) }
+            CommitButton(changes: changes, commit: commit, open: open, dialogs: $dialogs)
           }
-          if changes.commits.count > Self.historyRows || changes.hasMoreCommits {
+          // Always a way to the History page, which has the search.
+          do {
+            let more = changes.commits.count > Self.historyRows || changes.hasMoreCommits
             Button {
               open(.allHistory)
             } label: {
               HStack {
-                Text("Show All History")
+                Text(more ? "Show All History" : "Search History")
                 Spacer()
                 Image(icon: .chevronRight)
                   .font(.footnote.weight(.semibold))
@@ -210,34 +277,101 @@ struct ChangesView: View {
       .frame(maxWidth: .infinity)
       .listRowBackground(Color.clear)
   }
-}
 
-/// A commit's row: a tap opens it, a long press copies its hash.
-private struct CommitButton: View {
-  let commit: GitCommit
-  let open: () -> Void
+  // MARK: File actions
 
-  var body: some View {
-    Button(action: open) {
-      CommitRow(commit: commit)
+  /// The review's file menu: Open File, Stage, Unstage, Discard.
+  @ViewBuilder private func fileMenu(_ file: GitFile) -> some View {
+    let disabled = changes.busy != nil
+    if let store {
+      Button("Open File", icon: .file) { store.fileToShow = FileTarget(path: file.path) }
     }
-    .foregroundStyle(.primary)
-    .contextMenu {
-      Button("Copy Hash", icon: .copy) {
-        UIPasteboard.general.string = commit.fullHash.isEmpty ? commit.hash : commit.fullHash
+    Button("Copy Path", icon: .copy) { UIPasteboard.general.string = file.path }
+    Divider()
+    Button("Stage Changes", icon: .stage) { stage(file, "stage") }
+      .disabled(disabled || !file.canStage)
+    Button("Unstage Changes", icon: .unstage) { stage(file, "unstage") }
+      .disabled(disabled || !file.canUnstage)
+    Button("Discard Changes…", icon: .discard, role: .destructive) { discardFile = file }
+      .disabled(disabled)
+  }
+
+  private func busyText(_ file: GitFile) -> String? {
+    guard let busy = changes.busy, busy.hasSuffix(":\(file.path)") else { return nil }
+    return GitNoticeBanner.busyText(busy)
+  }
+
+  private func stage(_ file: GitFile, _ action: String) {
+    Task {
+      let failed = await changes.run(
+        "\(action):\(file.path)", failure: action == "unstage" ? "Failed to unstage changes" : "Failed to stage changes"
+      ) {
+        try await changes.api.gitStage(cwd: changes.cwd, action: action, file: file)
+        return GitNotice(title: action == "unstage" ? "Unstaged changes" : "Staged changes", detail: file.path)
       }
+      if let failed { failure = failed }
+    }
+  }
+
+  private func discard(_ file: GitFile) {
+    Task {
+      let failed = await changes.run("discard:\(file.path)", failure: "Failed to discard changes") {
+        try await changes.api.gitDiscard(cwd: changes.cwd, file: file)
+        return GitNotice(title: "Discarded changes", detail: file.path)
+      }
+      if let failed { failure = failed }
     }
   }
 }
 
-/// All the commits of the branch, a page at a time (Show All History).
+/// A commit's row: a tap opens it; touch and hold shows the web's commit
+/// actions.
+private struct CommitButton: View {
+  let changes: GitChanges
+  let commit: GitCommit
+  let open: (ChangesRoute) -> Void
+  @Binding var dialogs: CommitDialogs
+  var highlight = ""
+
+  var body: some View {
+    Button {
+      open(.commit(commit))
+    } label: {
+      CommitRow(commit: commit, highlight: highlight)
+    }
+    .foregroundStyle(.primary)
+    .contextMenu {
+      CommitActionsMenu(changes: changes, commit: commit, showViewDiff: false, open: open, dialogs: $dialogs)
+    }
+  }
+}
+
+/// All the commits of the branch, a page at a time (Show All History), and
+/// the web's history search: by message, code, author, or file.
 struct HistoryPage: View {
   let changes: GitChanges
   @State private var route: ChangesRoute?
+  @State private var dialogs = CommitDialogs()
+  @State private var query = ""
+  @State private var mode: GitSearchMode = .message
+  @State private var results: [GitCommit]?
+  @State private var resultsMore = false
+  @State private var resultsTotal: Int?
+  @State private var resultsLimit = GitChanges.pageSize
+  @State private var searchError: String?
+
+  /// The web's `GIT_COMMIT_SEARCH_MAX_LENGTH`.
+  static let maxQuery = 200
+
+  private var trimmed: String {
+    String(query.trimmingCharacters(in: .whitespaces).prefix(Self.maxQuery))
+  }
 
   var body: some View {
     List {
-      if !changes.commitsLoaded {
+      if !trimmed.isEmpty {
+        searchResults
+      } else if !changes.commitsLoaded {
         SmithSpinner(size: .md).frame(maxWidth: .infinity)
       } else if changes.commits.isEmpty {
         ContentUnavailableView("No Commits", icon: .history, description: Text("This branch has no commits yet."))
@@ -245,7 +379,7 @@ struct HistoryPage: View {
       } else {
         Section {
           ForEach(changes.commits) { commit in
-            CommitButton(commit: commit) { route = .commit(commit) }
+            CommitButton(changes: changes, commit: commit, open: { route = $0 }, dialogs: $dialogs)
           }
           if changes.hasMoreCommits {
             SmithSpinner(size: .md, label: "Loading more commits")
@@ -258,9 +392,72 @@ struct HistoryPage: View {
     .listStyle(.insetGrouped)
     .navigationTitle("History")
     .navigationBarTitleDisplayMode(.inline)
+    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: mode.prompt)
+    .searchScopes($mode) {
+      ForEach(GitSearchMode.allCases) { Text($0.title).tag($0) }
+    }
+    .autocorrectionDisabled()
+    .textInputAutocapitalization(.never)
     .refreshable { await changes.refresh() }
+    .commitDialogs($dialogs, changes: changes)
+    .gitNotice(changes)
     .navigationDestination(item: $route) { route in
       ChangesDestination(changes: changes, route: route)
+    }
+    // The web waits 250 ms after the last key.
+    .task(id: "\(mode.rawValue):\(trimmed):\(resultsLimit)") {
+      guard !trimmed.isEmpty else {
+        results = nil
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(250))
+      guard !Task.isCancelled else { return }
+      await search()
+    }
+    .onChange(of: "\(mode.rawValue):\(trimmed)") { resultsLimit = GitChanges.pageSize }
+  }
+
+  @ViewBuilder private var searchResults: some View {
+    if let searchError {
+      Label(searchError, icon: .warning).foregroundStyle(.orange)
+    } else if let results {
+      if results.isEmpty {
+        ContentUnavailableView.search(text: trimmed)
+          .listRowBackground(Color.clear)
+      } else {
+        Section {
+          ForEach(results) { commit in
+            CommitButton(
+              changes: changes, commit: commit, open: { route = $0 }, dialogs: $dialogs,
+              highlight: mode == .message ? trimmed : "")
+          }
+          if resultsMore {
+            SmithSpinner(size: .md, label: "Loading more matches")
+              .frame(maxWidth: .infinity)
+              .task { resultsLimit += GitChanges.pageSize }
+          }
+        } header: {
+          let count = resultsTotal ?? results.count
+          Text(count == 1 ? "1 match" : "\(count.formatted()) matches")
+        }
+      }
+    } else {
+      SmithSpinner(size: .md, label: "Searching").frame(maxWidth: .infinity)
+    }
+  }
+
+  private func search() async {
+    do {
+      let found = try await changes.api.gitSearchCommits(
+        cwd: changes.cwd, mode: mode, query: trimmed, limit: resultsLimit)
+      guard !Task.isCancelled else { return }
+      results = found.commits
+      resultsMore = found.hasMore
+      resultsTotal = found.total
+      searchError = nil
+    } catch is CancellationError {
+    } catch {
+      searchError = (error as? APIError)?.message ?? error.localizedDescription
     }
   }
 }
@@ -301,14 +498,29 @@ private struct FilesHeader: View {
   var body: some View {
     let added = files.reduce(0) { $0 + $1.added }
     let deleted = files.reduce(0) { $0 + $1.deleted }
-    HStack {
-      Text(files.isEmpty ? "Changes" : files.count == 1 ? "1 Changed File" : "\(files.count) Changed Files")
-      Spacer()
-      if added > 0 { Text("+\(added)").foregroundStyle(.green) }
-      if deleted > 0 { Text("−\(deleted)").foregroundStyle(.red) }
+    // The counts go under the title when they do not fit beside it.
+    ViewThatFits(in: .horizontal) {
+      HStack {
+        title.fixedSize()
+        Spacer()
+        counts(added, deleted)
+      }
+      VStack(alignment: .leading, spacing: 2) {
+        title
+        HStack { counts(added, deleted) }
+      }
     }
     .monospacedDigit()
     .accessibilityElement(children: .combine)
+  }
+
+  private var title: Text {
+    Text(files.isEmpty ? "Changes" : files.count == 1 ? "1 Changed File" : "\(files.count) Changed Files")
+  }
+
+  @ViewBuilder private func counts(_ added: Int, _ deleted: Int) -> some View {
+    if added > 0 { Text("+\(added)").foregroundStyle(.green) }
+    if deleted > 0 { Text("−\(deleted)").foregroundStyle(.red) }
   }
 }
 
@@ -318,28 +530,32 @@ struct GitFileRow: View {
   /// A work-tree file has two status letters (index and work tree); a
   /// commit's file has one.
   let workTree: Bool
+  /// A write on this file runs ("Staging…").
+  var busy: String?
+
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    HStack(spacing: 10) {
+    // At the accessibility sizes, the name gets the whole width and wraps;
+    // the counts go under it.
+    let large = typeSize.isAccessibilitySize
+    HStack(alignment: large ? .firstTextBaseline : .center, spacing: 10) {
       GitStatusLetters(status: file.status, workTree: workTree)
       VStack(alignment: .leading, spacing: 2) {
         Text(file.name)
-          .lineLimit(1)
+          .lineLimit(large ? 3 : 1)
           .truncationMode(.middle)
         if !file.folder.isEmpty {
           Text(file.folder)
             .font(.caption)
             .foregroundStyle(.secondary)
-            .lineLimit(1)
+            .lineLimit(large ? 2 : 1)
             .truncationMode(.head)
         }
+        if large { counts }
       }
       Spacer(minLength: 8)
-      HStack(spacing: 6) {
-        if file.added > 0 { Text("+\(file.added)").foregroundStyle(.green) }
-        if file.deleted > 0 { Text("−\(file.deleted)").foregroundStyle(.red) }
-      }
-      .font(.caption.monospacedDigit())
+      if !large { counts }
     }
     .contentShape(.rect)
     .accessibilityElement(children: .ignore)
@@ -352,6 +568,18 @@ struct GitFileRow: View {
         file.folder.isEmpty ? nil : "in \(file.folder)",
       ].compactMap { $0 }.joined(separator: ", "))
     .accessibilityAddTraits(.isButton)
+  }
+
+  @ViewBuilder private var counts: some View {
+    if let busy {
+      SmithSpinner(size: .md, label: busy)
+    } else {
+      HStack(spacing: 6) {
+        if file.added > 0 { Text("+\(file.added)").foregroundStyle(.green) }
+        if file.deleted > 0 { Text("−\(file.deleted)").foregroundStyle(.red) }
+      }
+      .font(.caption.monospacedDigit())
+    }
   }
 }
 
@@ -410,15 +638,16 @@ struct GitStatusLetters: View {
 }
 
 /// A commit: the author's avatar, the subject, and the short hash, author,
-/// and time.
+/// and time. A search's text is marked in the subject.
 private struct CommitRow: View {
   let commit: GitCommit
+  var highlight = ""
 
   var body: some View {
     HStack(alignment: .top, spacing: 12) {
       AuthorAvatar(name: commit.author, email: commit.email, size: 32)
       VStack(alignment: .leading, spacing: 3) {
-        Text(commit.subject)
+        Text(Self.marked(commit.subject, highlight))
           .lineLimit(2)
         HStack(spacing: 6) {
           Text(commit.hash).monospaced()
@@ -436,6 +665,23 @@ private struct CommitRow: View {
     .accessibilityValue(
       [commit.author, commit.relativeDate, "commit \(commit.hash)"].filter { !$0.isEmpty }.joined(separator: ", "))
     .accessibilityAddTraits(.isButton)
+  }
+}
+
+extension CommitRow {
+  /// The text with each match of `query` in bold and the tint (the web's
+  /// `gitSearchHighlightParts`, ignoring case).
+  static func marked(_ text: String, _ query: String) -> AttributedString {
+    var value = AttributedString(text)
+    let needle = query.trimmingCharacters(in: .whitespaces)
+    guard !needle.isEmpty else { return value }
+    var start = value.startIndex
+    while let range = value[start...].range(of: needle, options: .caseInsensitive) {
+      value[range].inlinePresentationIntent = .stronglyEmphasized
+      value[range].foregroundColor = .accentColor
+      start = range.upperBound
+    }
+    return value
   }
 }
 
@@ -480,6 +726,7 @@ struct ChangesDestination: View {
     case .diff(let source, let index): DiffPage(changes: changes, source: source, index: index)
     case .commit(let commit): CommitPage(changes: changes, commit: commit)
     case .allHistory: HistoryPage(changes: changes)
+    case .compare(let commit, let mode): ComparePage(changes: changes, commit: commit, mode: mode)
     }
   }
 }
@@ -492,6 +739,7 @@ struct CommitPage: View {
   @State private var files: [GitFile]?
   @State private var error: String?
   @State private var route: ChangesRoute?
+  @State private var dialogs = CommitDialogs()
 
   var body: some View {
     List {
@@ -542,11 +790,16 @@ struct CommitPage: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
-        Button("Copy Hash", icon: .copy) {
-          UIPasteboard.general.string = commit.fullHash.isEmpty ? commit.hash : commit.fullHash
+        Menu {
+          CommitActionsMenu(changes: changes, commit: commit, showViewDiff: false, open: { route = $0 }, dialogs: $dialogs)
+        } label: {
+          Label("Commit Actions", icon: .more)
         }
+        .accessibilityIdentifier("commit-actions")
       }
     }
+    .commitDialogs($dialogs, changes: changes)
+    .gitNotice(changes)
     .navigationDestination(item: $route) { route in
       ChangesDestination(changes: changes, route: route)
     }

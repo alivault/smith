@@ -1,7 +1,9 @@
 import Foundation
 
-// The Changes tab's data: the web's git routes (`/api/git-status`,
-// `/api/git-changes`, `/api/git-review`, `/api/git-commit-*`), read only.
+// The Changes tab's data and actions: the web's git routes
+// (`/api/git-status`, `/api/git-changes`, `/api/git-review`,
+// `/api/git-commit-*`, and the writes: stage, discard, commit, push, pull,
+// checkout, and the commit actions of History).
 
 /// The branch line (`GitStatusSummary` on the web).
 nonisolated struct GitStatus: Decodable, Sendable, Equatable {
@@ -55,6 +57,154 @@ nonisolated struct GitFile: Decodable, Sendable, Hashable, Identifiable {
   }
   var added: Int { max(0, linesAdded ?? 0) }
   var deleted: Int { max(0, linesDeleted ?? 0) }
+
+  private var letters: (index: Character, worktree: Character) {
+    let characters = Array(status.padding(toLength: 2, withPad: " ", startingAt: 0).prefix(2))
+    return (characters[0], characters[1])
+  }
+
+  /// The web's `gitFileCanStage`: a change in the work tree, or untracked.
+  var canStage: Bool { letters.worktree != " " || letters.index == "?" }
+  /// The web's `gitFileCanUnstage`: a staged change.
+  var canUnstage: Bool { letters.index != " " && letters.index != "?" }
+}
+
+/// A local branch (`GitLocalBranch` on the web).
+nonisolated struct GitLocalBranch: Decodable, Sendable, Hashable, Identifiable {
+  var name: String
+  var current: Bool
+  var upstream: String?
+  var ahead: Int
+  var behind: Int
+  var upstreamGone: Bool
+  var hash: String?
+  var subject: String?
+  var relativeDate: String?
+
+  var id: String { name }
+
+  private enum CodingKeys: String, CodingKey {
+    case name, current, upstream, ahead, behind, upstreamGone, hash, subject, relativeDate
+  }
+
+  init(name: String, current: Bool, ahead: Int = 0, behind: Int = 0, hash: String? = nil) {
+    self.name = name
+    self.current = current
+    self.ahead = ahead
+    self.behind = behind
+    upstreamGone = false
+    self.hash = hash
+  }
+
+  init(from decoder: any Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    name = try c.decode(String.self, forKey: .name)
+    current = (try? c.decode(Bool.self, forKey: .current)) ?? false
+    upstream = try? c.decodeIfPresent(String.self, forKey: .upstream)
+    ahead = (try? c.decode(Int.self, forKey: .ahead)) ?? 0
+    behind = (try? c.decode(Int.self, forKey: .behind)) ?? 0
+    upstreamGone = (try? c.decode(Bool.self, forKey: .upstreamGone)) ?? false
+    hash = try? c.decodeIfPresent(String.self, forKey: .hash)
+    subject = try? c.decodeIfPresent(String.self, forKey: .subject)
+    relativeDate = try? c.decodeIfPresent(String.self, forKey: .relativeDate)
+  }
+
+  /// The web's `gitLocalBranchTrackText`: "↓1 ↑2", "synced", "gone", or
+  /// empty without an upstream.
+  var trackText: String {
+    guard upstream != nil else { return "" }
+    if upstreamGone { return "gone" }
+    if ahead > 0 && behind > 0 { return "↓\(behind) ↑\(ahead)" }
+    if behind > 0 { return "↓\(behind)" }
+    if ahead > 0 { return "↑\(ahead)" }
+    return "synced"
+  }
+}
+
+/// A remote branch (`GitRemoteBranch` on the web): "origin/main".
+nonisolated struct GitRemoteBranch: Decodable, Sendable, Hashable, Identifiable {
+  var name: String
+  var hash: String?
+  var subject: String?
+  var relativeDate: String?
+
+  var id: String { name }
+
+  /// The web's `gitRemoteBranchParts`.
+  var parts: (remote: String, branch: String) {
+    let value = name.trimmingCharacters(in: .whitespaces)
+    guard let slash = value.firstIndex(of: "/"), slash != value.startIndex else { return ("", value) }
+    return (String(value[..<slash]), String(value[value.index(after: slash)...]))
+  }
+}
+
+/// What a git write answers (`GitActionResponse`).
+nonisolated struct GitActionResult: Decodable, Sendable {
+  var stdout: String?
+  var stderr: String?
+  var pushedCommitMessages: [String]?
+
+  /// The web's `formatPushedCommitMessages`: the subject, or "3 commits:
+  /// a · b · c + 2 more"; nil without pushed commits.
+  var pushedSummary: String? {
+    let messages = (pushedCommitMessages ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    guard !messages.isEmpty else { return nil }
+    if messages.count == 1 { return messages[0] }
+    let shown = messages.prefix(3)
+    let rest = messages.count - shown.count
+    return "\(messages.count) commits: \(shown.joined(separator: " · "))\(rest > 0 ? " + \(rest) more" : "")"
+  }
+}
+
+/// A generated commit message (`/api/git-commit-message`): from the model,
+/// or the server's heuristic with the reason.
+nonisolated struct GitGeneratedMessage: Decodable, Sendable {
+  var message: String
+  var source: String?
+  var reason: String?
+}
+
+/// How History searches (`GitCommitSearchMode`).
+nonisolated enum GitSearchMode: String, CaseIterable, Sendable, Identifiable {
+  case message, code, author, file
+  var id: Self { self }
+
+  var title: String {
+    switch self {
+    case .message: "Message"
+    case .code: "Code"
+    case .author: "Author"
+    case .file: "File"
+    }
+  }
+
+  var prompt: String {
+    switch self {
+    case .message: "Search Messages"
+    case .code: "Search Code Changes"
+    case .author: "Search Authors"
+    case .file: "Search a File’s History"
+    }
+  }
+}
+
+/// A commit action of History (`git-commit-action`), with its confirmation
+/// as on the web.
+nonisolated struct GitCommitActionRequest: Sendable, Identifiable, Hashable {
+  var action: String
+  var commit: String
+  /// The text of the success notice ("Reverted commit").
+  var label: String
+  var tagName: String?
+  var resetMode: String?
+  var message: String?
+  var title = ""
+  var detail = ""
+  var confirmLabel = ""
+  var destructive = false
+
+  var id: String { "\(action):\(commit):\(resetMode ?? "")" }
 }
 
 /// One row of the history (`parseGitCommitGraphLine` on the web).
@@ -118,7 +268,9 @@ nonisolated struct GitCommit: Sendable, Hashable, Identifiable {
   }
 
   /// "2 hours ago" as "2h" (`formatGitRelativeDateCompact`).
-  var compactDate: String {
+  var compactDate: String { Self.compact(relativeDate) }
+
+  static func compact(_ relativeDate: String) -> String {
     let text = relativeDate.trimmingCharacters(in: .whitespaces).lowercased()
     guard let match = text.firstMatch(of: /(\d+)\s+(second|minute|hour|day|week|month|year)s?/) else {
       return text.replacingOccurrences(of: " ago", with: "")
@@ -405,6 +557,124 @@ extension AgentAPI {
     struct Result: Decodable { var message: String? }
     let result: Result = try await client.get("/api/git-commit-body", gitQuery(cwd, [("commit", commit)]))
     return result.message ?? ""
+  }
+
+  // MARK: Writes (the web's mutations)
+
+  private func gitPost<T: Decodable>(_ path: String, _ body: [String: JSONValue], as: T.Type) async throws -> T {
+    try await client.post(path, body, query: [("context", context)], as: T.self)
+  }
+
+  /// `stage`, `unstage`, `stage-all`, or `unstage-all`.
+  @discardableResult
+  func gitStage(cwd: String, action: String, file: GitFile? = nil) async throws -> GitActionResult {
+    var body: [String: JSONValue] = ["cwd": .string(cwd), "action": .string(action)]
+    if let file {
+      body["path"] = .string(file.path)
+      if let previous = file.previousPath { body["previousPath"] = .string(previous) }
+    }
+    return try await gitPost("/api/git-stage", body, as: GitActionResult.self)
+  }
+
+  /// One file (with its status: an untracked file is deleted), or
+  /// `discard-all`, or `nuke-working-tree`.
+  @discardableResult
+  func gitDiscard(cwd: String, action: String? = nil, file: GitFile? = nil) async throws -> GitActionResult {
+    var body: [String: JSONValue] = ["cwd": .string(cwd)]
+    if let action { body["action"] = .string(action) }
+    if let file {
+      body["path"] = .string(file.path)
+      body["status"] = .string(file.status)
+      if let previous = file.previousPath { body["previousPath"] = .string(previous) }
+    }
+    return try await gitPost("/api/git-discard", body, as: GitActionResult.self)
+  }
+
+  @discardableResult
+  func gitCheckout(
+    cwd: String, branch: String, create: Bool = false, startPoint: String? = nil, track: Bool = false
+  ) async throws -> GitActionResult {
+    var body: [String: JSONValue] = ["cwd": .string(cwd), "branch": .string(branch)]
+    if create { body["create"] = .bool(true) }
+    if let startPoint { body["startPoint"] = .string(startPoint) }
+    if track { body["track"] = .bool(true) }
+    return try await gitPost("/api/git-checkout", body, as: GitActionResult.self)
+  }
+
+  func gitCommit(
+    cwd: String, message: String, includeUnstaged: Bool, push: Bool, forcePush: Bool
+  ) async throws -> GitActionResult {
+    try await gitPost(
+      "/api/git-commit",
+      [
+        "cwd": .string(cwd), "message": .string(message), "includeUnstaged": .bool(includeUnstaged),
+        "push": .bool(push), "forcePush": .bool(forcePush),
+      ], as: GitActionResult.self)
+  }
+
+  func gitGenerateMessage(cwd: String) async throws -> GitGeneratedMessage {
+    try await gitPost("/api/git-commit-message", ["cwd": .string(cwd)], as: GitGeneratedMessage.self)
+  }
+
+  func gitPush(cwd: String, force: Bool) async throws -> GitActionResult {
+    try await gitPost("/api/git-push", ["cwd": .string(cwd), "force": .bool(force)], as: GitActionResult.self)
+  }
+
+  func gitPull(cwd: String) async throws -> GitActionResult {
+    try await gitPost("/api/git-pull", ["cwd": .string(cwd)], as: GitActionResult.self)
+  }
+
+  @discardableResult
+  func gitCommitAction(cwd: String, _ request: GitCommitActionRequest) async throws -> GitActionResult {
+    var body: [String: JSONValue] = [
+      "cwd": .string(cwd), "action": .string(request.action), "commit": .string(request.commit),
+      "label": .string(request.label),
+    ]
+    if let tag = request.tagName { body["tagName"] = .string(tag) }
+    if let mode = request.resetMode { body["resetMode"] = .string(mode) }
+    if let message = request.message { body["message"] = .string(message) }
+    return try await gitPost("/api/git-commit-action", body, as: GitActionResult.self)
+  }
+
+  func gitBranches(cwd: String) async throws -> (local: [GitLocalBranch], remote: [GitRemoteBranch]) {
+    struct Result: Decodable {
+      var localBranches: [GitLocalBranch]?
+      var remoteBranches: [GitRemoteBranch]?
+    }
+    let result: Result = try await client.get("/api/git-changes", gitQuery(cwd, [("gitScope", "branches")]))
+    return (result.localBranches ?? [], result.remoteBranches ?? [])
+  }
+
+  func gitSearchCommits(
+    cwd: String, mode: GitSearchMode, query: String, limit: Int
+  ) async throws -> (commits: [GitCommit], hasMore: Bool, total: Int?) {
+    struct Result: Decodable {
+      var commits: [String]?
+      var commitsHasMore: Bool?
+      var commitsTotal: Int?
+    }
+    let result: Result = try await client.get(
+      "/api/git-commits-search",
+      gitQuery(cwd, [("mode", mode.rawValue), ("q", query), ("limit", String(limit))]))
+    return ((result.commits ?? []).compactMap(GitCommit.init(line:)), result.commitsHasMore ?? false, result.commitsTotal)
+  }
+
+  func gitCommitRemoteURL(cwd: String, commit: String) async throws -> URL? {
+    struct Result: Decodable { var remoteUrl: String? }
+    let result: Result = try await client.get("/api/git-commit-remote-url", gitQuery(cwd, [("commit", commit)]))
+    return result.remoteUrl.flatMap(URL.init(string:))
+  }
+
+  /// The whole patch of a commit against HEAD (`head`) or its parent
+  /// (`previous`), all files.
+  func gitCompare(cwd: String, commit: String, mode: String) async throws -> (title: String, patch: String) {
+    struct Result: Decodable {
+      var title: String?
+      var patch: String?
+    }
+    let result: Result = try await client.get(
+      "/api/git-commit-diff", gitQuery(cwd, [("commit", commit), ("mode", mode)]))
+    return (result.title ?? "", result.patch ?? "")
   }
 
   /// The patch of one file of a commit.

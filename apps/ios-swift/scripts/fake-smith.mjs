@@ -557,6 +557,41 @@ function makeRepository(dir) {
     "Jane Doe <jane@example.com>",
     3
   )
+  // A bare remote: `origin` has the first two commits, a branch, and one
+  // commit of its own, so the branch is 1 ahead and 1 behind (Push, Pull,
+  // and Force Push in the Changes tab).
+  const remote = join(root, "remotes", "smith-demo.git")
+  mkdirSync(remote, { recursive: true })
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote])
+  git(["remote", "add", "origin", remote])
+  git(["push", "-q", "-u", "origin", "main"])
+  git(["branch", "feature/loud"])
+  git(["push", "-q", "origin", "feature/loud"])
+  const other = join(root, "remotes", "other-clone")
+  execFileSync("git", ["clone", "-q", remote, other])
+  writeFileSync(join(other, "CHANGELOG.md"), "# Changelog\n\n- greet()\n")
+  const otherGit = (args) =>
+    execFileSync("git", args, { cwd: other, stdio: "pipe" })
+  otherGit([
+    "-c",
+    "user.name=Jane Doe",
+    "-c",
+    "user.email=jane@example.com",
+    "add",
+    "-A",
+  ])
+  otherGit([
+    "-c",
+    "user.name=Jane Doe",
+    "-c",
+    "user.email=jane@example.com",
+    "commit",
+    "-q",
+    "-m",
+    "Start the changelog",
+  ])
+  otherGit(["push", "-q", "origin", "main"])
+  git(["fetch", "-q", "origin"])
   writeFileSync(
     join(dir, "src/index.ts"),
     'export const answer = 42\nexport { greet } from "./greet"\n'

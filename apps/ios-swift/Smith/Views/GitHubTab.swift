@@ -1,0 +1,476 @@
+import SwiftUI
+
+/// The GitHub tab's state for one folder: the repository, and its Actions
+/// runs of this branch or of all branches (the web's Actions segment).
+@MainActor @Observable
+final class GitHubRuns {
+  let api: AgentAPI
+  let cwd: String
+
+  private(set) var repo: GitHubRepo?
+  private(set) var repoError: String?
+  private(set) var runs: [GitHubRun]?
+  private(set) var error: String?
+  /// The run write that runs: "rerun-failed", "rerun", or "cancel".
+  private(set) var busy: String?
+
+  init(api: AgentAPI, cwd: String) {
+    self.api = api
+    self.cwd = cwd
+  }
+
+  var available: Bool { repo?.available == true }
+
+  func loadRepo() async {
+    do {
+      repo = try await api.gitHubRepo(cwd: cwd)
+      repoError = nil
+    } catch {
+      repoError = (error as? APIError)?.message ?? error.localizedDescription
+    }
+  }
+
+  func loadRuns(branch: String?) async {
+    do {
+      let value = GitHubRun.sorted(try await api.gitHubRuns(cwd: cwd, branch: branch))
+      if runs != value { runs = value }
+      error = nil
+    } catch is CancellationError {
+    } catch {
+      self.error = (error as? APIError)?.message ?? error.localizedDescription
+    }
+  }
+
+  func clearRuns() { runs = nil }
+
+  /// Run again or cancel; the notice as the web's toast. Returns the
+  /// failure text.
+  func write(_ key: String, run: Int) async -> String? {
+    guard busy == nil else { return nil }
+    busy = key
+    defer { busy = nil }
+    do {
+      switch key {
+      case "cancel": try await api.gitHubCancel(cwd: cwd, run: run)
+      default: try await api.gitHubRerun(cwd: cwd, run: run, failedOnly: key == "rerun-failed")
+      }
+      return nil
+    } catch {
+      let message = (error as? APIError)?.message ?? error.localizedDescription
+      return message.isEmpty ? "GitHub failed" : message
+    }
+  }
+}
+
+/// The web's GitHub tab, Actions segment: the runs of this branch or of all
+/// branches (running ones first); a tap opens a run. It loads again every
+/// 12 s while a run is queued or running, as the web does.
+struct GitHubTab: View {
+  let github: GitHubRuns
+  let branch: String?
+  let visible: Bool
+  let open: (GitHubRun) -> Void
+
+  @AppStorage("smith.github.runFilter") private var filter = "branch"
+  @Environment(\.openURL) private var openURL
+
+  private var listBranch: String? { filter == "branch" ? branch : nil }
+
+  var body: some View {
+    Group {
+      if let repo = github.repo {
+        if repo.available {
+          list(repo)
+        } else {
+          unavailable(repo.reason)
+        }
+      } else if let error = github.repoError {
+        unavailable(error)
+      } else {
+        VStack(spacing: 12) {
+          SmithSpinner(size: .large)
+          Text("Looking for the GitHub repository…").foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    }
+    .task(id: visible) {
+      guard visible, github.repo == nil else { return }
+      await github.loadRepo()
+    }
+  }
+
+  private func unavailable(_ reason: String?) -> some View {
+    ContentUnavailableView {
+      Label("GitHub Is Not Available", icon: .github)
+    } description: {
+      if let reason { Text(reason) }
+    } actions: {
+      Button("Try Again", icon: .reconnect) { Task { await github.loadRepo() } }
+        .buttonStyle(.bordered)
+    }
+  }
+
+  private func list(_ repo: GitHubRepo) -> some View {
+    List {
+      Section {
+        Picker("Runs", selection: $filter) {
+          Text("This Branch").tag("branch")
+          Text("All Branches").tag("all")
+        }
+        .pickerStyle(.segmented)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+        .accessibilityIdentifier("runs-filter")
+      }
+      if filter == "branch" && (branch ?? "").isEmpty {
+        ContentUnavailableView(
+          "No Branch", icon: .branch,
+          description: Text("This folder has no branch checked out. Choose All Branches to see all runs."))
+          .listRowBackground(Color.clear)
+      } else if let error = github.error, github.runs == nil {
+        Label(error, icon: .warning).foregroundStyle(.orange)
+      } else if let runs = github.runs {
+        if runs.isEmpty {
+          ContentUnavailableView(
+            "No Workflow Runs", icon: .github,
+            description: Text(
+              filter == "branch" ? "No GitHub Actions runs on \(branch ?? "")." : "No GitHub Actions runs."))
+            .listRowBackground(Color.clear)
+        } else {
+          Section {
+            ForEach(runs) { run in
+              Button {
+                open(run)
+              } label: {
+                RunRow(run: run)
+              }
+              .foregroundStyle(.primary)
+            }
+          } header: {
+            Text(repo.nameWithOwner ?? "Workflow Runs")
+          }
+        }
+      } else {
+        SmithSpinner(size: .md, label: "Loading workflow runs").frame(maxWidth: .infinity)
+      }
+    }
+    .listStyle(.insetGrouped)
+    .scrollEdgeEffectStyle(.soft, for: .all)
+    .refreshable { await github.loadRuns(branch: listBranch) }
+    .safeAreaInset(edge: .bottom) {
+      if let url = repo.url.flatMap({ URL(string: "\($0)/actions") }) {
+        Button {
+          openURL(url)
+        } label: {
+          Label("Open on GitHub", icon: .externalLink)
+            .frame(minHeight: 30)
+        }
+        .buttonStyle(.glass)
+        .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.bottom, 8)
+        .accessibilityHint("Opens the workflow runs on GitHub.")
+      }
+    }
+    .task(id: "\(visible):\(listBranch ?? "*")") {
+      guard visible else { return }
+      if filter == "branch" && (branch ?? "").isEmpty { return }
+      github.clearRuns()
+      await github.loadRuns(branch: listBranch)
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(12))
+        guard !Task.isCancelled else { return }
+        if github.runs?.contains(where: { $0.state.isActive }) == true {
+          await github.loadRuns(branch: listBranch)
+        }
+      }
+    }
+  }
+}
+
+/// A run's state: a spinner while it runs, else the web's icon and color.
+struct RunStateIcon: View {
+  let state: RunState
+  /// One width for every state, so the titles line up (the spinner is
+  /// narrower than the icons).
+  @ScaledMetric(relativeTo: .body) private var side = 22.0
+
+  var body: some View {
+    Group {
+      switch state {
+      case .running: SmithSpinner(size: .sm, color: .orange, label: state.title)
+      case .queued: Image(icon: .runQueued).foregroundStyle(.secondary)
+      case .success: Image(icon: .done).foregroundStyle(.green)
+      case .failure: Image(icon: .failed).foregroundStyle(.red)
+      case .cancelled: Image(icon: .cancelRun).foregroundStyle(.secondary)
+      case .skipped: Image(icon: .runSkipped).foregroundStyle(.secondary)
+      }
+    }
+    .frame(minWidth: side)
+    .accessibilityLabel(state.title)
+  }
+}
+
+private struct RunRow: View {
+  let run: GitHubRun
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    // At the accessibility sizes, the title wraps in full and the details
+    // go one under the other.
+    let large = typeSize.isAccessibilitySize
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      RunStateIcon(state: run.state)
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .firstTextBaseline) {
+          Text(run.displayTitle.isEmpty ? run.workflowName : run.displayTitle)
+            .fontWeight(.semibold)
+            .lineLimit(large ? nil : 2)
+          if !large {
+            Spacer(minLength: 8)
+            age
+          }
+        }
+        if large {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("\(run.workflowName) · \(run.eventTitle)")
+            Text(run.headBranch).monospaced()
+            age
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        } else {
+          HStack(spacing: 6) {
+            Text(run.workflowName).lineLimit(1)
+            Text(run.headBranch).monospaced().lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            Text(run.eventTitle)
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        }
+      }
+    }
+    .contentShape(.rect)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isButton)
+  }
+
+  private var age: some View {
+    Text(Format.relative(run.created)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+  }
+}
+
+/// One run: its state, title, workflow, branch, event, and time; Rerun
+/// Failed Jobs, Rerun All Jobs, or Cancel Run; then its jobs with their
+/// steps (a failed job opens, with its failed log).
+struct RunPage: View {
+  let github: GitHubRuns
+  let changes: GitChanges?
+  @State var run: GitHubRun
+  @State private var error: String?
+  @State private var failure: String?
+  @Environment(\.openURL) private var openURL
+
+  var body: some View {
+    let state = run.state
+    List {
+      Section {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(spacing: 8) {
+            RunStateIcon(state: state)
+            Text(state.title).font(.subheadline.weight(.semibold))
+          }
+          Text(run.displayTitle.isEmpty ? run.workflowName : run.displayTitle)
+            .font(.headline)
+          Text(
+            [run.workflowName, run.headBranch, run.eventTitle, Format.relative(run.created)]
+              .filter { !$0.isEmpty }.joined(separator: " · ")
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          if let attempt = run.attempt, attempt > 1 {
+            Text("Attempt \(attempt)").font(.caption).foregroundStyle(.secondary)
+          }
+        }
+        .accessibilityElement(children: .combine)
+        buttons(state)
+      }
+      if let error {
+        Label(error, icon: .warning).foregroundStyle(.orange)
+      }
+      if let jobs = run.jobs {
+        Section("Jobs · \(jobs.count)") {
+          ForEach(jobs) { job in
+            JobRow(github: github, run: run.databaseId, job: job)
+          }
+        }
+      } else if error == nil {
+        SmithSpinner(size: .md, label: "Loading the run").frame(maxWidth: .infinity)
+      }
+    }
+    .listStyle(.insetGrouped)
+    .navigationTitle(run.workflowName.isEmpty ? "Run" : run.workflowName)
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if let url = URL(string: run.url), !run.url.isEmpty {
+        ToolbarItem(placement: .primaryAction) {
+          Button("Open on GitHub", icon: .externalLink) { openURL(url) }
+        }
+      }
+    }
+    .refreshable { await load() }
+    .gitNotice(changes)
+    .alert("GitHub Failed", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+      Button("OK") {}
+    } message: {
+      Text(failure ?? "")
+    }
+    .task {
+      await load()
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(12))
+        guard !Task.isCancelled else { return }
+        if run.state.isActive { await load() }
+      }
+    }
+  }
+
+  @ViewBuilder private func buttons(_ state: RunState) -> some View {
+    let active = state.isActive
+    let anyFailed =
+      state == .failure || state == .cancelled
+      || (run.jobs ?? []).contains { $0.state == .failure || $0.state == .cancelled }
+    if !active && anyFailed {
+      writeButton("Rerun Failed Jobs", icon: .rerun, key: "rerun-failed", notice: "Running the failed jobs again")
+    }
+    if !active {
+      writeButton("Rerun All Jobs", icon: .rerun, key: "rerun", notice: "Running all jobs again")
+    } else {
+      writeButton("Cancel Run", icon: .cancelRun, key: "cancel", notice: "Cancelling the run")
+    }
+  }
+
+  private func writeButton(_ title: String, icon: Icon, key: String, notice: String) -> some View {
+    Button {
+      Task {
+        if let message = await github.write(key, run: run.databaseId) {
+          failure = message
+        } else {
+          changes?.notice = GitNotice(title: notice)
+          await load()
+          await github.loadRuns(branch: nil)
+        }
+      }
+    } label: {
+      HStack {
+        Label(title, icon: icon)
+        Spacer()
+        if github.busy == key { SmithSpinner(size: .md, label: title) }
+      }
+    }
+    .disabled(github.busy != nil)
+  }
+
+  private func load() async {
+    do {
+      run = try await github.api.gitHubRun(cwd: github.cwd, id: run.databaseId)
+      error = nil
+    } catch is CancellationError {
+    } catch {
+      self.error = (error as? APIError)?.message ?? error.localizedDescription
+    }
+  }
+}
+
+/// A job: its state, name, and time; open: its steps, and for a failed job
+/// its failed log.
+private struct JobRow: View {
+  let github: GitHubRuns
+  let run: Int
+  let job: GitHubJob
+  @State private var open: Bool?
+  @State private var log: GitHubJobLog?
+  @State private var logError: String?
+  @Environment(\.openURL) private var openURL
+
+  var body: some View {
+    let failed = job.state == .failure
+    DisclosureGroup(
+      isExpanded: Binding(get: { open ?? failed }, set: { open = $0 })
+    ) {
+      if job.steps.isEmpty {
+        Text("No steps yet.").font(.footnote).foregroundStyle(.secondary)
+      }
+      ForEach(job.steps) { step in
+        HStack(spacing: 8) {
+          RunStateIcon(state: step.state).font(.caption)
+          Text(step.name)
+            .font(.footnote)
+            .foregroundStyle(step.state == .skipped ? .secondary : .primary)
+            .lineLimit(2)
+          Spacer(minLength: 8)
+          Text(RunState.duration(step.startedAt, step.completedAt))
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+      }
+      if failed {
+        failedLog
+      }
+      if let url = URL(string: job.url), !job.url.isEmpty {
+        Button("Open the Job on GitHub", icon: .externalLink) { openURL(url) }
+          .font(.footnote)
+      }
+    } label: {
+      HStack(spacing: 8) {
+        RunStateIcon(state: job.state)
+        Text(job.name).lineLimit(2)
+        Spacer(minLength: 8)
+        Text(RunState.duration(job.startedAt, job.completedAt))
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(.secondary)
+      }
+      .accessibilityElement(children: .combine)
+    }
+  }
+
+  @ViewBuilder private var failedLog: some View {
+    Group {
+      if let log {
+        if let text = log.log, !text.isEmpty {
+          VStack(alignment: .leading, spacing: 4) {
+            ScrollView([.vertical, .horizontal]) {
+              Text(text)
+                .font(.caption2.monospaced())
+                .textSelection(.enabled)
+                .padding(8)
+            }
+            .frame(maxHeight: 260)
+            .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 8))
+            if log.truncated == true {
+              Text("The log is cut to its last lines.").font(.caption).foregroundStyle(.secondary)
+            }
+          }
+          .accessibilityLabel("Failed log")
+        } else {
+          Text("No log. Open the job on GitHub.").font(.footnote).foregroundStyle(.secondary)
+        }
+      } else if let logError {
+        Label(logError, icon: .warning).font(.footnote).foregroundStyle(.orange)
+      } else {
+        SmithSpinner(size: .md, label: "Loading the log").frame(maxWidth: .infinity)
+      }
+    }
+    .task {
+      guard log == nil else { return }
+      do {
+        log = try await github.api.gitHubJobLog(cwd: github.cwd, run: run, job: job.databaseId)
+      } catch {
+        logError = (error as? APIError)?.message ?? error.localizedDescription
+      }
+    }
+  }
+}

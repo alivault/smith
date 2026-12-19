@@ -71,6 +71,9 @@ struct ConversationView: View {
   /// The Files tab: the agent's folder and the pushed file pages.
   @State private var files: ProjectFiles?
   @State private var changesRoute: ChangesRoute?
+  /// The GitHub tab's Actions runs (when the folder is on GitHub).
+  @State private var github: GitHubRuns?
+  @State private var pushedRun: GitHubRun?
   /// `-openTab history`: the Changes tab starts at History.
   @State private var startAtHistory = false
   /// The full-screen image viewer, and the namespace of its zoom.
@@ -195,6 +198,7 @@ struct ConversationView: View {
             startAtHistory = true
           case "files": tab = .files
           case "agent": tab = .agent
+          case "github": tab = .github
           default: break
           }
         }
@@ -296,7 +300,20 @@ struct ConversationView: View {
       } label: {
         tabLabel("Files", icon: .filesTab)
       }
+      // As the web: a GitHub tab when the folder's repository is on GitHub.
+      if let github, github.available || tab == .github {
+        Tab(value: ConversationTab.github) {
+          GitHubTab(github: github, branch: changes?.status?.branch, visible: tab == .github) { pushedRun = $0 }
+            .gitNotice(changes)
+        } label: {
+          tabLabel("GitHub", icon: .github)
+        }
+      }
     }
+    // A haptic for each git write that works or fails (each page shows
+    // the banner: `gitNotice`).
+    .sensoryFeedback(.success, trigger: changes?.successes ?? 0)
+    .sensoryFeedback(.error, trigger: changes?.failures ?? 0)
     // The Git state of the agent's folder: its branch line at once (the
     // count on Diffs), again on each `git_changed` of the folder.
     .task(id: store.state.cwd) {
@@ -304,7 +321,11 @@ struct ConversationView: View {
       let value = GitChanges(api: store.api, cwd: cwd)
       changes = value
       files = ProjectFiles(client: store.client, cwd: cwd)
+      let hub = GitHubRuns(api: store.api, cwd: cwd)
+      github = hub
       await value.loadStatus()
+      // A folder in a repository: is it on GitHub (for the GitHub tab)?
+      if !value.notRepository { await hub.loadRepo() }
     }
     // The Git status colors of the Files tab come from the changed files.
     .task(id: tab == .files) {
@@ -366,6 +387,9 @@ struct ConversationView: View {
     }
     .navigationDestination(item: $changesRoute) { route in
       if let changes { ChangesDestination(changes: changes, route: route) }
+    }
+    .navigationDestination(item: $pushedRun) { run in
+      if let github { RunPage(github: github, changes: changes, run: run) }
     }
     .navigationDestination(item: files?.binding(0) ?? .constant(nil)) { route in
       if let files {
@@ -1033,7 +1057,7 @@ struct ConversationView: View {
   /// which is not a blank view. Back shows them where they were.
   private var covered: Bool {
     files?.path.isEmpty == false || changesRoute != nil || pushedJob != nil || pushedAgent != nil
-      || store?.browserRequest != nil
+      || store?.browserRequest != nil || pushedRun != nil
   }
 
   /// The view shows no row, or it is below the end of the rows, and
@@ -2129,6 +2153,8 @@ private struct SpinnerRing: View {
 enum ConversationTab: Int, Hashable, CaseIterable {
   // The web's phone layout has the same order.
   case conversation, agent, changes, files
+  /// Only when the folder's repository is on GitHub.
+  case github
 }
 
 /// Tells when a SwiftUI view goes into a window and out of it (an empty

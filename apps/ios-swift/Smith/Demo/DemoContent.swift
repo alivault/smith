@@ -411,6 +411,13 @@ nonisolated enum DemoContent {
     var base: [String: String?]
     var commits: [Commit]
     var branch = "main"
+    /// The changed files that are staged (the rest are not).
+    var staged: Set<String> = []
+    /// Commits not pushed, and commits on the remote not pulled.
+    var ahead = 0
+    var behind = 0
+    var branches = ["main"]
+    var remoteBranches = ["origin/main"]
   }
 
   struct Commit {
@@ -461,7 +468,11 @@ nonisolated enum DemoContent {
           Commit(
             hash: "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c", author: "Sam Ortiz", email: "sam@example.com",
             daysAgo: 9, subject: "Start the storefront", files: [("README.md", "", storefrontReadme)]),
-        ])
+        ],
+        // One commit to push, and a second branch, so the demo shows Push and
+        // the branch picker.
+        ahead: 1, branches: ["main", "feature/coupons"],
+        remoteBranches: ["origin/main", "origin/feature/coupons", "origin/fix/tax-rounding"])
     case ledger:
       return Project(
         files: [

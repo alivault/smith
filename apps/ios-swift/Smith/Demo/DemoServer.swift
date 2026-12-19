@@ -107,7 +107,7 @@ final class DemoWorld: @unchecked Sendable {
 
   private let queue = DispatchQueue(label: "net.aliabbas.smith.demo")
   private var agents: [String: Agent] = [:]
-  private var projects: [String: DemoContent.Project] = [:]
+  var projects: [String: DemoContent.Project] = [:]
   private var revisions: [String: Int] = [:]
   private var sidebarProjects = DemoContent.projects
   private var pinned: [String] = []
@@ -256,13 +256,13 @@ final class DemoWorld: @unchecked Sendable {
     queue.sync { route(method: method, path: path, query: query, body: body) }
   }
 
-  private func json(_ object: [String: Any], status: Int = 200) -> Answer {
+  func json(_ object: [String: Any], status: Int = 200) -> Answer {
     var object = object
     if object["ok"] == nil { object["ok"] = status < 300 }
     return Answer(status: status, data: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
   }
 
-  private func missing(_ message: String = "This is not part of the demo.") -> Answer {
+  func missing(_ message: String = "This is not part of the demo.") -> Answer {
     json(["error": message], status: 404)
   }
 
@@ -270,6 +270,8 @@ final class DemoWorld: @unchecked Sendable {
     let q = { (name: String) in query[name]?.first }
     let agentKey = q("agent") ?? q("agentKey")
     let agentID = agentKey.map { $0.replacingOccurrences(of: "smith:", with: "") }
+    // The git writes, branches, search, and GitHub (`DemoGit.swift`).
+    if let answer = gitRoute(method: method, path: path, q: q, body: body) { return answer }
     switch (method, path) {
     case ("GET", "/api/system/health"):
       return json([
@@ -438,34 +440,6 @@ final class DemoWorld: @unchecked Sendable {
       return Answer(status: 200, data: DemoImage.hero, type: "image/png")
     case ("POST", "/api/files/write"):
       return write(body)
-    case ("GET", "/api/git-status"):
-      guard let cwd = q("cwd"), let project = projects[cwd] else { return json(["gitStatus": NSNull()]) }
-      let count = project.base.count
-      return json([
-        "cwd": cwd,
-        "gitStatus": [
-          "branch": project.branch, "detached": false, "revision": String(project.commits.first?.hash.prefix(7) ?? ""),
-          "dirty": count > 0, "changedFileCount": count, "ahead": 0, "behind": 0,
-          "inline": count > 0 ? "\(project.branch) · \(count) changes" : project.branch, "label": project.branch,
-          "title": project.branch,
-        ],
-      ])
-    case ("GET", "/api/git-changes"):
-      guard let cwd = q("cwd"), let project = projects[cwd] else { return missing("Not a Git repository.") }
-      let scope = q("gitScope")
-      let files: [[String: Any]] =
-        scope == "commits"
-        ? []
-        : project.base.keys.sorted().map { path in
-          ["status": project.base[path]! == nil ? "??" : " M", "path": path]
-        }
-      let commits = scope == "files" ? [] : project.commits.map(commitLine)
-      return json([
-        "cwd": cwd, "files": files, "commits": commits, "commitsHasMore": false, "commitsTotal": commits.count,
-        "commitsLimit": 50, "unpushedCommitHashes": [Any](), "remoteBranches": [Any](),
-        "localBranches": scope == nil
-          ? [["name": project.branch, "current": true, "ahead": 0, "behind": 0, "upstreamGone": false]] : [],
-      ])
     case ("GET", "/api/git-review"):
       guard let cwd = q("cwd"), let project = projects[cwd], let path = q("path") else { return missing() }
       let old = project.base[path].flatMap { $0 } ?? ""
@@ -555,7 +529,7 @@ final class DemoWorld: @unchecked Sendable {
     return flat.count > 160 ? String(flat.prefix(160)) + "…" : flat
   }
 
-  private func commitLine(_ commit: DemoContent.Commit) -> String {
+  func commitLine(_ commit: DemoContent.Commit) -> String {
     let date = started.addingTimeInterval(-commit.daysAgo * 86_400)
     let hours = Int(commit.daysAgo * 24)
     let relative =

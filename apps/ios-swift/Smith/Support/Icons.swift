@@ -129,6 +129,22 @@ struct Icon: Hashable, Sendable {
   /// A subagent that waits on a job (the web's hourglass).
   static let waitingOnJob = Icon("lucide.hourglass")
   static let noChanges = Icon("lucide.circle-check")
+  // Git actions (the web's git toolbar, review and history menus).
+  static let stage = Icon("lucide.plus")
+  static let unstage = Icon("lucide.minus")
+  static let discard = Icon("lucide.undo-2")
+  static let commit = Icon("lucide.git-commit-horizontal")
+  static let push = Icon("lucide.upload")
+  static let forcePush = Icon("lucide.chevrons-up")
+  static let pull = Icon("lucide.download")
+  static let generate = Icon("lucide.wand-sparkles")
+  static let tag = Icon("lucide.tag")
+  // GitHub (the web's GitHub tab; Lucide has no GitHub mark).
+  static let github = Icon("lucide.git-pull-request-arrow")
+  static let rerun = Icon("lucide.rotate-ccw")
+  static let cancelRun = Icon("lucide.circle-slash")
+  static let runQueued = Icon("lucide.circle-dashed")
+  static let runSkipped = Icon("lucide.circle-minus")
   static let notARepository = Icon("lucide.folder-x")
   static let file = Icon("lucide.file")
   static let textFile = Icon("lucide.file-text")
