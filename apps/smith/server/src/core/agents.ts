@@ -71,8 +71,11 @@ import {
   type TimersState,
 } from "../extensions/timers.ts"
 import {
+  activeReports,
   agentJobs,
   agentJobsSignature,
+  isReport,
+  updateReports,
   waitingLabel,
   type AgentJob,
 } from "../extensions/waiting.ts"
@@ -217,7 +220,7 @@ export type AgentListEntry = {
   linearIssue?: string
   /** The agent waits for an answer from the user. */
   needsInput?: boolean
-  /** What an idle agent waits on: jobs that report their exit. */
+  /** What an idle agent waits on: timers, watches, jobs or subagents. */
   waiting?: string
   /** The agent's jobs that the sidebar shows as dots. */
   jobs?: AgentJob[]
@@ -546,10 +549,14 @@ export class Agents implements HostAgents {
   >()
   /** What each agent waits on (see `waitingLabel`). */
   readonly #waiting = new Map<string, string>()
-  /** The jobs and timers of each agent, for `#waiting`. */
+  /** The jobs, timers and report tasks of each agent, for `#waiting`. */
   readonly #waitSources = new Map<
     string,
-    { jobs?: JobsState | undefined; timers?: TimersState | undefined }
+    {
+      jobs?: JobsState | undefined
+      timers?: TimersState | undefined
+      reports?: Set<number> | undefined
+    }
   >()
   /** The jobs of each agent that the sidebar shows (see `agentJobs`). */
   readonly #jobs = new Map<string, AgentJob[]>()
@@ -607,6 +614,7 @@ export class Agents implements HostAgents {
       cursor = page.next
     } while (cursor)
 
+    const outstanding = await activeReports(this.#harness, ctx)
     await Promise.all(
       ids.map(async (conversationId) => {
         const meta = await this.#harness.snapshot(
@@ -640,8 +648,9 @@ export class Agents implements HostAgents {
           this.#harness.snapshot(JobsDoc, conversationId, ctx),
           this.#harness.snapshot(TimersDoc, conversationId, ctx),
         ])
-        this.#waitSources.set(id, { jobs, timers })
-        const waiting = waitingLabel(jobs, timers)
+        const reports = outstanding.get(conversationId)
+        this.#waitSources.set(id, { jobs, timers, reports })
+        const waiting = waitingLabel(jobs, timers, reports)
         if (waiting) this.#waiting.set(id, waiting)
         const shown = agentJobs(jobs, meta.turnStartedAt)
         if (shown) this.#jobs.set(id, shown)
@@ -875,7 +884,13 @@ export class Agents implements HostAgents {
 
   #observe(publication: CommitPublication) {
     for (const change of publication.changes) {
-      if (change.type === "entry") {
+      if (change.type === "task" && isReport(change.value)) {
+        const id = publicId(change.value.conversationId)
+        if (!this.#metas.has(id)) continue
+        const reports = this.#waitSources.get(id)?.reports ?? new Set<number>()
+        updateReports(reports, change.value)
+        this.#updateWaiting(id, { reports })
+      } else if (change.type === "entry") {
         const entry = change.value
         const id = publicId(entry.conversationId)
         if (!this.#metas.has(id)) continue
@@ -1277,19 +1292,23 @@ export class Agents implements HostAgents {
     return this.#needsInput.has(id)
   }
 
-  /** What an agent waits on: timers, watches, and jobs that it waits on. */
+  /** What an agent waits on: timers, watches, jobs and subagent reports. */
   waiting(id: string) {
     return this.#waiting.get(id)
   }
 
-  /** Keep `#waiting` current when the jobs or timers of an agent change. */
+  /** Keep `#waiting` current when a wait source changes. */
   #updateWaiting(
     id: string,
-    change: { jobs?: JobsState | undefined; timers?: TimersState | undefined }
+    change: {
+      jobs?: JobsState | undefined
+      timers?: TimersState | undefined
+      reports?: Set<number>
+    }
   ) {
     const sources = { ...this.#waitSources.get(id), ...change }
     this.#waitSources.set(id, sources)
-    const waiting = waitingLabel(sources.jobs, sources.timers)
+    const waiting = waitingLabel(sources.jobs, sources.timers, sources.reports)
     if (waiting === this.#waiting.get(id)) return
     if (waiting) this.#waiting.set(id, waiting)
     else this.#waiting.delete(id)
@@ -1594,7 +1613,7 @@ export class Agents implements HostAgents {
   }
 
   async #finished(id: string, reason: "agent" | "manual_compaction") {
-    this.#viewers.markDone(id)
+    if (!this.#waiting.has(id)) this.#viewers.markDone(id)
     const meta = this.#metas.get(id)
     const transcript = this.#transcripts.get(id)
     const lastAssistant = transcript?.entries.findLast(
@@ -1616,7 +1635,7 @@ export class Agents implements HostAgents {
         reason,
         outcome: stopReason === "error" ? "error" : "success",
         completedAt: new Date().toISOString(),
-        // The agent goes on when its timer, watch, or job fires.
+        // This turn ended, but the agent will continue when a wait ends.
         ...(this.#waiting.has(id) ? { waiting: this.#waiting.get(id) } : {}),
       },
       { agentId: id }

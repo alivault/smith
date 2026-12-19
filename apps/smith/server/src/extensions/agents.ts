@@ -85,7 +85,7 @@ import {
 } from "../core/question-text.ts"
 import type { OpenQuestion } from "../control/agent-route.ts"
 import { TimersDoc } from "./timers.ts"
-import { waitingLabel } from "./waiting.ts"
+import { activeReports, waitingLabel } from "./waiting.ts"
 import { clip, deniedAction, errorResult, json, textResult } from "./util.ts"
 import { visiblePartText } from "../core/narration.ts"
 import { STOPPED_ANSWER } from "../control/agent-route.ts"
@@ -375,20 +375,20 @@ export function subagentMessageKind(
 }
 
 /**
- * What an agent waits on when its turn ended: pending timers and watches, and
- * running jobs that it waits on (`waitOnExit`). Undefined when it waits on
- * nothing.
+ * What an agent waits on when its turn ended: pending timers, watches,
+ * jobs with `waitOnExit` and outstanding reports from other agents.
  */
 export async function waitingOn(
-  harness: Pick<Harness, "snapshot">,
+  harness: Pick<Harness, "snapshot" | "commit">,
   conversationId: ConversationId,
   context: Context
 ) {
-  const [jobs, timers] = await Promise.all([
+  const [jobs, timers, reports] = await Promise.all([
     harness.snapshot(JobsDoc, conversationId, context),
     harness.snapshot(TimersDoc, conversationId, context),
+    activeReports(harness, context, conversationId),
   ])
-  return waitingLabel(jobs, timers)
+  return waitingLabel(jobs, timers, reports.get(conversationId))
 }
 
 /** The open `ask_user` questions of an agent on this machine, oldest first. */

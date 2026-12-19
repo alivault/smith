@@ -9,8 +9,8 @@
  * `waitUntilSettled` waits on either one until a run settles.
  *
  * A run settles when the agent is done, stopped, failed, or waits for the
- * user (`needs_input`). An agent that waits on a job has not settled: it
- * goes on when the job ends.
+ * user (`needs_input`). Waiting for a timer, watch, job or subagent report
+ * does not settle the run.
  */
 import { relative, sep } from "node:path"
 import { homedir } from "node:os"
@@ -27,11 +27,11 @@ import type { Runtime } from "../core/runtime.ts"
 import type { EventHub } from "../events.ts"
 import {
   answerTo,
+  isQuestion,
   lastAnswerEntry,
   normalizeAgentId,
   runningToolLines,
   transcriptText,
-  waitingOn,
 } from "../extensions/agents.ts"
 import {
   pendingQuestions,
@@ -132,43 +132,29 @@ export class LocalAgentOps implements AgentBackend {
     }
   }
 
-  /** What an idle agent waits on: a timer, a watch, or a job. */
-  #waitingOf(id: string) {
-    return waitingOn(
-      this.#runtime.harness,
-      conversationIdOf(id),
-      BACKGROUND_CONTEXT
-    )
-  }
-
   async list(filter: { project?: string }) {
     const list = this.#agents
       .list(filter.project ? { project: filter.project } : {})
       .slice(0, 50)
-    return Promise.all(
-      list.map(async (item): Promise<AgentListItem> => {
-        const base: AgentListItem = {
-          id: item.id,
-          title: item.title,
-          cwd: item.cwd,
-          busy: item.busy,
-          needsInput: item.needsInput,
-          ...(item.unread ? { unread: true } : {}),
-          ...(item.parent ? { parent: item.parent } : {}),
-          ...(item.worktreeBranch
-            ? { worktreeBranch: item.worktreeBranch }
-            : {}),
-          ...(item.lastMessageAt ? { lastMessageAt: item.lastMessageAt } : {}),
-        }
-        if (item.busy) {
-          const running = runningToolLines(this.#agents, item.id)
-          return running.length > 0 ? { ...base, running } : base
-        }
-        if (item.needsInput) return base
-        const waiting = await this.#waitingOf(item.id)
-        return waiting ? { ...base, waiting } : base
-      })
-    )
+    return list.map((item): AgentListItem => {
+      const base: AgentListItem = {
+        id: item.id,
+        title: item.title,
+        cwd: item.cwd,
+        busy: item.busy,
+        needsInput: item.needsInput,
+        ...(item.unread ? { unread: true } : {}),
+        ...(item.parent ? { parent: item.parent } : {}),
+        ...(item.worktreeBranch ? { worktreeBranch: item.worktreeBranch } : {}),
+        ...(item.lastMessageAt ? { lastMessageAt: item.lastMessageAt } : {}),
+      }
+      if (item.busy) {
+        const running = runningToolLines(this.#agents, item.id)
+        return running.length > 0 ? { ...base, running } : base
+      }
+      if (item.needsInput) return base
+      return item.waiting ? { ...base, waiting: item.waiting } : base
+    })
   }
 
   /**
@@ -382,7 +368,7 @@ export class LocalAgentOps implements AgentBackend {
             )
           : true
         if (done) {
-          if (await this.#waitingOf(id)) {
+          if (this.#agents.waiting(id)) {
             waiting = true
             request = undefined
           } else if (!this.#agents.isBusy(id))
@@ -419,14 +405,19 @@ export class LocalAgentOps implements AgentBackend {
     const info = this.info(id)
     const harness = this.#runtime.harness
     const conversation = conversationIdOf(id)
-    const answer = idle
+    const latest = idle
       ? ((request
           ? await answerTo(harness, conversation, request, BACKGROUND_CONTEXT)
           : undefined) ??
         (await lastAnswerEntry(harness, conversation, BACKGROUND_CONTEXT)))
       : undefined
     const waiting =
-      idle || state === "waiting" ? await this.#waitingOf(id) : undefined
+      idle || state === "waiting" ? this.#agents.waiting(id) : undefined
+    // A remote parent can receive a question now, but not an interim answer.
+    const answer =
+      latest && (!waiting || isQuestion(latest.text, info.needsInput))
+        ? latest
+        : undefined
     const question =
       state === "needs_input" || info.needsInput
         ? await this.#openQuestion(id)
