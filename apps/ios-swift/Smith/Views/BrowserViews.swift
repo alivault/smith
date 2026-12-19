@@ -219,13 +219,12 @@ struct BrowserHandoffCard: View {
 
 /// A `browser` call with `action: use_user_tab`, as the web's
 /// `UserTabCard`: the agent asks for a tab of the user's Chrome. The user
-/// shares one with the Smith extension in Chrome (the server then answers
-/// the question), or denies here.
+/// shares one remotely or in Chrome (the server then answers the question),
+/// or denies here.
 struct UserTabCard: View {
   let block: ToolBlock
   @Environment(ConversationStore.self) private var store
-  @State private var help = false
-  @State private var pairing = false
+  @State private var sharing = false
   @State private var sending = false
   @State private var error: String?
 
@@ -248,7 +247,7 @@ struct UserTabCard: View {
       if waiting {
         HStack {
           Button {
-            help.toggle()
+            sharing = true
           } label: {
             Label("Share a Tab", icon: .browserTabs)
           }
@@ -257,20 +256,10 @@ struct UserTabCard: View {
             .buttonStyle(.bordered)
             .disabled(sending || questionId.isEmpty)
         }
-        if help {
-          Button("Browser Extension Settings") { pairing = true }
-            .buttonStyle(.bordered)
-            .sheet(isPresented: $pairing) {
-              NavigationStack {
-                BrowserExtensionSettingsView(client: store.client)
-                  .toolbar { Button("Done") { pairing = false } }
-              }
-            }
-          Text(
-            "In Chrome on your computer, go to the tab, click the Smith icon in the toolbar, and choose this agent. The agent then uses that tab with your logins until you stop it."
-          )
-          .font(.footnote)
-          .foregroundStyle(.secondary)
+        .sheet(isPresented: $sharing) {
+          RemoteTabSheet(api: RemoteTabs(client: store.client, agentId: store.state.agentId ?? ""))
+            .id(store.state.agentId)
+            .id(store.client)
         }
       } else if !block.output.isEmpty {
         Text(block.output.components(separatedBy: "\n").first ?? "")

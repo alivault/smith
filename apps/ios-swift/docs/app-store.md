@@ -82,7 +82,7 @@ Details, for the privacy policy (see "Data the app stores and sends" below).
 
 ## Data the app stores and sends
 
-Stored on the iPhone (UserDefaults, in the app's sandbox; no Keychain, no files):
+Stored in UserDefaults in the app's sandbox:
 
 - The address of the current Smith server, and the last 8 servers with the date of the last
   connection.
@@ -92,11 +92,18 @@ Stored on the iPhone (UserDefaults, in the app's sandbox; no Keychain, no files)
 - View settings: Show Message Previews, Auto-Scroll to Latest, the History fold of Changes,
   collapsed and hidden projects and machines, the open sections of the Agent tab.
 
-Sent to the user's own Smith server (and nowhere else):
+Stored only in this device's Keychain, without sync:
+
+- If the user enables Remote tab sharing, a random token for each Smith hub and Chrome
+  extension they pair. Forget This Device deletes the local token.
+
+Sent to the user's own Smith server:
 
 - Everything the user does in the app: prompts, photos attached to a prompt, answers, file
   edits, renames, archive and restore, model choices.
 - The install ID, in the names of the viewer sessions.
+- For Remote tab sharing, the one-time pairing code, device token and tab selection go
+  through the hub to the user's own Chrome extension over HTTPS or loopback.
 - For push: the APNs device token, its environment (development or production), the
   device name (for example "Ali's iPhone"), the app's bundle ID, and the chosen sound.
 
