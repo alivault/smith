@@ -42,29 +42,7 @@ struct AgentPanelView: View {
   private var content: some View {
     Group {
       if let panel = store.panel {
-        if panel.isEmpty && store.waits.isEmpty {
-          List {
-            usageSection
-            devServersSection
-            if devServers.servers.isEmpty {
-            Section {
-              ContentUnavailableView(
-                "Nothing Here Yet", icon: .emptyPanel,
-                description: Text(
-                  "The agent's plan, jobs, timers, watches, and subagents show here when it uses them."))
-                .listRowBackground(Color.clear)
-            }
-            }
-          }
-          .listStyle(.insetGrouped)
-          .contentMargins(.leading, 20 + sideInsets.leading, for: .scrollContent)
-          .contentMargins(.trailing, 20 + sideInsets.trailing, for: .scrollContent)
-          .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sideInsets = $0 }
-          .scrollEdgeEffectStyle(.soft, for: .all)
-          .refreshable { store.refreshPanel() }
-        } else {
-          list(panel)
-        }
+        list(panel)
       } else {
         SmithLoader(text: "Loading…")
           .frame(maxHeight: .infinity)
@@ -285,6 +263,9 @@ struct AgentPanelView: View {
     // servers, the plan, and the rest.
     List {
       usageSection
+      if let issue = panel.linearIssue {
+        Section("Linear") { LinearSessionRow(issue: issue, hub: hub) }
+      }
       if !panel.subagents.isEmpty {
         let open = sections.isOpen(AgentSections.subagents)
         Section {
@@ -390,6 +371,12 @@ struct AgentPanelView: View {
             AgentSections.timers, "Timers and Watches",
             panel.pendingTimers.isEmpty ? nil : "\(panel.pendingTimers.count) waiting")
         }
+      }
+      if !panel.scratch.isEmpty { ScratchSection(store: store, outputs: panel.scratch) }
+      AgentProfileSection(store: store)
+      if panel.isEmpty && panel.scratch.isEmpty && panel.linearIssue == nil && waits.isEmpty && devServers.servers.isEmpty {
+        Text("The agent’s plan, jobs, timers, watches, and subagents appear here when it uses them.")
+          .font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
       }
     }
     .listStyle(.insetGrouped)

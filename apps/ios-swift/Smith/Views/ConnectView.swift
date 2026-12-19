@@ -420,6 +420,9 @@ struct SettingsView: View {
           }
         }
         if !app.isDemo {
+          Section("Integrations") {
+            NavigationLink("Linear", value: "linear")
+          }
           Section("Machine Settings") {
             if machines.multiple || settingsClient.isRemote {
               Picker("Machine", selection: $machine) {
@@ -428,6 +431,7 @@ struct SettingsView: View {
             }
             NavigationLink("Log In to Provider", value: "login")
             NavigationLink("Log Out of Provider", value: "logout")
+            NavigationLink("Tool Profiles", value: "profiles")
             NavigationLink("MCP Servers", value: "mcp")
             NavigationLink("Pi Performance", value: "performance")
             NavigationLink("Agent Settings", value: "agentSettings")
@@ -485,6 +489,10 @@ struct SettingsView: View {
           NotificationsSettingsView(client: agents.client.on(SmithClient.localMachine))
         } else if page == "login" || page == "logout" {
           ProviderSettingsView(client: settingsClient, logout: page == "logout")
+        } else if page == "linear" {
+          LinearSettingsView(hub: agents.client.on(SmithClient.localMachine))
+        } else if page == "profiles" {
+          ToolProfilesView(client: settingsClient)
         } else if page == "mcp" {
           MCPSettingsView(client: settingsClient)
         } else if page == "performance" {
