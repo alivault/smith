@@ -16,6 +16,7 @@
  */
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { mkdirSync, mkdtempSync } from "node:fs"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
@@ -24,7 +25,9 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
+import { Router } from "../../smith/server/src/http.ts"
 import { Security } from "../../smith/server/src/security.ts"
+import { remoteTabsHandler } from "../../smith/server/src/services/remote-tabs.ts"
 import {
   BrowserExtensionHub,
   EXTENSION_PATH,
@@ -65,10 +68,13 @@ const userTabs = new UserTabs()
 const hub = new BrowserExtensionHub({
   dataDir,
   local: userTabs,
-  localLabel: "e2e hub",
+  localLabel: () => "e2e hub",
 })
 const security = new Security("127.0.0.1")
-const http = createServer((_request, response) => {
+const remotePath = "/api/browser/extensions/remote"
+const router = new Router().post(remotePath, remoteTabsHandler(hub))
+const http = createServer(async (request, response) => {
+  if (await router.handle(request, response)) return
   response.writeHead(404)
   response.end()
 })
@@ -203,6 +209,86 @@ try {
     ""
   )
   step("stopped from the popup; the agent learns why")
+  // A second client pairs once and grants exactly one pending request.
+  const device = {
+    extensionId: hub.status().extensions[0]!.id,
+    token: randomBytes(32).toString("hex"),
+  }
+  const post = (fields: Record<string, unknown>) =>
+    fetch(hubUrl + remotePath, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...device, ...fields }),
+    })
+  const target = { machineId: "local", agentId: "s2" }
+  const stop = userTabs.ask(
+    {
+      conversationId: 2,
+      agentId: target.agentId,
+      title: "Second agent",
+      reason: "Inspect the page",
+    },
+    () => {}
+  )
+  const list = { action: "list", ...target }
+  assert.equal((await post(list)).ok, false)
+  await options.click("#toggleRemote")
+  await options.click("#generateCode")
+  await options.waitForSelector("#remoteCode:visible")
+  const digits = await options.locator("#remoteCode").innerText()
+  const pair = { action: "pair", code: digits }
+  assert.ok((await post(pair)).ok, "device must pair")
+  assert.equal(
+    (await post({ ...pair, token: randomBytes(32).toString("hex") })).ok,
+    false
+  )
+  const select = async () => {
+    const response = await post(list)
+    assert.ok(response.ok, "paired client can list tabs")
+    const result = (await response.json()) as {
+      request: { at: number }
+      tabs: { id: string; origin: string; title: string }[]
+    }
+    assert.ok(!JSON.stringify(result.tabs).includes("private-query"))
+    const tab = result.tabs.find((t) => t.origin === new URL(siteUrl).origin)
+    assert.ok(tab)
+    return { action: "share", ...target, tabId: tab.id, at: result.request.at }
+  }
+  const stale = await select()
+  await page.goto(siteUrl + "?private-query")
+  assert.equal((await post(stale)).ok, false)
+  assert.equal(userTabs.attachment(2), undefined)
+  const grant = await select()
+  assert.ok((await post(grant)).ok, "fresh explicit grant must succeed")
+  stop()
+  const remoteDriver = await userTabs.driver(2)
+  assert.equal((await remoteDriver.page()).page.url(), page.url())
+  const detached = new Promise<void>((resolve) => {
+    const unsubscribe = userTabs.watch(2, () => {
+      if (userTabs.attachment(2)) return
+      unsubscribe()
+      resolve()
+    })
+  })
+  await options.click("#toggleRemote")
+  await detached
+  assert.equal(userTabs.attachment(2), undefined)
+  await options.click("#toggleRemote")
+  await options.waitForSelector("#generateCode")
+  const cancelAgain = userTabs.ask(
+    {
+      conversationId: 2,
+      agentId: target.agentId,
+      title: "Second agent",
+      reason: "Ask again",
+    },
+    () => {}
+  )
+  assert.equal((await post(list)).ok, false)
+  cancelAgain()
+  step(
+    "remote opt-in, one-time pairing, stale tab rejection, control and revocation"
+  )
   console.log(`Screenshots: ${out}`)
   console.log("E2E passed")
 } finally {
