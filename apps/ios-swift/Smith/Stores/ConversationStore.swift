@@ -65,7 +65,7 @@ final class ConversationStore {
   }
   @ObservationIgnored private var panelTask: Task<Void, Never>?
 
-  let api: AgentAPI
+  private(set) var api: AgentAPI
   var extensionRequests: [ExtensionRequest] = []
   var extensionNotice: ExtensionRequest?
   var childQuestions: [String: ToolBlock] = [:]
@@ -115,7 +115,8 @@ final class ConversationStore {
   private(set) var chosenThinking: String?
 
   init(client: SmithClient, context: String, agentPath: String) {
-    api = AgentAPI(client: client, context: context, agentPath: agentPath)
+    let api = AgentAPI(client: client, context: context, agentPath: agentPath)
+    self.api = api
     composerDraft = ComposerDraft.open(api)
   }
 
@@ -154,7 +155,7 @@ final class ConversationStore {
     let url = api.client.eventsURL(context: api.context, agent: api.agentPath)
     streamTask = Task { [weak self] in
       for await message in EventStream.open(url: url, resume: false) {
-        guard let self else { return }
+        guard let self, !Task.isCancelled else { return }
         #if DEBUG
           let wasStreaming = self.state.streaming
           defer { if wasStreaming && !self.state.streaming { Perf.report(self.api.agentPath) } }
@@ -163,6 +164,13 @@ final class ConversationStore {
         case .open:
           self.connected = true
           if !self.api.isDraft { self.refreshPanel() }
+        case .event(.stateSync(let sync)) where self.editingMessage:
+          // A move can reach the stream before its HTTP answer. Do not
+          // apply old patches to a cut window or undo a later cut.
+          if let previous = self.state.agentId, sync.replaces == previous {
+            self.earlyReplacement = sync
+          }
+        case .event(.delta) where self.editingMessage: break
         case .event(.stateSync(let sync)) where self.api.isDraft:
           self.state.applyDraft(sync)
           if let skills = sync.availableSkills { self.composerSkills = skills }
@@ -176,6 +184,14 @@ final class ConversationStore {
           self.missing = true
           self.stop()
         case .event(.stateSync(let sync)):
+          // When HTTP arrived first, a late replacement sync may carry
+          // old editor content. The user's field already owns this move.
+          let confirmedEdit = sync.replaces != nil && sync.agentId == self.state.agentId
+          if let id = sync.agentId, id != self.state.agentId, self.state.loaded {
+            guard sync.replaces == self.state.agentId, sync.items != nil else { continue }
+            self.followReplacement(id)
+            self.restart()
+          }
           self.missing = false
           let wasLoaded = self.state.loaded
           if self.state.apply(sync) == .resync { self.restart() }
@@ -183,7 +199,7 @@ final class ConversationStore {
             streamLog.debug("state_sync \(self.api.agentPath, privacy: .public) items=\(self.state.items.count)")
           }
           if let skills = sync.availableSkills { self.composerSkills = skills }
-          if let ui = sync.uiState, ui.editorText != nil || ui.editorImages?.isEmpty == false {
+          if !confirmedEdit, let ui = sync.uiState, ui.editorText != nil || ui.editorImages?.isEmpty == false {
             let decoded = (ui.editorImages ?? []).compactMap { image in
               Data(base64Encoded: image.data).map { PromptImage(mimeType: image.mimeType, data: $0) }
             }
@@ -264,7 +280,8 @@ final class ConversationStore {
   /// Load the page before the tail (into the gap, when there is a head).
   /// `willInsert` runs just before the page goes in.
   func loadOlder(limit: Int = pageSize, willInsert: () -> Void = {}) async {
-    guard !loadingOlder, state.loaded, state.olderToLoad > 0 else { return }
+    guard !editingMessage, !loadingOlder, state.loaded, state.olderToLoad > 0 else { return }
+    let path = api.agentPath
     loadingOlder = true
     defer { loadingOlder = false }
     let before = state.firstLoadedIndex
@@ -272,7 +289,7 @@ final class ConversationStore {
     do {
       let page = try await api.history(before: before, limit: min(limit, state.olderToLoad))
       // The window may have moved while the request ran.
-      guard state.firstLoadedIndex == before else { return }
+      guard !editingMessage, api.agentPath == path, state.firstLoadedIndex == before else { return }
       willInsert()
       _ = state.prepend(offset: page.offset, items: page.items)
     } catch {
@@ -286,11 +303,13 @@ final class ConversationStore {
   /// Load the first page of the conversation (the head), for Jump to First
   /// Message. True when the first item is there.
   func loadFirst() async -> Bool {
-    guard state.loaded else { return false }
+    guard state.loaded, !editingMessage else { return false }
+    let path = api.agentPath
     if state.atStart { return true }
     await historyDelay()
     do {
       let page = try await api.history(after: 0, limit: min(Self.pageSize, state.firstLoadedIndex))
+      guard !editingMessage, api.agentPath == path else { return false }
       state.setHead(offset: page.offset, items: page.items)
     } catch {
       self.error = "Could not load the first messages: \(error.localizedDescription)"
@@ -300,13 +319,15 @@ final class ConversationStore {
 
   /// Load the page after the head, into the gap.
   func loadForward() async {
-    guard !loadingForward, state.hasGap else { return }
+    guard !editingMessage, !loadingForward, state.hasGap else { return }
+    let path = api.agentPath
     loadingForward = true
     defer { loadingForward = false }
     let after = state.head.count
     await historyDelay()
     do {
       let page = try await api.history(after: after, limit: min(Self.pageSize, state.firstLoadedIndex - after))
+      guard !editingMessage, api.agentPath == path else { return }
       _ = state.appendHead(offset: page.offset, items: page.items)
     } catch {
       self.error = "Could not load more messages: \(error.localizedDescription)"
@@ -473,6 +494,7 @@ final class ConversationStore {
   /// for a new agent's first message (the New Agent sheet closes after the
   /// POST).
   func beginSend(_ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?) -> Outgoing {
+    guard !editingMessage else { return Outgoing(requestId: "", optimistic: false) }
     lastSendAt = .now
     // A Send that failed (a timeout: the server may have the prompt) puts
     // the text back; a second Send of it keeps the request ID, so the
@@ -501,6 +523,9 @@ final class ConversationStore {
     _ text: String, images: [PromptImage], behavior: AgentAPI.StreamingBehavior?, outgoing: Outgoing? = nil
   ) async throws {
     let outgoing = outgoing ?? beginSend(text, images: images, behavior: behavior)
+    guard !editingMessage, !outgoing.requestId.isEmpty else {
+      throw APIError(status: 0, message: "Wait for the message edit to finish.")
+    }
     do {
       let agent = try await api.prompt(
         text, images: images, behavior: state.streaming ? (behavior ?? .followUp) : nil,
@@ -534,15 +559,121 @@ final class ConversationStore {
   }
   @ObservationIgnored private var unconfirmedSend: UnconfirmedSend?
 
-  /// Edit a message of yours, as on the web: the conversation goes back
-  /// to before it, and its text goes into the composer.
-  func edit(_ item: UserItem) async {
-    guard let entryId = item.forkEntryId else { return }
-    do {
-      let text = try await api.editFrom(entryId: entryId)
-      composerFill = ComposerFill(text: text ?? item.text)
-    } catch {
-      self.error = error.localizedDescription
+  // MARK: - Edit user messages
+
+  private struct Edit {
+    let entry: String
+    var before: ConversationState
+    let draft: String
+    var attachments: [PromptImage]
+    let selection: NSRange
+    let filled: String
+    var previews: [Int: ConversationImage]
+  }
+
+  /// A pop and reopen while a request runs must not expose the same
+  /// composer in a second, sendable store pinned to the old agent.
+  private static var moving: [ConversationStore] = []
+  static func open(client: SmithClient, context: String, agentPath: String) -> ConversationStore {
+    moving.first { $0.client == client && $0.api.agentPath == agentPath }
+      ?? ConversationStore(client: client, context: context, agentPath: agentPath)
+  }
+
+  private var edits: [Edit] = []
+  @ObservationIgnored private var earlyReplacement: StateSync?
+  var editingMessage: Bool { !edits.isEmpty }
+  var editPreviews: [Int: ConversationImage] { edits.last?.previews ?? [:] }
+
+  func removeEditPreview(_ index: Int) {
+    guard editingMessage else { return }
+    edits[edits.count - 1].previews[index] = nil
+  }
+
+  /// The tap owns the cut and the field. Only the first tap starts a
+  /// worker; subsequent moves must target the previous move's replacement.
+  func edit(_ item: UserItem) {
+    guard !api.isDraft, state.loaded, !state.streaming, !state.compacting,
+      let entry = item.forkEntryId, state.agentId != nil else { return }
+    guard !composerDraft.sending, composerDraft.importing == 0, state.optimistic.isEmpty,
+      state.pending.isEmpty, state.optimisticPending.isEmpty, !changingQueue else {
+      error = "Finish sending or clear the queue before editing a message."
+      return
+    }
+    let before = state
+    guard let message = state.cut(before: entry) else { return }
+    let draft = composerDraft.serialized
+    let attachments = composerDraft.images
+    let selection = composerDraft.selection
+    composerDraft.images = []
+    composerFill = ComposerFill(text: message.text)
+    let previews = (message.images ?? []).enumerated().map { ($0.offset, $0.element) }
+    edits.append(
+      Edit(
+        entry: entry, before: before, draft: draft, attachments: attachments, selection: selection,
+        filled: composerDraft.serialized, previews: Dictionary(uniqueKeysWithValues: previews)))
+    guard edits.count == 1 else { return }
+    Self.moving.append(self)
+    Task { await finishEdits() }
+  }
+
+  private func followReplacement(_ id: String) {
+    api = AgentAPI(client: client, context: api.context, agentPath: "smith:\(id)")
+    composerDraft.move(to: api)
+    state.agentId = id
+    unconfirmedSend = nil
+    panelTask?.cancel()
+    panel = nil
+  }
+
+  private func finishEdits() async {
+    defer {
+      Self.moving.removeAll { $0 === self }
+      earlyReplacement = nil
+      // A pinned stream's reconnect URL still names the original agent.
+      // Request a fresh patch base, unless the conversation closed.
+      if streamTask != nil { restart() }
+    }
+    while let entry = edits.first?.entry {
+      do {
+        let result: AgentAPI.EditResult
+        do { result = try await api.editFrom(entryId: entry) }
+        catch {
+          // A lost HTTP answer after a confirmed move isn't a rollback.
+          guard let id = earlyReplacement?.agentId else { throw error }
+          result = .init(agentId: id)
+        }
+        guard let id = result.agentId ?? earlyReplacement?.agentId else {
+          throw APIError(status: 0, message: "The server did not confirm the edited conversation.")
+        }
+        followReplacement(id)
+        let images = result.editorImages ?? earlyReplacement?.uiState?.editorImages ?? []
+        earlyReplacement = nil
+        let move = edits.removeFirst()
+        let decoded = move.previews.keys.sorted().compactMap { index -> PromptImage? in
+          guard images.indices.contains(index), let data = Data(base64Encoded: images[index].data) else { return nil }
+          return PromptImage(mimeType: images[index].mimeType, data: data)
+        }
+        if edits.isEmpty {
+          composerDraft.images = decoded + composerDraft.images
+          if decoded.count != move.previews.count {
+            error = "Some images could not be restored. Attach them again before sending."
+          }
+        } else {
+          // If the next move fails, return to this confirmed branch.
+          edits[0].before.agentId = id
+          edits[0].attachments = decoded + edits[0].attachments
+        }
+      } catch {
+        let failed = edits[0]
+        state = failed.before
+        if composerDraft.serialized == edits.last?.filled && composerDraft.images.isEmpty {
+          composerDraft.restore(failed.draft)
+          composerDraft.images = failed.attachments
+          composerDraft.selection = failed.selection
+        }
+        edits.removeAll()
+        self.error = error.localizedDescription
+      }
     }
   }
 
@@ -583,12 +714,19 @@ final class ConversationStore {
   /// The rows the server has (queue changes go only with these).
   private var serverQueue: [QueueRow] { Queue.rows(state.pending) }
 
+  private var changingQueue = false
+
   func resumeQueue() async {
+    guard !editingMessage, !changingQueue else { return }
+    changingQueue = true
+    defer { changingQueue = false }
     do { try await api.startQueue() } catch { self.error = error.localizedDescription }
   }
 
   func removePending(id: String) async {
-    guard let row = serverQueue.first(where: { $0.id == id }) else { return }
+    guard !changingQueue, let row = serverQueue.first(where: { $0.id == id }) else { return }
+    changingQueue = true
+    defer { changingQueue = false }
     let before = state.pending
     state.pending.removeAll { $0.pendingId.map(Queue.identity) == id }
     do {
@@ -602,7 +740,9 @@ final class ConversationStore {
   /// Remove every queued prompt (a paused queue's Clear).
   func clearQueue() async {
     let rows = serverQueue
-    guard !rows.isEmpty else { return }
+    guard !changingQueue, !rows.isEmpty else { return }
+    changingQueue = true
+    defer { changingQueue = false }
     let before = state.pending
     state.pending = []
     do {
@@ -632,7 +772,9 @@ final class ConversationStore {
   private func rewriteQueue(edited: Set<String> = [], _ change: ([QueueRow]) -> [QueueRow]) async {
     let before = state.pending
     let rows = change(serverQueue)
-    guard rows != serverQueue else { return }
+    guard !changingQueue, rows != serverQueue else { return }
+    changingQueue = true
+    defer { changingQueue = false }
     state.pending = rows.map {
       PendingUserMessage(pendingId: $0.pendingId, text: $0.text, images: $0.images, streamingBehavior: $0.lane.rawValue)
     }
