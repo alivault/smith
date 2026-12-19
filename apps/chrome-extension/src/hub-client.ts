@@ -18,6 +18,8 @@ import {
   type ExtensionMessage,
   type HubMessage,
   type RequestKey,
+  type RemoteRequest,
+  type RemoteTarget,
   type TabInfo,
   type TabRequest,
 } from "./protocol.ts"
@@ -27,6 +29,15 @@ import {
   type CdpCommand,
   type DebuggerApi,
 } from "./tab-session.ts"
+import {
+  RemoteTabs,
+  allowedSite,
+  remoteInfo,
+  deviceHash,
+  secureHub,
+  sameRequest,
+  type RemoteApi,
+} from "./remote-tabs.ts"
 
 /** The part of the browser `WebSocket` that this file uses. */
 export interface SocketLike {
@@ -45,6 +56,8 @@ export type StoredConfig = {
   hubUrl?: string
   token?: string
   extensionId?: string
+  /** Absent: off. Otherwise SHA-256 hashes of paired device tokens. */
+  remoteDevices?: string[]
   name?: string
 }
 
@@ -75,22 +88,38 @@ export type ClientStatus = {
   hubUrl?: string
   name?: string
   error?: string
+  remoteEnabled: boolean
+  remoteCount: number
+  codeExpires?: number
   requests: TabRequest[]
   shares: ShareStatus[]
   /** Why the last share ended. */
   notice?: string
 }
 
-type Share = ShareStatus & { session?: TabSession; endedByHub?: boolean }
+type Share = ShareStatus & {
+  session?: TabSession
+  endedByHub?: boolean
+  remote?: RemoteTarget
+  deadline?: ReturnType<typeof setTimeout>
+}
 
 const OPEN = 1
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000]
 const PING_MS = 20_000
 
-export class HubClient {
-  readonly #api: DebuggerApi & {
+type ClientApi = DebuggerApi &
+  Partial<RemoteApi> & {
     waitingBadge(tabId: number, on: boolean): void
   }
+
+function supportsRemote(api: ClientApi): api is ClientApi & RemoteApi {
+  return Boolean(api.queryTabs && api.getTab && api.documentId)
+}
+
+export class HubClient {
+  readonly #remote = new RemoteTabs()
+  readonly #api: ClientApi
   readonly #store: ConfigStore
   readonly #openSocket: SocketFactory
   readonly #userAgent: string
@@ -113,7 +142,7 @@ export class HubClient {
   #stopped = false
 
   constructor(options: {
-    api: DebuggerApi & { waitingBadge(tabId: number, on: boolean): void }
+    api: ClientApi
     store: ConfigStore
     openSocket: SocketFactory
     userAgent?: string
@@ -136,6 +165,9 @@ export class HubClient {
   status(): ClientStatus {
     return {
       state: this.#state,
+      remoteEnabled: Boolean(this.#config.remoteDevices),
+      remoteCount: this.#config.remoteDevices?.length ?? 0,
+      codeExpires: this.#remote.expires,
       ...(this.#config.hubUrl ? { hubUrl: this.#config.hubUrl } : {}),
       ...(this.#config.name ? { name: this.#config.name } : {}),
       ...(this.#error ? { error: this.#error } : {}),
@@ -270,26 +302,166 @@ export class HubClient {
       socket.send(JSON.stringify(message))
   }
 
+  #announceRemote() {
+    if (this.#state === "connected")
+      this.#send({
+        type: "remote-tabs-status",
+        enabled: Boolean(this.#config.remoteDevices),
+      })
+    this.#changed()
+  }
+
+  async setRemoteEnabled(enabled: boolean) {
+    if (enabled) {
+      if (!supportsRemote(this.#api))
+        throw new Error("Remote tab sharing is unavailable.")
+      if (
+        !this.#config.token ||
+        !this.#config.hubUrl ||
+        this.#state !== "connected"
+      )
+        throw new Error("Connect to your hub first.")
+      if (!secureHub(this.#config.hubUrl))
+        throw new Error(
+          "Remote tab sharing needs an HTTPS or loopback hub URL."
+        )
+      if (this.#config.remoteDevices) return
+      this.#config.remoteDevices = []
+    } else {
+      delete this.#config.remoteDevices
+      this.#remote.reset()
+      for (const share of this.#shares.values())
+        if (share.remote)
+          this.unshare(share.tabId, "Remote tab sharing was turned off")
+    }
+    this.#announceRemote()
+    await this.#store.set(this.#config)
+  }
+
+  generateCode() {
+    if (!this.#config.remoteDevices || this.#state !== "connected")
+      throw new Error(
+        "Connect to your hub and turn on Remote tab sharing first."
+      )
+    const code = this.#remote.generate()
+    this.#changed()
+    return code
+  }
+
+  #busy = (id: number) =>
+    Boolean(this.shareOf(id)) ||
+    this.#sessions().some((session) => session.owns(id))
+
+  async #remoteRequest(message: RemoteRequest) {
+    const { id, action, target } = message
+    if (typeof id !== "string" || !id) return
+    const socket = this.#socket
+    const devices = this.#config.remoteDevices
+    const hub = this.#config.hubUrl
+    const failed = (error: string) => {
+      if (socket === this.#socket)
+        this.#send({ type: "remote-tabs-result", id, error })
+    }
+    if (
+      !devices ||
+      !hub ||
+      this.#state !== "connected" ||
+      !secureHub(hub) ||
+      !supportsRemote(this.#api)
+    )
+      return failed("Remote tab sharing is off.")
+    const active = () =>
+      this.#socket === socket && this.#config.remoteDevices === devices
+    try {
+      const owner = await deviceHash(message.token)
+      if (!active() || !owner) return failed("Pair this device again.")
+      if (action === "pair") {
+        const accepted = this.#remote.consume(message.code)
+        this.#changed()
+        if (!accepted)
+          return failed("Incorrect or expired code. Check Options in Chrome.")
+        if (!devices.includes(owner)) {
+          devices.push(owner)
+          try {
+            await this.#store.set(this.#config)
+          } catch {
+            devices.splice(devices.indexOf(owner), 1)
+            return failed("Chrome could not save the device.")
+          }
+        }
+        if (!active()) return failed("Device pairing canceled.")
+        this.#changed()
+        this.#send({ type: "remote-tabs-result", id })
+        return
+      }
+      if (!devices.includes(owner))
+        return failed("Pair this device in Chrome first.")
+      if (!target) return failed("Missing tab request.")
+      const current = () =>
+        active() &&
+        devices.includes(owner) &&
+        this.#requests.some((request) => sameRequest(request, target))
+      if (!current()) return failed("This agent is no longer asking for a tab.")
+      if (action === "list") {
+        const tabs = await this.#remote.list(
+          this.#api,
+          owner,
+          target,
+          hub,
+          current,
+          this.#busy
+        )
+        if (current()) this.#send({ type: "remote-tabs-result", id, tabs })
+        else failed("This request expired. Refresh the list.")
+      } else if (action === "share" && message.tabId) {
+        await this.#remote.attach(
+          this.#api,
+          owner,
+          target,
+          hub,
+          message.tabId,
+          current,
+          this.#busy,
+          (tab) => this.#offer(tab, target, id)
+        )
+      } else failed("Invalid tab request.")
+    } catch {
+      // Chrome errors can contain URLs, titles or internal IDs.
+      failed(
+        "The tab changed or is unavailable. Refresh the list or share from Chrome."
+      )
+    }
+  }
+
   async #onMessage(message: HubMessage) {
     switch (message.type) {
+      case "remote-tabs":
+        return this.#remoteRequest(message)
       case "paired": {
+        if (!this.#pairing) return
+        const pairing = this.#pairing
         this.#config = {
           ...this.#config,
           token: message.token,
           extensionId: message.extensionId,
         }
         await this.#store.set(this.#config)
-        const pairing = this.#pairing
+        if (this.#pairing !== pairing) return
         this.#pairing = undefined
-        pairing?.resolve()
+        pairing.resolve()
         return
       }
       case "welcome":
         this.#failures = 0
         if (this.#ping) clearInterval(this.#ping)
         // Messages keep the service worker and the connection alive.
-        this.#ping = setInterval(() => this.#send({ type: "ping" }), PING_MS)
-        this.#setState("connected")
+        this.#ping = setInterval(() => {
+          this.#remote.prune(this.#requests)
+          this.#send({ type: "ping" })
+        }, PING_MS)
+        this.#state = "connected"
+        this.#error = undefined
+        this.#announceRemote()
         return
       case "refused": {
         // A wrong code keeps the stored pairing: see `#lost`.
@@ -301,6 +473,7 @@ export class HubClient {
       }
       case "requests":
         this.#requests = message.requests
+        this.#remote.prune(this.#requests)
         this.#changed()
         return
       case "bound":
@@ -342,12 +515,22 @@ export class HubClient {
   #bind(shareId: string, agent: AgentRef) {
     const share = this.#shares.get(shareId)
     if (!share || share.session) return
+    if (
+      share.remote &&
+      (share.remote.machineId !== agent.machineId ||
+        share.remote.conversationId !== agent.conversationId)
+    ) {
+      this.#drop(share, "Unexpected agent for remote tab")
+      return
+    }
+    clearTimeout(share.deadline)
     share.agent = agent
     delete share.waitingFor
     this.#api.waitingBadge(share.tabId, false)
     share.session = new TabSession({
       tabId: share.tabId,
       api: this.#api,
+      alreadyAttached: Boolean(share.remote),
       userAgent: this.#userAgent,
       send: (message) => this.#send({ type: "cdp", shareId, message }),
       onEnd: (reason) => this.#drop(share, reason),
@@ -359,6 +542,9 @@ export class HubClient {
   #drop(share: Share, reason: string) {
     if (this.#shares.get(share.shareId) !== share) return
     this.#shares.delete(share.shareId)
+    clearTimeout(share.deadline)
+    if (share.remote && !share.session)
+      void this.#api.detach(share.tabId).catch(() => undefined)
     this.#api.waitingBadge(share.tabId, false)
     if (!share.endedByHub)
       this.#send({ type: "unshare", shareId: share.shareId, reason })
@@ -368,6 +554,8 @@ export class HubClient {
 
   /** The connection is gone: so are the shares. */
   #endShares() {
+    this.#remote.reset()
+    this.#requests = []
     if (this.#ping) clearInterval(this.#ping)
     this.#ping = undefined
     for (const share of [...this.#shares.values()]) {
@@ -397,6 +585,7 @@ export class HubClient {
       // The hub forgot this extension: pair again.
       this.#config = { ...this.#config }
       delete this.#config.token
+      delete this.#config.remoteDevices
       void this.#store.set(this.#config)
       this.#setState(
         "unpaired",
@@ -435,18 +624,35 @@ export class HubClient {
       throw new Error("The extension is not connected to Smith")
     if (!isDebuggableUrl(tab.url))
       throw new Error("Chrome does not let extensions control this page")
-    if (this.shareOf(tab.id)) throw new Error("This tab is shared already")
+    if (this.#busy(tab.id) || this.#remote.reserved(tab.id))
+      throw new Error("This tab is shared already")
+    return this.#offer(tab, target)
+  }
+
+  #offer(
+    tab: TabInfo & { id: number },
+    target: RequestKey | RemoteTarget | null,
+    remoteId?: string
+  ) {
+    this.#remote.invalidate(tab.id)
     const shareId = `s${Date.now().toString(36)}${this.#nextShare++}`
     const share: Share = {
       shareId,
       tabId: tab.id,
-      tab: { title: tab.title, url: tab.url },
+      tab: remoteId ? remoteInfo(tab) : { title: tab.title, url: tab.url },
       waitingFor: target,
+    }
+    if (remoteId && target && "at" in target) {
+      share.remote = target
+      share.deadline = setTimeout(
+        () => this.#drop(share, "Remote share timed out"),
+        30_000
+      )
     }
     this.#shares.set(shareId, share)
     this.#notice = undefined
     this.#api.waitingBadge(tab.id, true)
-    this.#send({ type: "share", shareId, tab: share.tab, target })
+    this.#send({ type: "share", shareId, tab: share.tab, target, remoteId })
     this.#changed()
     return shareId
   }
@@ -482,6 +688,10 @@ export class HubClient {
   }
 
   debuggerDetached(tabId: number, reason: string) {
+    this.#remote.invalidate(tabId)
+    const pending = this.shareOf(tabId)
+    if (pending?.remote && !pending.session)
+      this.#drop(pending, "Chrome detached the debugger")
     for (const session of this.#sessions())
       session.debuggerDetached(tabId, reason)
   }
@@ -491,9 +701,17 @@ export class HubClient {
   }
 
   tabRemoved(tabId: number) {
+    this.#remote.invalidate(tabId)
     const share = this.shareOf(tabId)
     if (share && !share.session) this.#drop(share, "The user closed the tab")
     for (const session of this.#sessions()) session.tabRemoved(tabId)
+  }
+
+  tabNavigating(tabId: number) {
+    this.#remote.invalidate(tabId)
+    const share = this.shareOf(tabId)
+    if (share?.remote && !share.session?.rootReady)
+      this.unshare(tabId, "The tab changed before sharing")
   }
 
   tabUpdated(tabId: number, tab: { title?: string; url?: string }) {
@@ -501,10 +719,19 @@ export class HubClient {
       if (tab.url !== undefined) session.tabNavigated(tabId)
     const share = this.shareOf(tabId)
     if (!share) return
-    const next = {
+    const info = {
       title: tab.title ?? share.tab.title,
       url: tab.url ?? share.tab.url,
     }
+    if (
+      share.remote &&
+      (!URL.canParse(info.url) ||
+        !allowedSite(new URL(info.url), this.#config.hubUrl!))
+    ) {
+      this.unshare(tabId, "This site cannot be shared remotely")
+      return
+    }
+    const next = share.remote ? remoteInfo(info) : info
     if (next.title === share.tab.title && next.url === share.tab.url) return
     share.tab = next
     this.#send({ type: "tab", shareId: share.shareId, tab: next })

@@ -46,6 +46,26 @@
         <button type="button" id="forget">Forget this hub</button>
       </div>
     </div>
+    <section id="remote" class="card" hidden>
+      <strong>Remote tab sharing</strong>
+      <p class="muted">
+        Pair your phone to see tab titles and site origins when an agent asks.
+        Choose a tab and confirm in Smith. The agent can use your logins in that
+        tab until you stop sharing. Only pair devices you trust.
+      </p>
+      <p id="remoteState"></p>
+      <div class="row">
+        <button id="toggleRemote" type="button">Turn on</button>
+        <button id="generateCode" type="button" hidden>
+          Generate pairing code
+        </button>
+      </div>
+      <p id="codeHelp" hidden>
+        Enter <strong id="remoteCode"></strong> in Smith on your phone. The code
+        works once for 2 minutes. Do not send it to an agent.
+      </p>
+      <p id="remoteError" role="alert" class="error"></p>
+    </section>
     <script type="module" src="options.js"></script>
   </body>
 </html>

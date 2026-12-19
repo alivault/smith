@@ -116,6 +116,8 @@ export class TabSession {
   constructor(options: {
     tabId: number
     api: DebuggerApi
+    /** Remote sharing verified the document after attaching the debugger. */
+    alreadyAttached?: boolean
     /** Send a CDP response or event to Playwright. */
     send: (message: CdpMessage) => void
     /** The session ended; `reason` is for the agent. */
@@ -131,7 +133,12 @@ export class TabSession {
     const version = /Chrome\/([\d.]+)/.exec(this.#userAgent)?.[1]
     this.#product = `Chrome/${version ?? "0.0.0.0"}`
     this.#tabs.add(options.tabId)
+    if (options.alreadyAttached) this.#attached.add(options.tabId)
     options.api.badge(options.tabId, true)
+  }
+
+  get rootReady() {
+    return this.#targets.has(this.rootTabId)
   }
 
   get ended() {
@@ -268,7 +275,7 @@ export class TabSession {
     const pending = this.#attaching.get(tabId)
     if (pending) return pending
     const attach = (async () => {
-      await this.#api.attach(tabId)
+      if (!this.#attached.has(tabId)) await this.#api.attach(tabId)
       if (this.#ended || !this.#tabs.has(tabId)) {
         await this.#api.detach(tabId).catch(() => undefined)
         throw new Error(`Tab ${tabId} is not shared`)

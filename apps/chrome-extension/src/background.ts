@@ -11,7 +11,24 @@ import { HubClient, type SocketLike, type StoredConfig } from "./hub-client.ts"
 import type { PageReply, PageRequest, StatusChanged } from "./messages.ts"
 import type { DebuggerApi } from "./tab-session.ts"
 
-const api: DebuggerApi & { waitingBadge(tabId: number, on: boolean): void } = {
+import type { RemoteApi } from "./remote-tabs.ts"
+
+const api: DebuggerApi &
+  RemoteApi & { waitingBadge(tabId: number, on: boolean): void } = {
+  queryTabs: () =>
+    chrome.tabs.query({ windowType: "normal", status: "complete" }),
+  getTab: (id) => chrome.tabs.get(id),
+  async documentId(id, url) {
+    const frame = await chrome.webNavigation.getFrame({ tabId: id, frameId: 0 })
+    if (
+      !frame ||
+      frame.errorOccurred ||
+      frame.documentLifecycle !== "active" ||
+      frame.url !== url
+    )
+      return
+    return frame.documentId
+  },
   async attach(tabId) {
     await chrome.debugger.attach({ tabId }, "1.3")
   },
@@ -75,21 +92,27 @@ function setBadge(tabId: number, state: "on" | "waiting" | "off") {
 
 const store = {
   async get(): Promise<StoredConfig> {
-    return (await chrome.storage.local.get([
+    const config = await chrome.storage.local.get([
       "hubUrl",
       "token",
       "extensionId",
       "name",
-    ])) as StoredConfig
+      "remoteDevices",
+    ])
+    return Object.fromEntries(
+      Object.entries(config).filter(([, value]) => value != null)
+    ) as StoredConfig
   },
   async set(config: StoredConfig) {
-    await chrome.storage.local.remove([
-      "hubUrl",
-      "token",
-      "extensionId",
-      "name",
-    ])
-    await chrome.storage.local.set(config)
+    // Replace the entire pairing in a single write, including revocations.
+    await chrome.storage.local.set({
+      hubUrl: null,
+      token: null,
+      extensionId: null,
+      name: null,
+      remoteDevices: null,
+      ...config,
+    })
   },
 }
 
@@ -117,7 +140,20 @@ chrome.debugger.onDetach.addListener((source, reason) => {
 })
 chrome.tabs.onCreated.addListener((tab) => client.tabCreated(tab))
 chrome.tabs.onRemoved.addListener((tabId) => client.tabRemoved(tabId))
+chrome.tabs.onReplaced.addListener((_, removed) => client.tabRemoved(removed))
+chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId }) => {
+  if (frameId === 0) client.tabNavigating(tabId)
+})
+chrome.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
+  if (frameId === 0) client.tabNavigating(tabId)
+})
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (
+    change.status === "loading" ||
+    change.url !== undefined ||
+    change.discarded
+  )
+    client.tabNavigating(tabId)
   if (change.title !== undefined || change.url !== undefined)
     client.tabUpdated(tabId, {
       ...(tab.title !== undefined ? { title: tab.title } : {}),
@@ -126,7 +162,15 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 })
 
 async function handle(request: PageRequest): Promise<PageReply> {
+  await ready
   switch (request.type) {
+    case "remote-enabled":
+      await client.setRemoteEnabled(request.enabled)
+      break
+    case "remote-code": {
+      const code = client.generateCode()
+      return { ok: true, status: client.status(), code }
+    }
     case "status":
       break
     case "share":
@@ -148,7 +192,18 @@ async function handle(request: PageRequest): Promise<PageReply> {
   return { ok: true, status: client.status() }
 }
 
-chrome.runtime.onMessage.addListener((message: PageRequest, _sender, reply) => {
+chrome.runtime.onMessage.addListener((message: PageRequest, sender, reply) => {
+  const page = sender.url?.split(/[?#]/)[0]
+  if (
+    page !== chrome.runtime.getURL("options.html") &&
+    page !== chrome.runtime.getURL("popup.html")
+  )
+    return false
+  if (
+    (message?.type === "remote-enabled" || message?.type === "remote-code") &&
+    sender.url !== chrome.runtime.getURL("options.html")
+  )
+    return false
   if (!message || typeof message.type !== "string") return false
   if ((message as { type: string }).type === "status-changed") return false
   handle(message).then(reply, (error: unknown) =>
@@ -182,6 +237,6 @@ async function detachLeftovers() {
   )
 }
 
-void detachLeftovers()
+const ready = detachLeftovers()
   .catch(() => undefined)
   .then(() => client.start())
