@@ -186,6 +186,7 @@ type Attachment = {
 
 export class UserTabs {
   readonly #requests = new Map<number, Waiting>()
+  #lastRequestAt = 0
   readonly #attachments = new Map<number, Attachment>()
   /** Why the last share of a conversation ended. */
   readonly #ended = new Map<number, string>()
@@ -251,7 +252,9 @@ export class UserTabs {
    * function that takes the request back.
    */
   ask(request: Omit<UserTabRequest, "at">, onAttach: () => void) {
-    const waiting: Waiting = { ...request, at: Date.now(), onAttach }
+    // Replacements in the same millisecond must have different identities.
+    this.#lastRequestAt = Math.max(this.#lastRequestAt + 1, Date.now())
+    const waiting: Waiting = { ...request, at: this.#lastRequestAt, onAttach }
     this.#requests.set(request.conversationId, waiting)
     this.#requestsChanged()
     return () => {
@@ -270,9 +273,10 @@ export class UserTabs {
    * A shared tab for an agent that asked. Throws when the agent does not
    * wait for one.
    */
-  attach(conversationId: number, link: UserTabLink, tab: TabInfo) {
+  attach(conversationId: number, link: UserTabLink, tab: TabInfo, at?: number) {
     const waiting = this.#requests.get(conversationId)
-    if (!waiting) throw new Error("This agent does not wait for a tab")
+    if (!waiting || (at !== undefined && waiting.at !== at))
+      throw new Error("This agent does not wait for a tab")
     this.#requests.delete(conversationId)
     this.#end(conversationId, "Another tab replaced this one")
     const attachment: Attachment = { link, tab, since: Date.now() }
@@ -431,7 +435,9 @@ export class UserTabs {
    */
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     const url = new URL(request.url ?? "/", "http://localhost")
-    if (url.pathname !== "/api/browser/user-tab/attach") return false
+    // A separate path fails closed on older machines that ignore `at`.
+    const exact = url.pathname === "/api/browser/user-tab/attach-exact"
+    if (!exact && url.pathname !== "/api/browser/user-tab/attach") return false
     if (
       request.headers[HUB_HEADER] !== "1" ||
       request.headers.upgrade?.toLowerCase() !== USER_TAB_PROTOCOL
@@ -440,7 +446,9 @@ export class UserTabs {
       return true
     }
     const conversationId = Number(url.searchParams.get("conversation"))
-    if (!this.#requests.has(conversationId)) {
+    const at = exact ? Number(url.searchParams.get("at")) : undefined
+    const waiting = this.#requests.get(conversationId)
+    if (!waiting || (exact && waiting.at !== at)) {
       refuse(socket, 409, "This agent does not wait for a tab.")
       return true
     }
@@ -455,7 +463,7 @@ export class UserTabs {
     )
     if (head.length > 0) socket.unshift(head)
     try {
-      this.attach(conversationId, socketLink(socket), tab)
+      this.attach(conversationId, socketLink(socket), tab, at)
     } catch {
       socket.destroy()
     }

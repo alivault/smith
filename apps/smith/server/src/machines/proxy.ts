@@ -46,7 +46,9 @@ export function allowedRemotePath(path: string) {
   if (path === "/events") return true
   if (!path.startsWith("/api/")) return false
   if (path.includes("/../") || path.includes("/./")) return false
-  return path !== "/api/system/shutdown"
+  return (
+    path !== "/api/system/shutdown" && path !== "/api/browser/extensions/remote"
+  )
 }
 
 const HOP_BY_HOP = new Set([

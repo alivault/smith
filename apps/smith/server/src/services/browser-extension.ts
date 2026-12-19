@@ -32,6 +32,14 @@ import type { Duplex } from "node:stream"
 
 import { WebSocketServer, type WebSocket } from "ws"
 
+import { conflict } from "../http.ts"
+import {
+  RemoteTabs,
+  secureTransport,
+  stale,
+  type RemoteAction,
+  type RemoteResult,
+} from "./remote-tabs.ts"
 import type { MachineManager } from "../machines/manager.ts"
 import { LOCAL_MACHINE_ID, openUpgrade, TunnelError } from "./preview-tunnel.ts"
 import {
@@ -75,8 +83,11 @@ type ExtensionMessage =
       type: "share"
       shareId: string
       tab: TabInfo
-      target: RequestKey | null
+      target: (RequestKey & { at?: number }) | null
+      remoteId?: string
     }
+  | { type: "remote-tabs-status"; enabled: boolean }
+  | RemoteResult
   | { type: "unshare"; shareId: string; reason: string }
   | { type: "tab"; shareId: string; tab: TabInfo }
   | { type: "cdp"; shareId: string; message: Record<string, unknown> }
@@ -208,6 +219,8 @@ type Connection = {
   extensionId?: string
   name: string
   shares: Map<string, Share>
+  remote: RemoteTabs
+  secure: boolean
 }
 
 type Share = {
@@ -220,6 +233,9 @@ type Share = {
   agent?: TabRequest
   link?: UserTabLink
   binding?: boolean
+  remote?: boolean
+  pending?: ReturnType<RemoteTabs["claim"]>
+  cancelOpen?: () => void
 }
 
 type Machines = Pick<
@@ -301,7 +317,7 @@ export class BrowserExtensionHub {
               agentId: item.agentId,
               title: typeof item.title === "string" ? item.title : item.agentId,
               reason: typeof item.reason === "string" ? item.reason : "",
-              at: typeof item.at === "number" ? item.at : Date.now(),
+              at: typeof item.at === "number" ? item.at : 0,
             },
           ]
         })
@@ -325,13 +341,16 @@ export class BrowserExtensionHub {
         const connection = machines.get(id)
         if (!connection?.online) return
         if (!connection.info().features?.includes(USER_TAB_FEATURE)) return
+        const previous = this.#remote.get(id)
         try {
           const answer = (await connection.request(
             "GET",
             "/api/browser/user-tab/requests",
             { timeoutMs: 10_000 }
           )) as { requests?: unknown }
-          this.#setRemote(id, connection.profile.label, answer.requests)
+          // An event or a successful bind can supersede this snapshot.
+          if (connection.online && this.#remote.get(id) === previous)
+            this.#setRemote(id, connection.profile.label, answer.requests)
         } catch {
           // The machine's next event brings them.
         }
@@ -373,6 +392,49 @@ export class BrowserExtensionHub {
       }
   }
 
+  #current(request: TabRequest) {
+    return (
+      !this.#binding.has(keyOf(request)) &&
+      this.requests().some(
+        (entry) =>
+          keyOf(entry) === keyOf(request) &&
+          entry.agentId === request.agentId &&
+          entry.at === request.at
+      )
+    )
+  }
+
+  remoteTabs(action: RemoteAction, signal: AbortSignal) {
+    const available = [...this.#connections].filter(
+      (connection) =>
+        connection.extensionId === action.extensionId &&
+        connection.remote.enabled &&
+        connection.socket.readyState === connection.socket.OPEN
+    )
+    const [connection] = available
+    if (!connection || available.length !== 1)
+      throw conflict(
+        "Connect one Chrome extension with remote tab sharing enabled over HTTPS or localhost."
+      )
+    let request: TabRequest | undefined
+    if (action.action !== "pair") {
+      request = this.requests().find(
+        (entry) =>
+          entry.machineId === action.machineId &&
+          entry.agentId === action.agentId
+      )
+      if (
+        !request ||
+        !Number.isSafeInteger(request.at) ||
+        request.at <= 0 ||
+        this.#binding.has(keyOf(request)) ||
+        (action.action === "share" && request.at !== action.at)
+      )
+        throw stale()
+    }
+    return connection.remote.send(action, request, connection.socket, signal)
+  }
+
   /** The state for Settings → Browser extension. */
   status() {
     const connected = new Map<string, Connection[]>()
@@ -386,12 +448,18 @@ export class BrowserExtensionHub {
       extensions: this.pairings.list().map((entry) => ({
         ...entry,
         connected: connected.has(entry.id),
+        remoteTabs:
+          connected
+            .get(entry.id)
+            ?.some((connection) => connection.remote.enabled) ?? false,
       })),
       shares: [...this.#connections].flatMap((connection) =>
         [...connection.shares.values()].map((share) => ({
           extensionId: connection.extensionId ?? "",
           extensionName: connection.name,
-          tab: share.tab,
+          tab: share.remote
+            ? { title: share.tab.title, url: webOrigin(share.tab.url) }
+            : share.tab,
           ...(share.agent
             ? {
                 agent: {
@@ -411,9 +479,11 @@ export class BrowserExtensionHub {
   /** Remove a paired extension and close its connections. */
   remove(id: string) {
     const removed = this.pairings.remove(id)
-    for (const connection of [...this.#connections])
-      if (connection.extensionId === id)
+    for (const connection of this.#connections)
+      if (connection.extensionId === id) {
+        this.#disableRemote(connection)
         connection.socket.close(CLOSE_UNPAIRED, "This extension was removed")
+      }
     return removed
   }
 
@@ -425,7 +495,7 @@ export class BrowserExtensionHub {
     const url = new URL(request.url ?? "/", "http://localhost")
     if (url.pathname !== EXTENSION_PATH) return false
     this.#sockets.handleUpgrade(request, socket, head, (websocket) =>
-      this.#run(websocket)
+      this.#run(websocket, secureTransport(request))
     )
     return true
   }
@@ -435,8 +505,20 @@ export class BrowserExtensionHub {
       connection.socket.send(JSON.stringify(message))
   }
 
-  #run(socket: WebSocket) {
-    const connection: Connection = { socket, name: "", shares: new Map() }
+  #disableRemote(connection: Connection) {
+    connection.remote.disable()
+    for (const share of connection.shares.values())
+      if (share.remote) this.#endShare(share, "Remote tab sharing stopped.")
+  }
+
+  #run(socket: WebSocket, secure: boolean) {
+    const connection: Connection = {
+      socket,
+      name: "",
+      shares: new Map(),
+      secure,
+      remote: new RemoteTabs(),
+    }
     this.#connections.add(connection)
     socket.on("error", () => socket.terminate())
     const hello = setTimeout(() => {
@@ -458,14 +540,16 @@ export class BrowserExtensionHub {
         return
       }
       try {
-        this.#onMessage(connection, message)
-      } catch (error) {
-        console.warn("[smith] browser extension message failed:", error)
+        if (socket.readyState === socket.OPEN)
+          this.#onMessage(connection, message)
+      } catch {
+        console.warn("[smith] browser extension message failed")
       }
     })
     socket.once("close", () => {
       clearTimeout(hello)
       this.#connections.delete(connection)
+      this.#disableRemote(connection)
       for (const share of connection.shares.values())
         share.link?.close("The Chrome extension disconnected")
       connection.shares.clear()
@@ -526,10 +610,42 @@ export class BrowserExtensionHub {
       case "ping":
         this.#send(connection, { type: "pong" })
         return
+      case "remote-tabs-status":
+        if (connection.secure && message.enabled === true)
+          connection.remote.enabled = true
+        else this.#disableRemote(connection)
+        return
+      case "remote-tabs-result":
+        connection.remote.result(message, (request) => this.#current(request))
+        return
       case "share": {
-        if (connection.shares.has(message.shareId)) return
+        const remote =
+          message.remoteId !== undefined
+            ? connection.remote.claim(message.remoteId, message.target)
+            : undefined
+        if (
+          typeof message.shareId !== "string" ||
+          !message.shareId ||
+          connection.shares.has(message.shareId)
+        ) {
+          remote?.fail(conflict("Invalid or duplicate share."))
+          return
+        }
+        if (
+          (message.remoteId !== undefined ||
+            message.target?.at !== undefined) &&
+          !remote
+        ) {
+          this.#send(connection, {
+            type: "ended",
+            shareId: message.shareId,
+            reason: "Remote tab request expired.",
+          })
+          return
+        }
         const share: Share = {
-          shareId: String(message.shareId),
+          shareId: message.shareId,
+          ...(remote ? { remote: true, pending: remote } : {}),
           connection,
           tab: cleanTab(message.tab),
           target: message.target
@@ -540,6 +656,20 @@ export class BrowserExtensionHub {
             : null,
         }
         connection.shares.set(share.shareId, share)
+        if (remote) {
+          remote.cancel = () =>
+            this.#endShare(share, "Remote tab request cancelled.")
+          if (
+            !remote.request ||
+            !this.#current(remote.request) ||
+            !webOrigin(share.tab.url)
+          ) {
+            remote.fail(stale())
+            return
+          }
+          void this.#bind(share, remote.request)
+          return
+        }
         if (share.target) {
           const target = share.target
           const request =
@@ -557,6 +687,8 @@ export class BrowserExtensionHub {
         const share = connection.shares.get(message.shareId)
         if (!share) return
         connection.shares.delete(share.shareId)
+        share.pending?.fail(conflict("Chrome stopped sharing the tab."))
+        share.cancelOpen?.()
         share.link?.close(
           typeof message.reason === "string" && message.reason
             ? message.reason
@@ -587,6 +719,13 @@ export class BrowserExtensionHub {
   #endShare(share: Share, reason: string) {
     if (share.connection.shares.get(share.shareId) !== share) return
     share.connection.shares.delete(share.shareId)
+    share.pending?.fail(
+      conflict(
+        "Could not attach the tab. Refresh the request and check that Smith is up to date on the agent’s machine."
+      )
+    )
+    share.cancelOpen?.()
+    share.link?.close(reason)
     this.#send(share.connection, {
       type: "ended",
       shareId: share.shareId,
@@ -601,7 +740,7 @@ export class BrowserExtensionHub {
     this.#binding.add(key)
     let link: UserTabLink
     try {
-      link = await this.#open(request, share.tab)
+      link = await this.#open(request, share)
     } catch (error) {
       share.binding = false
       this.#binding.delete(key)
@@ -611,12 +750,17 @@ export class BrowserExtensionHub {
       )
       return
     } finally {
+      delete share.cancelOpen
       this.#binding.delete(key)
     }
     share.binding = false
     // The user stopped the share, or the extension left, meanwhile.
     if (share.connection.shares.get(share.shareId) !== share) {
       link.close("The user stopped sharing the tab")
+      return
+    }
+    if (link.closed) {
+      this.#endShare(share, "The tab connection closed.")
       return
     }
     share.link = link
@@ -626,7 +770,9 @@ export class BrowserExtensionHub {
     if (remote)
       this.#remote.set(
         request.machineId,
-        remote.filter((entry) => keyOf(entry) !== key)
+        remote.filter(
+          (entry) => keyOf(entry) !== key || entry.at !== request.at
+        )
       )
     link.onMessage((message: LinkMessage) => {
       if (message.type === "cdp")
@@ -648,14 +794,17 @@ export class BrowserExtensionHub {
         title: request.title,
       },
     })
+    share.pending?.finish({ ok: true })
+    delete share.pending
     this.#requestsChanged()
   }
 
   /** The link to the agent's machine. */
-  async #open(request: TabRequest, tab: TabInfo): Promise<UserTabLink> {
+  async #open(request: TabRequest, share: Share): Promise<UserTabLink> {
+    const { tab } = share
     if (request.machineId === LOCAL_MACHINE_ID) {
       const [hubEnd, agentEnd] = linkPair()
-      this.#local.attach(request.conversationId, agentEnd, tab)
+      this.#local.attach(request.conversationId, agentEnd, tab, request.at)
       return hubEnd
     }
     const connection = this.#machines?.get(request.machineId)
@@ -671,11 +820,20 @@ export class BrowserExtensionHub {
       url: tab.url,
     })
     try {
-      const socket = await openUpgrade(() => connection.socket(), {
-        path: `/api/browser/user-tab/attach?${query.toString()}`,
-        protocol: USER_TAB_PROTOCOL,
-        missing: update,
-      })
+      if (share.remote) query.set("at", String(request.at))
+      const path = share.remote ? "attach-exact" : "attach"
+      const socket = await openUpgrade(
+        () => {
+          const stream = connection.socket()
+          share.cancelOpen = () => stream.destroy(new Error("Share cancelled"))
+          return stream
+        },
+        {
+          path: `/api/browser/user-tab/${path}?${query.toString()}`,
+          protocol: USER_TAB_PROTOCOL,
+          missing: update,
+        }
+      )
       const link = socketLink(socket)
       socket.resume()
       return link
@@ -698,6 +856,12 @@ export class BrowserExtensionHub {
 
 function keyOf(request: RequestKey) {
   return `${request.machineId}:${request.conversationId}`
+}
+
+function webOrigin(value: string) {
+  if (!URL.canParse(value)) return ""
+  const url = new URL(value)
+  return url.protocol === "http:" || url.protocol === "https:" ? url.origin : ""
 }
 
 function cleanTab(value: unknown): TabInfo {
