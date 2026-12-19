@@ -209,7 +209,7 @@ struct GHHeader: View {
     VStack(alignment: .leading, spacing: 5) {
       Text(item.title).font(.headline)
       Text(
-        "#\(item.number) · \(item.status) · @\(item.author) · \(item.updatedAt.ghAge) · \(item.commentCount) comments"
+        "#\(item.number) · \(item.status) · @\(item.author) · \(item.updatedAt.ghAge) · \(item.commentCount) \(item.commentCount == 1 ? "comment" : "comments")"
       )
       .foregroundStyle(.secondary)
       if item.pr {
@@ -233,7 +233,7 @@ extension GitHubRuns {
       let text = [
         "Work on GitHub issue \(self.repo?.nameWithOwner ?? "")#\(issue.number): \(issue.title)", issue.url,
         issue.body?.ghTrim ?? "",
-        count > 0 ? "Read the \(count) comments with `gh issue view \(issue.number) --comments`." : "",
+        count > 0 ? "Read the discussion with `gh issue view \(issue.number) --comments`." : "",
       ]
       .filter { !$0.isEmpty }.joined(separator: "\n\n")
       self.page = nil

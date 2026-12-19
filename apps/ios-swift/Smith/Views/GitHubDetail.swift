@@ -185,7 +185,7 @@ struct GHDetail: View {
         LabeledContent("Files · \(item.changedFiles ?? 0)", value: "+\(item.additions ?? 0) −\(item.deletions ?? 0)")
       }
       if item.open {
-        NavigationLink("Review Changes · \(draft.comments.count) draft comments") {
+        NavigationLink("Review Changes · Drafts: \(draft.comments.count)") {
           GHReviewForm(hub: hub, item: item, draft: review)
         }
       }
@@ -240,7 +240,7 @@ struct GHDetail: View {
         }
       }
       if let rerun {
-        Text("Restarted \(rerun.rerun.count) runs.")
+        Text("Runs restarted: \(rerun.rerun.count)")
         ForEach(rerun.errors, id: \.self) { Text($0).foregroundStyle(.orange) }
         ForEach(rerun.links, id: \.link) { GHLink($0.name, $0.link) }
       }
