@@ -6,7 +6,8 @@
  * is replay-safe, and a rerun finds the same question (keyed by the call ID)
  * and waits again, or returns at once when the answer came in meanwhile. The
  * web client answers through `answerQuestion()`. A chat message that the user
- * sends while a question is open also answers it.
+ * sends while a question is open also answers it, and so does a message from
+ * another agent (`agents send`, see `Agents.prompt`).
  *
  * The agent decides when to use `ask_user`. The system prompt recommends it,
  * but Smith does not check final answers for plain-text questions.
@@ -42,7 +43,8 @@ export type QuestionAnswer = {
   /** The answer as text, for the model. */
   text: string
   at: number
-  via: "ui" | "chat"
+  /** `agent`: another agent sent a message (`agents send`) that answers it. */
+  via: "ui" | "chat" | "agent"
   /** Images that the user pasted into the answer. */
   images?: Array<{ type: "image"; mimeType: string; data: string }>
 }
@@ -295,11 +297,13 @@ const askTool = defineTool({
     const text =
       answer.via === "chat"
         ? `The user answered in chat: ${answer.text}`
-        : !attached
-          ? `The user answered: ${answer.text}`
-          : answer.text.trim()
-            ? `The user answered with ${attached}: ${answer.text}`
-            : `The user answered with ${attached}.`
+        : answer.via === "agent"
+          ? `Another agent answered your question with a message: ${answer.text}`
+          : !attached
+            ? `The user answered: ${answer.text}`
+            : answer.text.trim()
+              ? `The user answered with ${attached}: ${answer.text}`
+              : `The user answered with ${attached}.`
     return {
       output: [{ type: "text" as const, text }, ...images],
       details: json({ questionId: id, status: "answered", answer }),

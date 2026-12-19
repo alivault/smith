@@ -171,3 +171,39 @@ void test("tool names from before the rename work as the new names", () => {
     })
   )
 })
+
+void test("a report of an ask_user question has the question, its fields, and how to answer", () => {
+  const text = reportMessage({
+    name: "workbox:s7",
+    title: "Deployer",
+    answer: "(no answer)",
+    needsInput: true,
+    questions: [
+      {
+        id: "call-1",
+        prompt: "Where should I deploy?",
+        kind: "form",
+        fields: [
+          { name: "region", type: "select", options: ["eu", "us"] },
+          { name: "note", label: "A note", required: true },
+        ],
+      },
+    ],
+    subagent: false,
+  })
+  assert.match(text, /^\[Agent workbox:s7: question\] Deployer\n/)
+  // A missing answer text is left out.
+  assert.doesNotMatch(text, /\(no answer\)/)
+  assert.match(
+    text,
+    /Open question \(ask_user, form\):\nWhere should I deploy\?/
+  )
+  assert.match(text, /- region \(select, one of: eu \| us\)/)
+  assert.match(text, /- note \(A note, required\)/)
+  assert.match(
+    text,
+    /Answer it with agents send \(id workbox:s7\): your message answers its question\./
+  )
+  // One block of guidance, not the old line too.
+  assert.doesNotMatch(text, /You can also answer/)
+})

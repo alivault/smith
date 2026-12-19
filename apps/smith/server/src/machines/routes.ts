@@ -238,6 +238,7 @@ export function addMachineServerRoutes(
       message?: unknown
       mode?: unknown
       requestId?: unknown
+      fromAgent?: unknown
     }>()
     const message = stringField(body.message)
     const requestId = stringField(body.requestId)
@@ -250,6 +251,7 @@ export function addMachineServerRoutes(
         message,
         requestId,
         mode: body.mode === "steer" ? "steer" : "followUp",
+        ...(body.fromAgent === true ? { fromAgent: true } : {}),
       })),
     }
   })

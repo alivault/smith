@@ -14,6 +14,7 @@ import { test } from "node:test"
 
 import { parseCommandArgs } from "../src/control/cli.ts"
 import { stateOf } from "../src/control/agent-ops.ts"
+import { formatWaitResult } from "../src/control/format.ts"
 import { tempDir } from "./support.ts"
 
 function lastUserText(body: {
@@ -451,4 +452,40 @@ void test("the MCP server and the agent command start, message, and wait for age
     await smith.stop()
     model.server.close()
   }
+})
+
+void test("a wait on an agent that waits in ask_user shows its question", () => {
+  const base = {
+    agentId: "s1",
+    title: "Asker",
+    cwd: "/",
+    busy: true,
+    needsInput: true,
+    idle: false,
+    state: "needs_input" as const,
+  }
+  const full = formatWaitResult("s1", {
+    ...base,
+    question: {
+      id: "c1",
+      prompt: "Ship it?",
+      options: ["Yes", "Later"],
+      view: {
+        prompt: "Ship it?",
+        kind: "choice",
+        options: [{ label: "Yes", description: "Now" }, { label: "Later" }],
+        allowOther: true,
+      },
+    },
+  })
+  assert.match(full, /waits for an answer from the user/)
+  assert.match(full, /Open question \(ask_user, choice\):\nShip it\?/)
+  assert.match(full, /- Yes — Now\n- Later/)
+  assert.match(full, /Another answer is also allowed/)
+  // An older server sends only the prompt and the labels.
+  const old = formatWaitResult("s1", {
+    ...base,
+    question: { id: "c1", prompt: "Ship it?", options: ["Yes", "Later"] },
+  })
+  assert.match(old, /Ship it\?\nOptions:\n- Yes\n- Later/)
 })

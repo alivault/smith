@@ -31,7 +31,12 @@ import {
   formatSearchResult,
   plainSnippet,
 } from "../core/agent-search.ts"
-import { formatAgentList, formatPlace, formatWaitResult } from "./format.ts"
+import {
+  formatAgentList,
+  formatPlace,
+  formatWaitResult,
+  openQuestionText,
+} from "./format.ts"
 
 /** Protocol versions that this server speaks; the first is the newest. */
 const PROTOCOL_VERSIONS = [
@@ -547,6 +552,7 @@ export function addMcpRoutes(
             ...(result.running ?? []).map((line) => `Now: ${line}`),
             "",
             result.text || "(no messages)",
+            ...(result.question ? ["", openQuestionText(result.question)] : []),
           ].join("\n")
         )
       }

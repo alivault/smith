@@ -25,6 +25,13 @@ import {
   STOPPED_ANSWER,
   waitingOn,
 } from "../src/extensions/agents.ts"
+import {
+  answerQuestion,
+  createAskExtension,
+  pendingQuestions,
+  QuestionsDoc,
+  type QuestionsState,
+} from "../src/extensions/ask.ts"
 import { JobsDoc } from "../src/extensions/jobs.ts"
 import {
   createWorktree,
@@ -146,8 +153,29 @@ function fakeAgents(harness: Harness) {
         requestId?: string
         streamingBehavior?: "steer" | "followUp"
         from?: string
+        fromAgent?: boolean
       }
     ) {
+      // Like `Agents.prompt`: a message from an agent answers an open
+      // question.
+      const questions = await harness.snapshot(
+        QuestionsDoc,
+        conversationOf(id),
+        ctx
+      )
+      if (
+        input.fromAgent &&
+        pendingQuestions(questions as QuestionsState | undefined).length > 0 &&
+        (await answerQuestion(
+          harness,
+          conversationOf(id),
+          undefined,
+          input.message,
+          "agent",
+          ctx
+        ))
+      )
+        return { queued: false, answered: true }
       await submit(
         id,
         {
@@ -1379,6 +1407,161 @@ void test("queued items of a paused queue keep their senders, or get them from t
       ]
     )
     assert.equal(items[0]!.at, 5)
+  } finally {
+    await harness.close(ctx)
+  }
+})
+
+void test("a subagent's ask_user question reaches the parent in full, and agents send answers it", async () => {
+  const dir = await tempDir()
+  const host = new HostBridge()
+  let child = ""
+  const seen: Record<string, string> = {}
+  const isChild = (messages: readonly Message[]) =>
+    JSON.stringify(
+      messages.find((message) => message.role === "user")?.content ?? ""
+    ).includes("Pick the database")
+  const script: Script = (messages) => {
+    const result = lastToolResult(messages)
+    if (isChild(messages)) {
+      if (result !== undefined) {
+        seen.childResult = result
+        setTimeout(() => fake.busy.clear(), 100)
+        return { text: `Done: ${result}` }
+      }
+      return {
+        tools: [
+          {
+            name: "ask_user",
+            arguments: {
+              question: "Which database should the app use?",
+              kind: "choice",
+              options: [
+                { label: "SQLite", description: "One file, no server" },
+                { label: "Postgres", description: "A server, more features" },
+              ],
+              allow_other: true,
+            },
+          },
+        ],
+      }
+    }
+    const user = lastUser(messages)
+    if (result?.includes("Started subagent")) {
+      child = /[Ss]ubagent (s\d+)/.exec(result)?.[1] ?? ""
+      return { text: "spawned" }
+    }
+    if (result?.startsWith(`Agent ${child}:`)) {
+      seen.read = result
+      return {
+        tools: [
+          { name: "agents", arguments: { action: "wait", ids: [child] } },
+        ],
+      }
+    }
+    if (result?.includes("waits for the user in ask_user")) {
+      seen.wait = result
+      return {
+        tools: [
+          {
+            name: "agents",
+            arguments: { action: "send", id: child, message: "Postgres" },
+          },
+        ],
+      }
+    }
+    if (result?.startsWith("Sent to agent")) {
+      seen.send = result
+      return { text: "sent" }
+    }
+    if (result !== undefined) return { text: `unexpected: ${result}` }
+    if (user.includes(": question]")) {
+      seen.report = user
+      return {
+        tools: [{ name: "agents", arguments: { action: "read", id: child } }],
+      }
+    }
+    if (user.includes(": done]")) {
+      seen.done = user
+      return { text: "Thanks." }
+    }
+    return {
+      tools: [
+        { name: "spawn_subagent", arguments: { goal: "Pick the database" } },
+      ],
+    }
+  }
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [createAgentsExtension(host), createAskExtension()],
+    script,
+    dir
+  )
+  const fake = bind(host, harness, dir)
+  // The subagent is busy until its last answer.
+  const create = fake.agents.create.bind(fake.agents)
+  fake.agents.create = async (cwd, options) => {
+    const id = await create(cwd, options)
+    if (options?.parent) fake.busy.add(id)
+    return id
+  }
+  try {
+    const parent = await fake.agents.create(dir)
+    const conversation = (await harness.conversation(
+      conversationOf(parent),
+      ctx
+    ))!
+    await conversation.submit({ type: "input", content: "delegate" }, ctx)
+    await eventually(async () => seen.done, 15_000)
+    // The report has the whole question and says how to answer it.
+    const report = seen.report ?? ""
+    assert.match(report, /\[Subagent s\d+: question\]/)
+    assert.match(report, /Which database should the app use\?/)
+    assert.match(report, /ask_user, choice/)
+    assert.match(report, /- SQLite — One file, no server/)
+    assert.match(report, /- Postgres — A server, more features/)
+    assert.match(report, /Another answer is also allowed/)
+    assert.match(
+      report,
+      new RegExp(
+        `Answer it with agents send \\(id ${child}\\): your message answers its question`
+      )
+    )
+    assert.match(report, /only when the user's instructions/)
+    assert.match(report, /your own ask_user/)
+    // agents read and agents wait show it too.
+    assert.match(seen.read ?? "", /waiting for the user/)
+    assert.match(seen.read ?? "", /Open question \(ask_user, choice\)/)
+    assert.match(seen.read ?? "", /- Postgres — A server, more features/)
+    assert.match(seen.wait ?? "", /No agent works now/)
+    assert.match(seen.wait ?? "", /Which database should the app use\?/)
+    // agents send answered the question: the child got it as its ask_user
+    // result, not as a queued message.
+    assert.match(seen.send ?? "", /answered its open ask_user question/)
+    assert.match(
+      seen.childResult ?? "",
+      new RegExp(
+        `^Another agent answered your question with a message: \\[Message from agent ${parent}\\] Postgres$`
+      )
+    )
+    assert.match(seen.done ?? "", /Done: Another agent answered/)
+    // One report of the question: the wait showed it, so no second one.
+    const reports = await reportsIn(harness, parent)
+    assert.equal(
+      reports.filter((text) => text.includes(": question]")).length,
+      1,
+      reports.join("\n")
+    )
+    // The spawn's report and the send's report give the final answer one
+    // time.
+    await new Promise((done) => setTimeout(done, 500))
+    await conversation.waitForIdle(ctx)
+    assert.equal(
+      (await reportsIn(harness, parent)).filter((text) =>
+        text.includes(": done]")
+      ).length,
+      1
+    )
   } finally {
     await harness.close(ctx)
   }

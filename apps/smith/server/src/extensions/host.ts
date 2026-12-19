@@ -43,8 +43,10 @@ export type HostAgents = {
       requestId?: string
       /** The agent that sends it, for the queue; default the user. */
       from?: string
+      /** From another agent: it answers an open `ask_user` question. */
+      fromAgent?: boolean
     }
-  ): Promise<{ queued: boolean }>
+  ): Promise<{ queued: boolean; answered?: boolean }>
   abort(id: string): Promise<void>
   /**
    * Put a message in the follow-up queue of an agent, after the queued
