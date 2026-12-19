@@ -198,7 +198,8 @@ export const DeliveredDoc = defineDoc<{ items: Record<string, string[]> }>({
   initial: () => ({ items: {} }),
 })
 
-const MAX_DELIVERED = 20
+// A single read can show 50 messages. Keep more than one full read.
+const MAX_DELIVERED = 100
 
 async function addDelivered(
   tx: Tx,
@@ -220,27 +221,26 @@ function reportRequest(agent: string, key: string) {
 
 /**
  * Record that the calling agent saw `key`, an answer of `agent`, and take
- * back a report of that answer that is still in its queue. Returns the
- * `agent:key` of each report that it took back.
+ * back a report of that answer that is still in its queue.
  *
  * The mark comes before the withdrawal, and a report task looks at the marks
  * again after it sends (see `sendReport`). So when a tool and a report give
  * the same answer at the same time, one of them always removes the report.
  */
 async function markDelivered(
-  agents: Pick<HostAgents, "withdrawFollowUp">,
+  agents: Pick<HostAgents, "withdrawReports">,
   api: Pick<ToolExecutionApi, "commit" | "conversationId">,
   marks: Array<{ agent: string; key: string }>,
   context: Context
 ) {
-  const withdrawn = new Set<string>()
-  if (marks.length === 0) return withdrawn
+  if (marks.length === 0) return
   await api.commit((tx) => addDelivered(tx, api.conversationId, marks), context)
-  const caller = agentIdOf(api.conversationId)
-  for (const { agent, key } of marks)
-    if (await agents.withdrawFollowUp(caller, reportRequest(agent, key)))
-      withdrawn.add(`${agent}:${key}`)
-  return withdrawn
+  const requests = new Set(
+    marks.map(({ agent, key }) => reportRequest(agent, key))
+  )
+  await agents.withdrawReports(agentIdOf(api.conversationId), (request) =>
+    requests.has(request)
+  )
 }
 
 /**
@@ -254,19 +254,28 @@ async function sendReport(
     agent: string
     key: string | undefined
     fallbackKey: string
+    stale?: () => Promise<boolean>
     message: () => string
   },
   context: Context
 ) {
   const { agents, harness } = services
   const watcher = conversationOf(input.parent)
-  const seen = () =>
-    input.key !== undefined &&
-    wasDelivered(harness, watcher, input.agent, input.key, context)
+  const seen = async () =>
+    (input.key !== undefined &&
+      (await wasDelivered(
+        harness,
+        watcher,
+        input.agent,
+        input.key,
+        context
+      ))) ||
+    (await input.stale?.())
   if (!agents.has(input.parent) || (await seen())) return
   const request = reportRequest(input.agent, input.key ?? input.fallbackKey)
   await agents.followUp(input.parent, input.message(), request, input.agent)
-  if (await seen()) await agents.withdrawFollowUp(input.parent, request)
+  if (await seen())
+    await agents.withdrawReports(input.parent, (id) => id === request)
 }
 
 /** The agent that a conversation ID names now, after tree navigation. */
@@ -289,7 +298,9 @@ async function wasDelivered(
   return Boolean(state?.items[agent]?.includes(key))
 }
 
-/** The last messages of an agent as text, for the agents read action. */
+const READ_LIMIT = 40_000
+
+/** The last messages and the reply keys that fit in an agents read result. */
 export async function transcriptText(
   harness: Pick<Harness, "conversation">,
   conversationId: ConversationId,
@@ -299,12 +310,23 @@ export async function transcriptText(
   const conversation = await harness.conversation(conversationId, context)
   if (!conversation) return undefined
   const view = await conversation.context(context)
+  // Use the very same transcript snapshot for the text and its delivery
+  // marks. A later snapshot might already include a new reply.
   const parts: string[] = []
+  const keys = new Map<number, string>()
   for (const entry of view.entries) {
     if (entry.kind === "pi.user") parts.push(`## User\n${entryText(entry)}`)
     else if (entry.kind === "pi.assistant") {
       const text = entryText(entry)
-      if (text) parts.push(`## Assistant\n${text}`)
+      if (text) {
+        if (
+          text
+            .split("\n")
+            .some((line) => line.trim() && !line.startsWith("[tool call:"))
+        )
+          keys.set(parts.length, answerKey(text, entry.id))
+        parts.push(`## Assistant\n${text}`)
+      }
     } else if (entry.kind === "pi.tool-result" && options.includeTools) {
       const message = entry.model?.[0] as { toolName?: string } | undefined
       parts.push(
@@ -314,7 +336,17 @@ export async function transcriptText(
       parts.push(`## Summary of earlier work\n${entryText(entry)}`)
     }
   }
-  return parts.slice(-Math.max(1, options.last)).join("\n\n")
+  const start = Math.max(0, parts.length - Math.max(1, options.last))
+  const shown = parts.slice(start)
+  const answerKeys: string[] = []
+  let length = 0
+  for (const [i, part] of shown.entries()) {
+    length += part.length + (i ? 2 : 0)
+    if (length > READ_LIMIT) break
+    const key = keys.get(start + i)
+    if (key) answerKeys.push(key)
+  }
+  return { text: shown.join("\n\n"), answerKeys }
 }
 
 /** True when an answer asks something: a subagent ends its turn with `Question:`. */
@@ -637,11 +669,19 @@ function createReportTask(host: HostBridge) {
         const reported = questions.flatMap((question) =>
           question.id ? [question.id] : []
         )
-        const stillOpen =
-          reported.length === 0 ||
-          (await openQuestions(services.harness, target, context)).some(
-            (question) => reported.includes(question.id ?? "")
+        const stale = async () => {
+          if (
+            services.agents.has(input.child) &&
+            services.agents.meta(input.child).archived
           )
+            return true
+          return (
+            reported.length > 0 &&
+            !(await openQuestions(services.harness, target, context)).some(
+              (question) => reported.includes(question.id ?? "")
+            )
+          )
+        }
         const needsInput =
           questions.length > 0 ||
           Boolean(
@@ -650,31 +690,31 @@ function createReportTask(host: HostBridge) {
           )
         // Tree navigation can replace the parent after the spawn.
         const parent = currentAgent(services, input.parent)
-        if (stillOpen)
-          await sendReport(
-            services,
-            {
-              parent,
-              agent: input.child,
-              key: checkpoint.answerKey,
-              fallbackKey: input.key,
-              message: () =>
-                reportMessage({
-                  name: input.child,
-                  title: input.childTitle,
-                  answer: checkpoint.answer,
-                  needsInput,
-                  questions,
-                  subagent:
-                    services.agents.has(input.child) &&
-                    services.agents.meta(input.child).parent === parent,
-                  archiveHint:
-                    services.agents.has(input.child) &&
-                    services.agents.meta(input.child).parent === parent,
-                }),
-            },
-            context
-          )
+        await sendReport(
+          services,
+          {
+            parent,
+            stale,
+            agent: input.child,
+            key: checkpoint.answerKey,
+            fallbackKey: input.key,
+            message: () =>
+              reportMessage({
+                name: input.child,
+                title: input.childTitle,
+                answer: checkpoint.answer,
+                needsInput,
+                questions,
+                subagent:
+                  services.agents.has(input.child) &&
+                  services.agents.meta(input.child).parent === parent,
+                archiveHint:
+                  services.agents.has(input.child) &&
+                  services.agents.meta(input.child).parent === parent,
+              }),
+          },
+          context
+        )
         await runtime.commit(
           () =>
             reported.length > 0
@@ -1582,14 +1622,23 @@ export function createAgentsExtension(host: HostBridge) {
         const result = (await connection.request(
           "GET",
           `/api/machine/agent/read?id=${encodeURIComponent(id)}&last=${last}${args.include_tools ? "&includeTools=1" : ""}`
-        )) as RemoteAgent & { text: string }
+        )) as RemoteAgent & { text: string; answerKeys?: string[] }
+        const keys = [...(result.answerKeys ?? [])]
+        if (result.needsInput && result.question)
+          keys.push(`q${result.question.id}`)
+        await markDelivered(
+          services.agents,
+          api,
+          keys.map((key) => ({ agent: `${connection.profile.id}:${id}`, key })),
+          context
+        )
         return textResult(
           [
             `Agent ${remoteName(connection, id)}: ${result.title} (${result.busy ? "working" : "idle"}${result.needsInput ? ", waiting for the user" : ""})`,
             `Machine: ${connection.profile.label}. Directory: ${result.cwd}${result.worktree ? ` (worktree, branch ${result.worktree.branch})` : ""}`,
             ...(result.running ?? []).map((line) => `Now: ${line}`),
             "",
-            clip(result.text || "(no messages)", 40_000),
+            clip(result.text || "(no messages)", READ_LIMIT),
             ...(result.needsInput && result.question
               ? [
                   "",
@@ -1614,28 +1663,12 @@ export function createAgentsExtension(host: HostBridge) {
       return errorResult(error instanceof Error ? error.message : String(error))
     }
     const summary = services.agents.list({}).find((item) => item.id === target)
-    const text = await transcriptText(
+    const transcript = await transcriptText(
       services.harness,
       conversationOf(target),
       { last, includeTools: Boolean(args.include_tools) },
       context
     )
-    // An idle agent's transcript ends with its answer: the caller has
-    // seen it, so no report sends it again.
-    if (summary && !summary.busy) {
-      const found = await lastAnswerEntry(
-        services.harness,
-        conversationOf(target),
-        context
-      )
-      if (found)
-        await markDelivered(
-          services.agents,
-          api,
-          [{ agent: target, key: answerKey(found.text, found.id) }],
-          context
-        )
-    }
     const meta = services.agents.meta(target)
     const running = runningToolLines(services.agents, target)
     const questions = await openQuestions(
@@ -1645,13 +1678,23 @@ export function createAgentsExtension(host: HostBridge) {
     )
     const asks =
       services.agents.isBusy(target) || summary?.needsInput ? questions : []
+    const keys = [
+      ...(transcript?.answerKeys ?? []),
+      ...asks.flatMap((question) => (question.id ? [`q${question.id}`] : [])),
+    ]
+    await markDelivered(
+      services.agents,
+      api,
+      keys.map((key) => ({ agent: target, key })),
+      context
+    )
     return textResult(
       [
         `Agent ${target}: ${summary?.title ?? ""} (${summary?.busy ? "working" : "idle"}${summary?.needsInput || asks.length > 0 ? ", waiting for the user" : ""})`,
         `Directory: ${meta.cwd}${meta.worktree ? ` (worktree, branch ${meta.worktree.branch})` : ""}`,
         ...running.map((line) => `Now: ${line}`),
         "",
-        clip(text || "(no messages)", 40_000),
+        clip(transcript?.text || "(no messages)", READ_LIMIT),
         ...(asks.length > 0 ? ["", openQuestionBlock(target, asks)] : []),
       ].join("\n")
     )
@@ -1935,7 +1978,7 @@ export function createAgentsExtension(host: HostBridge) {
       services,
       ids,
       args.machine,
-      (id) => {
+      async (id) => {
         if (restore) {
           services.agents.restore(id)
           return `Restored ${id}.`
@@ -1947,12 +1990,21 @@ export function createAgentsExtension(host: HostBridge) {
         )
           throw new Error("An agent cannot archive its parent.")
         services.agents.archive(id)
+        await services.agents.withdrawReports(self, (request) =>
+          request.startsWith(reportRequest(id, ""))
+        )
         return `Archived ${id}.`
       },
       async (connection, id) => {
         await connection.request("POST", "/api/machine/agent/archive", {
           body: { id, restore },
         })
+        if (!restore)
+          await services.agents.withdrawReports(self, (request) =>
+            request.startsWith(
+              reportRequest(`${connection.profile.id}:${id}`, "")
+            )
+          )
         return `${restore ? "Restored" : "Archived"} ${remoteName(connection, id)}.`
       }
     )

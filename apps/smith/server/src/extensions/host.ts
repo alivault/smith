@@ -60,12 +60,11 @@ export type HostAgents = {
     requestId: string,
     from?: string
   ): Promise<void>
-  /**
-   * Take back the follow-up with `requestId` while it is still queued or
-   * held. True when it was withdrawn; false when it is not there, or the
-   * agent already got it.
-   */
-  withdrawFollowUp(id: string, requestId: string): Promise<boolean>
+  /** Withdraw matching automatic reports, never user prompts or direct messages. */
+  withdrawReports(
+    id: string,
+    matches: (requestId: string) => boolean
+  ): Promise<void>
   /** The prompts that wait in an agent's queue, in order, with their senders. */
   queue(id: string): Promise<QueuedItem[]>
   /**

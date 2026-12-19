@@ -25,7 +25,7 @@ const ctx = BACKGROUND_CONTEXT
  * The sender of a queued prompt: `user` (the web client), `external` (the
  * smith CLI, MCP, or a hub), `smith` (a notice of Smith), or an agent ID.
  */
-export type QueueOrigin = { from: string; at: number }
+export type QueueOrigin = { from: string; at: number; reportId?: string }
 
 /** Origins of queued submissions, by submission ID. */
 export const QueueOriginsDoc = defineDoc<{
@@ -52,7 +52,7 @@ export async function recordQueueOrigin(
 ) {
   await harness.commit(async (tx) => {
     const draft = await tx.doc(QueueOriginsDoc, conversationId)
-    draft.items[String(submission)] = { from: origin.from, at: origin.at }
+    draft.items[String(submission)] = { ...origin }
     const keys = Object.keys(draft.items)
     if (keys.length <= MAX_ORIGINS) return
     const oldest = keys
@@ -109,6 +109,26 @@ export type HeldQueueItem = {
   requestId?: string
   from?: string
   at?: number
+}
+
+/** A queue edit gives a prompt a new submission ID. The report ID stays
+ * with its origin, not with the displayed text, which can be edited. */
+export async function withdrawInboxReports(
+  harness: Harness,
+  id: ConversationId,
+  matches: (requestId: string) => boolean
+) {
+  const inbox = await harness.snapshot(InboxDoc, id, ctx)
+  if (!inbox?.items.length) return
+  const origins = await queueOrigins(harness, id)
+  for (const item of inbox.items) {
+    if (item.mode === "write") continue
+    const request =
+      origins[String(item.id)]?.reportId ??
+      (await harness.commit((tx) => tx.submission(item.id), ctx))?.requestId
+    if (request?.startsWith("report:") && matches(request))
+      await harness.abortSubmission(item.id, ctx, id)
+  }
 }
 
 function contentText(content: unknown) {

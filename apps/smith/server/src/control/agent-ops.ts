@@ -308,7 +308,7 @@ export class LocalAgentOps implements AgentBackend {
 
   async read(input: { id: string; last?: number; includeTools?: boolean }) {
     const id = this.requireAgent(input.id)
-    const text = await transcriptText(
+    const transcript = await transcriptText(
       this.#runtime.harness,
       conversationIdOf(id),
       {
@@ -319,7 +319,12 @@ export class LocalAgentOps implements AgentBackend {
     )
     const info = this.info(id)
     const question = info.needsInput ? await this.#openQuestion(id) : undefined
-    return { ...info, text: text ?? "", ...(question ? { question } : {}) }
+    return {
+      ...info,
+      text: transcript?.text ?? "",
+      answerKeys: transcript?.answerKeys ?? [],
+      ...(question ? { question } : {}),
+    }
   }
 
   /**

@@ -112,6 +112,7 @@ import {
   queueOrigins,
   queuedItems,
   recordQueueOrigin,
+  withdrawInboxReports,
   type HeldQueueItem,
   type QueueOrigin,
   type QueuedItem,
@@ -936,7 +937,22 @@ export class Agents implements HostAgents {
           if (kind === "smith.questions") {
             if (pendingQuestions(value as QuestionsState | undefined).length)
               this.#questionWaits.add(id)
-            else this.#questionWaits.delete(id)
+            else if (this.#questionWaits.delete(id)) {
+              // A user may answer a child before the parent gets its report.
+              const parent = this.#metas.get(id)?.parent
+              if (parent)
+                queueMicrotask(
+                  () =>
+                    void this.withdrawReports(parent, (request) =>
+                      request.startsWith(`report:${id}:q`)
+                    ).catch((error) =>
+                      console.warn(
+                        "[smith] could not withdraw closed question",
+                        error
+                      )
+                    )
+                )
+            }
             this.#updateNeedsInput(id)
           } else if (kind === "smith.jobs") {
             const job = jobNeedingUser(value as JobsState | undefined)
@@ -2572,33 +2588,24 @@ export class Agents implements HostAgents {
         this.#harness,
         conversationIdOf(target),
         submission.id,
-        { from, at: Date.now() }
+        {
+          from,
+          at: Date.now(),
+          ...(requestId.startsWith("report:") ? { reportId: requestId } : {}),
+        }
       )
   }
 
-  async withdrawFollowUp(id: string, requestId: string) {
+  async withdrawReports(id: string, matches: (request: string) => boolean) {
     const target = this.current(id) ?? id
-    if (!this.#metas.has(target)) return false
+    if (!this.#metas.has(target)) return
     const held = await this.#heldItems(target)
-    if (held.some((item) => item.requestId === requestId)) {
-      await this.#setHeld(
-        target,
-        held.filter((item) => item.requestId !== requestId)
-      )
-      return true
-    }
-    const conversationId = conversationIdOf(target)
-    const submission = await this.#harness.commit(
-      (tx) => tx.submissionByRequest(conversationId, requestId),
-      ctx
+    const keep = held.filter(
+      (item) =>
+        !item.requestId?.startsWith("report:") || !matches(item.requestId)
     )
-    if (submission?.status !== "queued") return false
-    const result = await this.#harness.abortSubmission(
-      submission.id,
-      ctx,
-      conversationId
-    )
-    return result === "aborted"
+    if (keep.length !== held.length) await this.#setHeld(target, keep)
+    await withdrawInboxReports(this.#harness, conversationIdOf(target), matches)
   }
 
   /** Change the todo list of an agent from the web client. */
@@ -2707,6 +2714,7 @@ export class Agents implements HostAgents {
           mode: item.mode,
           content: item.content,
           ...(origin ? { from: origin.from, at: origin.at } : {}),
+          ...(origin?.reportId ? { requestId: origin.reportId } : {}),
         })
     }
     return withdrawn
@@ -2905,7 +2913,15 @@ export class Agents implements HostAgents {
           content: item.content,
           mode: item.mode,
           origin:
-            item.from && item.at ? { from: item.from, at: item.at } : undefined,
+            item.from && item.at
+              ? {
+                  from: item.from,
+                  at: item.at,
+                  ...(item.requestId?.startsWith("report:")
+                    ? { reportId: item.requestId }
+                    : {}),
+                }
+              : undefined,
         }))
       )
       await this.#setHeld(id, [])

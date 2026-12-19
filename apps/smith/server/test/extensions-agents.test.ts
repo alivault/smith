@@ -8,7 +8,11 @@ import { test } from "node:test"
 import type { Message } from "@earendil-works/pi-ai"
 import type { Harness } from "@earendil-works/pi-durable"
 
-import { queuedItems, recordQueueOrigin } from "../src/core/queue.ts"
+import {
+  queuedItems,
+  recordQueueOrigin,
+  withdrawInboxReports,
+} from "../src/core/queue.ts"
 import { sandboxAvailable } from "../src/core/sandbox.ts"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import {
@@ -20,6 +24,7 @@ import {
 } from "../src/extensions/host.ts"
 import {
   createAgentsExtension,
+  DeliveredDoc,
   lastAnswer,
   normalizeAgentId,
   STOPPED_ANSWER,
@@ -215,19 +220,8 @@ function fakeAgents(harness: Harness) {
         throw new Error("The prompt was already sent")
       return item
     },
-    async withdrawFollowUp(id: string, requestId: string) {
-      const submission = await harness.commit(
-        (tx) => tx.submissionByRequest(conversationOf(id), requestId),
-        ctx
-      )
-      if (submission?.status !== "queued") return false
-      return (
-        (await harness.abortSubmission(
-          submission.id,
-          ctx,
-          conversationOf(id)
-        )) === "aborted"
-      )
+    withdrawReports(id: string, matches: (request: string) => boolean) {
+      return withdrawInboxReports(harness, conversationOf(id), matches)
     },
     async changeLimits(
       id: string,
@@ -1041,6 +1035,73 @@ void test("agents send with noReply delivers a notice, and no answer comes back"
     await new Promise((resolve) => setTimeout(resolve, 200))
     assert.deepEqual(await reportsIn(harness, self), [])
   } finally {
+    await harness.close(ctx)
+  }
+})
+
+void test("one read consumes all visible replies, not older reports or direct messages", async () => {
+  const dir = await tempDir()
+  const host = new HostBridge()
+  let child = ""
+  let ready = false
+  const script: Script = (messages) => {
+    const user = lastUser(messages)
+    if (user !== "coordinate") return { text: `Reply to ${user}` }
+    const result = lastToolResult(messages)
+    if (result?.includes("Reply to third")) return { text: "read them" }
+    return {
+      tools: [
+        {
+          name: "agents",
+          arguments: ready
+            ? { action: "read", id: child, last: 4 }
+            : { action: "list" },
+        },
+      ],
+    }
+  }
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [createAgentsExtension(host)],
+    script,
+    dir
+  )
+  const { agents } = bind(host, harness, dir)
+  try {
+    const parent = await agents.create(dir)
+    child = await agents.create(dir, { parent })
+    const worker = (await harness.conversation(conversationOf(child), ctx))!
+    for (const content of ["first", "second", "third"])
+      await (await worker.submit({ type: "input", content }, ctx)).wait(ctx)
+    const replies = (await worker.context(ctx)).entries
+      .filter((e) => e.kind === "pi.assistant")
+      .map((e) => `e${e.id}`)
+    assert.equal(replies.length, 3)
+    const caller = (await harness.conversation(conversationOf(parent), ctx))!
+    await caller.submit({ type: "input", content: "coordinate" }, ctx)
+    for (const key of replies)
+      await agents.followUp(
+        parent,
+        `[Subagent ${child}: done] ${key}`,
+        `report:${child}:${key}`,
+        child
+      )
+    await agents.followUp(parent, "separate note", "send:note", child)
+    ready = true
+    await caller.waitForIdle(ctx)
+    assert.deepEqual(
+      (await harness.snapshot(DeliveredDoc, conversationOf(parent), ctx))
+        ?.items[child],
+      replies.slice(1)
+    )
+    assert.deepEqual(
+      (await caller.context(ctx)).entries
+        .filter((e) => e.kind === "pi.user")
+        .map((e) => lastUser(e.model as Message[])),
+      ["coordinate", `[Subagent ${child}: done] ${replies[0]}`, "separate note"]
+    )
+  } finally {
+    ready = true
     await harness.close(ctx)
   }
 })

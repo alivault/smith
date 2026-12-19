@@ -189,6 +189,38 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     await agents.prompt(b, { message: "Slow work", images: [] })
     await eventually(async () => (agents.isBusy(b) ? true : undefined))
 
+    // Withdrawal follows a report through pause, resume and reorder. A
+    // user prompt with the same text is not a report.
+    const report = `report:${c}:e1`
+    const question = `report:${c}:q2`
+    await agents.followUp(b, "same text", report, c)
+    await agents.followUp(b, "question", question, c)
+    await agents.prompt(b, {
+      message: "same text",
+      images: [],
+      streamingBehavior: "followUp",
+    })
+    await agents.holdQueue(b)
+    await agents.withdrawReports(b, (key) => key === question)
+    assert.deepEqual(
+      (await agents.queue(b)).map((item) => item.text),
+      ["same text", "same text"]
+    )
+    await agents.requeue(b)
+    await agents.requeue(
+      b,
+      (await agents.queue(b))
+        .reverse()
+        .map((item) => ({ pendingId: item.itemId }))
+    )
+    await agents.withdrawReports(b, (key) => key === report)
+    const remaining = await agents.queue(b)
+    assert.deepEqual(
+      remaining.map((item) => item.from),
+      ["user"]
+    )
+    await agents.removePending(b, remaining[0]!.itemId)
+
     // (1) The user's prompts wait in B's queue.
     await agents.prompt(b, {
       message: "First user prompt",
