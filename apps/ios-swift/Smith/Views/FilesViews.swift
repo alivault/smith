@@ -130,13 +130,16 @@ private struct FolderPage: View {
 
   var body: some View {
     List {
-      FolderContent(files: files, folder: folder, index: index, status: status)
+      FolderContent(files: files, folder: folder, index: index, status: status).id(refresh)
     }
     .listStyle(.insetGrouped)
     .navigationTitle(files.name(folder))
     .navigationBarTitleDisplayMode(.inline)
     .toolbarTitleMenu { FolderTitleMenu(files: files, folder: folder) }
     .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button("Search Project", icon: .search) { files.binding(index).wrappedValue = .search }
+      }
       if let parent = files.parents(of: folder).first {
         ToolbarItem(placement: .primaryAction) {
           Button("Up", icon: .up) { files.show(parent) }
@@ -144,8 +147,12 @@ private struct FolderPage: View {
         }
       }
     }
-    .refreshable { await files.load() }
+    .refreshable {
+      if folder.outside { refresh += 1 } else { await files.load() }
+    }
   }
+
+  @State private var refresh = 0
 }
 
 /// The folders and files of a folder: from the tree in the project, from
@@ -190,6 +197,7 @@ private struct FolderContent: View {
             FileRow(name: name, folder: true, status: nil, changed: changed)
           }
           .foregroundStyle(.primary)
+          .contextMenu { PathActions(path: path) }
         }
         ForEach(children.files, id: \.self) { name in
           let path = folder.path.isEmpty ? name : folder.path + "/" + name
@@ -199,6 +207,7 @@ private struct FolderContent: View {
             FileRow(name: name, folder: false, status: status[path], changed: false)
           }
           .foregroundStyle(.primary)
+          .contextMenu { PathActions(path: path) }
         }
       }
     }
@@ -208,6 +217,7 @@ private struct FolderContent: View {
     if let error {
       Section {
         ContentUnavailableView("Could Not Open the Folder", icon: .warning, description: Text(error))
+        Button("Retry") { self.error = nil }
           .listRowBackground(Color.clear)
       }
     } else if let listing {
@@ -229,6 +239,7 @@ private struct FolderContent: View {
             FileRow(name: entry.name, folder: entry.kind == "directory", status: nil, changed: false)
           }
           .foregroundStyle(.primary)
+          .contextMenu { PathActions(path: path) }
           .disabled(entry.kind == "other")
         }
       } footer: {
@@ -267,7 +278,12 @@ private struct FileSearchPage: View {
 
   var body: some View {
     List {
-      if query.trimmingCharacters(in: .whitespaces).isEmpty {
+      if let error = files.error {
+        Label(error, icon: .warning).foregroundStyle(.orange)
+        Button("Retry") { Task { await files.load() } }
+      } else if !files.loaded {
+        SmithSpinner(size: .md).frame(maxWidth: .infinity)
+      } else if query.trimmingCharacters(in: .whitespaces).isEmpty {
         Section {
           Text(files.paths.count == 1 ? "1 file in the project" : "\(files.paths.count) files in the project")
             .foregroundStyle(.secondary)
@@ -279,8 +295,21 @@ private struct FileSearchPage: View {
     .listStyle(.insetGrouped)
     .navigationTitle("Search Files")
     .navigationBarTitleDisplayMode(.inline)
-    .searchable(text: $query, isPresented: $searching, prompt: "File name or path")
+    .searchable(text: $query, isPresented: $searching, prompt: "Name or path:line")
+    .autocorrectionDisabled().textInputAutocapitalization(.never)
     .task { if !files.loaded { await files.load() } }
+  }
+}
+
+private struct PathActions: View {
+  let path: String
+  @Environment(ConversationStore.self) private var store: ConversationStore?
+
+  var body: some View {
+    Button("Copy Path", icon: .copy) { UIPasteboard.general.string = path }
+    if let store {
+      Button("Add to Composer", icon: .add) { store.composerDraft.append(path: path) }
+    }
   }
 }
 
@@ -292,18 +321,23 @@ private struct SearchResults: View {
   let status: [String: String]
 
   var body: some View {
-    let matches = files.search(query)
+    let target = SourceLocation.parse(query)
+    let matches = files.search(target.path)
     if matches.isEmpty {
       ContentUnavailableView.search(text: query)
     } else {
       Section {
         ForEach(matches) { match in
           Button {
-            files.binding(index).wrappedValue = .file(FileTarget(path: match.path))
+            files.binding(index).wrappedValue = .file(FileTarget(path: match.path, line: target.line, endLine: target.endLine))
           } label: {
             FileRow(name: match.name, folder: false, status: status[match.path], changed: false, detail: match.folder)
           }
           .foregroundStyle(.primary)
+          .contextMenu {
+            Button("Show in Files", icon: .filesTab) { files.reveal(FileTarget(path: match.path)) }
+            PathActions(path: match.path)
+          }
         }
       }
     }

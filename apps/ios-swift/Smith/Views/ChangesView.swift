@@ -40,6 +40,17 @@ struct ChangesView: View {
   var startAtHistory = false
   let open: (ChangesRoute) -> Void
 
+  @Environment(\.branchPullRequest) private var pullRequest
+  @State private var fileFilter = ""
+  @State private var creatable: String?
+
+  private var branch: String? {
+    guard visible, let pullRequest, pullRequest.hub.available,
+      !DemoServer.isDemo(pullRequest.hub.api.client),
+      let branch = changes.status?.branch, !branch.isEmpty else { return nil }
+    return branch
+  }
+
   /// The commits that the tab shows; the rest are in Show All History.
   static let historyRows = 20
 
@@ -61,6 +72,16 @@ struct ChangesView: View {
           description: Text("\(Format.shortPath(changes.cwd)) is not in a Git repository."))
       } else {
         list
+      }
+    }
+    .task(id: "\(branch ?? ""):\(pullRequest?.hub.revision ?? 0)") {
+      creatable = nil
+      guard let branch, let pullRequest else { return }
+      while !Task.isCancelled {
+        let allowed = await pullRequest.canCreate(branch: branch)
+        guard !Task.isCancelled else { return }
+        creatable = allowed ? branch : nil
+        try? await Task.sleep(for: .seconds(60))
       }
     }
     .task(id: visible) {
@@ -98,6 +119,9 @@ struct ChangesView: View {
             .accessibilityHint("Switches the branch.")
             .accessibilityIdentifier("branch-line")
           }
+        }
+        if let branch, branch == creatable, let pullRequest {
+          Button("Create Pull Request", icon: .github, action: pullRequest.create)
         }
         filesSection
         historySection
@@ -140,10 +164,16 @@ struct ChangesView: View {
   // MARK: Changes
 
   @ViewBuilder private var filesSection: some View {
-    let files = changes.files
+    let files = fileFilter.isEmpty ? changes.files : changes.files.filter { $0.path.localizedCaseInsensitiveContains(fileFilter) }
     Section {
+      if changes.files.count > 5 || !fileFilter.isEmpty {
+        TextField("Filter changed files", text: $fileFilter)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+      }
       if !changes.filesLoaded {
         loadingRow.id(Self.historyID)
+      } else if files.isEmpty && !fileFilter.isEmpty {
+        ContentUnavailableView.search(text: fileFilter).id(Self.historyID)
       } else if files.isEmpty {
         // One quiet row, so History stays in view.
         Label("No Changes", icon: .noChanges)
@@ -414,12 +444,18 @@ struct HistoryPage: View {
       guard !Task.isCancelled else { return }
       await search()
     }
-    .onChange(of: "\(mode.rawValue):\(trimmed)") { resultsLimit = GitChanges.pageSize }
+    .onChange(of: "\(mode.rawValue):\(trimmed)") {
+      resultsLimit = GitChanges.pageSize
+      results = nil
+      resultsMore = false
+      searchError = nil
+    }
   }
 
   @ViewBuilder private var searchResults: some View {
     if let searchError {
       Label(searchError, icon: .warning).foregroundStyle(.orange)
+      Button("Retry") { Task { await search() } }
     } else if let results {
       if results.isEmpty {
         ContentUnavailableView.search(text: trimmed)
@@ -432,9 +468,9 @@ struct HistoryPage: View {
               highlight: mode == .message ? trimmed : "")
           }
           if resultsMore {
-            SmithSpinner(size: .md, label: "Loading more matches")
-              .frame(maxWidth: .infinity)
-              .task { resultsLimit += GitChanges.pageSize }
+            Button("Load More Matches") { resultsLimit += GitChanges.pageSize }
+              .disabled(searching)
+              .overlay(alignment: .trailing) { if searching { SmithSpinner(size: .md) } }
           }
         } header: {
           let count = resultsTotal ?? results.count
@@ -446,17 +482,23 @@ struct HistoryPage: View {
     }
   }
 
+  @State private var searching = false
+
   private func search() async {
+    let request = "\(mode.rawValue):\(trimmed):\(resultsLimit)"
+    searching = true
+    defer { if !Task.isCancelled { searching = false } }
     do {
       let found = try await changes.api.gitSearchCommits(
         cwd: changes.cwd, mode: mode, query: trimmed, limit: resultsLimit)
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, request == "\(mode.rawValue):\(trimmed):\(resultsLimit)" else { return }
       results = found.commits
       resultsMore = found.hasMore
       resultsTotal = found.total
       searchError = nil
     } catch is CancellationError {
     } catch {
+      guard !Task.isCancelled, request == "\(mode.rawValue):\(trimmed):\(resultsLimit)" else { return }
       searchError = (error as? APIError)?.message ?? error.localizedDescription
     }
   }
@@ -542,7 +584,7 @@ struct GitFileRow: View {
     HStack(alignment: large ? .firstTextBaseline : .center, spacing: 10) {
       GitStatusLetters(status: file.status, workTree: workTree)
       VStack(alignment: .leading, spacing: 2) {
-        Text(file.name)
+        Text(file.previousPath.map { "\($0) → \(file.name)" } ?? file.name)
           .lineLimit(large ? 3 : 1)
           .truncationMode(.middle)
         if !file.folder.isEmpty {
@@ -825,7 +867,16 @@ struct DiffPage: View {
   let source: DiffSource
   @State var index: Int
   @State private var rows: [DiffRow]?
+  @State private var loadedPath: String?
   @State private var binary = false
+  @State private var refresh = 0
+
+  private var revision: String {
+    switch source {
+    case .workTree: "working tree changes"
+    case .commit(let hash, _): String(hash.prefix(8))
+    }
+  }
   @State private var error: String?
 
   var body: some View {
@@ -836,11 +887,11 @@ struct DiffPage: View {
         ContentUnavailableView("Binary File", icon: .file, description: Text("This file has no text diff."))
       } else if let error {
         ContentUnavailableView("Could Not Load the Diff", icon: .warning, description: Text(error))
-      } else if let rows {
+      } else if let rows, loadedPath == file.path {
         if rows.isEmpty {
           ContentUnavailableView("No Text Changes", icon: .textFile)
         } else {
-          DiffView(rows: rows)
+          DiffView(rows: rows, path: file.path, revision: revision)
             .id(file.path)
         }
       } else {
@@ -852,17 +903,27 @@ struct DiffPage: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
+        Menu {
+          Button("Reload", systemImage: "arrow.clockwise") { refresh += 1 }
+          Button("Copy Path", icon: .copy) { UIPasteboard.general.string = file.path }
+          Picker("File", selection: $index) {
+            ForEach(Array(files.enumerated()), id: \.element.id) { i, item in
+              Text(item.path).tag(i)
+            }
+          }
+        } label: { Label("Files", icon: .filesTab) }
         Button("Previous File", icon: .chevronUp) { index -= 1 }
           .disabled(index == 0)
         Button("Next File", icon: .chevronDown) { index += 1 }
           .disabled(index >= files.count - 1)
       }
     }
-    .task(id: index) { await load(file) }
+    .task(id: [index, refresh]) { await load(file) }
   }
 
   private func load(_ file: GitFile) async {
     rows = nil
+    loadedPath = file.path
     binary = false
     error = nil
     let api = changes.api
@@ -874,24 +935,29 @@ struct DiffPage: View {
         // the patch for a very large file.
         if (file.sizeBytes ?? 0) <= 1_000_000 {
           let review = try await api.gitReview(cwd: cwd, file: file)
+          try Task.checkCancellation()
           if review.binary {
             binary = true
             return
           }
           if !review.old.isEmpty || !review.new.isEmpty {
-            rows = await Task.detached { DiffBuilder.rows(old: review.old, new: review.new) }.value
+            let value = await Task.detached { DiffBuilder.rows(old: review.old, new: review.new) }.value
+            try Task.checkCancellation()
+            rows = value
             return
           }
         }
         let patch = try await api.gitDiff(cwd: cwd, path: file.path)
+        try Task.checkCancellation()
         if let value = DiffBuilder.rows(patch: patch) { rows = value } else { binary = true }
       case .commit(let hash, _):
         let patch = try await api.gitCommitDiff(cwd: cwd, commit: hash, file: file)
+        try Task.checkCancellation()
         if let value = DiffBuilder.rows(patch: patch) { rows = value } else { binary = true }
       }
     } catch is CancellationError {
     } catch {
-      self.error = error.localizedDescription
+      if !Task.isCancelled { self.error = error.localizedDescription }
     }
   }
 }
@@ -901,6 +967,11 @@ struct DiffPage: View {
 /// wrapped). A fold of unchanged lines opens on a tap when its text is known.
 struct DiffView: View {
   let rows: [DiffRow]
+  let path: String
+  let revision: String
+  @AppStorage("smith.diffSplit") private var split = false
+  @State private var finding = false
+  @State private var match: String?
   @State private var opened: Set<Int> = []
   @State private var viewWidth: CGFloat = 0
   @ScaledMetric(relativeTo: .footnote) private var fontSize: CGFloat = 13
@@ -936,82 +1007,85 @@ struct DiffView: View {
     let character = ("0" as NSString).size(withAttributes: [.font: font]).width
     let digits = max(2, String(largestNumber).count)
     let gutter = CGFloat(digits) * character + 10
-    let lineWidth = gutter * 2 + character * 2 + CGFloat(longest) * character + 16
-    let width = max(viewWidth, lineWidth)
+    let lineWidth = split ? 0 : gutter * 2 + character * 2 + CGFloat(longest) * character + 16
+    let width = split ? max(viewWidth, 2 * gutter + 260) : max(viewWidth, lineWidth)
     let shown = rows.flatMap { row -> [DiffRow] in
-      if case .fold(let id, _, let hidden) = row, opened.contains(id), !hidden.isEmpty {
+      if case .fold(let id, _, let hidden) = row, (finding || opened.contains(id)), !hidden.isEmpty {
         return hidden.map(DiffRow.line)
       }
       return [row]
     }
-    ScrollView([.vertical, .horizontal]) {
-      LazyVStack(alignment: .leading, spacing: 0) {
-        ForEach(shown) { row in
-          switch row {
-          case .line(let line):
-            DiffLineRow(line: line, gutter: gutter, marker: character * 2, fontSize: fontSize, width: width)
-          case .fold(let id, let count, let hidden):
-            FoldRow(count: count, canOpen: !hidden.isEmpty) {
-              withAnimation(.snappy(duration: 0.2)) { _ = opened.insert(id) }
+    let layout = ReviewRow.layout(shown, split: split)
+    ScrollViewReader { proxy in
+      ScrollView([.vertical, .horizontal]) {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          ForEach(layout) { pair in
+            switch pair.row {
+            case .line(let line):
+              HStack(alignment: .top, spacing: 0) {
+                if split {
+                  if line.kind == .added { Color.clear.frame(width: width / 2, height: 1) }
+                  else { cell(line, pair.other, gutter, character, true).frame(width: width / 2) }
+                  if line.kind != .removed {
+                    cell(line, pair.other, gutter, character, false).frame(width: width / 2)
+                  } else if let other = pair.other {
+                    cell(other, line, gutter, character, false).frame(width: width / 2)
+                  }
+                } else {
+                  cell(line, pair.other, gutter, character, false)
+                }
+              }
+              .font(.system(size: fontSize, design: .monospaced))
+              .frame(width: width, alignment: .leading)
+              .background(pair.id == match ? Color.yellow.opacity(0.3) : .clear)
+              .id(pair.id)
+            case .fold(let id, let count, let hidden):
+              FoldRow(count: count, canOpen: !hidden.isEmpty) {
+                withAnimation(.snappy(duration: 0.2)) { _ = opened.insert(id) }
+              }
+              .frame(width: viewWidth > 0 ? viewWidth : nil)
             }
-            .frame(width: viewWidth > 0 ? viewWidth : nil)
           }
         }
+        .padding(.vertical, 8)
       }
-      .padding(.vertical, 8)
-    }
-    .scrollEdgeEffectStyle(.soft, for: .all)
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewWidth = $0 }
-    .accessibilityIdentifier("diff")
-  }
-}
-
-private struct DiffLineRow: View {
-  let line: DiffLine
-  let gutter: CGFloat
-  let marker: CGFloat
-  let fontSize: CGFloat
-  /// The longest line's (or the view's) width: the background goes to it.
-  let width: CGFloat
-
-  var body: some View {
-    HStack(spacing: 0) {
-      Text(line.old.map(String.init) ?? "")
-        .frame(width: gutter, alignment: .trailing)
-        .foregroundStyle(.tertiary)
-      Text(line.new.map(String.init) ?? "")
-        .frame(width: gutter, alignment: .trailing)
-        .foregroundStyle(.tertiary)
-      Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : "")
-        .frame(width: marker)
-        .foregroundStyle(line.kind == .added ? Color.green : line.kind == .removed ? Color.red : Color.secondary)
-      Text(DiffView.shown(line.text))
-        .fixedSize()
-    }
-    .font(.system(size: fontSize, design: .monospaced))
-    .lineLimit(1)
-    .padding(.vertical, 1)
-    .frame(width: width, alignment: .leading)
-    .background(background)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(label)
-  }
-
-  private var background: Color {
-    switch line.kind {
-    case .added: Color.green.opacity(0.16)
-    case .removed: Color.red.opacity(0.16)
-    case .context: .clear
+      .scrollEdgeEffectStyle(.soft, for: .all)
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewWidth = $0 }
+      .onChange(of: match) { _, id in
+        if let id { proxy.scrollTo(id, anchor: UnitPoint(x: 0, y: 0.3)) }
+      }
+      .safeAreaInset(edge: .top) {
+        if finding {
+          SourceFind(selection: $match) { query in
+            layout.compactMap { $0.matches(query, split: split) ? $0.id : nil }
+          } close: {
+            if let match {
+              for case .fold(let id, _, let hidden) in rows where hidden.contains(where: { DiffRow.line($0).id == match }) {
+                opened.insert(id)
+              }
+            }
+            finding = false
+          }
+        } else {
+          HStack {
+            Picker("Diff Style", selection: $split) {
+              Text("Unified").tag(false)
+              Text("Split").tag(true)
+            }
+            .pickerStyle(.segmented)
+            Button("Find", icon: .search) { finding = true }
+              .labelStyle(.iconOnly).buttonStyle(.bordered).keyboardShortcut("f")
+          }
+          .padding(8).background(.bar)
+        }
+      }
+      .accessibilityIdentifier("diff")
     }
   }
 
-  private var label: String {
-    let text = line.text.trimmingCharacters(in: .whitespaces)
-    switch line.kind {
-    case .added: return "Added, line \(line.new ?? 0): \(text)"
-    case .removed: return "Removed, line \(line.old ?? 0): \(text)"
-    case .context: return "Line \(line.new ?? 0): \(text)"
-    }
+  private func cell(_ line: DiffLine, _ other: DiffLine?, _ gutter: CGFloat, _ character: CGFloat, _ left: Bool) -> some View {
+    ReviewLine(line: line, other: other, path: path, revision: revision, gutter: gutter,
+      marker: character * 2, split: split, left: left)
   }
 }
 
