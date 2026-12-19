@@ -1084,9 +1084,32 @@ final class ChatCollectionView: UICollectionView {
     case difference(removed: [IndexPath], inserted: [IndexPath])
   }
 
+  /// A pass runs (`applyLayout`): a pass asked for inside it does not nest.
+  private var passDepth = 0
+  /// A pass with item changes was asked for inside another: the pass
+  /// after it reloads the items.
+  private var passAgainReload = false
+  /// The cells' new heights wait for one pass on the next turn of the main
+  /// queue (`reported`).
+  private var heightPassScheduled = false
+
   private func applyLayout(
     reason: String, anchor before: Anchor?, reload: Bool, changed: [IndexPath] = [], items: ItemChanges? = nil
   ) {
+    // Never nested: a pass inside another changed and freed cells that the
+    // outer pass's `layoutIfNeeded` still laid out (a crash in UIKit's
+    // `layoutSublayersOfLayer`, on a freed cell content view). The frames
+    // come from the heights, so the next pass has every change.
+    if passDepth > 0 {
+      // Item changes that did not go in: the next pass reloads the items.
+      var itemsChanged = reload || !changed.isEmpty
+      if let items, case .none = items {} else if items != nil { itemsChanged = true }
+      if itemsChanged { passAgainReload = true }
+      scheduleHeightPass()
+      return
+    }
+    passDepth += 1
+    defer { passDepth -= 1 }
     // Never animated: the pass can run inside an animated SwiftUI
     // transaction, and UIKit then animates its own adjustment of the offset
     // for the new content size (`_adjustContentOffsetIfNecessary` in
@@ -1515,14 +1538,34 @@ final class ChatCollectionView: UICollectionView {
   /// A cell's height, for the version of the segment that it drew (a
   /// report of an older version, while a reply streams, is not the height
   /// of the new one).
+  ///
+  /// The report comes from the cell's SwiftUI layout, inside UIKit's layout
+  /// of the collection view (ours in `applyLayoutNow`, or UIKit's at the
+  /// frame's commit). A pass there changed and freed cells that this
+  /// layout still walked: the crash of build 202612182030 in
+  /// `layoutSublayersOfLayer`. The height is kept at once; the pass runs
+  /// on the next turn of the main queue, after that layout, one for all the
+  /// reports of the frame.
   fileprivate func reported(_ id: String, version: Int, height: CGFloat) {
     guard opened, let i = index[id], i >= laidFrom, segments[i].version == version else { return }
     let was = exact(i)
     guard heights.report(segments[i], width: width, size: sizeKey, height: height) else { return }
     EngineLog.write(
       .collection, String(format: "cell height %@ measured=%.1f cell=%.1f", id, was ?? -1, height))
-    let before = anchor()
-    applyLayout(reason: "cell-height", anchor: before, reload: false)
+    scheduleHeightPass()
+  }
+
+  private func scheduleHeightPass() {
+    guard !heightPassScheduled else { return }
+    heightPassScheduled = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.heightPassScheduled = false
+      let reload = self.passAgainReload
+      self.passAgainReload = false
+      guard self.opened, self.view != nil else { return }
+      self.applyLayout(reason: reload ? "deferred" : "cell-height", anchor: self.anchor(), reload: reload)
+    }
   }
 
   // MARK: Send, jumps

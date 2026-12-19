@@ -596,6 +596,21 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
 
 ## Decisions
 
+- **A cell's new height waits for the next turn of the main queue**
+  (`ChatController.reported`, `Views/ChatList.swift`). A cell reports its
+  height from its SwiftUI layout, which runs inside UIKit's layout of the
+  collection view. A layout pass there (reconfigure, invalidate,
+  `layoutIfNeeded`) changed and freed cells that the outer layout still
+  walked: build 202612182030 crashed in `layoutSublayersOfLayer` while
+  `fill()` laid out a conversation that had just opened. With a sizer
+  skewed by 40 pt (so that every cell differs from it, as content that the
+  sizer measures wrong would), the Release build crashed the same way in 2
+  of 3 stress runs, with Zombies on a freed cell
+  `UIHostingContentView<SegmentCell>`. Now the height is kept at once, and
+  one pass for all the reports of a frame runs after that layout. A pass
+  asked for inside another does not nest: it runs after it (with a reload
+  of the items, if it had item changes). With the fix, 0 of 3 runs crashed.
+
 - **Git actions use the web's routes and rules** (`Stores/GitChanges.swift`,
   `Views/GitActionViews.swift`, `Views/GitHubTab.swift`). Each write
   (`git-stage`, `git-discard`, `git-commit`, `git-push`, `git-pull`,
