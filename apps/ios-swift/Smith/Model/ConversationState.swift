@@ -96,6 +96,36 @@ nonisolated struct ConversationState: Sendable, Equatable {
     case resync
   }
 
+  /// A tree edit cuts the loaded window, not just the visible rows. The
+  /// server starts a fresh patch sequence on the replacement's stream.
+  mutating func cut(before entry: String) -> UserItem? {
+    func matches(_ item: ConversationItem) -> Bool {
+      if case .user(let user) = item { return user.forkEntryId == entry }
+      return false
+    }
+    let message: UserItem
+    if let i = items.firstIndex(where: matches), case .user(let user) = items[i] {
+      message = user
+      items.removeSubrange(i...)
+    } else if let i = older.firstIndex(where: matches), case .user(let user) = older[i] {
+      message = user
+      historyOffset = firstLoadedIndex
+      items = Array(older.prefix(i))
+      older = []
+    } else if let i = head.firstIndex(where: matches), case .user(let user) = head[i] {
+      message = user
+      historyOffset = 0
+      items = Array(head.prefix(i))
+      older = []
+      head = []
+    } else {
+      return nil
+    }
+    historyTotalCount = historyOffset + items.count
+    reconcileHead()
+    return message
+  }
+
   // MARK: - Optimistic messages
 
   /// Show a message of yours at once. `id` is its request ID.

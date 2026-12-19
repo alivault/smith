@@ -31,7 +31,7 @@ struct ComposerView: View {
   /// The attach panel, and what to do when it has closed.
   @State private var showAttach = false
   @State private var afterAttach: AttachAction?
-  private var sending: Bool { draft.sending || draft.importing > 0 }
+  private var sending: Bool { draft.sending || draft.importing > 0 || store.editingMessage }
   @State private var sent = 0
   @State private var stopped = 0
   @State private var focused = false
@@ -193,13 +193,14 @@ struct ComposerView: View {
         }
         .accessibilityLabel("Remove skill \(skill)")
       }
-      if draft.importing > 0 || compacting {
+      if draft.importing > 0 || compacting || store.editingMessage {
         HStack {
           ProgressView().controlSize(.small)
-          Text(draft.importing > 0 ? "Attaching files…" : "Compacting…").font(.footnote)
+          Text(store.editingMessage ? "Editing message…" : draft.importing > 0 ? "Attaching files…" : "Compacting…")
+            .font(.footnote)
         }
       }
-      if !images.isEmpty {
+      if !images.isEmpty || !store.editPreviews.isEmpty {
         attachments
       }
       ComposerTextView(
@@ -266,7 +267,7 @@ struct ComposerView: View {
           if case .user(let user) = item, user.forkEntryId != nil { return user }
           return nil
         }.first
-        if let last { await store.edit(last) }
+        if let last { store.edit(last) }
       }
       // Check of the model sheet: `-openModels YES` opens it.
       .task {
@@ -452,6 +453,22 @@ struct ComposerView: View {
   private var attachments: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
+        ForEach(store.editPreviews.keys.sorted(), id: \.self) { index in
+          if let image = store.editPreviews[index] {
+            RemoteImage(url: store.client.resource(image.url)) { _ in Color(.secondarySystemBackground) }
+              .frame(width: 64, height: 64)
+              .clipShape(.rect(cornerRadius: 12))
+              .overlay(alignment: .topTrailing) {
+                Button { store.removeEditPreview(index) } label: {
+                  Image(icon: .close).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    .frame(width: 20, height: 20).background(.black.opacity(0.6), in: .circle)
+                    .padding(4).frame(width: 44, height: 44, alignment: .topTrailing).contentShape(.rect)
+                }
+                .accessibilityLabel("Remove Photo \(index + 1)")
+              }
+              .id(image.url)
+          }
+        }
         ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
           if let picture = UIImage(data: image.data) {
             Image(uiImage: picture)

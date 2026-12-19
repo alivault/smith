@@ -310,14 +310,17 @@ nonisolated struct AgentAPI: Sendable {
     ).compacted
   }
 
-  /// Go back to before a user message, as the web's Edit does: the server
-  /// forks the agent there (the stream follows the new agent) and returns
-  /// the message text for the composer.
-  func editFrom(entryId: String) async throws -> String? {
-    struct Response: Decodable { var editorText: String? }
-    return try await client.post(
-      "/api/agent/tree", ["targetId": .string(entryId)], query: query, as: Response.self
-    ).editorText
+  struct EditResult: Decodable, Sendable {
+    var agentId: String?
+    var editorImages: [EditorImage]?
+  }
+
+  /// The composer already has the text. Ask for images in the answer,
+  /// not a later editor fill that could overwrite new typing.
+  func editFrom(entryId: String) async throws -> EditResult {
+    try await client.post(
+      "/api/agent/tree", ["targetId": .string(entryId), "clientEditor": .bool(true)],
+      query: query, as: EditResult.self)
   }
 
   /// Returns the effort levels of the model (and, for a draft, its effort).

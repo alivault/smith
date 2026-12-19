@@ -47,6 +47,11 @@ struct UserMessageView: View {
             .frame(width: 96, height: 96)
             .clipShape(.rect(cornerRadius: 12))
             .lightboxSource(url, label: "Attached image")
+            .contextMenu {
+              if item.text.isEmpty, item.forkEntryId != nil {
+                Button("Edit", icon: .edit) { store.edit(item) }.disabled(streaming)
+              }
+            }
           }
         }
       }
@@ -61,7 +66,7 @@ struct UserMessageView: View {
             CopyButton(text: item.text)
             if item.forkEntryId != nil {
               Button("Edit", icon: .edit) {
-                Task { await store.edit(item) }
+                store.edit(item)
               }
               .disabled(streaming)
             }

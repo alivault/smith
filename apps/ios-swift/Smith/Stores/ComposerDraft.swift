@@ -10,12 +10,19 @@ final class ComposerDraft {
     let agent: String
   }
   private static var pending: [Key: ComposerDraft] = [:]
-  private let key: Key
+  private var key: Key
   private init(key: Key) { self.key = key }
 
   static func open(_ api: AgentAPI) -> ComposerDraft {
     let key = Key(client: api.client, agent: api.agentPath)
     return pending[key] ?? ComposerDraft(key: key)
+  }
+
+  /// Keep the same field and selection while a tree edit changes the agent.
+  func move(to api: AgentAPI) {
+    if Self.pending[key] === self { Self.pending[key] = nil }
+    key = Key(client: api.client, agent: api.agentPath)
+    remember()
   }
 
   var text = "" { didSet { remember() } }

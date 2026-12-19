@@ -10,6 +10,9 @@ struct MainView: View {
   @Environment(\.openURL) private var openURL
   let machines: MachinesStore
   @State private var selection: AgentRef?
+  /// An edit changes the sidebar selection, not the navigation stack,
+  /// scroll position or first responder of the open conversation.
+  @State private var replacement: (original: AgentRef, current: AgentRef)?
   /// Grows at each open of an agent: the conversation starts on its
   /// Conversation tab also when that agent already shows.
   @State private var openRequest = 0
@@ -56,15 +59,22 @@ struct MainView: View {
         // machines load: not the local agent with the same path.
         SmithLoader()
       } else if let selection {
+        let route = replacement.flatMap { $0.current == selection ? $0.original : nil } ?? selection
         // Diffs, jobs and subagents push above both panes. The detail's
         // available width, after the sidebar, decides whether to split.
         NavigationStack {
           ConversationView(
-            agentPath: selection.path, onArchived: { self.selection = nil },
+            agentPath: route.path,
+            onReplacement: { old, new in
+              guard self.selection == AgentRef(selection.machine, old) else { return }
+              let next = AgentRef(selection.machine, new)
+              replacement = (route, next)
+              self.selection = next
+            }, onArchived: { self.selection = nil },
             onOpen: { open(AgentRef(selection.machine, $0)) }, openRequest: openRequest)
         }
         .environment(machines.store(selection.machine))
-        .id(selection)
+        .id(route)
       } else {
         ContentUnavailableView(
           "No Agent Selected", icon: .agent,
@@ -153,6 +163,7 @@ struct MainView: View {
       }
     }
     .onChange(of: selection) { _, ref in
+      if replacement?.current != ref { replacement = nil }
       Notifier.shared.visibleAgent = ref
       // An agent you open brings its removed project back, as on the web.
       if let ref { machines.store(ref.machine).showProject(ofAgent: ref.path) }

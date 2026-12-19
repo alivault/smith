@@ -450,6 +450,7 @@ nonisolated struct ContextUsage: Codable, Sendable, Hashable {
 
 nonisolated struct StateSync: Decodable, Sendable {
   var agentId: String?
+  var replaces: String?
   var agentFile: String?
   var agentName: String?
   var archived: Bool?

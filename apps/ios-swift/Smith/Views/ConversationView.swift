@@ -6,6 +6,8 @@ struct ConversationView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var wasInBackground = false
   let agentPath: String
+  private var currentPath: String { store?.api.agentPath ?? agentPath }
+  var onReplacement: (String, String) -> Void = { _, _ in }
   var onArchived: () -> Void
   /// Open another agent (the parent or a subagent).
   var onOpen: (String) -> Void = { _ in }
@@ -91,7 +93,7 @@ struct ConversationView: View {
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if let agent = agents.agent(path: agentPath), let parent = agents.parent(of: agent) {
+      if let agent = agents.agent(path: currentPath), let parent = agents.parent(of: agent) {
         ToolbarItem(placement: .principal) {
           VStack(spacing: 1) {
             Button {
@@ -139,12 +141,13 @@ struct ConversationView: View {
       WindowProbe { inWindow in
         if inWindow { store?.start() } else { store?.stop() }
       })
+    .onChange(of: currentPath) { old, new in onReplacement(old, new) }
     .task(id: agentPath) {
       // Back from a pushed page runs this task again (a covered page's
       // tasks end): the same conversation keeps its store and its list
       // (the stream follows the window, see `WindowProbe`).
-      if let store, store.api.agentPath == agentPath { return }
-      let store = ConversationStore(
+      if store != nil { return }
+      let store = ConversationStore.open(
         client: agents.client, context: app.context(for: agentPath), agentPath: agentPath)
       tabs.restore(store)
       self.store = store
@@ -438,7 +441,7 @@ struct ConversationView: View {
     let jobs = panel?.runningJobs.count ?? 0
     let timers = panel?.pendingTimers.count ?? 0
     var subagents = panel?.workingSubagents.count ?? 0
-    if let agent = agents.agent(path: agentPath) {
+    if let agent = agents.agent(path: currentPath) {
       subagents = max(subagents, agents.subagents(of: agent).filter { AgentStatus($0) == .working }.count)
     }
     return jobs + timers + subagents
@@ -448,7 +451,7 @@ struct ConversationView: View {
   /// elsewhere (a list update while a subagent works) does not build the
   /// menu again; an open menu that is built again loses taps.
   private var moreMenu: some View {
-    let agent = agents.agent(path: agentPath)
+    let agent = agents.agent(path: currentPath)
     return MoreMenu(
       pinned: agent.map { agents.isPinned($0) }, archived: store?.state.archived == true,
       action: { action in
@@ -485,7 +488,7 @@ struct ConversationView: View {
 
   private var title: String {
     if let title = store?.state.title, !title.isEmpty { return title }
-    return agents.agent(path: agentPath)?.displayTitle ?? "Agent"
+    return agents.agent(path: currentPath)?.displayTitle ?? "Agent"
   }
 
   private var loading: some View {
@@ -643,7 +646,7 @@ struct ConversationView: View {
   }
 
   private func archive() {
-    guard let agent = agents.agent(path: agentPath) else { return }
+    guard let agent = agents.agent(path: currentPath) else { return }
     Task {
       do {
         try await agents.archive(agent)
@@ -657,7 +660,7 @@ struct ConversationView: View {
   private func restore() {
     Task {
       do {
-        try await agents.restore(path: agentPath)
+        try await agents.restore(path: currentPath)
         store?.restart()
       } catch {
         store?.error = error.localizedDescription
