@@ -900,6 +900,7 @@ function useAppShellTabsControllerView({
   onCancelCompaction,
   onCreateAgent,
   onLoadHistory,
+  onPrefetchHistoryHead,
   onOpenAddProjectDialog,
   onCloseAllFileViewTabs,
   onCloseFileViewTab,
@@ -1112,6 +1113,7 @@ function useAppShellTabsControllerView({
           onCancelCompaction={onCancelCompaction}
           onCreateAgent={onCreateAgent}
           onLoadHistory={onLoadHistory}
+          onPrefetchHistoryHead={onPrefetchHistoryHead}
           onOpenAddProjectDialog={onOpenAddProjectDialog}
           agentStore={agentStore}
           store={store}

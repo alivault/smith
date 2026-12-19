@@ -429,38 +429,95 @@ function messageImageUrls(
 }
 
 /**
- * Build items from history entries, oldest first. Images become URLs of the
- * agent `agentId` (see `imagePath`). `times` gives the part and compaction
- * times of an entry, when Smith noted them.
+ * Builds the items of a history, oldest first, and adds the entries that
+ * arrive later without a rebuild. Images become URLs of the agent `agentId`
+ * (see `imagePath`). `times` gives the part and compaction times of an entry,
+ * when Smith noted them.
+ *
+ * `items()` gives a snapshot. A later tool result changes a copy of its item,
+ * never an item of a snapshot: the state syncs compare items by reference.
  */
-export function itemsFromEntries(
-  entries: readonly EntryRecord[],
-  agentId: string,
-  times?: (entry: EntryRecord) => EntryTimes | undefined
-): ConversationItem[] {
-  const items: ConversationItem[] = []
-  const tools = new Map<string, ToolLocation>()
-  let lastContextTokens = 0
+export class ItemsBuilder {
+  readonly #agentId: string
+  readonly #times: ((entry: EntryRecord) => EntryTimes | undefined) | undefined
+  readonly #items: ConversationItem[] = []
+  /** Where the result of each tool call goes, by call ID. */
+  readonly #tools = new Map<string, ToolLocation>()
+  /** The items made after the last snapshot: they can change in place. */
+  #fresh = new WeakSet<ConversationItem>()
+  #lastContextTokens = 0
+  #entryCount = 0
 
-  for (const entry of entries) {
+  constructor(
+    agentId: string,
+    times?: (entry: EntryRecord) => EntryTimes | undefined
+  ) {
+    this.#agentId = agentId
+    this.#times = times
+  }
+
+  /** How many entries the builder has read. */
+  get entryCount() {
+    return this.#entryCount
+  }
+
+  /** Read `entries` from index `from` on. */
+  add(entries: readonly EntryRecord[], from = 0) {
+    for (let index = from; index < entries.length; index += 1)
+      this.#add(entries[index]!)
+    this.#entryCount += Math.max(0, entries.length - from)
+  }
+
+  /** The items now. Later entries do not change this array or its items. */
+  items(): ConversationItem[] {
+    this.#fresh = new WeakSet()
+    return this.#items.slice()
+  }
+
+  /** The tool location in an item that no snapshot has: copy it if needed. */
+  #own(location: ToolLocation): ToolLocation {
+    const old = location.item
+    if (this.#fresh.has(old)) return location
+    const index = this.#items.lastIndexOf(old)
+    const item: AssistantItem = {
+      ...old,
+      blocks: old.blocks.map((block) =>
+        block.type === "tool" ? { ...block } : block
+      ),
+    }
+    if (index >= 0) this.#items[index] = item
+    this.#fresh.add(item)
+    let own = location
+    for (const block of item.blocks) {
+      if (block.type !== "tool" || !block.callId) continue
+      const current = this.#tools.get(block.callId)
+      if (current?.item !== old) continue
+      const moved = { item, block }
+      this.#tools.set(block.callId, moved)
+      if (current === location) own = moved
+    }
+    return own
+  }
+
+  #add(entry: EntryRecord) {
     const entryId = String(entry.id)
     const key = `entry:${entryId}`
     const imageUrl = (index: number | "details") =>
-      imagePath(agentId, entryId, index)
+      imagePath(this.#agentId, entryId, index)
     if (isUserEntry(entry)) {
       const message = entry.model?.[0] as MessageLike | undefined
-      items.push({
+      this.#items.push({
         kind: "user",
         itemKey: key,
         forkEntryId: entryId,
         text: messageText(message),
         images: messageImageUrls(message, imageUrl),
       })
-      continue
+      return
     }
     if (entry.kind === "pi.assistant") {
       const message = (entry.model?.[0] ?? {}) as MessageLike
-      const blocks = assistantBlocks(message, key, times?.(entry)?.parts)
+      const blocks = assistantBlocks(message, key, this.#times?.(entry)?.parts)
       const toolsStart = toolCallsStart(message)
       if (toolsStart !== undefined) {
         for (const block of blocks) {
@@ -469,7 +526,7 @@ export function itemsFromEntries(
         }
       }
       const tokens = contextTokens(message.usage)
-      if (tokens) lastContextTokens = tokens
+      if (tokens) this.#lastContextTokens = tokens
       const item: AssistantItem = {
         kind: "assistant",
         itemKey: key,
@@ -480,19 +537,21 @@ export function itemsFromEntries(
         ...(assistantModel(message) ? { model: assistantModel(message) } : {}),
         ...assistantTimes(message),
       }
+      this.#fresh.add(item)
       for (const block of blocks) {
         if (block.type === "tool" && block.callId)
-          tools.set(block.callId, { item, block })
+          this.#tools.set(block.callId, { item, block })
       }
-      items.push(item)
-      continue
+      this.#items.push(item)
+      return
     }
     if (entry.kind === "pi.tool-result") {
       const message = (entry.model?.[0] ?? {}) as MessageLike
-      const location = message.toolCallId
-        ? tools.get(message.toolCallId)
+      const found = message.toolCallId
+        ? this.#tools.get(message.toolCallId)
         : undefined
-      if (!location) continue
+      if (!found) return
+      const location = this.#own(found)
       location.block.output = messageText(message)
       // The details image goes as a URL too, not as a second base64 copy.
       location.block.details = detailsImage(message.details)
@@ -522,11 +581,11 @@ export function itemsFromEntries(
       ) {
         location.item.endedAt = resultAt
       }
-      continue
+      return
     }
     if (entry.kind === "pi.compaction") {
-      const span = times?.(entry)?.compaction
-      items.push({
+      const span = this.#times?.(entry)?.compaction
+      this.#items.push({
         kind: "assistant",
         itemKey: key,
         branchEntryId: entryId,
@@ -535,7 +594,7 @@ export function itemsFromEntries(
             type: "compaction",
             blockKey: `${key}:compaction`,
             summary: compactionSummary(entry),
-            tokensBefore: lastContextTokens,
+            tokensBefore: this.#lastContextTokens,
             ...spanFields(span),
           },
         ],
@@ -544,7 +603,17 @@ export function itemsFromEntries(
       })
     }
   }
-  return items
+}
+
+/** Build items from history entries, oldest first (see `ItemsBuilder`). */
+export function itemsFromEntries(
+  entries: readonly EntryRecord[],
+  agentId: string,
+  times?: (entry: EntryRecord) => EntryTimes | undefined
+): ConversationItem[] {
+  const builder = new ItemsBuilder(agentId, times)
+  builder.add(entries)
+  return builder.items()
 }
 
 /**
@@ -557,14 +626,17 @@ export function applyLiveTools(
   items: ConversationItem[],
   live: LiveState | undefined,
   busy: boolean,
-  startedAt?: (callId: string) => number | undefined
+  startedAt?: (callId: string) => number | undefined,
+  /** The last assistant item of the history, when `items` is a part of it. */
+  lastAssistant: ConversationItem | undefined = items.findLast(
+    (item) => item.kind === "assistant"
+  )
 ): ConversationItem[] {
   const slots = new Map((live?.tools ?? []).map((slot) => [slot.callId, slot]))
   let changed = false
   // Only the calls of the last assistant message can still start. After a
   // later message, an earlier call without a result never runs: for example
   // a question that the user closed with a chat message.
-  const lastAssistant = items.findLast((item) => item.kind === "assistant")
   const next = items.map((item) => {
     if (item.kind !== "assistant") return item
     let blocksChanged = false

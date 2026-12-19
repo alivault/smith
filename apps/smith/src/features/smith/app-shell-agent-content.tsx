@@ -56,6 +56,8 @@ export type AppShellAgentContentProps = {
   onCancelCompaction: () => void
   onCreateAgent: (cwdOverride?: string) => void
   onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
+  /** Load the first page before a jump to the first message needs it. */
+  onPrefetchHistoryHead: () => void
   onOpenAddProjectDialog: () => void
   agentStore: SmithStore<AgentState>
   store: SmithStore<AppShellComposerSnapshot>
@@ -80,6 +82,7 @@ export function AppShellAgentContent({
   onCancelCompaction,
   onCreateAgent,
   onLoadHistory,
+  onPrefetchHistoryHead,
   onOpenAddProjectDialog,
   agentStore,
   store,
@@ -170,6 +173,7 @@ export function AppShellAgentContent({
             onCancelCompaction={onCancelCompaction}
             onCreateAgent={onCreateAgent}
             onLoadHistory={onLoadHistory}
+            onPrefetchHistoryHead={onPrefetchHistoryHead}
             agentStore={agentStore}
             viewerContextId={viewerContextId}
             workingStateStore={workingStateStore}

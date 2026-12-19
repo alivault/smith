@@ -165,6 +165,7 @@ function ConversationFirstMessageButton({
   draft,
   loading,
   onClick,
+  onIntent,
 }: {
   /** The first message is not loaded, and a click loads it. */
   canLoadFirst: boolean
@@ -172,6 +173,8 @@ function ConversationFirstMessageButton({
   draft: boolean
   loading: boolean
   onClick: () => void
+  /** The pointer or the focus came to the button: a click can come soon. */
+  onIntent: () => void
 }) {
   const hasMessages = useConversationHasMessages(conversationItemsStore)
   const scrollable = useMessageScrollerScrollable()
@@ -193,6 +196,9 @@ function ConversationFirstMessageButton({
         }
         aria-busy={loading || undefined}
         onClick={onClick}
+        onPointerEnter={canLoadFirst ? onIntent : undefined}
+        onPointerDown={canLoadFirst ? onIntent : undefined}
+        onFocus={canLoadFirst ? onIntent : undefined}
       >
         <ArrowUpIcon className="size-4" />
         {loading ? (
@@ -265,6 +271,7 @@ function ConversationJumpButtons({
   firstLoading,
   jumpStateStore,
   onFirst,
+  onFirstIntent,
   onLatest,
   onNext,
   onPrevious,
@@ -277,6 +284,7 @@ function ConversationJumpButtons({
   firstLoading: boolean
   jumpStateStore: MessageJumpStateStore
   onFirst: () => void
+  onFirstIntent: () => void
   onLatest: () => void
   onNext: () => void
   onPrevious: () => void
@@ -296,6 +304,7 @@ function ConversationJumpButtons({
           draft={draft}
           loading={firstLoading}
           onClick={onFirst}
+          onIntent={onFirstIntent}
         />
         <ConversationMessageJumpButton
           direction="previous"
@@ -511,6 +520,7 @@ type AppShellConversationFrameProps = {
   historyLoad: HistoryLoadKind | null
   isAgentViewLoading: boolean
   onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
+  onPrefetchHistoryHead: () => void
   ref?: React.Ref<AppShellConversationFrameHandle>
   agentState: AppShellConversationAgentState
   viewportElementRef?: React.RefObject<HTMLElement | null>
@@ -601,6 +611,7 @@ function AppShellConversationScroller({
   historyLoad,
   isAgentViewLoading,
   onLoadHistory,
+  onPrefetchHistoryHead,
   ref,
   agentState,
   viewportElementRef,
@@ -627,9 +638,21 @@ function AppShellConversationScroller({
   )
 
   // A jump to the first message of a long conversation loads the first
-  // page (the head) and scrolls to it when it shows. Clicks while it loads
-  // do nothing.
+  // page (the head) and scrolls to it when its rows show. Clicks while it
+  // loads do nothing. A head that loaded before (see
+  // `history-head-prefetch.ts`) shows in the click: `flushSync` commits its
+  // rows, and the head scrolls to the top when they mount
+  // (`HistoryHeadShownContext`), before the frame paints.
   const scrollToTopWhenHeadShowsRef = React.useRef(false)
+  const scrollToTopRef = React.useRef(scrollConversationToTop)
+  React.useLayoutEffect(() => {
+    scrollToTopRef.current = scrollConversationToTop
+  })
+  const [onHeadShown] = React.useState(() => () => {
+    if (!scrollToTopWhenHeadShowsRef.current) return
+    scrollToTopWhenHeadShowsRef.current = false
+    scrollToTopRef.current()
+  })
   const jumpToFirstMessage = () => {
     if (!canLoadFirst) {
       scrollConversationToTop()
@@ -638,7 +661,11 @@ function AppShellConversationScroller({
     if (scrollToTopWhenHeadShowsRef.current) return
     stopScrollMomentum()
     scrollToTopWhenHeadShowsRef.current = true
-    void onLoadHistory("first").then((applied) => {
+    let loading: Promise<boolean> = Promise.resolve(false)
+    flushSync(() => {
+      loading = onLoadHistory("first")
+    })
+    void loading.then((applied) => {
       if (applied || !scrollToTopWhenHeadShowsRef.current) return
       // The page did not load: scroll to the top of what is loaded.
       scrollToTopWhenHeadShowsRef.current = false
@@ -646,15 +673,14 @@ function AppShellConversationScroller({
     })
   }
   const scrollToTopAfterHeadShows = React.useEffectEvent(() => {
-    scrollConversationToTop()
+    onHeadShown()
   })
   React.useLayoutEffect(() => {
     if (!scrollToTopWhenHeadShowsRef.current || agentState.headCount === 0) {
       return
     }
-    scrollToTopWhenHeadShowsRef.current = false
-    // The head rows render after this effect, from their store: scroll in
-    // the next frame, before it paints.
+    // The head rows render after this effect, from their store, and scroll
+    // when they mount. When they show no row, scroll in the next frame.
     window.requestAnimationFrame(() => scrollToTopAfterHeadShows())
   }, [agentState.headCount])
 
@@ -754,7 +780,11 @@ function AppShellConversationScroller({
           !centerMessages && "pr-16 md:pr-[66px]"
         )}
       >
-        {isAgentViewLoading || agentState.headCount === 0 ? null : head}
+        {isAgentViewLoading || agentState.headCount === 0 ? null : (
+          <HistoryHeadShownContext value={onHeadShown}>
+            {head}
+          </HistoryHeadShownContext>
+        )}
         {isAgentViewLoading ? null : gapCount > 0 ? (
           <ConversationHistoryGap
             centerMessages={centerMessages}
@@ -791,6 +821,7 @@ function AppShellConversationScroller({
           firstLoading={historyLoad === "first"}
           jumpStateStore={jumpStateStore}
           onFirst={jumpToFirstMessage}
+          onFirstIntent={onPrefetchHistoryHead}
           onLatest={scrollConversationToBottom}
           onNext={jumpToNextMessage}
           onPrevious={jumpToPreviousMessage}
@@ -866,6 +897,9 @@ function AppShellMessagesWorkingIndicator({
 // The head rows sit above the scroller content (see `ConversationHistoryHead`),
 // so they are plain elements: the scroller must not see them as its rows.
 const ConversationPlainRowsContext = React.createContext(false)
+
+/** Called when the head rows mount (see `jumpToFirstMessage`). */
+const HistoryHeadShownContext = React.createContext<() => void>(() => {})
 
 function ConversationRow({
   children,
@@ -1238,6 +1272,11 @@ function ConversationHistoryHead({
     hideThinking,
     hideToolBlocks,
   })
+  const onShown = React.use(HistoryHeadShownContext)
+  const shown = groups.length > 0
+  React.useLayoutEffect(() => {
+    if (shown) onShown()
+  }, [shown, onShown])
   if (groups.length === 0) return null
   const columnClassName = centerMessages
     ? "mx-auto w-full max-w-[80ch]"
@@ -1448,6 +1487,7 @@ export const AppShellAgentConversation = React.memo(
     onCancelCompaction,
     onCreateAgent,
     onLoadHistory,
+    onPrefetchHistoryHead,
     agentStore,
     viewerContextId,
     workingStateStore,
@@ -1462,6 +1502,7 @@ export const AppShellAgentConversation = React.memo(
     onCancelCompaction: () => void
     onCreateAgent: () => void
     onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
+    onPrefetchHistoryHead: () => void
     agentStore: SmithStore<AgentState>
     viewerContextId: string
     workingStateStore: SmithStore<AppShellWorkingState | null>
@@ -1519,6 +1560,7 @@ export const AppShellAgentConversation = React.memo(
           historyLoad={historyLoad}
           isAgentViewLoading={isAgentViewLoading}
           onLoadHistory={onLoadHistory}
+          onPrefetchHistoryHead={onPrefetchHistoryHead}
           agentState={agentState}
           emptyState={
             <AppShellConversationEmptyState

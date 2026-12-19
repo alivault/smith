@@ -93,7 +93,7 @@ import {
   entryStartsItem,
   isUserInputEntry,
   detailsImage,
-  itemsFromEntries,
+  ItemsBuilder,
   messageImages,
   messageText,
   runningToolCalls,
@@ -232,7 +232,10 @@ export type PendingMessage = {
 
 type Transcript = {
   entries: EntryRecord[]
+  /** The items of `entries`; undefined after an entry arrived. */
   items?: ConversationItem[]
+  /** Builds `items`, and adds the entries that arrive later. */
+  builder?: ItemsBuilder
   /** About how much memory the entries use (string lengths). */
   bytes: number
 }
@@ -243,6 +246,14 @@ const MAX_TRANSCRIPTS = 24
 const MAX_TRANSCRIPT_BYTES = 512 * 1024 * 1024
 /** Drop transcripts when the heap uses more than this share of its limit. */
 const HEAP_HIGH = 0.6
+
+/** The heap use and limit, in bytes. Tests replace it. */
+export type HeapUsage = () => { used: number; limit: number }
+
+function v8HeapUsage() {
+  const heap = getHeapStatistics()
+  return { used: heap.used_heap_size, limit: heap.heap_size_limit }
+}
 
 /** About how much memory a parsed JSON value uses: string lengths and a little for each node. */
 export function approximateBytes(value: unknown): number {
@@ -548,6 +559,7 @@ export class Agents implements HostAgents {
   /** The same times while they stream, before their entry arrives. */
   readonly #streamTimes = new StreamTimes()
   #stateKinds: Set<string> | undefined
+  readonly #heapUsage: HeapUsage
   #flushScheduled = false
   #agentsTimer: NodeJS.Timeout | undefined
 
@@ -555,8 +567,10 @@ export class Agents implements HostAgents {
     runtime: Runtime,
     hub: EventHub,
     viewers: Viewers,
-    partTimes: PartTimesStore = new PartTimesStore()
+    partTimes: PartTimesStore = new PartTimesStore(),
+    heapUsage: HeapUsage = v8HeapUsage
   ) {
+    this.#heapUsage = heapUsage
     this.#runtime = runtime
     this.#hub = hub
     this.#viewers = viewers
@@ -791,7 +805,8 @@ export class Agents implements HostAgents {
       }
       const transcript: Transcript = { entries, bytes }
       this.#transcripts.set(id, transcript)
-      this.#evictTranscripts()
+      // Keep the transcript that this load is for: a request waits for it.
+      this.#evictTranscripts(id)
       return transcript
     } finally {
       this.#arrivals.delete(id)
@@ -813,24 +828,29 @@ export class Agents implements HostAgents {
   /**
    * Keep the cache inside its count and byte limits, and drop more when the
    * heap is near its limit. The least recently used go first; transcripts that
-   * a client watches or an agent turn uses stay.
+   * a client watches or an agent turn uses stay, and so does `keep` (the
+   * transcript that a request uses now).
    */
-  #evictTranscripts() {
+  #evictTranscripts(keep?: string) {
     let bytes = 0
     for (const transcript of this.#transcripts.values())
       bytes += transcript.bytes
-    const heap = getHeapStatistics()
-    const heapHigh = heap.used_heap_size > heap.heap_size_limit * HEAP_HIGH
+    // A dropped transcript frees its memory only at the next garbage
+    // collection, so the heap does not show it yet. Count its bytes as freed,
+    // and stop when the heap is back under the line.
+    const heap = this.#heapUsage()
+    let heapOver = heap.used - heap.limit * HEAP_HIGH
     const over = () =>
       this.#transcripts.size > MAX_TRANSCRIPTS ||
       bytes > MAX_TRANSCRIPT_BYTES ||
-      heapHigh
+      heapOver > 0
     if (!over()) return
     for (const [id, transcript] of this.#transcripts) {
       if (!over()) break
-      if (this.#watched(id) || this.isBusy(id)) continue
+      if (id === keep || this.#watched(id) || this.isBusy(id)) continue
       this.#transcripts.delete(id)
       bytes -= transcript.bytes
+      heapOver -= transcript.bytes
     }
   }
 
@@ -866,7 +886,7 @@ export class Agents implements HostAgents {
           transcript.entries.push(entry)
           transcript.bytes += approximateBytes(entry)
           delete transcript.items
-          this.#evictTranscripts()
+          this.#evictTranscripts(id)
         } else {
           this.#arrivals.get(id)?.push(entry)
         }
@@ -1954,37 +1974,75 @@ export class Agents implements HostAgents {
     }
   }
 
-  /** Items with the current tool round and the in-flight answer applied. */
-  async items(id: string) {
+  /**
+   * The committed items. The builder adds the entries that arrived since the
+   * last call, so a long history is not built again for each new entry.
+   */
+  async #committedItems(id: string) {
     const transcript = await this.transcript(id)
-    transcript.items ??= itemsFromEntries(
-      transcript.entries,
-      id,
-      this.#entryTimes
-    )
+    if (!transcript.items) {
+      const builder = (transcript.builder ??= new ItemsBuilder(
+        id,
+        this.#entryTimes
+      ))
+      builder.add(transcript.entries, builder.entryCount)
+      transcript.items = builder.items()
+    }
+    return transcript.items
+  }
+
+  /**
+   * The committed items from `start` to `end` (`range` picks them from the
+   * total; default all) with the current tool round applied, and the
+   * in-flight answer. Only the picked items get the tool round: a page of a
+   * long history does not copy all of it.
+   */
+  async items(
+    id: string,
+    range: (total: number) => { start: number; end: number } = (total) => ({
+      start: 0,
+      end: total,
+    })
+  ) {
+    const all = await this.#committedItems(id)
+    const total = all.length
+    const { start, end } = range(total)
     const live = await this.#doc(id, "live")
     const busy = live?.run !== undefined
     const toolStart = this.#toolStart(id)
-    const withTools = applyLiveTools(transcript.items, live, busy, toolStart)
+    const lastAssistant = all.findLast((item) => item.kind === "assistant")
+    const withTools = applyLiveTools(
+      all.slice(start, end),
+      live,
+      busy,
+      toolStart,
+      lastAssistant
+    )
     const streaming = streamingItem(
       live,
       toolStart,
       this.#streamTimes.streaming(id)
     )
     this.#streaming.set(id, streaming)
-    return { committed: withTools, streaming }
+    return { committed: withTools, start, end, total, streaming }
   }
 
   async stateSync(id: string, options: EditorContent = {}) {
     const meta = this.meta(id)
     const transcript = await this.transcript(id)
-    const { committed, streaming } = await this.items(id)
+    const {
+      committed: items,
+      start: offset,
+      total,
+      streaming,
+    } = await this.items(id, (count) => ({
+      start: Math.max(0, count - INITIAL_HISTORY_ITEMS),
+      end: count,
+    }))
     const live = await this.#doc(id, "live")
     const inbox = await this.#doc(id, "inbox")
     const agentState = await this.#doc(id, "agent")
     const busy = live?.run !== undefined
-    const offset = Math.max(0, committed.length - INITIAL_HISTORY_ITEMS)
-    const items = committed.slice(offset)
     if (streaming) items.push(streaming)
     const modelRef = agentState?.model ?? this.defaultModel()
     const contextUsage = this.#contextUsage(transcript.entries, modelRef)
@@ -2020,7 +2078,7 @@ export class Agents implements HostAgents {
       ],
       items,
       historyOffset: offset,
-      historyTotalCount: committed.length,
+      historyTotalCount: total,
       hideThinkingBlock: this.#runtime.settings.data.hideThinkingBlock,
       ...(modelRef ? { model: this.#modelOption(modelRef) } : {}),
       thinkingLevel: agentState?.thinkingLevel ?? this.defaultThinkingLevel(),
@@ -2089,17 +2147,19 @@ export class Agents implements HostAgents {
     page: { before?: number; after?: number },
     limit: number
   ) {
-    const { committed } = await this.items(id)
-    const total = committed.length
-    let offset: number
-    let end: number
-    if (page.after !== undefined) {
-      offset = Math.min(Math.max(0, Math.floor(page.after)), total)
-      end = Math.min(offset + limit, total)
-    } else {
-      end = Math.min(Math.max(0, page.before ?? total), total)
-      offset = Math.max(0, end - limit)
-    }
+    const {
+      committed,
+      start: offset,
+      end,
+      total,
+    } = await this.items(id, (total) => {
+      if (page.after !== undefined) {
+        const start = Math.min(Math.max(0, Math.floor(page.after)), total)
+        return { start, end: Math.min(start + limit, total) }
+      }
+      const end = Math.min(Math.max(0, page.before ?? total), total)
+      return { start: Math.max(0, end - limit), end }
+    })
     return {
       ok: true,
       offset,
@@ -2108,7 +2168,7 @@ export class Agents implements HostAgents {
       totalCount: total,
       hasMoreBefore: offset > 0,
       hasMoreAfter: end < total,
-      items: committed.slice(offset, end),
+      items: committed,
     }
   }
 
@@ -3330,7 +3390,7 @@ export class Agents implements HostAgents {
     this.#docs.set(id, {})
     if (seed && !this.#transcripts.has(id) && !this.#loading.has(id)) {
       this.#transcripts.set(id, seed)
-      this.#evictTranscripts()
+      this.#evictTranscripts(id)
     }
     const transcript = await this.transcript(id)
     const summary = summarize(transcript.entries)

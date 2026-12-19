@@ -268,11 +268,22 @@ import {
   olderTailPageRequest,
   prependTailPage,
   type HistoryLoadKind,
+  type HistoryPage,
 } from "@/features/smith/conversation-history-window"
+import {
+  createHeadPrefetcher,
+  headChunk,
+  shouldPrefetchHeadWhenIdle,
+} from "@/features/smith/history-head-prefetch"
+import { whenIdle } from "@/lib/when-idle"
 import { settle } from "@/lib/settle"
 import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
+/** Run `task` after the next frame paints. */
+function afterNextPaint(task: () => void) {
+  window.requestAnimationFrame(() => window.setTimeout(task, 0))
+}
 
 /**
  * Show the pending prompts of the stores in the composer. This function is
@@ -804,11 +815,104 @@ function useAppShellAgentWorkspaceView({
   const [conversationItemsStore] = React.useState<ConversationItemsStore>(() =>
     createConversationItemsStore(agentStore.state.items)
   )
+  const historyPageUrl = (
+    agentId: string,
+    searchParams: Record<string, number>
+  ) =>
+    buildRequestUrl("/api/agent/history", {
+      machineId,
+      contextId: viewerContextId,
+      agentId,
+      searchParams,
+    })
+  // The first page of the shown agent, loaded before a jump to the first
+  // message needs it (see `history-head-prefetch.ts`).
+  const [headPrefetcher] = React.useState(() =>
+    createHeadPrefetcher(async (agentId, limit) => {
+      const history = await fetchJson<
+        Extract<AgentHistoryResponse, { ok: true }>
+      >(historyPageUrl(agentId, { after: 0, limit }))
+      return history
+    })
+  )
+  const [prefetchHistoryHead] = React.useState(() => () => {
+    headPrefetcher.prefetch(agentStateRef.current)
+  })
+  /**
+   * Show a page of the history when the agent and its history did not
+   * change since `before`. The result tells whether the page is now shown.
+   */
+  const showHistoryPage = (
+    kind: HistoryLoadKind,
+    before: AgentState,
+    history: HistoryPage & { totalCount: number }
+  ) => {
+    const latestState = agentStateRef.current
+    if (
+      latestState.agentKey !== before.agentKey ||
+      latestState.historyOffset !== before.historyOffset ||
+      latestState.headItems !== before.headItems
+    ) {
+      return false
+    }
+    if (kind === "older") {
+      const tail = prependTailPage(latestState, history)
+      const nextState = {
+        ...latestState,
+        ...tail,
+        historyTotalCount: history.totalCount,
+      }
+      conversationItemsStore.setItems(nextState.items)
+      setAgentState(nextState)
+      return true
+    }
+    const headItems = appendHeadPage(latestState, history)
+    if (!headItems) return false
+    setAgentState({
+      ...latestState,
+      headItems,
+      historyTotalCount: history.totalCount,
+    })
+    return true
+  }
+  /**
+   * Show the next part of the head from the loaded first page (see
+   * `headChunk`). The rest follows in chunks, one after each paint. Undefined
+   * when the loaded page does not have these items.
+   */
+  const showPrefetchedHead = (
+    kind: HistoryLoadKind,
+    before: AgentState
+  ): boolean | undefined => {
+    if (kind === "older") return undefined
+    const chunk = headChunk(
+      headPrefetcher.ready(before),
+      kind === "first" ? 0 : before.headItems.length
+    )
+    if (!chunk) return undefined
+    const shown = showHistoryPage(kind, before, {
+      offset: chunk.offset,
+      items: chunk.items,
+      totalCount: before.historyTotalCount,
+    })
+    if (shown && chunk.more) {
+      const agentKey = before.agentKey
+      afterNextPaint(() => {
+        const current = agentStateRef.current
+        if (current.agentKey !== agentKey || historyLoadRef.current) return
+        if (!nextHeadPageRequest(current)) return
+        showPrefetchedHead("forward", current)
+      })
+    }
+    return shown
+  }
   /**
    * Load a page of the conversation: "older" goes back from the tail,
    * "first" loads the head (the first page), and "forward" adds the next
    * page to the head. One load runs at a time. The result tells whether the
-   * page is now shown.
+   * page is now shown. When the head was loaded before, "first" shows it at
+   * once, before the first `await`, so the caller can scroll in the same
+   * task.
    */
   const loadHistory = async (kind: HistoryLoadKind) => {
     const currentState = agentStateRef.current
@@ -821,68 +925,50 @@ function useAppShellAgentWorkspaceView({
           ? firstHeadPageRequest(currentState)
           : nextHeadPageRequest(currentState)
     if (!request) return false
+    const cached = showPrefetchedHead(kind, currentState)
+    if (cached !== undefined) return cached
 
-    const agentKey = currentState.agentKey
     historyLoadRef.current = kind
     setHistoryLoad(kind)
-    const result = await settle(
-      fetchJson<Extract<AgentHistoryResponse, { ok: true }>>(
-        buildRequestUrl("/api/agent/history", {
-          machineId,
-          contextId: viewerContextId,
-          agentId,
-          searchParams: request,
-        })
-      )
-    )
     let applied = false
-    if (!result.ok) {
-      const error = result.error
-      toast.error(
-        kind === "older"
-          ? "Could not load earlier messages"
-          : "Could not load the first messages",
-        {
-          description: error instanceof Error ? error.message : String(error),
-        }
-      )
+    const prefetched =
+      kind === "first" ? await headPrefetcher.pending(currentState) : null
+    if (prefetched) {
+      applied = showPrefetchedHead(kind, currentState) ?? false
     } else {
-      const history = result.value
-      const latestState = agentStateRef.current
-      // Show the page only when the agent and its history did not change
-      // while the request ran.
-      if (
-        latestState.agentKey === agentKey &&
-        latestState.historyOffset === currentState.historyOffset &&
-        latestState.headItems === currentState.headItems
-      ) {
-        if (kind === "older") {
-          const tail = prependTailPage(latestState, history)
-          const nextState = {
-            ...latestState,
-            ...tail,
-            historyTotalCount: history.totalCount,
+      const result = await settle(
+        fetchJson<Extract<AgentHistoryResponse, { ok: true }>>(
+          historyPageUrl(agentId, request)
+        )
+      )
+      if (!result.ok) {
+        const error = result.error
+        toast.error(
+          kind === "older"
+            ? "Could not load earlier messages"
+            : "Could not load the first messages",
+          {
+            description: error instanceof Error ? error.message : String(error),
           }
-          conversationItemsStore.setItems(nextState.items)
-          setAgentState(nextState)
-          applied = true
-        } else {
-          const headItems = appendHeadPage(latestState, history)
-          if (headItems) {
-            setAgentState({
-              ...latestState,
-              headItems,
-              historyTotalCount: history.totalCount,
-            })
-            applied = true
-          }
-        }
+        )
+      } else {
+        applied = showHistoryPage(kind, currentState, result.value)
       }
     }
     historyLoadRef.current = null
     setHistoryLoad(null)
     return applied
   }
+  // Load the head of a long conversation when the page is idle, so that a
+  // jump to the first message does not wait for the server.
+  const canLoadHistoryHead = useMachineFeature("conversation-history-after")
+  const idleHeadPrefetch = useSelector(agentStore, (state) =>
+    shouldPrefetchHeadWhenIdle(state) ? `${state.agentKey}` : undefined
+  )
+  React.useEffect(() => {
+    if (!idleHeadPrefetch || !canLoadHistoryHead) return
+    return whenIdle(() => headPrefetcher.prefetch(agentStateRef.current))
+  }, [idleHeadPrefetch, canLoadHistoryHead, headPrefetcher])
   const [workingStateStore] = React.useState<
     SmithStore<AppShellWorkingState | null>
   >(() => createSmithStore<AppShellWorkingState | null>(null, sameWorkingState))
@@ -3919,6 +4005,7 @@ function useAppShellAgentWorkspaceView({
               void createAgent(cwdOverride)
             }}
             onLoadHistory={loadHistory}
+            onPrefetchHistoryHead={prefetchHistoryHead}
             onOpenAddProjectDialog={openAddProjectDialog}
             onCloseAllFileViewTabs={closeAllFileViewTabs}
             onCloseFileViewTab={closeFileViewTab}

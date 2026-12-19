@@ -3236,6 +3236,9 @@ function streamEvents(
         viewers.selectDraft(contextId, { agentKey: queryKey, cwd })
     }
     const agent = currentAgent()
+    // Watch before the first state sync: a transcript that its load would
+    // drop under memory pressure must stay for the page that shows it.
+    bindWatch(agent)
     const statePayload = agent
       ? await agents.stateSync(agent)
       : await agents.draftStateSync(
@@ -3275,7 +3278,6 @@ function streamEvents(
         }
       }
     }
-    bindWatch(agent)
     clientItems.reset(statePayload as Record<string, unknown>)
     stream.send(statePayload)
     stream.send(agentsPayload)

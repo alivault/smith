@@ -138,6 +138,22 @@ function playGeneratedAgentDoneSound(audioContext: AudioContext) {
   oscillator.stop(audioContext.currentTime + 0.3)
 }
 
+/**
+ * Make the audio context and load the sound before the first gesture, where
+ * audio needs one (see `audioNeedsGesture`). A context made without a
+ * gesture starts suspended, and the gesture only resumes it
+ * (`primeAgentDoneSound`). Made in the gesture, the context took the time of
+ * the first tap of the page: on an iPhone, the tap's result (for example a
+ * jump in the conversation) showed after it.
+ */
+export function prepareAgentDoneSound() {
+  if (!audioNeedsGesture()) return
+  const AudioContextConstructor = audioContextConstructor()
+  if (!AudioContextConstructor) return
+  sharedAudioContext ??= new AudioContextConstructor()
+  void loadAgentDoneSound(sharedAudioContext)
+}
+
 export async function primeAgentDoneSound() {
   // Without the need of a gesture, the sound loads when it plays.
   if (!audioNeedsGesture()) return true
