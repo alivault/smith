@@ -121,6 +121,9 @@ final class ProjectFiles {
 
   // MARK: Navigation
 
+  /// Files open in the conversation strip. Folders and search stay in this stack.
+  var openFile: ((FileTarget) -> Void)?
+
   /// The route that the page at `index` pushes (index 0: the tab).
   func binding(_ index: Int) -> Binding<FilesRoute?> {
     Binding(
@@ -130,7 +133,9 @@ final class ProjectFiles {
       },
       set: { [weak self] value in
         guard let self else { return }
-        if let value {
+        if case .file(let target) = value, let openFile = self.openFile {
+          openFile(target)
+        } else if let value {
           if self.path.count > index { self.path = Array(self.path.prefix(index)) + [value] } else { self.path.append(value) }
         } else if self.path.count > index {
           self.path = Array(self.path.prefix(index))
@@ -151,17 +156,10 @@ final class ProjectFiles {
     }
   }
 
-  /// Show a file (the folder pages stay as they are under it).
-  func show(_ file: FileTarget) {
-    path = [.file(file)]
-  }
-
-  /// Show a file at its place in the tree: its folders, then the file, so
-  /// Back goes up ("Show in Files").
+  /// Show the folder containing the current file tab ("Show in Files").
   func reveal(_ file: FileTarget) {
     let absolute = FilePaths.isOutside(file.path) ? file.path : root + "/" + file.path
     show(folder(absolute: (absolute as NSString).deletingLastPathComponent))
-    path.append(.file(file))
   }
 
   /// A file of the tree, for search: its name and folder.

@@ -320,12 +320,12 @@ struct BrowserToolRow: View {
 /// width (pinch to zoom, pan when zoomed). A tap is a click on the page;
 /// a drag scrolls it; the keyboard button sends text and keys. Back,
 /// Forward, Reload, the pages, and the keyboard are in the bottom bar; the
-/// host in the title edits the address. Pushed over the tab bar.
+/// host in the title edits the address. Lives in the Browser tab.
 struct BrowserLiveView: View {
   let request: BrowserRequest
   @Environment(ConversationStore.self) private var store
   @Environment(MachinesStore.self) private var machines
-  @Environment(\.dismiss) private var dismiss
+  let dismiss: () -> Void
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.openURL) private var openURL
   @State private var session: BrowserSession?

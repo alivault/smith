@@ -56,8 +56,8 @@ struct MainView: View {
         // machines load: not the local agent with the same path.
         SmithLoader()
       } else if let selection {
-        // A stack, so that the conversation can push (a diff, a file, a
-        // job's output, the browser).
+        // Diffs, jobs and subagents push above both panes. The detail's
+        // available width, after the sidebar, decides whether to split.
         NavigationStack {
           ConversationView(
             agentPath: selection.path, onArchived: { self.selection = nil },

@@ -1,0 +1,202 @@
+import SwiftUI
+
+enum ConversationTab: Hashable, Codable {
+  case conversation, agent, changes
+  case browser, preview, files, github, file(String)
+  case terminal, linear
+
+  static let fixed: [Self] = [.conversation, .agent, .changes]
+  static let tools: [Self] = [.browser, .preview, .files, .github]
+
+  var title: String {
+    switch self {
+    case .conversation: "Conversation"
+    case .agent: "Agent"
+    case .changes: "Changes"
+    case .browser: "Browser"
+    case .preview: "Preview"
+    case .files: "Files"
+    case .github: "GitHub"
+    case .file(let path): (path as NSString).lastPathComponent
+    case .terminal: "Terminal"
+    case .linear: "Linear"
+    }
+  }
+
+  var icon: Icon {
+    switch self {
+    case .conversation: .conversation
+    case .agent: .agent
+    case .changes: .changes
+    case .browser: .browser
+    case .preview: .devServer
+    case .files: .filesTab
+    case .github: .github
+    case .file: .file
+    case .terminal: .job
+    case .linear: .checkbox
+    }
+  }
+}
+
+/// Keep the open tools and file paths, never file contents, browser sessions,
+/// or live connections. Opening an agent always starts on Conversation.
+@MainActor
+struct ConversationTabs {
+  private(set) var selected = ConversationTab.conversation
+  private(set) var extra: [ConversationTab] = []
+  var all: [ConversationTab] { ConversationTab.fixed + extra }
+
+  mutating func select(_ tab: ConversationTab) {
+    if !all.contains(tab) { extra.append(tab) }
+    selected = tab
+  }
+
+  mutating func close(_ tab: ConversationTab) {
+    guard let index = extra.firstIndex(of: tab) else { return }
+    extra.remove(at: index)
+    if selected == tab {
+      selected = extra.isEmpty ? .conversation : extra[min(index, extra.count - 1)]
+    }
+  }
+
+  private static func key(_ store: ConversationStore) -> String {
+    let parts = [store.client.base.absoluteString, store.client.machine, store.api.agentPath]
+    return "smith.tabs." + parts.map { "\($0.utf8.count):\($0)" }.joined()
+  }
+
+  mutating func restore(_ store: ConversationStore) {
+    self = Self()
+    guard let data = AppDefaults.for(store.client).data(forKey: Self.key(store)),
+      let saved = try? JSONDecoder().decode([ConversationTab].self, from: data)
+    else { return }
+    for tab in saved where !all.contains(tab) {
+      if case .file = tab { extra.append(tab) }
+      else if ConversationTab.tools.contains(tab) { extra.append(tab) }
+    }
+  }
+
+  func save(_ store: ConversationStore) {
+    AppDefaults.for(store.client).set(try? JSONEncoder().encode(extra), forKey: Self.key(store))
+  }
+}
+
+struct ConversationTabStrip: View {
+  @Binding var tabs: ConversationTabs
+  let running: Int
+  let changed: Int
+  let githubAvailable: Bool
+
+  var body: some View {
+    HStack(spacing: 0) {
+      ScrollViewReader { proxy in
+        ScrollView(.horizontal) {
+          HStack(spacing: 4) {
+            ForEach(tabs.all, id: \.self) { tab in
+              item(tab).id(tab)
+            }
+          }
+          .padding(.horizontal, 6)
+        }
+        .scrollIndicators(.hidden)
+        .onChange(of: tabs.selected, initial: true) { _, tab in
+          proxy.scrollTo(tab, anchor: .center)
+        }
+      }
+      Divider().frame(height: 22)
+      Menu {
+        ForEach(ConversationTab.tools, id: \.self) { tab in
+          if tab != .github || githubAvailable || tabs.extra.contains(tab) {
+            Button(tab.title, icon: tab.icon) { tabs.select(tab) }
+          }
+        }
+      } label: {
+        Image(icon: .add).frame(width: 44, height: 44).contentShape(.rect)
+      }
+      .accessibilityLabel("Open Tab")
+      .accessibilityIdentifier("open-tab")
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .background(.background)
+    Divider()
+  }
+
+  private func item(_ tab: ConversationTab) -> some View {
+    let selected = tabs.selected == tab
+    let count = tab == .agent ? running : tab == .changes ? changed : 0
+    let closable = !ConversationTab.fixed.contains(tab)
+    return HStack(spacing: 0) {
+      Button {
+        tabs.select(tab)
+      } label: {
+        HStack(spacing: 5) {
+          Image(icon: tab.icon)
+          Text(tab.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
+          if count > 0 {
+            Text(count, format: .number).font(.caption2.bold()).monospacedDigit()
+              .padding(.horizontal, 5).padding(.vertical, 2).background(.quaternary, in: Capsule())
+          }
+        }
+        .padding(.leading, 8).padding(.trailing, closable ? 0 : 8)
+        .frame(minHeight: 46).contentShape(.rect)
+      }
+      .accessibilityLabel(tab.title)
+      .accessibilityValue(count > 0 ? "\(count)" : "")
+      .accessibilityAddTraits(selected ? .isSelected : [])
+      .accessibilityIdentifier("tab-" + tab.title)
+      if closable {
+        Button { tabs.close(tab) } label: {
+          Image(icon: .close).font(.caption).frame(width: 40, height: 44).contentShape(.rect)
+        }
+        .accessibilityLabel("Close \(tab.title)")
+      }
+    }
+    .font(.subheadline.weight(.medium))
+    .buttonStyle(.plain)
+    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+    .overlay(alignment: .bottom) {
+      if selected { Capsule().fill(.tint).frame(height: 2) }
+    }
+    .contextMenu {
+      if case .file(let path) = tab { Text(path) }
+      if closable { Button("Close Tab", icon: .close) { tabs.close(tab) } }
+    }
+  }
+}
+
+/// One collector of the hub's existing dev servers, only while Preview is visible.
+struct PreviewTab: View {
+  let hub: SmithClient
+  @Binding var selection: DevServer?
+  @State private var model = DevServersModel()
+  @State private var loaded = false
+
+  var body: some View {
+    if let selection {
+      DevServerPreview(server: selection, hub: hub) { self.selection = nil }
+        .id(selection)
+    } else {
+      List(model.servers) { server in
+        Button { selection = server } label: {
+          Label(server.remoteText, icon: .devServer)
+        }
+        .disabled(!server.listening)
+      }
+      .overlay {
+        if !loaded { SmithLoader() }
+        else if model.servers.isEmpty {
+          ContentUnavailableView("No Dev Servers", icon: .devServer,
+            description: Text("Start a dev server in Smith to preview it here."))
+        }
+      }
+      .refreshable { await model.load(hub) }
+      .task {
+        while !Task.isCancelled {
+          await model.load(hub)
+          loaded = true
+          try? await Task.sleep(for: .seconds(5))
+        }
+      }
+    }
+  }
+}

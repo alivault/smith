@@ -22,8 +22,15 @@ struct ConversationView: View {
   @AppStorage(AutoScroll.key) private var autoScroll = false
   @State private var renaming = false
   @State private var newName = ""
-  /// The shown tab of the tab bar (for this open of the agent).
-  @State private var tab = ConversationTab.conversation
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @State private var tabs = ConversationTabs()
+  @State private var browser = BrowserRequest()
+  @State private var preview: DevServer?
+  @State private var fileTargets: [String: FileTarget] = [:]
+  private var tab: ConversationTab {
+    get { tabs.selected }
+    nonmutating set { tabs.select(newValue) }
+  }
   /// The job whose output is pushed from the Agent tab (iPhone).
   @State private var pushedJob: AgentPanelView.JobRef?
   /// A subagent opened from its `spawn_subagent` row: pushed over this
@@ -67,7 +74,7 @@ struct ConversationView: View {
             store.revealJob = nil
             pushedJob = .init(id: job)
           }
-          // A link to a file in a message: the file, pushed (see
+          // A link to a file in a message: the file tab (see
           // `fileLink`). Other links open as before.
           .environment(\.openURL, OpenURLAction { url in
             guard let target = Self.fileLink(url) else { return .systemAction }
@@ -125,7 +132,7 @@ struct ConversationView: View {
     // stream before its first `state_sync`, and the agent showed "Loading
     // agent…" for ever. And a conversation left with the keyboard up got
     // no `onDisappear` at all, and kept its stream. A page that the
-    // conversation pushes (a diff, a file, a job's output, the browser)
+    // conversation pushes (a diff, a job's output or a subagent)
     // takes it out of the window too, but its stream goes on: see
     // `WindowProbe`.
     .background(
@@ -139,6 +146,7 @@ struct ConversationView: View {
       if let store, store.api.agentPath == agentPath { return }
       let store = ConversationStore(
         client: agents.client, context: app.context(for: agentPath), agentPath: agentPath)
+      tabs.restore(store)
       self.store = store
       if chat.opened { chat = ChatController() }
       store.start()
@@ -160,6 +168,8 @@ struct ConversationView: View {
           case "history":
             tab = .changes
             startAtHistory = true
+          case "browser": tab = .browser
+          case "preview": tab = .preview
           case "files": tab = .files
           case "agent": tab = .agent
           case "github": tab = .github
@@ -171,7 +181,8 @@ struct ConversationView: View {
         if UserDefaults.standard.bool(forKey: "autoTabs") {
           for step in 1...6 {
             try? await Task.sleep(for: .seconds(2.5))
-            tab = ConversationTab(rawValue: step % ConversationTab.allCases.count) ?? .conversation
+            let cycle = ConversationTab.fixed + [.files]
+            tab = cycle[step % cycle.count]
             print("[pager] switch to \(tab)")
           }
         }
@@ -231,48 +242,92 @@ struct ConversationView: View {
     return FileTarget(path: text, line: line, endLine: endLine)
   }
 
-  /// The tabs, in a system tab bar at the bottom: Conversation, Changes
-  /// (the files and History), and Agent. The tab view is in the conversation's navigation
-  /// stack: the title, Back, and More stay in its bar on every tab, and a
-  /// page that a tab pushes (a diff, a commit, a job's output) covers the
-  /// tab bar, as a push from a tab of a system app does.
-  ///
-  /// The bar shows icons only; the names stay for VoiceOver ("Changes, 3
-  /// items") and for the long press that shows a tab's name.
-  private func pages(_ store: ConversationStore) -> some View {
-    TabView(selection: $tab) {
-      Tab(value: ConversationTab.conversation) {
-        content(store)
-      } label: {
-        tabLabel("Conversation", icon: .conversation)
-      }
-      Tab(value: ConversationTab.agent) {
-        AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) })
-      } label: {
-        tabLabel("Agent", icon: .agent)
-      }
-      .badge(runningCount(store))
-      Tab(value: ConversationTab.changes) {
-        changesPage
-      } label: {
-        tabLabel("Changes", icon: .changes)
-      }
-      .badge(changes?.status?.changedFiles ?? 0)
-      Tab(value: ConversationTab.files) {
-        filesPage
-      } label: {
-        tabLabel("Files", icon: .filesTab)
-      }
-      // As the web: a GitHub tab when the folder's repository is on GitHub.
-      if let github, github.available || tab == .github {
-        Tab(value: ConversationTab.github) {
-          GitHubTab(github: github, branch: changes?.status?.branch, visible: tab == .github) { pushedRun = $0 }
-            .gitNotice(changes)
-        } label: {
-          tabLabel("GitHub", icon: .github)
+  /// Keep the chat mounted across tab switches and width changes. Replacing
+  /// its collection view would lose the reading position and composer.
+  private func workspace(_ store: ConversationStore) -> some View {
+    VStack(spacing: 0) {
+      ConversationTabStrip(tabs: $tabs, running: runningCount(store),
+        changed: changes?.status?.changedFiles ?? 0, githubAvailable: github?.available == true)
+      GeometryReader { geometry in
+        let width = geometry.size.width
+        let split = sizeClass == .regular && width >= 680 && tab != .conversation
+        let visible = split || tab == .conversation
+        let side = split ? (width * 0.46).rounded() : width
+        ZStack(alignment: .leading) {
+          content(store)
+            .frame(width: split ? width - side : width, height: geometry.size.height)
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
+            .accessibilityHidden(!visible)
+          if tab != .conversation {
+            panel(store)
+              .frame(width: side, height: geometry.size.height)
+              .overlay(alignment: .leading) {
+                if split { Rectangle().fill(.separator).frame(width: 0.5) }
+              }
+              .frame(width: width, alignment: .trailing)
+          }
         }
       }
     }
+    .onChange(of: tabs.extra) { _, extra in
+      tabs.save(store)
+      if !extra.contains(.preview) { preview = nil }
+      if !extra.contains(.browser) { browser = BrowserRequest() }
+      fileTargets = fileTargets.filter { extra.contains(.file($0.key)) }
+    }
+  }
+
+  @ViewBuilder private func panel(_ store: ConversationStore) -> some View {
+    switch tab {
+    case .conversation: EmptyView()
+    case .agent:
+      AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) }) { server in
+        preview = server
+        tab = .preview
+      }
+    case .changes: changesPage
+    case .files:
+      NavigationStack {
+        filesPage
+          .navigationBarTitleDisplayMode(.inline)
+          .navigationDestination(item: files?.binding(0) ?? .constant(nil)) { route in
+            if let files { FilesDestination(files: files, route: route, index: 0, status: gitStatus) }
+          }
+      }
+    case .github:
+      if let github {
+        GitHubTab(github: github, branch: changes?.status?.branch, visible: true) { pushedRun = $0 }
+          .gitNotice(changes)
+      } else { SmithLoader() }
+    case .browser:
+      NavigationStack {
+        BrowserLiveView(request: browser) { tab = .conversation }
+          .id(browser.id)
+      }
+    case .preview:
+      PreviewTab(hub: store.client.on(SmithClient.localMachine), selection: $preview)
+    case .file(let path):
+      if let files {
+        let request = fileTargets[path]
+        NavigationStack {
+          FilePage(files: files, target: request ?? FileTarget(path: path))
+            .environment(\.showInFiles, ShowInFilesAction { target in
+              files.reveal(target)
+              tab = .files
+            })
+            .id(request?.id)
+        }
+        .id(path)
+      } else { SmithLoader() }
+    case .terminal, .linear:
+      // SLOT: NavigationStack { TerminalTab(store: store) } / LinearTab(store: store)
+      EmptyView()
+    }
+  }
+
+  private func pages(_ store: ConversationStore) -> some View {
+    workspace(store)
     // A haptic for each git write that works or fails (each page shows
     // the banner: `gitNotice`).
     .sensoryFeedback(.success, trigger: changes?.successes ?? 0)
@@ -283,7 +338,9 @@ struct ConversationView: View {
       guard let cwd = store.state.cwd, changes?.cwd != cwd else { return }
       let value = GitChanges(api: store.api, cwd: cwd)
       changes = value
-      files = ProjectFiles(client: store.client, cwd: cwd)
+      let project = ProjectFiles(client: store.client, cwd: cwd)
+      project.openFile = { [weak conversation = store] in conversation?.fileToShow = $0 }
+      files = project
       let hub = GitHubRuns(api: store.api, cwd: cwd)
       github = hub
       await value.loadStatus()
@@ -291,20 +348,18 @@ struct ConversationView: View {
       if !value.notRepository { await hub.loadRepo() }
     }
     // The Git status colors of the Files tab come from the changed files.
-    .task(id: tab == .files) {
+    .task(id: tab == .files ? changes?.cwd : nil) {
       guard tab == .files else { return }
       await changes?.loadFiles()
     }
-    // The banner's Open, a tool card's Open, or a file link: the file page,
-    // pushed over the tab where you are (it covers the tab bar). The tab
-    // stays, so Back returns to the same place; only a tap on a tab changes
-    // the tab. The file page's "Show in Files" opens its place in the tree.
+    // Links, tool cards and the Open banner use the same path-keyed tab.
     .onChange(of: store.fileToShow) { _, target in
       guard let target else { return }
       store.fileToShow = nil
       changesRoute = nil
       pushedJob = nil
-      files?.show(target)
+      fileTargets[target.path] = target
+      tab = .file(target.path)
     }
     .overlay(alignment: .top) {
       if let opened = store.agentOpenedFile {
@@ -334,19 +389,6 @@ struct ConversationView: View {
     .navigationDestination(item: $pushedRun) { run in
       if let github { RunPage(github: github, changes: changes, run: run) }
     }
-    .navigationDestination(item: files?.binding(0) ?? .constant(nil)) { route in
-      if let files {
-        FilesDestination(files: files, route: route, index: 0, status: gitStatus)
-          .environment(
-            \.showInFiles,
-            tab == .files
-              ? nil
-              : ShowInFilesAction { target in
-                tab = .files
-                files.reveal(target)
-              })
-      }
-    }
     .onChange(of: tab) { _, now in
       // The composer is on the Conversation tab only.
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -358,13 +400,11 @@ struct ConversationView: View {
     .navigationDestination(item: $pushedAgent) { pushed in
       ConversationView(agentPath: pushed.path, onArchived: { pushedAgent = nil }, onOpen: onOpen)
     }
-    // The agent's browser, live: from the Agent tab, a handoff, or a
-    // `browser` call.
-    .navigationDestination(
-      item: Binding(get: { store.browserRequest }, set: { store.browserRequest = $0 })
-    ) { request in
-      BrowserLiveView(request: request)
-        .environment(store)
+    .onChange(of: store.browserRequest) { _, request in
+      guard let request else { return }
+      store.browserRequest = nil
+      browser = request
+      tab = .browser
     }
   }
 
@@ -393,11 +433,6 @@ struct ConversationView: View {
 
   /// What runs for the Agent tab's label: jobs, timers and watches, and
   /// subagents that work or wait.
-  /// A tab's icon, without its name in the bar (the name is its label).
-  private func tabLabel(_ title: String, icon: Icon) -> some View {
-    Label(title, icon: icon).labelStyle(.iconOnly)
-  }
-
   private func runningCount(_ store: ConversationStore) -> Int {
     let panel = store.panel
     let jobs = panel?.runningJobs.count ?? 0
@@ -739,14 +774,6 @@ private struct MoreMenu: View, Equatable {
     .accessibilityLabel("More")
     .accessibilityIdentifier("more-menu")
   }
-}
-
-/// The tabs of a conversation, in the tab bar's order.
-enum ConversationTab: Int, Hashable, CaseIterable {
-  // The web's phone layout has the same order.
-  case conversation, agent, changes, files
-  /// Only when the folder's repository is on GitHub.
-  case github
 }
 
 /// Tells when a SwiftUI view goes into a window and out of it (an empty
