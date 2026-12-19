@@ -493,6 +493,7 @@ nonisolated enum ServerEvent: Sendable {
   case extensionUI(ExtensionRequest)
   /// A Git work tree or its refs changed (the server's git watcher).
   case gitChanged(cwd: String, root: String?)
+  case githubChanged(GitHubChange)
   /// The hub's machines (`/api/machines/events`).
   case machines(MachinesSnapshot)
   /// A setup job after a change (`/api/machines/setup/<job>/events`).
@@ -525,6 +526,7 @@ nonisolated enum ServerEvent: Sendable {
       case "agent_extensions": return .agentExtensions(agentId: head.agentId)
       case "extension_ui_request", "extension_ui_dismiss":
         return .extensionUI(try decoder.decode(ExtensionRequest.self, from: data))
+      case "github_changed": return .githubChanged(try decoder.decode(GitHubChange.self, from: data))
       case "git_changed":
         struct Changed: Decodable {
           var cwd: String

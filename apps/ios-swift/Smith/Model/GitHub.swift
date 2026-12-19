@@ -217,17 +217,21 @@ extension AgentAPI {
 
   func gitHubJobLog(cwd: String, run: Int, job: Int) async throws -> GitHubJobLog {
     struct Result: Decodable { var check: GitHubJobLog }
-    let result: Result = try await client.get("/api/github/runs/\(run)/log", ghQuery(cwd, [("job", String(job))]))
+    // The server allows 60 seconds to download a log.
+    let result: Result = try await client.get(
+      "/api/github/runs/\(run)/log", ghQuery(cwd, [("job", String(job))]), timeout: 75)
     return result.check
   }
 
   func gitHubRerun(cwd: String, run: Int, failedOnly: Bool) async throws {
-    try await client.post(
+    _ = try await client.post(
       "/api/github/runs/\(run)/rerun", ["cwd": .string(cwd), "failedOnly": .bool(failedOnly)],
-      query: [("context", context)])
+      query: [("context", context)], timeout: 75, as: SmithClient.OK.self)
   }
 
   func gitHubCancel(cwd: String, run: Int) async throws {
-    try await client.post("/api/github/runs/\(run)/cancel", ["cwd": .string(cwd)], query: [("context", context)])
+    _ = try await client.post(
+      "/api/github/runs/\(run)/cancel", ["cwd": .string(cwd)], query: [("context", context)],
+      timeout: 75, as: SmithClient.OK.self)
   }
 }

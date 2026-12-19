@@ -4,18 +4,39 @@ struct GHWakeForm: View {
   let hub: GitHubRuns
   let number: Int
   let id: String
+  @Environment(ConversationStore.self) private var store
+  @Environment(\.scenePhase) private var phase
   @State private var events = GHWake.Events()
+  @State private var seen: Int?
+  @State private var edited = false
+  @State private var changedElsewhere = false
+  @State private var reload = 0
   @State private var action = GHAction()
   @Environment(\.dismiss) private var dismiss
   private struct Result: Decodable { let wake: GHWake? }
 
+  private func toggle(_ key: WritableKeyPath<GHWake.Events, Bool>) -> Binding<Bool> {
+    Binding(get: { events[keyPath: key] }, set: {
+      events[keyPath: key] = $0
+      edited = true
+    })
+  }
+
   var body: some View {
     GHLoad(fetch: { () async throws -> Result in try await hub.work.get("wake", query: [("agentId", id)]) }) { result in
       Form {
+        if changedElsewhere {
+          Text("Wake settings changed elsewhere. Saving replaces those changes.").foregroundStyle(.orange)
+          Button("Discard Edits and Reload") {
+            edited = false
+            changedElsewhere = false
+            reload += 1
+          }
+        }
         Section("Wake this agent on #\(number)") {
-          Toggle("CI failures", isOn: $events.ci)
-          Toggle("New comments", isOn: $events.comments)
-          Toggle("State changes", isOn: $events.state)
+          Toggle("CI failures", isOn: toggle(\.ci))
+          Toggle("New comments", isOn: toggle(\.comments))
+          Toggle("State changes", isOn: toggle(\.state))
         }
         if let wake = result.wake, wake.number != number {
           Text("Saving replaces this agent’s subscription to #\(wake.number).").foregroundStyle(.orange)
@@ -33,8 +54,22 @@ struct GHWakeForm: View {
             dismiss()
           }
         }
-      }.onAppear { if result.wake?.number == number, let current = result.wake?.events { events = current } }
-    }.navigationTitle("Wake Agent").ghAction(action)
+      }.onAppear {
+        if !edited { events = result.wake?.number == number ? result.wake?.events ?? GHWake.Events() : GHWake.Events() }
+      }
+    }
+    .id(reload)
+    .task(id: phase == .active ? store.githubWakeChange : nil) {
+      guard phase == .active else { return }
+      let change = store.githubWakeChange
+      if seen == nil { seen = change }
+      guard seen != change else { return }
+      try? await Task.sleep(for: .milliseconds(400))
+      guard !Task.isCancelled, !action.busy else { return }
+      seen = change
+      if edited { changedElsewhere = true } else { reload += 1 }
+    }
+    .navigationTitle("Wake Agent").ghAction(action)
   }
 }
 

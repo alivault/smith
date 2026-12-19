@@ -36,18 +36,18 @@ struct GHCheckout: View {
   let item: GHItem
   @State private var action = GHAction()
   @State private var mode: String?
-  @State private var result: Result?
+  @State private var result: GHWork.Checkout?
+  @State private var uncertain = false
   private struct Info: Decodable { let info: GHCheckoutInfo }
-  private struct Result: Decodable {
-    let branch: String
-    let note, agentId: String?
-  }
 
   var body: some View {
     GHLoad(fetch: { () async throws -> Info in try await hub.work.get("pr/checkout-info", item.number) }) { response in
       let info = response.info
       Form {
-        if let result {
+        if uncertain {
+          Text("Could not confirm checkout. Check the branch, worktrees and agents before retrying.")
+          Button("Done") { hub.page = nil }
+        } else if let result {
           Text("Checked out \(result.branch).")
           if let note = result.note { Text(note) }
           if let agent = result.agentId, let open = hub.openAgent {
@@ -77,7 +77,8 @@ struct GHCheckout: View {
       ) { choice in
         Button(choice == "switch" ? "Switch Project" : "Create Worktree and Agent") {
           action.run {
-            result = try await hub.work.post("pr/checkout", item.number, ["mode": .string(choice)], as: Result.self)
+            result = try await hub.work.checkout(item.number, mode: choice, branch: info.branch)
+            uncertain = result == nil
             hub.revision += 1
           }
         }
@@ -94,13 +95,9 @@ struct GHMerge: View {
   @State private var message = ""
   @State private var admin = false
   @State private var confirm = false
-  @State private var result: Result?
+  @State private var result: GHWork.Merge?
   @State private var action = GHAction()
   private struct Info: Decodable { let info: GHMergeInfo }
-  private struct Result: Decodable {
-    let state: String
-    let merged: Bool
-  }
 
   var body: some View {
     if let result {
@@ -108,7 +105,7 @@ struct GHMerge: View {
         GHCleanUp(hub: hub, item: item)
       } else {
         ContentUnavailableView(
-          "Merge Sent", icon: .github,
+          "Merge Not Confirmed", icon: .github,
           description: Text(
             "GitHub reports: \(result.state.isEmpty ? "pending" : result.state.ghTitle). Check the pull request before retrying."
           ))
@@ -155,7 +152,7 @@ struct GHMerge: View {
                 fields["subject"] = .string(subject)
                 fields["body"] = .string(message)
               }
-              result = try await hub.work.post("pr/merge", item.number, fields, as: Result.self)
+              result = try await hub.work.merge(item.number, fields: fields)
               hub.revision += 1
             }
           }

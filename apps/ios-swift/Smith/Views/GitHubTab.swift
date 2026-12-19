@@ -27,31 +27,63 @@ final class GitHubRuns {
   var agentId: String?
   var page: GHPage?
   var revision = 0
+  private var repoRevision = 0
+  private var runsBranch: String?
+  private var runsRequest = UUID()
+  private var lastView = Date.distantPast
+
+  /// Keep the server's repository watch alive across short moves between pages.
+  func watch() async {
+    while !Task.isCancelled {
+      if Date.now.timeIntervalSince(lastView) >= 30 {
+        lastView = .now
+        do { try await work.write("watch/view") } catch { lastView = .distantPast }
+      }
+      try? await Task.sleep(for: .seconds(60))
+    }
+  }
+
+  func refreshCounts() async {
+    guard revision != repoRevision else { return }
+    await loadRepo()
+  }
 
   func showPR(_ number: Int) { page = .detail(pr: true, number: number) }
   func createPR() { page = .create(pr: true) }
 
   func loadRepo() async {
     do {
-      repo = try await api.gitHubRepo(cwd: cwd)
+      let version = revision
+      let value = try await api.gitHubRepo(cwd: cwd)
+      guard !Task.isCancelled else { return }
+      repo = value
+      repoRevision = version
       repoError = nil
     } catch {
+      guard !Task.isCancelled else { return }
       repoError = (error as? APIError)?.message ?? error.localizedDescription
     }
   }
 
   func loadRuns(branch: String?) async {
+    let token = UUID()
+    runsRequest = token
+    if runsBranch != branch {
+      runsBranch = branch
+      runs = nil
+      error = nil
+    }
     do {
       let value = GitHubRun.sorted(try await api.gitHubRuns(cwd: cwd, branch: branch))
+      guard !Task.isCancelled, runsRequest == token else { return }
       if runs != value { runs = value }
       error = nil
     } catch is CancellationError {
     } catch {
+      guard !Task.isCancelled, runsRequest == token else { return }
       self.error = (error as? APIError)?.message ?? error.localizedDescription
     }
   }
-
-  func clearRuns() { runs = nil }
 
   /// Run again or cancel; the notice as the web's toast. Returns the
   /// failure text.
@@ -69,6 +101,53 @@ final class GitHubRuns {
       let message = (error as? APIError)?.message ?? error.localizedDescription
       return message.isEmpty ? "GitHub failed" : message
     }
+  }
+}
+
+/// Only the visible page registers interest and reloads. The event comes from
+/// the conversation's existing machine stream. A burst (including a local write
+/// plus its echo) restarts the delay, not the view or its draft state.
+private struct GHRefresh: ViewModifier {
+  let hub: GitHubRuns
+  let enabled: Bool
+  let live: Bool
+  let key: [String]
+  let load: @MainActor () async -> Bool
+  @Environment(ConversationStore.self) private var store
+  @Environment(MachinesStore.self) private var machines
+  @Environment(\.scenePhase) private var phase
+  @State private var lastChange: [Int]?
+
+  func body(content: Content) -> some View {
+    let client = hub.api.client
+    let active = enabled && phase == .active
+    let watch = active && live && !DemoServer.isDemo(client)
+      && (!client.isRemote || machines.machine(client.machine)?.features?.contains("github-live") != false)
+    let change = [hub.revision, watch ? store.githubChange : 0]
+    content
+      .task(id: watch) { if watch { await hub.watch() } }
+      .task(id: active ? key + change.map(String.init) : nil) {
+        guard active else { return }
+        if let lastChange, lastChange != change {
+          try? await Task.sleep(for: .milliseconds(400))
+          guard !Task.isCancelled else { return }
+        }
+        lastChange = change
+        while !Task.isCancelled {
+          let pending = await load()
+          try? await Task.sleep(for: .seconds(pending ? 12 : (watch ? 300 : 60)))
+        }
+      }
+  }
+}
+
+extension View {
+  /// Return true to poll active checks and workflow runs more often.
+  func ghRefresh(
+    _ hub: GitHubRuns, enabled: Bool = true, live: Bool = true, key: [String] = [],
+    load: @escaping @MainActor () async -> Bool
+  ) -> some View {
+    modifier(GHRefresh(hub: hub, enabled: enabled, live: live, key: key, load: load))
   }
 }
 
@@ -134,7 +213,6 @@ struct GitHubTab: View {
       }
     }
     .background(Color(.systemGroupedBackground))
-    .onChange(of: github.revision) { _, _ in Task { await github.loadRepo() } }
     .onChange(of: github.page, initial: true) { _, page in
       if let page { segment = page.pr ? "prs" : "issues" }
     }
@@ -230,18 +308,12 @@ struct GitHubTab: View {
         .accessibilityHint("Opens the workflow runs on GitHub.")
       }
     }
-    .task(id: "\(visible):\(listBranch ?? "*")") {
-      guard visible else { return }
-      if filter == "branch" && (branch ?? "").isEmpty { return }
-      github.clearRuns()
+    .ghRefresh(
+      github, enabled: visible && github.page == nil && (filter != "branch" || !(branch ?? "").isEmpty),
+      key: [filter, listBranch ?? ""]
+    ) {
       await github.loadRuns(branch: listBranch)
-      while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(12))
-        guard !Task.isCancelled else { return }
-        if github.runs?.contains(where: { $0.state.isActive }) == true {
-          await github.loadRuns(branch: listBranch)
-        }
-      }
+      return github.runs?.contains(where: { $0.state.isActive }) == true
     }
   }
 }
@@ -394,13 +466,9 @@ struct RunPage: View {
     } message: {
       Text(failure ?? "")
     }
-    .task {
+    .ghRefresh(github) {
       await load()
-      while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(12))
-        guard !Task.isCancelled else { return }
-        if run.state.isActive { await load() }
-      }
+      return run.state.isActive
     }
   }
 
@@ -426,8 +494,7 @@ struct RunPage: View {
           failure = message
         } else {
           changes?.notice = GitNotice(title: notice)
-          await load()
-          await github.loadRuns(branch: nil)
+          github.revision += 1
         }
       }
     } label: {
@@ -442,10 +509,13 @@ struct RunPage: View {
 
   private func load() async {
     do {
-      run = try await github.api.gitHubRun(cwd: github.cwd, id: run.databaseId)
+      let value = try await github.api.gitHubRun(cwd: github.cwd, id: run.databaseId)
+      guard !Task.isCancelled else { return }
+      run = value
       error = nil
     } catch is CancellationError {
     } catch {
+      guard !Task.isCancelled else { return }
       self.error = (error as? APIError)?.message ?? error.localizedDescription
     }
   }
