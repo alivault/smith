@@ -67,6 +67,8 @@ struct ConversationView: View {
   @State private var newName = ""
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var tabs = ConversationTabs()
+  @State private var swipeEdge: Edge = .trailing
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var browser = BrowserRequest()
   @State private var preview: DevServer?
   @State private var fileTargets: [String: FileTarget] = [:]
@@ -350,6 +352,7 @@ struct ConversationView: View {
           content(store)
             .frame(width: split ? width - side : width, height: geometry.size.height)
             .opacity(visible ? 1 : 0)
+            .offset(x: visible || reduceMotion ? 0 : -width)
             .allowsHitTesting(visible)
             .accessibilityHidden(!visible)
           if tab != .conversation {
@@ -359,8 +362,18 @@ struct ConversationView: View {
                 if split { Rectangle().fill(.separator).frame(width: 0.5) }
               }
               .frame(width: width, alignment: .trailing)
+              .id(tab)
+              .transition(.asymmetric(insertion: .push(from: swipeEdge), removal: .opacity))
           }
         }
+        .clipped()
+        .contentShape(.rect)
+        .gesture(TabSwipe(selection: tab) { step in
+          let order = tabs.all
+          guard let index = order.firstIndex(of: tab), order.indices.contains(index + step) else { return }
+          swipeEdge = step > 0 ? .trailing : .leading
+          withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { tab = order[index + step] }
+        })
       }
       .overlay(alignment: .top) {
         if let opened = store.agentOpenedFile {

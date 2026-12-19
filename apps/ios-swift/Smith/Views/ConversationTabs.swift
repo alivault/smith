@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 enum ConversationTab: Hashable, Codable {
   case conversation, agent, changes
@@ -78,6 +79,83 @@ struct ConversationTabs {
 
   func save(_ store: ConversationStore) {
     AppDefaults.for(store.client).set(try? JSONEncoder().encode(extra), forKey: Self.key(store))
+  }
+}
+
+/// Recognize only a deliberate horizontal pan. Give the tab pan priority
+/// over iOS 26's full-width Back, never the separate edge gesture. This
+/// requirement lasts for one touch, so pushed pages retain normal Back.
+struct TabSwipe: UIGestureRecognizerRepresentable {
+  let selection: ConversationTab
+  let move: (Int) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
+    updateUIGestureRecognizer(pan, context: context)
+    pan.delegate = context.coordinator
+    return pan
+  }
+
+  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+    guard pan.state == .ended, context.coordinator.start == selection else { return }
+    let delta = pan.translation(in: nil)
+    let speed = pan.velocity(in: nil).x
+    guard abs(delta.x) > abs(delta.y) * 1.5,
+      abs(delta.x) > 64 || (abs(delta.x) > 26 && abs(speed) > 480 && speed * delta.x > 0)
+    else { return }
+    move(delta.x < 0 ? 1 : -1)
+  }
+
+  func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+    context.coordinator.selection = selection
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var selection: ConversationTab = .conversation
+    var start: ConversationTab?
+    weak var contentPop: UIGestureRecognizer?
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      guard let window = touch.window, touch.location(in: window).x > 24 else { return false }
+      start = selection
+      contentPop = nil
+      var responder: UIResponder? = touch.view
+      while let current = responder {
+        if current is WKWebView || current is BrowserFrameView.FrameScrollView { return false }
+        if current is UITextField || (current as? UITextView)?.isEditable == true { return false }
+        if let scroll = current as? UIScrollView, scroll.isScrollEnabled {
+          let inset = scroll.adjustedContentInset
+          if scroll.alwaysBounceHorizontal || scroll.contentSize.width + inset.left + inset.right > scroll.bounds.width + 1 {
+            return false
+          }
+        }
+        if let nav = current as? UINavigationController, nav.viewControllers.count > 1 {
+          contentPop = nav.interactiveContentPopGestureRecognizer
+          break
+        }
+        responder = current.next
+      }
+      return true
+    }
+
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+      guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+      let speed = pan.velocity(in: nil)
+      return abs(speed.x) > abs(speed.y) * 1.5 && (speed.x < 0 || selection != .conversation)
+    }
+
+    // Give list row swipe actions first refusal, but not the vertical scroll pan.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+      guard let list = other.view as? UICollectionView else { return false }
+      return other is UIPanGestureRecognizer && other !== list.panGestureRecognizer
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+      other === contentPop
+    }
   }
 }
 
