@@ -108,10 +108,34 @@ function BrowserExtensionPage({ viewerContextId }: SettingsPageProps) {
                 code && !expired
                   ? `Type it in the extension's options, with the hub URL. It works one time, until ${new Date(code.expiresAt).toLocaleTimeString()}.`
                   : "Show a code to type in the Smith extension.",
+              ...(code && !expired ? { value: "Copy" } : {}),
               busy: pair.isPending,
-              keywords: ["pair", "code", "token"],
-              onSelect: () => pair.mutate(),
+              keywords: ["pair", "code", "token", "copy"],
+              // A shown code copies; without one, a new code shows.
+              onSelect: () => {
+                if (!code || expired) {
+                  pair.mutate()
+                  return
+                }
+                void copyTextToClipboard(code.code).then(
+                  () => toast.success("Copied the pairing code"),
+                  () => toast.error("Could not copy the pairing code")
+                )
+              },
             },
+            ...(code && !expired
+              ? [
+                  {
+                    id: "pair-new",
+                    title: "New pairing code",
+                    description:
+                      "For another extension, or when this code was used.",
+                    busy: pair.isPending,
+                    keywords: ["pair", "code", "new"],
+                    onSelect: () => pair.mutate(),
+                  },
+                ]
+              : []),
             {
               id: "hub-url",
               title: "Hub URL to paste",
