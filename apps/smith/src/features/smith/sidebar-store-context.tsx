@@ -5,12 +5,14 @@
  */
 import * as React from "react"
 
-import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
+import type {
+  AppShellSidebarStore,
+  AppShellSidebarStoreSnapshot,
+} from "@/features/smith/app-shell-sidebar-store"
 import {
   createSmithStore,
   useSelector,
 } from "@/features/smith/tanstack-store-utils"
-import type { AgentListEntry } from "@/lib/smith/api"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 
 const SidebarStoreContext = React.createContext<AppShellSidebarStore | null>(
@@ -22,9 +24,24 @@ export const SidebarStoreProvider = SidebarStoreContext.Provider
 export type BranchAgent = { id: string; title: string }
 
 /** For a part outside a shell: no agents. */
-const EMPTY_STORE = createSmithStore<{
-  derived?: { projectIndexes: Record<string, Array<AgentListEntry>> }
-}>({})
+const EMPTY_STORE = createSmithStore<Partial<AppShellSidebarStoreSnapshot>>({})
+
+export function useWaitingForSubagents(agentId?: string, agentFile?: string) {
+  const source: typeof EMPTY_STORE =
+    React.useContext(SidebarStoreContext) ?? EMPTY_STORE
+  return useSelector(source, ({ derived, state }) => {
+    if (!agentId || !derived || !state) return false
+    // The index includes live status changes. Before it loads, use the event directly.
+    const agent =
+      (agentFile &&
+        derived.sidebarAgentEntriesByKey.get(`path:${agentFile}`)) ||
+      derived.sidebarAgents.find((entry) => entry.id === agentId) ||
+      state.sidebarAgentStatusByKey[`id:${agentId}`]
+    return (
+      agent?.waiting === "subagents" && !agent.streaming && !agent.needsInput
+    )
+  })
+}
 
 /**
  * The agents with their own worktree in the project of `cwd`, by branch.
