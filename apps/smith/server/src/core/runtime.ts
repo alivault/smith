@@ -43,6 +43,10 @@ import { compactionSettings, modelCompactionPolicy } from "./compaction.ts"
 import { ResourceCache } from "./resources.ts"
 import { SmithSettings } from "./settings.ts"
 import { SidebarState } from "./sidebar-state.ts"
+import {
+  keepingOriginals,
+  OriginalImages,
+} from "../services/original-images.ts"
 
 /**
  * Tokens of tool declarations in the `codemode` prompt section. Zero: the
@@ -62,6 +66,8 @@ export type Runtime = {
   readonly agentDir: string
   readonly mcp: McpExtension
   readonly extensions: SmithExtensionServices
+  /** Full-size originals of the images that the model gets smaller. */
+  readonly originals?: OriginalImages
   /** Pi's global settings: default model, thinking level, compaction, retry. */
   piSettings(): SettingsManager
   /** The compaction policy that the harness uses for a model. */
@@ -110,9 +116,10 @@ export async function openRuntime(
     console.warn("[smith] image processing is unavailable:", error)
     return undefined
   })
+  const originals = new OriginalImages(join(paths.dataDir, "images"))
   registry.install(
     createSmithCodingTools({
-      ...(images ? { images } : {}),
+      ...(images ? { images: keepingOriginals(images, originals) } : {}),
       shellPrefix: () => currentPiSettings().getShellCommandPrefix(),
       host,
     })
@@ -132,7 +139,11 @@ export async function openRuntime(
       })
     )
   )
-  const smith = createSmithExtensions({ host, dataDir: paths.dataDir })
+  const smith = createSmithExtensions({
+    host,
+    dataDir: paths.dataDir,
+    originals,
+  })
   for (const extension of smith.extensions)
     registry.install(deferTools(extension))
   mcp.onChange(() => {
@@ -241,6 +252,7 @@ export async function openRuntime(
     agentDir,
     mcp,
     extensions: smith.services,
+    originals,
     piSettings: currentPiSettings,
     compactionPolicy: (model) =>
       modelCompactionPolicy(currentCompaction(), model),

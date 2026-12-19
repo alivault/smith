@@ -1,6 +1,13 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdir, readFile, realpath, symlink } from "node:fs/promises"
+import {
+  mkdir,
+  readFile,
+  realpath,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 
@@ -9,6 +16,7 @@ import { createModels } from "@earendil-works/pi-ai"
 import { Harness, createRegistry } from "@earendil-works/pi-durable"
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node"
 import { AgentMetaDoc, publicId } from "../src/core/agents.ts"
+import { imageKey } from "../src/services/original-images.ts"
 import { tempDir } from "./support.ts"
 
 // A 1×1 PNG.
@@ -161,6 +169,28 @@ void test("an open event stream follows agent selection and moves its live watch
     )
     const missing = await fetch(`${url}${imageUrl!.replace(/\/0$/, "/1")}`)
     assert.equal(missing.status, 404)
+    // `?size=full` answers with the kept original, and with the image
+    // itself when there is none.
+    const original = join(
+      data,
+      "images",
+      `${imageKey(Buffer.from(IMAGE, "base64"))}.jpg`
+    )
+    await mkdir(join(data, "images"), { recursive: true })
+    await writeFile(original, "full-size jpeg")
+    const full = await fetch(`${url}${imageUrl}?size=full`)
+    assert.equal(full.status, 200)
+    assert.equal(full.headers.get("content-type"), "image/jpeg")
+    assert.equal(full.headers.get("content-length"), "14")
+    assert.equal(await full.text(), "full-size jpeg")
+    await unlink(original)
+    const fallback = await fetch(`${url}${imageUrl}?size=full`)
+    assert.equal(fallback.status, 200)
+    assert.equal(fallback.headers.get("content-type"), "image/png")
+    assert.deepEqual(
+      Buffer.from(await fallback.arrayBuffer()),
+      Buffer.from(IMAGE, "base64")
+    )
     const renamed = await fetch(`${url}/api/agent/rename`, {
       method: "POST",
       headers: { "content-type": "application/json" },

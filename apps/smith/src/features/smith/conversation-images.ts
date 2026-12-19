@@ -34,6 +34,18 @@ export type ConversationImageTarget = {
   label: string
 }
 
+/**
+ * The URL of the full-size version of a chat image: the server keeps the
+ * original when it gave the model a smaller image (2x browser screenshots,
+ * large pasted images), and answers with the image itself otherwise.
+ * Undefined for a URL that is not an image of a saved message.
+ */
+export function fullImageUrl(url: string) {
+  return url.startsWith("/api/agent-image/") && !url.includes("?")
+    ? `${url}?size=full`
+    : undefined
+}
+
 export function userImageId(itemKey: string, index: number) {
   return `user:${itemKey}:${index}`
 }

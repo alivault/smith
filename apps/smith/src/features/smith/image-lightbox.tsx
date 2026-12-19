@@ -17,6 +17,12 @@ type ImageLightboxProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   imageSrc: string | null
+  /**
+   * A larger version of the image, for example the 2x original of a
+   * screenshot. `imageSrc` shows while it loads; then it takes its place, at
+   * the size that `imageSrc` has, so the layout does not move.
+   */
+  fullImageSrc?: string | null
   imageAlt: string
   title: string
   description?: string
@@ -88,6 +94,7 @@ export function ImageLightbox({
   open,
   onOpenChange,
   imageSrc,
+  fullImageSrc = null,
   imageAlt,
   title,
   description,
@@ -143,6 +150,37 @@ export function ImageLightbox({
   const [swipeX, setSwipeX] = React.useState(0)
   /** The source that failed to load: it shows the empty state. */
   const [failedSrc, setFailedSrc] = React.useState<string | null>(null)
+  /** The natural size of `imageSrc`: the size limit of the full image. */
+  const [baseSize, setBaseSize] = React.useState<{
+    src: string
+    width: number
+    height: number
+  } | null>(null)
+  /** The full image, when it is loaded and decoded. */
+  const [loadedFullSrc, setLoadedFullSrc] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    if (!open || !fullImageSrc) return
+    let cancelled = false
+    const image = new Image()
+    image.decoding = "async"
+    image.src = fullImageSrc
+    image
+      .decode()
+      .then(() => {
+        if (!cancelled) setLoadedFullSrc(fullImageSrc)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [fullImageSrc, open])
+
+  const base = imageSrc && baseSize?.src === imageSrc ? baseSize : null
+  const showFull = Boolean(
+    fullImageSrc && base && loadedFullSrc === fullImageSrc
+  )
+  const shownSrc = showFull ? fullImageSrc : imageSrc
 
   React.useEffect(() => {
     activePointersRef.current.clear()
@@ -508,19 +546,38 @@ export function ImageLightbox({
             clickStartedOnBackdropRef.current = false
           }}
         >
-          {imageSrc && failedSrc !== imageSrc ? (
+          {shownSrc && failedSrc !== shownSrc ? (
             <img
               ref={imageRef}
-              src={imageSrc}
+              src={shownSrc}
               alt={imageAlt}
               draggable={false}
-              onError={() => setFailedSrc(imageSrc)}
+              onLoad={(event) => {
+                const image = event.currentTarget
+                if (imageSrc && image.getAttribute("src") === imageSrc)
+                  setBaseSize({
+                    src: imageSrc,
+                    width: image.naturalWidth,
+                    height: image.naturalHeight,
+                  })
+              }}
+              onError={() => {
+                // Without the full image, the image itself shows again.
+                if (showFull) setLoadedFullSrc(null)
+                else setFailedSrc(shownSrc)
+              }}
               className={cn(
                 "block max-h-full max-w-full cursor-grab object-contain active:cursor-grabbing",
                 imageClassName
               )}
               style={{
                 transform: `translate3d(${transform.x + swipeX}px, ${transform.y}px, 0) scale(${transform.scale})`,
+                ...(showFull && base
+                  ? {
+                      maxWidth: `min(100%, ${base.width}px)`,
+                      maxHeight: `min(100%, ${base.height}px)`,
+                    }
+                  : {}),
               }}
             />
           ) : (

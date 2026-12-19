@@ -1037,6 +1037,8 @@ export function createApi(api: ApiContext) {
 
   // An image of a saved message (`imagePath` in core/items.ts). History
   // entries do not change, so the browser can keep the image for good.
+  // `?size=full` answers with the full-size original that Smith kept when
+  // it shrank the image for the model, else with the image itself.
   router.get(
     "/api/agent-image/:agent/:entry/:index",
     async (request, response) => {
@@ -1050,18 +1052,30 @@ export function createApi(api: ApiContext) {
         (index !== "details" && (!Number.isInteger(index) || index < 0))
       )
         throw notFound("Unknown image")
-      const image = await agents.image(agent, entry!, index)
+      const full = request.query.get("size") === "full"
+      const image = await agents.image(agent, entry!, index, { full })
       if (!image) throw notFound("Unknown image")
+      const size = "bytes" in image ? image.bytes.length : image.size
       response.writeHead(200, {
         // Only raster types: an SVG opened from this origin could run script.
         "content-type": INLINE_IMAGE_TYPES.has(image.mimeType)
           ? image.mimeType
           : "application/octet-stream",
-        "content-length": image.bytes.length,
+        "content-length": size,
         "cache-control": "private, max-age=31536000, immutable",
         "x-content-type-options": "nosniff",
       })
-      response.end(request.method === "HEAD" ? undefined : image.bytes)
+      if (request.method === "HEAD") {
+        response.end()
+        return HANDLED
+      }
+      if ("bytes" in image) {
+        response.end(image.bytes)
+        return HANDLED
+      }
+      createReadStream(image.path)
+        .on("error", () => response.destroy())
+        .pipe(response)
       return HANDLED
     }
   )

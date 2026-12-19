@@ -7,6 +7,8 @@
  * - A user message with `ASK` makes it call `ask_user` with a question.
  * - After the answer of `ask_user`, it answers with the answer, and with
  *   the URL of a pull request when the message had `PR`.
+ * - A user message `SHOT: <url>` makes it open the URL in the browser tool
+ *   and take a screenshot (`SHOT FULL: <url>`: a full-page one).
  * - Any other message gets `echo: <the last user text>` (cut).
  *
  * Run it alone: `node test/fixtures/fake-model.ts <port>`.
@@ -57,8 +59,61 @@ export async function startFakeModel(
           choices: [{ index: 0, delta, finish_reason: finish }],
         })}\n\n`
       response.writeHead(200, { "content-type": "text/event-stream" })
+      const toolCall = (name: string, args: unknown) => {
+        response.write(
+          chunk(
+            {
+              role: "assistant",
+              tool_calls: [
+                {
+                  index: 0,
+                  id: `call_${state.requests}`,
+                  type: "function",
+                  function: { name, arguments: JSON.stringify(args) },
+                },
+              ],
+            },
+            null
+          )
+        )
+        response.write(chunk({}, "tool_calls"))
+      }
+      // The images of a tool result come in a user message after it, so
+      // find the SHOT prompt and the tool results after it.
+      const shotAt = messages.findLastIndex(
+        (m) => m.role === "user" && /^SHOT( FULL)?:/.test(textOf(m.content))
+      )
+      const shot =
+        shotAt >= 0 &&
+        !messages
+          .slice(shotAt + 1)
+          .some(
+            (m) =>
+              m.role === "user" &&
+              !textOf(m.content).startsWith("Attached image")
+          )
+          ? /^SHOT( FULL)?:\s*(\S+)/.exec(textOf(messages[shotAt]!.content))
+          : null
+      const shotResults = shot
+        ? messages
+            .slice(shotAt + 1)
+            .filter((m) => m.role === "tool")
+            .map((m) => textOf(m.content))
+        : []
       const finish = () => {
-        if (last?.role === "tool") {
+        if (shot && !shotResults.some((t) => t.startsWith("Screenshot of"))) {
+          if (shotResults.some((t) => t.startsWith("Tab ")))
+            toolCall("browser", {
+              action: "screenshot",
+              ...(shot[1] ? { full_page: true } : {}),
+            })
+          else toolCall("browser", { action: "open", url: shot[2] })
+        } else if (shot) {
+          response.write(
+            chunk({ role: "assistant", content: "Here is the page." }, null)
+          )
+          response.write(chunk({}, "stop"))
+        } else if (last?.role === "tool") {
           const answer = textOf(last.content)
           const pr = messages.some(
             (m) => m.role === "user" && textOf(m.content).includes("PR")
