@@ -3885,6 +3885,36 @@ function useAppShellAgentWorkspaceView({
     createAgent,
     onDeleteCurrentAgent: archiveCurrentAgent,
     onForkAgent: openForkDialog,
+    onSearchHit: async (hit, query, signal) => {
+      const before = agentStateRef.current
+      const agentId = before.agentId
+      if (!agentId) throw new Error("No conversation")
+      const load = (after: number, limit: number, abort?: AbortSignal) =>
+        fetchJson<Extract<AgentHistoryResponse, { ok: true }>>(
+          historyPageUrl(agentId, { after, limit }),
+          { signal: abort }
+        )
+      const loaded = (state: AgentState) =>
+        state.headItems.find((item) => item.itemKey === hit.id) ??
+        state.items.find((item) => item.itemKey === hit.id)
+      const page = loaded(before)
+        ? undefined
+        : await load(Math.max(0, hit.index - 12), 25, signal)
+      signal.throwIfAborted()
+      const state = agentStateRef.current
+      const item = loaded(state) ?? page?.items[hit.index - page.offset]
+      if (state.agentKey !== before.agentKey || item?.itemKey !== hit.id)
+        throw new Error("Message changed")
+      if (isMobile) setCurrentTab("conversation")
+      await new Promise<void>((resolve) =>
+        window.requestAnimationFrame(() => resolve())
+      )
+      signal.throwIfAborted()
+      const frame = conversationFrameRef.current
+      if (!frame || agentStateRef.current.agentKey !== before.agentKey)
+        throw new Error("Conversation changed")
+      frame.showSearchHit({ agentId, hit, query, item, page, load })
+    },
     onOpenRightSidebarTab: openRightSidebarTab,
     onRenameAgent: openRenameDialog,
     onRestoreCurrentAgent: restoreCurrentAgent,

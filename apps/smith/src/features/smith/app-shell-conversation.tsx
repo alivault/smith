@@ -79,6 +79,9 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState, ConversationItem } from "@/lib/smith"
+import type { SearchHit } from "./conversation-search"
+import type { HistoryPage } from "./conversation-history-window"
+import { toast } from "@/lib/smith/toast"
 import { parseAgentNotice } from "@/lib/smith/agent-notice"
 import {
   ConversationImageGalleryProvider,
@@ -88,7 +91,17 @@ import {
 } from "@/features/smith/conversation-image-gallery"
 import { collectConversationImages } from "@/features/smith/conversation-images"
 
+type SearchJump = {
+  agentId: string
+  hit: SearchHit
+  query: string
+  item: ConversationItem
+  page?: HistoryPage
+  load: (after: number, limit: number) => Promise<HistoryPage>
+}
+
 export type AppShellConversationFrameHandle = {
+  showSearchHit: (result: SearchJump) => void
   jumpToNextMessage: () => void
   jumpToPreviousMessage: () => void
   scrollConversationToBottom: () => void
@@ -517,6 +530,8 @@ type AppShellConversationFrameProps = {
   emptyState: React.ReactNode
   /** The rows of the head, above the scroller content. */
   head: React.ReactNode
+  hideThinking: boolean
+  hideToolBlocks: boolean
   historyLoad: HistoryLoadKind | null
   isAgentViewLoading: boolean
   onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
@@ -602,12 +617,87 @@ function AppShellConversationFrame(props: AppShellConversationFrameProps) {
   )
 }
 
+// Show only the neighborhood of a distant match in the unloaded interval.
+// Preserve the live tail and trim overlaps with the first history page.
+function SearchHistoryRows({
+  result,
+  centerMessages,
+  start,
+  end,
+  hideThinking,
+  hideToolBlocks,
+}: {
+  result: SearchJump & { page: HistoryPage }
+  centerMessages: boolean
+  start: number
+  end: number
+  hideThinking: boolean
+  hideToolBlocks: boolean
+}) {
+  const [page, setPage] = React.useState(result.page)
+  const [loading, setLoading] = React.useState(false)
+  const from = Math.max(start, page.offset)
+  const to = Math.min(end, page.offset + page.items.length)
+  // Group subscriptions cache by store revision, so extend the same store.
+  const items = React.useMemo(
+    () => page.items.slice(from - page.offset, to - page.offset),
+    [page, from, to]
+  )
+  const [store] = React.useState(() => createConversationItemsStore(items))
+  React.useLayoutEffect(() => store.setItems(items), [items, store])
+  async function extend(earlier: boolean) {
+    const after = earlier ? Math.max(start, from - 50) : to
+    const limit = earlier ? from - after : Math.min(50, end - to)
+    setLoading(true)
+    try {
+      const next = await result.load(after, limit)
+      if (next.offset !== after || next.items.length !== limit)
+        throw new Error("History changed")
+      setPage(
+        earlier
+          ? { offset: after, items: [...next.items, ...page.items] }
+          : { offset: page.offset, items: [...page.items, ...next.items] }
+      )
+    } catch {
+      toast.error("Could not load more messages")
+    } finally {
+      setLoading(false)
+    }
+  }
+  const button = (earlier: boolean, count: number) => (
+    <div className="flex justify-center pt-4">
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={loading}
+        onClick={() => void extend(earlier)}
+      >
+        Load {earlier ? "earlier" : "later"} messages ({count.toLocaleString()})
+      </Button>
+    </div>
+  )
+  return (
+    <>
+      {from > start && button(true, from - start)}
+      <ConversationHistoryHead
+        centerMessages={centerMessages}
+        hideThinking={hideThinking}
+        hideToolBlocks={hideToolBlocks}
+        store={store}
+      />
+      {to < end && button(false, end - to)}
+    </>
+  )
+}
+
 function AppShellConversationScroller({
   children,
   centerMessages,
   conversationItemsStore,
   emptyState,
   head,
+  hideThinking,
+  hideToolBlocks,
   historyLoad,
   isAgentViewLoading,
   onLoadHistory,
@@ -616,8 +706,12 @@ function AppShellConversationScroller({
   agentState,
   viewportElementRef,
 }: AppShellConversationFrameProps) {
+  const [selection, setSearch] = React.useState<SearchJump>()
+  const search =
+    selection?.agentId === agentState.agentId ? selection : undefined
   const {
     jumpStateStore,
+    jumpToElement,
     jumpToNextMessage,
     jumpToPreviousMessage,
     scrollConversationToBottom,
@@ -636,6 +730,117 @@ function AppShellConversationScroller({
     agentState.headCount,
     agentState.historyOffset
   )
+
+  const showTarget = React.useEffectEvent(
+    (result: SearchJump, view: HTMLElement, signal: AbortSignal) => {
+      const key = CSS.escape(result.item.renderKey || result.hit.id)
+      // Intermediate replies and tool output may both be inside a folded
+      // work group. Mount their blocks before measuring the destination.
+      const expand = (parent: Element | null) => {
+        const trigger = parent?.querySelector<HTMLElement>(
+          '[data-conversation-tool-collapsible-trigger][aria-expanded="false"]'
+        )
+        if (trigger) flushSync(() => trigger.click())
+      }
+      expand(view.querySelector(`[data-work-items~="${key}"]`))
+      const rows = Array.from(
+        view.querySelectorAll<HTMLElement>(
+          `[data-search-message="${key}"], [data-conversation-assistant-block-key^="${key}/"]`
+        )
+      )
+      const query = result.query.toLowerCase()
+      const block =
+        result.item.kind === "assistant" &&
+        result.item.blocks.find(
+          (part) =>
+            part.type === "tool" &&
+            (part.output.toLowerCase().includes(query) ||
+              part.name?.toLowerCase().includes(query))
+        )
+      const tool =
+        result.hit.role === "tool" &&
+        block &&
+        block.type === "tool" &&
+        block.callId
+          ? view.querySelector<HTMLElement>(
+              `[data-tool-call-id="${CSS.escape(block.callId)}"]`
+            )
+          : null
+      const target =
+        tool ??
+        rows.find((row) => row.textContent?.toLowerCase().includes(query)) ??
+        rows.find(
+          (row) =>
+            row.dataset.conversationAssistantBlockType ===
+            (result.hit.role === "tool" ? "tool" : "text")
+        ) ??
+        rows.find((row) => row.offsetHeight > 0) ??
+        rows[0]
+      if (!target) {
+        toast.error(
+          result.hit.role === "tool"
+            ? "Show tool blocks to view this match"
+            : "Message is no longer visible"
+        )
+        return
+      }
+      if (result.hit.role === "tool") expand(target)
+      jumpToElement(target)
+      // The scroller compensates for changes above the live tail, including
+      // the height animation of a work group. Keep the match anchored through
+      // that first layout, but hand control back on any user input.
+      const settling = new AbortController()
+      const stop = () => settling.abort()
+      const options = { signal: settling.signal, passive: true }
+      signal.addEventListener("abort", stop, options)
+      for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+        window.addEventListener(
+          event,
+          (e) => {
+            if (e.isTrusted) stop()
+          },
+          options
+        )
+      }
+      let frame = 0
+      const observer = new ResizeObserver(() => {
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(() => {
+          if (!settling.signal.aborted && target.isConnected)
+            jumpToElement(target)
+        })
+      })
+      observer.observe(
+        target.closest("[data-conversation-history-head], [data-work-items]") ??
+          target
+      )
+      const timeout = window.setTimeout(stop, 800)
+      settling.signal.addEventListener("abort", () => {
+        observer.disconnect()
+        cancelAnimationFrame(frame)
+        window.clearTimeout(timeout)
+      })
+      target.animate(
+        [
+          { backgroundColor: "rgba(245,180,25,.38)" },
+          { backgroundColor: "rgba(245,180,25,.18)", offset: 0.7 },
+          { backgroundColor: "transparent" },
+        ],
+        { duration: 2600 }
+      )
+    }
+  )
+  React.useLayoutEffect(() => {
+    if (!search || !viewport) return
+    const controller = new AbortController()
+    const frame = requestAnimationFrame(() =>
+      showTarget(search, viewport, controller.signal)
+    )
+    return () => {
+      cancelAnimationFrame(frame)
+      controller.abort()
+    }
+  }, [search, viewport])
 
   // A jump to the first message of a long conversation loads the first
   // page (the head) and scrolls to it when its rows show. Clicks while it
@@ -751,6 +956,7 @@ function AppShellConversationScroller({
   React.useImperativeHandle(
     ref,
     () => ({
+      showSearchHit: setSearch,
       jumpToNextMessage,
       jumpToPreviousMessage,
       scrollConversationToBottom,
@@ -785,7 +991,19 @@ function AppShellConversationScroller({
             {head}
           </HistoryHeadShownContext>
         )}
-        {isAgentViewLoading ? null : gapCount > 0 ? (
+        {isAgentViewLoading ? null : search?.page &&
+          search.hit.index >= agentState.headCount &&
+          search.hit.index < agentState.historyOffset ? (
+          <SearchHistoryRows
+            key={search.hit.id}
+            result={{ ...search, page: search.page }}
+            centerMessages={centerMessages}
+            start={agentState.headCount}
+            end={agentState.historyOffset}
+            hideThinking={hideThinking}
+            hideToolBlocks={hideToolBlocks}
+          />
+        ) : gapCount > 0 ? (
           <ConversationHistoryGap
             centerMessages={centerMessages}
             count={gapCount}
@@ -1106,7 +1324,11 @@ function ConversationUserGroupRow({
       {userItem ? (
         // A notice from another agent is a stop of the message jumps too,
         // but not the anchor of a sent message (`scrollAnchor`).
-        <div data-user-message-anchor="true" className={className}>
+        <div
+          data-user-message-anchor="true"
+          data-search-message={itemKey}
+          className={className}
+        >
           <UserMessageCard item={userItem} />
         </div>
       ) : null}
@@ -1547,6 +1769,8 @@ export const AppShellAgentConversation = React.memo(
         <AppShellConversationFrame
           ref={conversationFrameRef}
           autoScrollEnabled={autoScrollEnabled}
+          hideThinking={hideThinking}
+          hideToolBlocks={hideToolBlocks}
           centerMessages={centerMessages}
           conversationItemsStore={conversationItemsStore}
           head={

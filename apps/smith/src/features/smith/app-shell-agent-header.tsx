@@ -1,4 +1,5 @@
 import * as React from "react"
+import { ConversationSearch, type SearchHit } from "./conversation-search"
 import { ProfileMenuSub } from "@/features/smith/agent/profiles"
 import {
   AgentLineage,
@@ -61,6 +62,11 @@ export type AppShellAgentHeaderActions = {
   createAgent: (cwdOverride?: string) => void | Promise<unknown>
   onDeleteCurrentAgent: (options?: { removeWorktree?: boolean }) => void
   onForkAgent: () => void | Promise<unknown>
+  onSearchHit: (
+    hit: SearchHit,
+    query: string,
+    signal: AbortSignal
+  ) => Promise<void>
   onOpenRightSidebarTab: (tab: "review" | "history") => void
   onRenameAgent: () => void
   onRestoreCurrentAgent: () => void
@@ -252,6 +258,16 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
           </div>
         </div>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
+          {agentHeaderState.agentId && !isAgentViewLoading && (
+            <ConversationSearch
+              key={agentHeaderState.agentId}
+              agentId={agentHeaderState.agentId}
+              contextId={viewerContextId}
+              onJump={(hit, query, signal) =>
+                actionsRef.current.onSearchHit(hit, query, signal)
+              }
+            />
+          )}
           <DropdownMenu>
             <TitleTooltip title="Agent menu">
               <DropdownMenuTrigger

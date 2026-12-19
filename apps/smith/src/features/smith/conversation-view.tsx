@@ -2419,6 +2419,7 @@ function finalAnswerStartIndex(groups: Array<AssistantBlockDescriptor>) {
 
 /** The work before the final answer, in one collapsed row. */
 function AssistantWorkGroup({
+  itemKeys,
   callIds,
   children,
   label,
@@ -2427,6 +2428,7 @@ function AssistantWorkGroup({
   /** The tool calls in the group, so "Show in chat" of the image gallery
    * can open the group (see `conversation-image-gallery.tsx`). */
   callIds: string
+  itemKeys: string
   children: React.ReactNode
   label: string
   openStateKey: string
@@ -2438,6 +2440,7 @@ function AssistantWorkGroup({
       data-conversation-assistant-block="true"
       data-conversation-assistant-block-type="work"
       data-work-call-ids={callIds || undefined}
+      data-work-items={itemKeys}
     >
       <ChainOfThought open={isOpen} onOpenChange={setIsOpen}>
         <ChainOfThoughtHeader label={label} />
@@ -2495,6 +2498,9 @@ function AssistantBlockGroupsView({
     <>
       <AssistantWorkGroup
         callIds={workCallIds}
+        itemKeys={Array.from(
+          new Set(workGroups.map((group) => group.key.split("/", 1)[0]))
+        ).join(" ")}
         label={workLabel}
         openStateKey={`work:${workGroups[0]!.key}`}
       >

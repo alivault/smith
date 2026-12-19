@@ -303,6 +303,8 @@ export function useAppShellMessageScroll() {
 
   return {
     jumpStateStore: jumpStateStore as MessageJumpStateStore,
+    jumpToElement: (element: HTMLElement) =>
+      jumpTo((view) => anchorScrollTop(element, view)),
     jumpToNextMessage,
     jumpToPreviousMessage,
     scrollConversationToBottom,
