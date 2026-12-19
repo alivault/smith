@@ -437,7 +437,8 @@ struct SettingsView: View {
             NavigationLink("Agent Settings", value: "agentSettings")
             NavigationLink("Resources", value: "resources")
             NavigationLink("Server Updates and Restart", value: "server")
-            // Integration: additional NavigationLinks use settingsClient for this machine.
+            NavigationLink("Browser", value: "browser")
+            NavigationLink("Browser Extension", value: "browserExtension")
           }
         }
         Section("Appearance") {
@@ -491,6 +492,10 @@ struct SettingsView: View {
           ProviderSettingsView(client: settingsClient, logout: page == "logout")
         } else if page == "linear" {
           LinearSettingsView(hub: agents.client.on(SmithClient.localMachine))
+        } else if page == "browser" {
+          BrowserSettingsView(client: settingsClient)
+        } else if page == "browserExtension" {
+          BrowserExtensionSettingsView(client: settingsClient)
         } else if page == "profiles" {
           ToolProfilesView(client: settingsClient)
         } else if page == "mcp" {

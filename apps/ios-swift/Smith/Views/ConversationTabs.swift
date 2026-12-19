@@ -6,7 +6,7 @@ enum ConversationTab: Hashable, Codable {
   case terminal, linear
 
   static let fixed: [Self] = [.conversation, .agent, .changes]
-  static let tools: [Self] = [.browser, .terminal, .preview, .files, .github]
+  static let tools: [Self] = [.browser, .terminal, .preview, .files, .github, .linear]
 
   var title: String {
     switch self {
@@ -34,7 +34,7 @@ enum ConversationTab: Hashable, Codable {
     case .github: .github
     case .file: .file
     case .terminal: .job
-    case .linear: .checkbox
+    case .linear: .tag
     }
   }
 }
