@@ -73,6 +73,10 @@ const minScale = 1
 const swipeMinDistance = 50
 const swipeMaxTime = 800
 const maxScale = 5
+/** A mouse that moves less than this between press and release clicks. */
+const clickMaxDistance = 5
+/** How far a line of the wheel (`deltaMode` 1) scrolls, in px. */
+const wheelLinePx = 40
 const initialTransform = { scale: 1, x: 0, y: 0 } satisfies Transform
 
 function clamp(value: number, min: number, max: number) {
@@ -143,6 +147,12 @@ export function ImageLightbox({
   const imageRef = React.useRef<HTMLImageElement | null>(null)
   const activePointersRef = React.useRef(new Map<number, Point>())
   const clickStartedOnBackdropRef = React.useRef(false)
+  /** Where the last press started, and with what: a click is a press that did not move. */
+  const pressRef = React.useRef<{
+    point: Point
+    pointerType: string
+    onImage: boolean
+  } | null>(null)
   const gestureRef = React.useRef<GestureState | null>(null)
   const transformRef = React.useRef<Transform>(initialTransform)
   const [transform, setTransform] = React.useState<Transform>(initialTransform)
@@ -210,8 +220,23 @@ export function ImageLightbox({
     }
   }
 
+  /**
+   * The scale that shows the image at its own size (100%): one image pixel
+   * for each CSS pixel. The size of `imageSrc` counts, also when the larger
+   * original shows, so a 2x screenshot shows at the size it was taken at.
+   */
+  function actualSizeScale() {
+    const image = imageRef.current
+    if (!image || !base || image.offsetWidth <= 0) return minScale
+    return base.width / image.offsetWidth
+  }
+
+  function scaleLimit() {
+    return Math.max(maxScale, actualSizeScale())
+  }
+
   function clampTransform(nextTransform: Transform) {
-    const nextScale = clamp(nextTransform.scale, minScale, maxScale)
+    const nextScale = clamp(nextTransform.scale, minScale, scaleLimit())
 
     if (nextScale <= minScale) return initialTransform
 
@@ -251,7 +276,7 @@ export function ImageLightbox({
   function zoomAroundPoint(nextScale: number, screenPoint: Point) {
     const currentTransform = transformRef.current
     const relativePoint = getPointRelativeToCenter(screenPoint)
-    const clampedScale = clamp(nextScale, minScale, maxScale)
+    const clampedScale = clamp(nextScale, minScale, scaleLimit())
 
     if (clampedScale <= minScale) {
       updateTransform(initialTransform)
@@ -344,6 +369,11 @@ export function ImageLightbox({
 
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
     clickStartedOnBackdropRef.current = event.target === event.currentTarget
+    pressRef.current = {
+      point: getPointFromEvent(event),
+      pointerType: event.pointerType,
+      onImage: event.target === imageRef.current,
+    }
 
     // Without an image, only a swipe to another image can start.
     if (!imageSrc && (!canNavigate || event.pointerType === "mouse")) return
@@ -400,7 +430,7 @@ export function ImageLightbox({
           (startRelativeMidpoint.y - gesture.startTransform.y) /
           gesture.startTransform.scale,
       }
-      const clampedScale = clamp(nextScale, minScale, maxScale)
+      const clampedScale = clamp(nextScale, minScale, scaleLimit())
 
       updateTransform({
         scale: clampedScale,
@@ -426,19 +456,87 @@ export function ImageLightbox({
     }
   }
 
+  /** Move a zoomed image as a page scrolls: content up for a positive delta. */
+  function scrollBy(dx: number, dy: number) {
+    const current = transformRef.current
+    if (current.scale <= minScale) return
+    updateTransform({ ...current, x: current.x - dx, y: current.y - dy })
+  }
+
+  // A trackpad pinch (and Ctrl with the wheel) zooms. The wheel and a
+  // two-finger swipe scroll a zoomed image, as a page scrolls: long
+  // screenshots read from top to bottom.
   function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
     if (!imageSrc) return
 
     event.preventDefault()
-    const scaleDelta = Math.exp(-event.deltaY * 0.0015)
-    zoomAroundPoint(
-      transformRef.current.scale * scaleDelta,
-      getPointFromEvent(event)
+    if (event.ctrlKey) {
+      // A mouse wheel step is about 100; a pinch sends small steps.
+      const scaleDelta = Math.exp(-clamp(event.deltaY, -25, 25) * 0.01)
+      zoomAroundPoint(
+        transformRef.current.scale * scaleDelta,
+        getPointFromEvent(event)
+      )
+      return
+    }
+    const unit =
+      event.deltaMode === 1
+        ? wheelLinePx
+        : event.deltaMode === 2
+          ? (containerRef.current?.clientHeight ?? 800)
+          : 1
+    // Shift with a mouse wheel scrolls across.
+    const swap = event.shiftKey && event.deltaX === 0
+    scrollBy(
+      (swap ? event.deltaY : event.deltaX) * unit,
+      (swap ? 0 : event.deltaY) * unit
     )
+  }
+
+  /** A mouse click on the image: 100% at the clicked point, or fit again. */
+  function toggleActualSize(event: React.MouseEvent<HTMLDivElement>) {
+    if (transformRef.current.scale > minScale) {
+      updateTransform(initialTransform)
+      return
+    }
+    const scale = actualSizeScale()
+    if (scale <= minScale * 1.01) return
+    zoomAroundPoint(scale, getPointFromEvent(event))
+  }
+
+  function isMouseClick(event: React.MouseEvent<HTMLDivElement>) {
+    const press = pressRef.current
+    // The click goes to the container (it captures the pointer), so the
+    // press tells whether it was on the image.
+    return (
+      press?.pointerType === "mouse" &&
+      press.onImage &&
+      getDistance(press.point, getPointFromEvent(event)) < clickMaxDistance
+    )
+  }
+
+  function handleScrollKey(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (transformRef.current.scale <= minScale) return false
+    if (event.altKey || event.ctrlKey || event.metaKey) return false
+    const page = (containerRef.current?.clientHeight ?? 800) * 0.9
+    const steps: Record<string, number> = {
+      ArrowDown: wheelLinePx,
+      ArrowUp: -wheelLinePx,
+      PageDown: page,
+      PageUp: -page,
+      " ": event.shiftKey ? -page : page,
+    }
+    const step = steps[event.key]
+    if (step === undefined) return false
+    event.preventDefault()
+    scrollBy(0, step)
+    return true
   }
 
   function handleDoubleClick(event: React.MouseEvent<HTMLDivElement>) {
     if (!imageSrc) return
+    // A mouse zooms with one click (see `toggleActualSize`).
+    if (pressRef.current?.pointerType === "mouse") return
 
     if (transformRef.current.scale > minScale) {
       updateTransform(initialTransform)
@@ -451,7 +549,9 @@ export function ImageLightbox({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        onKeyDown={handleKeyDown}
+        onKeyDown={(event) => {
+          if (!handleScrollKey(event)) handleKeyDown(event)
+        }}
         className={cn(
           "top-0 left-0 h-dvh max-h-dvh w-dvw max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none bg-transparent p-0 shadow-none ring-0 sm:max-h-dvh sm:max-w-none dark:ring-0",
           className
@@ -536,6 +636,9 @@ export function ImageLightbox({
           onWheel={handleWheel}
           onDoubleClick={handleDoubleClick}
           onClick={(event) => {
+            if (imageSrc && isMouseClick(event)) {
+              toggleActualSize(event)
+            }
             if (
               clickStartedOnBackdropRef.current &&
               event.target === event.currentTarget
@@ -567,7 +670,10 @@ export function ImageLightbox({
                 else setFailedSrc(shownSrc)
               }}
               className={cn(
-                "block max-h-full max-w-full cursor-grab object-contain active:cursor-grabbing",
+                "block max-h-full max-w-full object-contain",
+                transform.scale > minScale
+                  ? "cursor-zoom-out active:cursor-grabbing"
+                  : "cursor-zoom-in",
                 imageClassName
               )}
               style={{
