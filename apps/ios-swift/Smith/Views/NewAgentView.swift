@@ -13,6 +13,8 @@ struct NewAgentView: View {
   /// The machine and project chosen when the sheet opens (a project's New
   /// Agent button); nil for the local machine's first project.
   var initial: ProjectRef? = nil
+  var initialPrompt: String?
+  @State private var insertedPrompt = false
   var onStarted: (AgentRef) -> Void
 
   @State private var machine: String?
@@ -125,13 +127,21 @@ struct NewAgentView: View {
         if let draft {
           ComposerView(placeholder: "What should the agent do?", focusOnAppear: true)
             .environment(draft)
+            .modifier(SlashActions(store: draft))
             .disabled(readyKey != key || saving || (worktree && branch != savedBranch))
         }
       }
       .sensoryFeedback(.success, trigger: started)
       .onAppear {
         if machine == nil { machine = initial?.machine ?? SmithClient.localMachine }
-        if project == nil { project = initial?.project ?? agents.projects.first ?? Self.other }
+        if project == nil {
+          if let folder = initial?.project, !agents.projects.contains(folder) {
+            project = Self.other
+            otherPath = folder
+          } else {
+            project = initial?.project ?? agents.projects.first ?? Self.other
+          }
+        }
       }
       // A draft for each machine and folder (a typed folder after a pause).
       .task(id: key) {
@@ -230,6 +240,21 @@ struct NewAgentView: View {
       savedBranch = option?.branch ?? ""
       branch = savedBranch
       readyKey = request
+      // Each server draft has its own key. Move unsent input to an empty
+      // draft when switching folders, but never move it to another machine.
+      if let previous = draft, previous.client == next.client,
+        previous.composerDraft !== next.composerDraft, !previous.composerDraft.sending,
+        previous.composerDraft.importing == 0, next.composerDraft.serialized.isEmpty,
+        next.composerDraft.images.isEmpty {
+        next.composerDraft.restore(previous.composerDraft.serialized)
+        next.composerDraft.images = previous.composerDraft.images
+        previous.composerDraft.replace("")
+        previous.composerDraft.images = []
+      }
+      if !insertedPrompt, let initialPrompt, initial?.machine == machineId, initial?.project == folder {
+        insertedPrompt = true
+        next.insertPrompt(initialPrompt)
+      }
       draft?.stop()
       next.start()
       draft = next

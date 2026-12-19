@@ -1,5 +1,42 @@
 import SwiftUI
 
+/// Drafts and running agents share display settings and provider sheets.
+struct SlashActions: ViewModifier {
+  let store: ConversationStore
+  var agentAction: ((SlashAction) -> Void)?
+  @AppStorage("hideThinking") private var hideThinking = false
+  @AppStorage("hideToolCalls") private var hideTools = false
+  @State private var provider: SlashAction?
+
+  func body(content: Content) -> some View {
+    content
+      .onChange(of: hideTools, initial: true) { _, value in store.hideToolBlocks = value }
+      .onChange(of: ObjectIdentifier(store)) { store.hideToolBlocks = hideTools }
+      .onChange(of: store.slashAction?.id, initial: true) { _, id in
+        guard let command = store.slashAction, command.id == id else { return }
+        defer { store.slashAction = nil }
+        switch command.name {
+        case "login", "logout": provider = command
+        case "show-tools", "hide-tools": hideTools = command.name == "hide-tools"
+        case "show-thinking", "hide-thinking":
+          hideThinking = command.name == "hide-thinking"
+          if !hideThinking && store.state.hideThinkingBlock { Task { await store.showThinking() } }
+        default:
+          if let agentAction { agentAction(command) }
+          else { store.error = "Start the agent before using /\(command.name)." }
+        }
+      }
+      .sheet(item: $provider) { request in
+        NavigationStack {
+          ProviderSettingsView(client: store.client, logout: request.name == "logout")
+            .toolbar {
+              ToolbarItem(placement: .confirmationAction) { Button("Done") { provider = nil } }
+            }
+        }
+      }
+  }
+}
+
 struct ConversationView: View {
   @Environment(AppModel.self) private var app
   @Environment(AgentsStore.self) private var agents
@@ -9,6 +46,7 @@ struct ConversationView: View {
   var onArchived: () -> Void
   /// Open another agent (the parent or a subagent).
   var onOpen: (String) -> Void = { _ in }
+  var newDraft: (ProjectRef, String) -> Void
   /// Grows at each open of this agent (the list, a notification, a link):
   /// an open while the agent shows starts on Conversation too.
   var openRequest = 0
@@ -31,8 +69,9 @@ struct ConversationView: View {
     get { tabs.selected }
     nonmutating set { tabs.select(newValue) }
   }
-  /// The job whose output is pushed from the Agent tab (iPhone).
-  @State private var pushedJob: AgentPanelView.JobRef?
+  @State private var terminalJob: String?
+  @State private var management: AgentManagement?
+  @AppStorage("openAgentFiles") private var openAgentFiles = false
   /// A subagent opened from its `spawn_subagent` row: pushed over this
   /// conversation, so Back returns to the same place.
   @State private var pushedAgent: PushedAgent?
@@ -67,12 +106,19 @@ struct ConversationView: View {
           .environment(\.openSubagent, OpenAgentPathAction { pushedAgent = PushedAgent(path: $0) })
           .environment(\.openChanges, OpenAgentPathAction { _ in tab = .changes })
           .onAppear { setUpLightbox(store) }
-          // A tap on a job's name in a terminal call: its output, pushed
-          // over the tab where you are, so Back returns there.
+          .modifier(SlashActions(store: store, agentAction: handleCommand))
           .onChange(of: store.revealJob) { _, job in
             guard let job else { return }
             store.revealJob = nil
-            pushedJob = .init(id: job)
+            showJob(job)
+          }
+          .onChange(of: store.panel?.runningJobs.first { $0.focus != nil }?.id, initial: true) { _, job in
+            if let job { showJob(job) }
+          }
+          .onChange(of: store.agentOpenedFile) { _, opened in
+            guard openAgentFiles, let opened else { return }
+            store.agentOpenedFile = nil
+            store.fileToShow = opened.target
           }
           // A link to a file in a message: the file tab (see
           // `fileLink`). Other links open as before.
@@ -119,6 +165,9 @@ struct ConversationView: View {
         moreMenu
       }
     }
+    .sheet(item: $management) { item in
+      AgentManagementView(target: item, agents: agents, onOpen: onOpen, onArchived: onArchived)
+    }
     .alert("Rename Agent", isPresented: $renaming) {
       TextField("Name", text: $newName)
       Button("Cancel", role: .cancel) {}
@@ -149,11 +198,12 @@ struct ConversationView: View {
       tabs.restore(store)
       self.store = store
       if chat.opened { chat = ChatController() }
+      applyEditor(store)
       store.start()
       // A job of this agent that a terminal call of another agent showed.
       if let pending = ConversationStore.pendingReveal, pending.agentPath == agentPath {
         ConversationStore.pendingReveal = nil
-        pushedJob = .init(id: pending.jobId)
+        showJob(pending.jobId)
       }
       #if DEBUG
         AutoJumps.start()
@@ -168,6 +218,7 @@ struct ConversationView: View {
           case "history":
             tab = .changes
             startAtHistory = true
+          case "terminal": tab = .terminal
           case "browser": tab = .browser
           case "preview": tab = .preview
           case "files": tab = .files
@@ -208,8 +259,10 @@ struct ConversationView: View {
     // with no page pushed over the tabs.
     .onChange(of: openRequest) {
       changesRoute = nil
-      pushedJob = nil
+      terminalJob = nil
+      pushedRun = nil
       pushedAgent = nil
+      if let store { applyEditor(store) }
       files?.path = []
       tab = .conversation
     }
@@ -269,6 +322,20 @@ struct ConversationView: View {
           }
         }
       }
+      .overlay(alignment: .top) {
+        if let opened = store.agentOpenedFile {
+          OpenedFileBanner(opened: opened) {
+            store.agentOpenedFile = nil
+            store.fileToShow = opened.target
+          } close: {
+            store.agentOpenedFile = nil
+          }
+          .padding(.horizontal, 12)
+          .padding(.top, 6)
+          .transition(.move(edge: .top).combined(with: .opacity))
+        }
+      }
+      .animation(.snappy(duration: 0.3), value: store.agentOpenedFile)
     }
     .onChange(of: tabs.extra) { _, extra in
       tabs.save(store)
@@ -282,7 +349,7 @@ struct ConversationView: View {
     switch tab {
     case .conversation: EmptyView()
     case .agent:
-      AgentPanelView(onOpen: onOpen, onOpenJob: { pushedJob = .init(id: $0) }) { server in
+      AgentPanelView(onOpen: onOpen, onOpenJob: showJob) { server in
         preview = server
         tab = .preview
       }
@@ -320,8 +387,10 @@ struct ConversationView: View {
         }
         .id(path)
       } else { SmithLoader() }
-    case .terminal, .linear:
-      // SLOT: NavigationStack { TerminalTab(store: store) } / LinearTab(store: store)
+    case .terminal:
+      TerminalPane(store: store, requestedJob: $terminalJob)
+    case .linear:
+      // SLOT: LinearPane(store: store)
       EmptyView()
     }
   }
@@ -342,10 +411,21 @@ struct ConversationView: View {
       project.openFile = { [weak conversation = store] in conversation?.fileToShow = $0 }
       files = project
       let hub = GitHubRuns(api: store.api, cwd: cwd)
+      hub.agentId = store.state.agentId ?? agents.agent(path: agentPath)?.id
+      hub.openAgent = { [onOpen] id in onOpen(id.hasPrefix("smith:") ? id : "smith:" + id) }
+      let projectRef = ProjectRef(store.client.machine, cwd)
+      hub.newAgentDraft = { [newDraft] text in newDraft(projectRef, text) }
+      hub.insertPrompt = { [weak conversation = store, selection = $tabs] text in
+        selection.wrappedValue.select(.conversation)
+        conversation?.insertPrompt(text)
+      }
       github = hub
       await value.loadStatus()
       // A folder in a repository: is it on GitHub (for the GitHub tab)?
       if !value.notRepository { await hub.loadRepo() }
+    }
+    .onChange(of: store.state.agentId) { _, id in
+      if let id { github?.agentId = id }
     }
     // The Git status colors of the Files tab come from the changed files.
     .task(id: tab == .files ? changes?.cwd : nil) {
@@ -357,24 +437,9 @@ struct ConversationView: View {
       guard let target else { return }
       store.fileToShow = nil
       changesRoute = nil
-      pushedJob = nil
       fileTargets[target.path] = target
       tab = .file(target.path)
     }
-    .overlay(alignment: .top) {
-      if let opened = store.agentOpenedFile {
-        OpenedFileBanner(opened: opened) {
-          store.agentOpenedFile = nil
-          store.fileToShow = opened.target
-        } close: {
-          store.agentOpenedFile = nil
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .transition(.move(edge: .top).combined(with: .opacity))
-      }
-    }
-    .animation(.snappy(duration: 0.3), value: store.agentOpenedFile)
     .task(id: store.gitChange) {
       guard store.gitChange > 0 else { return }
       // A burst of changes loads once.
@@ -393,12 +458,8 @@ struct ConversationView: View {
       // The composer is on the Conversation tab only.
       UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
-    .navigationDestination(item: $pushedJob) { job in
-      JobOutputView(jobId: job.id)
-        .environment(store)
-    }
     .navigationDestination(item: $pushedAgent) { pushed in
-      ConversationView(agentPath: pushed.path, onArchived: { pushedAgent = nil }, onOpen: onOpen)
+      ConversationView(agentPath: pushed.path, onArchived: { pushedAgent = nil }, onOpen: onOpen, newDraft: newDraft)
     }
     .onChange(of: store.browserRequest) { _, request in
       guard let request else { return }
@@ -424,7 +485,12 @@ struct ConversationView: View {
 
   @ViewBuilder private var changesPage: some View {
     if let changes {
-      ChangesView(changes: changes, visible: tab == .changes, startAtHistory: startAtHistory) { changesRoute = $0 }
+      ChangesView(changes: changes, visible: true, startAtHistory: startAtHistory,
+        pullRequest: github.flatMap { hub in
+          guard hub.available, !app.isDemo, let branch = changes.status?.branch,
+            branch != hub.repo?.defaultBranch else { return nil }
+          return BranchPullRequest(hub: hub, branch: branch) { tab = .github }
+        }) { changesRoute = $0 }
     } else {
       SmithLoader()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -451,6 +517,7 @@ struct ConversationView: View {
     let agent = agents.agent(path: agentPath)
     return MoreMenu(
       pinned: agent.map { agents.isPinned($0) }, archived: store?.state.archived == true,
+      canManage: agent != nil && !app.isDemo,
       action: { action in
         switch action {
         case .rename:
@@ -465,7 +532,9 @@ struct ConversationView: View {
               onArchived()
             }
           }
-        case .archive: archive()
+        case .manage(let action): manage(action)
+        case .archive:
+          if app.isDemo { archive() } else { manage(.archive) }
         case .restore: restore()
         }
       }
@@ -629,8 +698,39 @@ struct ConversationView: View {
 
   // MARK: - Actions
 
-  private func rename() {
-    let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+  private func showJob(_ id: String) {
+    terminalJob = id
+    tab = .terminal
+  }
+
+  private func applyEditor(_ store: ConversationStore) {
+    if let seed = agents.takeEditor(path: store.api.agentPath) { store.applyEditor(seed) }
+  }
+
+  private func manage(_ action: AgentManagement.Action) {
+    guard let agent = agents.agent(path: agentPath), !app.isDemo, store?.state.archived != true else {
+      store?.error = "This action is unavailable for this agent."
+      return
+    }
+    management = AgentManagement(action: action, agent: agent)
+  }
+
+  private func handleCommand(_ command: SlashAction) {
+    switch command.name {
+    case "rename":
+      if command.args.isEmpty { newName = title; renaming = true }
+      else { rename(command.args) }
+    case "archive":
+      if app.isDemo { archive() } else { manage(.archive) }
+    case "clone": manage(.clone)
+    case "fork": manage(.fork)
+    case "tree": manage(.tree)
+    default: store?.error = "Unsupported command: /\(command.name)"
+    }
+  }
+
+  private func rename(_ value: String? = nil) {
+    let name = (value ?? newName).trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty, let store else { return }
     Task {
       do {
@@ -744,15 +844,17 @@ struct WorkingIndicator: View {
 private struct MoreMenu: View, Equatable {
   enum Action {
     case rename, pin, unread, archive, restore
+    case manage(AgentManagement.Action)
   }
 
   /// Nil when the agent is not in the list.
   let pinned: Bool?
   let archived: Bool
+  let canManage: Bool
   let action: (Action) -> Void
 
   nonisolated static func == (lhs: MoreMenu, rhs: MoreMenu) -> Bool {
-    lhs.pinned == rhs.pinned && lhs.archived == rhs.archived
+    lhs.pinned == rhs.pinned && lhs.archived == rhs.archived && lhs.canManage == rhs.canManage
   }
 
   var body: some View {
@@ -762,6 +864,7 @@ private struct MoreMenu: View, Equatable {
         Button(pinned ? "Unpin" : "Pin", icon: pinned ? .unpin : .pin) { action(.pin) }
         Button("Mark as Unread", icon: .markUnread) { action(.unread) }
       }
+      if canManage && !archived { AgentManagementButtons { action(.manage($0)) } }
       Divider()
       if archived {
         Button("Restore", icon: .restore) { action(.restore) }

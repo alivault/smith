@@ -24,6 +24,7 @@ struct MainView: View {
   struct NewAgentRequest: Identifiable {
     let id = UUID()
     var project: ProjectRef?
+    var prompt: String?
   }
   @State private var showSettings = false
   /// The page Settings opens at (a machine's page from its heading menu).
@@ -61,7 +62,10 @@ struct MainView: View {
         NavigationStack {
           ConversationView(
             agentPath: selection.path, onArchived: { self.selection = nil },
-            onOpen: { open(AgentRef(selection.machine, $0)) }, openRequest: openRequest)
+            onOpen: { open(AgentRef(selection.machine, $0)) },
+            newDraft: { project, text in
+              newAgentRequest = NewAgentRequest(project: project, prompt: text)
+            }, openRequest: openRequest)
         }
         .environment(machines.store(selection.machine))
         .id(selection)
@@ -80,7 +84,7 @@ struct MainView: View {
       showNewAgent = false
     }
     .sheet(item: $newAgentRequest) { request in
-      NewAgentView(initial: request.project) { ref in open(ref) }
+      NewAgentView(initial: request.project, initialPrompt: request.prompt) { ref in open(ref) }
         .environment(machines)
     }
     // An item with the pages to open: a value read only in the sheet's

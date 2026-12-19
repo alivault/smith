@@ -13,6 +13,7 @@ struct ComposerView: View {
   static let controlHeight: CGFloat = 36
 
   @Environment(ConversationStore.self) private var store
+  @AppStorage("hideThinking") private var hideThinking = false
   private var draft: ComposerDraft { store.composerDraft }
   private var text: String {
     get { draft.text }
@@ -570,7 +571,7 @@ struct ComposerView: View {
   // MARK: - Suggestions
 
   private var commands: [ComposerCommand] {
-    ComposerCommand.commands(skills: store.composerSkills, hideThinking: store.state.hideThinkingBlock,
+    ComposerCommand.commands(skills: store.composerSkills, hideThinking: hideThinking || store.state.hideThinkingBlock,
                              hideTools: store.hideToolBlocks)
   }
 
@@ -621,6 +622,10 @@ struct ComposerView: View {
     guard draft.skill == nil, let parsed = ComposerCommand.parse(text) else { return false }
     let args = parsed.args.trimmingCharacters(in: .whitespacesAndNewlines)
     var command = commands.first { $0.name == parsed.name }
+    // An explicit visibility command is local even if its opposite is suggested.
+    if ["show-tools", "hide-tools", "show-thinking", "hide-thinking"].contains(parsed.name) {
+      command = ComposerCommand(name: parsed.name, detail: "")
+    }
     if command == nil, menu.request == assistRequest, case .command(let selected) = menu.selected {
       command = selected
     }

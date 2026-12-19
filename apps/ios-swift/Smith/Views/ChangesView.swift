@@ -38,6 +38,7 @@ struct ChangesView: View {
   let visible: Bool
   /// Scroll to History when it loads (`-openTab history`).
   var startAtHistory = false
+  var pullRequest: BranchPullRequest?
   let open: (ChangesRoute) -> Void
 
   /// The commits that the tab shows; the rest are in Show All History.
@@ -97,6 +98,7 @@ struct ChangesView: View {
             .disabled(changes.busy != nil)
             .accessibilityHint("Switches the branch.")
             .accessibilityIdentifier("branch-line")
+            if let pullRequest { pullRequest }
           }
         }
         filesSection

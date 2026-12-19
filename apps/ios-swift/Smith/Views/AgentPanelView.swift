@@ -8,8 +8,7 @@ struct AgentPanelView: View {
   @Environment(AgentsStore.self) private var agents
   /// Open another agent (a subagent).
   var onOpen: (String) -> Void
-  /// Push a job's output. The conversation screen holds the destination:
-  /// one inside a page of the pager is ignored.
+  /// Select this job in the Terminal pane.
   var onOpenJob: (String) -> Void = { _ in }
 
   @State private var stopping: AgentJob?
@@ -24,9 +23,6 @@ struct AgentPanelView: View {
   @State private var newItem = ""
   @FocusState private var addFocused: Bool
   @State private var todoError: String?
-  /// The job that a tap on its name in a terminal call showed: marked for
-  /// two seconds.
-  @State private var revealed: String?
   @State private var showUsage = false
   /// The dev servers of the hub's machines, and the one in the Preview.
   @State private var devServers = DevServersModel()
@@ -35,9 +31,6 @@ struct AgentPanelView: View {
   @State private var showStoppedServers = false
   /// Which sections are open: one choice for each section, for all agents.
   private var sections = AgentSections.shared
-  struct JobRef: Identifiable, Hashable {
-    var id: String
-  }
 
   private var content: some View {
     Group {
@@ -63,7 +56,7 @@ struct AgentPanelView: View {
           .scrollEdgeEffectStyle(.soft, for: .all)
           .refreshable { store.refreshPanel() }
         } else {
-          list(panel)
+          listContent(panel)
         }
       } else {
         SmithLoader(text: "Loading…")
@@ -152,31 +145,6 @@ struct AgentPanelView: View {
       Button(timer.kind == .watch ? "Keep Watching" : "Keep Timer", role: .cancel) {}
     } message: { timer in
       Text(timer.label)
-    }
-  }
-
-  private func list(_ panel: AgentPanelState) -> some View {
-    ScrollViewReader { proxy in
-      listContent(panel)
-        .onChange(of: store.revealJob, initial: true) { reveal(panel, proxy) }
-        .onChange(of: panel.jobs.map(\.id)) { reveal(panel, proxy) }
-    }
-  }
-
-  /// Scroll to the job that a terminal call showed, and mark it.
-  private func reveal(_ panel: AgentPanelState, _ proxy: ScrollViewProxy) {
-    guard let id = store.revealJob else { return }
-    store.revealJob = nil
-    guard let job = panel.jobs.first(where: { $0.id == id }) else { return }
-    // Unfold the section (and the finished group) before the scroll.
-    sections.setOpen(AgentSections.jobs, true)
-    if !job.isRunning { showFinishedJobs = true }
-    revealed = id
-    Task {
-      try? await Task.sleep(for: .milliseconds(350))
-      withAnimation { proxy.scrollTo(id, anchor: .center) }
-      try? await Task.sleep(for: .seconds(2))
-      if revealed == id { withAnimation { revealed = nil } }
     }
   }
 
@@ -488,10 +456,7 @@ struct AgentPanelView: View {
   private func jobRow(_ job: AgentJob, wait: RunningTerminalWait? = nil) -> some View {
     jobLink(job, wait: wait)
     .id(job.id)
-    .listRowBackground(
-      revealed == job.id
-        ? Color(.systemFill) : wait != nil ? Color.accentColor.opacity(0.12) : nil
-    )
+    .listRowBackground(wait != nil ? Color.accentColor.opacity(0.12) : nil)
     .swipeActions(edge: .trailing) {
       if job.isRunning {
         Button("Stop", icon: .stopJob, role: .destructive) { stopping = job }

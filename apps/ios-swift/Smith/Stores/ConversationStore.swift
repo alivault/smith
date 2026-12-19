@@ -35,6 +35,29 @@ final class ConversationStore {
   var slashAction: SlashAction?
   var hideToolBlocks = false
 
+  /// A server-side hide also suppresses thinking when the local switch is off.
+  func showThinking() async {
+    do {
+      try await client.post("/api/settings/hide-thinking", ["hide": .bool(false)],
+        query: [("context", api.context), (api.isDraft ? "agentKey" : "agent", api.agentPath)])
+      state.hideThinkingBlock = false
+    } catch { self.error = error.localizedDescription }
+  }
+
+  func applyEditor(_ seed: AgentEditorSeed) {
+    let images = seed.images.compactMap { image in
+      Data(base64Encoded: image.data).map { PromptImage(mimeType: image.mimeType, data: $0) }
+    }
+    composerDraft.images = images
+    composerFill = ComposerFill(text: seed.text, images: images)
+  }
+
+  /// Keep existing text, skill and attachments when adding a GitHub reference.
+  func insertPrompt(_ text: String) {
+    composerDraft.append(path: text)
+    composerFill = ComposerFill()
+  }
+
   struct ComposerFill: Equatable {
     let id = UUID()
     var text: String?

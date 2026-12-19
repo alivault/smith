@@ -6,7 +6,7 @@ enum ConversationTab: Hashable, Codable {
   case terminal, linear
 
   static let fixed: [Self] = [.conversation, .agent, .changes]
-  static let tools: [Self] = [.browser, .preview, .files, .github]
+  static let tools: [Self] = [.browser, .terminal, .preview, .files, .github]
 
   var title: String {
     switch self {
@@ -97,6 +97,10 @@ struct ConversationTabStrip: View {
             }
           }
           .padding(.horizontal, 6)
+          // Counts can arrive after selection and push a close button out of view.
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+            proxy.scrollTo(tabs.selected, anchor: .center)
+          }
         }
         .scrollIndicators(.hidden)
         .onChange(of: tabs.selected, initial: true) { _, tab in
@@ -160,6 +164,29 @@ struct ConversationTabStrip: View {
     .contextMenu {
       if case .file(let path) = tab { Text(path) }
       if closable { Button("Close Tab", icon: .close) { tabs.close(tab) } }
+    }
+  }
+}
+
+/// The branch line in Changes opens the current PR, or a draft for a new one.
+struct BranchPullRequest: View {
+  let hub: GitHubRuns
+  let branch: String
+  let select: () -> Void
+  @State private var open: Int?
+
+  private struct Result: Decodable { let info: GHCreateInfo }
+
+  var body: some View {
+    Button(open.map { "Open Pull Request #\($0)" } ?? "Create Pull Request", icon: .github) {
+      if let open { hub.showPR(open) } else { hub.createPR() }
+      select()
+    }
+    .task(id: branch) {
+      open = nil
+      let result: Result? = try? await hub.work.get("pr/create-info")
+      guard !Task.isCancelled, result?.info.branch == branch else { return }
+      open = result?.info.openPr
     }
   }
 }

@@ -111,7 +111,7 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Rename, Pin, Mark as Unread, and Archive or Restore, on every tab.
 - **Tabs**: scroll the strip below the title. Conversation, Agent and
   Changes stay in place. Agent counts running jobs, timers and subagents;
-  Changes counts changed files. Tap + for Browser, Preview, Files or
+  Changes counts changed files. Tap + for Browser, Terminal, Preview, Files or
   GitHub (for a GitHub repository). Tap × to close a tool or file tab.
   In a wide iPad window, selecting a tool, Agent or Changes opens it
   beside the chat. Tap Conversation to give the chat the full width.
@@ -166,7 +166,10 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   commit action with "…" asks first. A banner under the bar shows the work and the
   result (the web's toasts) with a haptic; a failure shows git's message
   in an alert.
-- **GitHub tab** (the web's GitHub panel, Actions only): the workflow runs
+- **GitHub tab**: issues, pull requests and Actions. Start Agent opens a
+  draft for the issue in this folder; Add to Prompt inserts a reference
+  into the current composer. Neither sends the prompt. Changes links to
+  the branch's pull request or its creation form. Actions shows the workflow runs
   of the branch or of all branches, with their state, and Open on
   GitHub. A run shows its jobs (a failed job opens with its steps and the
   failed log), Rerun Failed Jobs, Rerun All Jobs, and Cancel Run. The list
@@ -260,9 +263,9 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   read · engine builder (:7481)", and for a wait "Waiting for engine
   builder (:7481) until ready · 4m 52s left" (counted down each second),
   then "Waited for … · matched" (or input wanted, exited, timed out,
-  stopped). Open, the call keeps the raw ID. A tap on the name pushes the
-  job's output over the conversation; Back returns to it (another agent's
-  job opens that agent, with the output pushed). On the Agent tab, the job that the agent waits on
+  stopped). Open, the call keeps the raw ID. Tap the name to open the
+  job in Terminal (another agent's job opens that agent first). On the
+  Agent tab, the job that the agent waits on
   has a tinted row, a spinner, and an "Agent waiting" badge (VoiceOver
   hint: what ends the wait) until the wait ends; a wait on another
   agent's job gets its own row ("A job of agent s298").
@@ -362,7 +365,7 @@ checks and screenshots (they are not saved):
 | `-openSheet new\|archived\|settings`              | Open a sheet.                                                                                                        |
 | `-noNotificationPrompt YES`                       | Do not ask for notifications.                                                                                        |
 | `-openPanel YES`                                  | Open the Agent tab.                                                                                                  |
-| `-openTab changes\|history\|files\|agent\|github` | Open that tab (`history` scrolls Changes to History). Also accepts `browser` and `preview`.                          |
+| `-openTab changes\|history\|files\|agent\|github` | Open that tab (`history` scrolls Changes to History). Also accepts `browser`, `terminal` and `preview`.              |
 | `-smith.autoScroll YES`                           | Turn on Auto-Scroll to Latest.                                                                                       |
 | `-autoTabs YES`                                   | Go through the tabs twice, 2.5 s apart.                                                                              |
 | `-logPager YES`                                   | Print the Agent page's frames and the list's margins at each display frame.                                          |
@@ -600,12 +603,21 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
 
 ## Decisions
 
+- **One destination per action.** Job links, the Agent tab and a job's
+  focus request all select that job in Terminal. The Open Files That Agents
+  Open preference selects a file tab instead of showing the Open banner.
+  More and the management slash commands use the same confirmation sheets.
+  Drafts support `/login`, `/logout`, `/show-tools`, `/hide-tools`,
+  `/show-thinking` and `/hide-thinking` before the agent starts. A draft
+  can move unsent input to an empty draft of another folder on the same
+  machine, never across machines.
+
 - **One strip, one conversation** (`Views/ConversationView.swift` and
   `Views/ConversationTabs.swift`). The chat stays mounted when a tool is
   selected. In a regular detail column at least 680 pt wide it takes 54%
   of the width; otherwise the tool covers it and it accepts no taps or
   accessibility focus. The sidebar and window size determine the space
-  available, not the device model. Diffs, commits, jobs and subagents
+  available, not the device model. Diffs, commits and subagents
   push above the strip. Files has its own folder and search stack.
   - The saved tab order belongs to the server, machine and agent. It
     contains tool names and file paths, not file contents, sessions or
@@ -640,7 +652,7 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   swipe is easy to do by mistake; the alerts name the action ("Failed to
   revert commit", not the web's "Failed to Reverted commit"); the Compare
   page lists the files, and each opens the lazy diff (a whole patch drawn
-  at once is slow). The GitHub tab has only the Actions runs; it shows
+  at once is slow). The demo has only Actions. The GitHub menu item shows
   when `/api/gh-repo` says the repository is on GitHub. The demo answers
   all these routes (`Demo/DemoGit.swift`), and the fake Smith's
   `smith-demo` has a bare remote with a diverged `main` to test them.
@@ -1478,9 +1490,7 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   These sections start open, as on the web; the web's Scratchpad and
   Instructions (closed at first) are not on iOS. Our own header button,
   not `Section(isExpanded:)`, whose chevron shows only in a sidebar list.
-  A job's row that `revealJob` marks opens Background Jobs (and Finished)
-  before it scrolls, as the web's `smith:reveal-job` (a tap on a job's
-  name in a terminal line now pushes its output instead).
+  `revealJob` now opens Terminal, not a second job viewer in this list.
 
 - **Terminal calls as on the web** (`terminal-call.ts`, in
   `TerminalCall`). The job's name comes from the call's details, then the
@@ -2179,16 +2189,15 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   delete, and more than one open file.
 - In the Changes tab: the side-by-side diff, syntax colors in a diff,
   comments on diff lines, staging single lines or hunks, and fetch (as on
-  the web, Pull shows only when the last fetch saw the branch behind). In
-  the GitHub tab: Issues and Pull Requests (only Actions). A fold of a commit's diff shows its count but does not open
+  the web, Pull shows only when the last fetch saw the branch behind).
+  A fold of a commit's diff shows its count but does not open
   (the patch has no text for it).
 - The terminal of a machine setup (SSH asks for a password): finish it in
   Smith on the web. Moving an agent between machines. Hiding machines in the list and their order (the web's
   sidebar preferences).
 - Project collapse and project reorder.
 - Editing the images of a queued message, adding a new row inside the
-  queue (as the web's queue editor does), slash commands, fork, and the
-  tree view (Edit of a message goes back in the tree, as on the web).
+  queue (as the web's queue editor does).
 - The model name next to the copy button of a turn (the web shows it).
 - On the Agent tab: the agent's profile, instructions, and tools, and a
   new timer or watch.
