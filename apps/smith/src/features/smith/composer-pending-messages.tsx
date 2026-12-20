@@ -914,7 +914,7 @@ export const ComposerPendingMessages = React.memo(
                 </Button>
               </TitleTooltip>
             )}
-            {editing ? (
+            {editing && (
               <>
                 {!isMobile && (
                   <Button
@@ -936,19 +936,6 @@ export const ComposerPendingMessages = React.memo(
                   {isMobile ? <CheckIcon /> : "Save"}
                 </Button>
               </>
-            ) : (
-              <TitleTooltip title="Edit the queue" kbd="Alt+Q">
-                <Button
-                  size="xs"
-                  className="max-md:size-11 max-md:text-base"
-                  variant="ghost"
-                  onClick={() =>
-                    begin(mostRecentQueueKey(currentPendingMessages))
-                  }
-                >
-                  Edit
-                </Button>
-              </TitleTooltip>
             )}
           </span>
         </div>
