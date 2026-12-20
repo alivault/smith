@@ -171,7 +171,7 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Git actions** (the web's toolbar and menus, the same routes): swipe a
   file right to Stage or Unstage, left to Discard; touch and hold for Open
   File, Copy Path, Stage, Unstage, and Discard. A bar above the tabs has
-  Commit…, Pull and Push (when the branch is behind or ahead), Force Push
+  Commit…, Fetch, Pull and Push (when the branch is behind or ahead), Force Push
   (when it has diverged), and More: Stage All, Unstage All, Discard All,
   and Nuke Working Tree. The Commit sheet has the message, Generate (the
   server's message), Include Unstaged Changes, Commit, Commit and Push,
@@ -675,10 +675,11 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
 
 - **Git actions use the web's routes and rules** (`Stores/GitChanges.swift`,
   `Views/GitActionViews.swift`, `Views/GitHubTab.swift`). Each write
-  (`git-stage`, `git-discard`, `git-commit`, `git-push`, `git-pull`,
+  (`git-stage`, `git-discard`, `git-commit`, `git-push`, `git-fetch`, `git-pull`,
   `git-checkout`, `git-commit-action`) goes through `GitChanges.run`, which
   marks it busy, shows the banner, and loads the status, files, and
-  history again. The bar shows what the web's toolbar shows: Pull when
+  history again. Fetch checks for new commits even when the branch looks
+  up to date and shows the server's message. The bar shows Pull when
   behind, Push when ahead, Force Push when both. Differences: a discard of
   one file or of all asks first (the web asks only for Nuke), because a
   swipe is easy to do by mistake; the alerts name the action ("Failed to
@@ -2212,8 +2213,7 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
 
 ## Not done
 
-- In the Changes tab: staging single lines or hunks, and fetch (as on
-  the web, Pull shows only when the last fetch saw the branch behind).
+- In the Changes tab: staging single lines or hunks.
   A fold of a commit's diff shows its count but does not open
   (the patch has no text for it).
 - In Files: create, rename or delete files and folders.

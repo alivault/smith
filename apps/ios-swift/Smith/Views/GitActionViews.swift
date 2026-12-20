@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The web's git actions on iOS: the toolbar's Commit, Push, Force Push and
-// Pull (`right-sidebar-git-toolbar.tsx`), the commit dialog
+// The web's git actions on iOS: the toolbar's Commit, Fetch, Pull, Push
+// and Force Push (`right-sidebar-git-toolbar.tsx`), the commit dialog
 // (`…-git-commit-dialog.tsx`), the branch dialog (`…-git-branch-dialog.tsx`),
 // the review's bulk actions (`…-git-review.tsx`), and the commit actions of
 // History (`…-git-commits.tsx`). The texts are the web's.
@@ -21,7 +21,7 @@ private struct IconOrTitle: LabelStyle {
   }
 }
 
-/// Commit…, Pull, Push, Force Push, and the bulk actions, in glass buttons
+/// Commit…, Fetch, Pull, Push, Force Push, and the bulk actions, in glass buttons
 /// over the bottom of the Changes tab. Each shows when the web shows it.
 struct GitActionBar: View {
   let changes: GitChanges
@@ -36,13 +36,16 @@ struct GitActionBar: View {
 
   var body: some View {
     let showMore = !changes.files.isEmpty
-    if changes.hasChanges || changes.canPush || changes.canPull || showMore {
+    if changes.status != nil || showMore {
       // As the web's narrow toolbar: the names, or else only the icons
       // (the names stay for VoiceOver).
       ViewThatFits(in: .horizontal) {
         bar(compact: false, showMore: showMore)
         bar(compact: true, showMore: showMore)
         bar(compact: true, iconCommit: true, showMore: showMore)
+        ScrollView(.horizontal) {
+          bar(compact: true, iconCommit: true, showMore: showMore)
+        }
       }
       // As the system's tab bar, it grows only so far; a larger size
       // would push it past the screen.
@@ -80,6 +83,7 @@ struct GitActionBar: View {
           .disabled(changes.busy != nil)
           .accessibilityIdentifier("git-commit")
         }
+        remote("Fetch", icon: .fetch, key: "fetch", compact: compact) { await fetch() }
         if changes.canPull {
           remote("Pull", icon: .pull, key: "pull", compact: compact) { await pull() }
         }
@@ -190,6 +194,14 @@ struct GitActionBar: View {
     let failure = await changes.run(key, failure: force ? "Failed to force push changes" : "Failed to push changes") {
       let result = try await changes.api.gitPush(cwd: changes.cwd, force: force)
       return GitNotice(title: force ? "Force pushed changes" : "Pushed changes", detail: result.pushedSummary)
+    }
+    if let failure { report(failure) }
+  }
+
+  private func fetch() async {
+    let failure = await changes.run("fetch", failure: "Failed to fetch changes") {
+      let result = try await changes.api.gitFetch(cwd: changes.cwd)
+      return GitNotice(title: result.message ?? "Fetched changes")
     }
     if let failure { report(failure) }
   }
@@ -674,6 +686,7 @@ struct GitNoticeBanner: View {
     switch key {
     case "push": return "Pushing…"
     case "force-push": return "Force pushing…"
+    case "fetch": return "Fetching…"
     case "pull": return "Pulling…"
     case "commit": return "Committing…"
     case "commit-push", "commit-force-push": return "Committing and pushing…"

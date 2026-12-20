@@ -143,6 +143,7 @@ nonisolated struct GitActionResult: Decodable, Sendable {
   var stdout: String?
   var stderr: String?
   var pushedCommitMessages: [String]?
+  var message: String?
 
   /// The web's `formatPushedCommitMessages`: the subject, or "3 commits:
   /// a · b · c + 2 more"; nil without pushed commits.
@@ -618,6 +619,10 @@ extension AgentAPI {
 
   func gitPush(cwd: String, force: Bool) async throws -> GitActionResult {
     try await gitPost("/api/git-push", ["cwd": .string(cwd), "force": .bool(force)], as: GitActionResult.self)
+  }
+
+  func gitFetch(cwd: String) async throws -> GitActionResult {
+    try await gitPost("/api/git-fetch", ["cwd": .string(cwd)], as: GitActionResult.self)
   }
 
   func gitPull(cwd: String) async throws -> GitActionResult {

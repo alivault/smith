@@ -116,6 +116,11 @@ extension DemoWorld {
       project.ahead = 0
       projects[cwd] = project
       return done(cwd, pushed: pushed)
+    case ("POST", "/api/git-fetch"):
+      guard let project = projects[cwd] else { return missing() }
+      let count = project.behind
+      let message = count == 0 ? "Already up to date" : "\(count) \(count == 1 ? "commit" : "commits") to pull"
+      return done(cwd, message: message)
     case ("POST", "/api/git-pull"):
       guard var project = projects[cwd] else { return missing() }
       project.behind = 0
@@ -224,9 +229,10 @@ extension DemoWorld {
     }
   }
 
-  private func done(_ cwd: String, pushed: [String]? = nil) -> Answer {
+  private func done(_ cwd: String, pushed: [String]? = nil, message: String? = nil) -> Answer {
     var object: [String: Any] = ["cwd": cwd, "stdout": "", "stderr": ""]
     if let pushed { object["pushedCommitMessages"] = pushed }
+    if let message { object["message"] = message }
     return json(object)
   }
 }

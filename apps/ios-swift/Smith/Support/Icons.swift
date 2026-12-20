@@ -136,6 +136,7 @@ struct Icon: Hashable, Sendable {
   static let commit = Icon("lucide.git-commit-horizontal")
   static let push = Icon("lucide.upload")
   static let forcePush = Icon("lucide.chevrons-up")
+  static let fetch = Icon("lucide.refresh-cw")
   static let pull = Icon("lucide.download")
   static let generate = Icon("lucide.wand-sparkles")
   static let tag = Icon("lucide.tag")
