@@ -19,9 +19,15 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronUpIcon,
+  XIcon,
   ChevronRightIcon,
   GripVerticalIcon,
   ImageIcon,
+  ImagePlusIcon,
   KeyboardIcon,
   ListXIcon,
   PlayIcon,
@@ -30,6 +36,7 @@ import {
   Undo2Icon,
 } from "lucide-react"
 
+import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer"
 import { Button } from "@/components/ui/button"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { ImageAttachment } from "@/components/ai-elements/image-attachment"
@@ -289,6 +296,7 @@ export const ComposerPendingMessages = React.memo(
     const [heldForEdit, setHeldForEdit] = React.useState(false)
     const editing = agent !== null
     const editorRef = React.useRef<HTMLTextAreaElement | null>(null)
+    const imagePicker = React.useRef<HTMLInputElement>(null)
     // A move to the other lane mounts a new editor. Keep the focus and caret.
     const attachEditor = (node: HTMLTextAreaElement | null) => {
       // Keep the last editor on unmount, to read its caret.
@@ -358,11 +366,20 @@ export const ComposerPendingMessages = React.memo(
       []
     )
 
-    // A collapsed queue shows only its header. An open editor shows all.
+    // Opening the mobile drawer never changes the desktop preference.
+    const isMobile = useIsMobile()
+    const [drawerOpen, setDrawerOpen] = React.useState(false)
+    React.useEffect(() => {
+      if (!isMobile || currentPendingMessages.length === 0) setDrawerOpen(false)
+    }, [isMobile, currentPendingMessages.length])
     const [collapsedQueue, setCollapsedQueue] = React.useState(
-      () => safeLocalStorageGetItem(QUEUE_COLLAPSED_STORAGE_KEY) === "1"
+      () => safeLocalStorageGetItem(QUEUE_COLLAPSED_STORAGE_KEY) !== "0"
     )
     const toggleCollapsed = () => {
+      if (isMobile) {
+        setDrawerOpen((current) => !current)
+        return
+      }
       setCollapsedQueue((current) => {
         safeLocalStorageSetItem(
           QUEUE_COLLAPSED_STORAGE_KEY,
@@ -372,7 +389,6 @@ export const ComposerPendingMessages = React.memo(
       })
     }
 
-    const isMobile = useIsMobile()
     const dragSensors = useSensors(
       useSensor(QueueRowMouseSensor, { activationConstraint: { distance: 6 } })
     )
@@ -403,7 +419,8 @@ export const ComposerPendingMessages = React.memo(
 
     const close = () => {
       setAgent(null)
-      onExitEditing()
+      if (isMobile) setDrawerOpen(false)
+      else onExitEditing()
     }
 
     const end = () => {
@@ -609,16 +626,12 @@ export const ComposerPendingMessages = React.memo(
       }))
     }
 
-    const handleEditorPaste = (
-      event: React.ClipboardEvent<HTMLTextAreaElement>,
-      row: QueueEditRow
-    ) => {
-      const files = getClipboardImageFiles(event.clipboardData)
+    const addImages = (key: string, files: File[]) => {
       if (files.length === 0) return
       void Promise.all(
         files.slice(0, MAX_PROMPT_IMAGES).map(readFileAsPromptImage)
       ).then((added) =>
-        setImages(row.key, (images) =>
+        setImages(key, (images) =>
           [...images, ...added].slice(0, MAX_PROMPT_IMAGES)
         )
       )
@@ -759,76 +772,130 @@ export const ComposerPendingMessages = React.memo(
     // The hold of an open edit is not a pause.
     const paused = canStartQueue && !heldForEdit
     const keepFocus = (event: React.MouseEvent) => event.preventDefault()
-    const collapsed = collapsedQueue && !editing
+    const expanded = editing || (isMobile ? drawerOpen : !collapsedQueue)
+    const selectedRow = rows.find((row) => row.key === selectedKey)
+    const first = rows[0]!
+    const nextLane = LANES.find((lane) => lane.lane === first.lane)!
+    const resumeButton = paused ? (
+      <Button
+        size={isMobile ? "default" : "xs"}
+        variant="outline"
+        onMouseDown={keepFocus}
+        onClick={onStartPendingQueue}
+      >
+        <PlayIcon />
+        Resume
+      </Button>
+    ) : null
+    const preview = (
+      <div className="mx-3 flex items-center gap-2 border-b">
+        <TitleTooltip
+          title={isMobile ? null : "Show the queue"}
+          kbd="Shift+Alt+Q"
+        >
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-haspopup={isMobile ? "dialog" : undefined}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-sm md:min-h-10"
+            onMouseDown={keepFocus}
+            onClick={toggleCollapsed}
+          >
+            {!isMobile && (
+              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <span className="sr-only">Up next: </span>
+            <span
+              className={cn("shrink-0 font-medium", nextLane.titleClassName)}
+            >
+              {nextLane.title}
+            </span>
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <QueueRowSummary row={first} />
+            </div>
+            {first.images.length > 0 && (
+              <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                <ImageIcon className="size-3.5" />
+                {first.images.length}
+              </span>
+            )}
+            {rows.length > 1 && (
+              <span className="shrink-0 text-xs text-muted-foreground">
+                +{rows.length - 1} more
+              </span>
+            )}
+            {isMobile && (
+              <ChevronUpIcon className="size-4 shrink-0 text-muted-foreground" />
+            )}
+          </button>
+        </TitleTooltip>
+        {resumeButton}
+      </div>
+    )
+    if (!isMobile && !expanded) return preview
 
-    return (
+    const editStatus = [
+      heldForEdit && "Queue held",
+      unsaved && "Unsaved changes",
+    ]
+      .filter(Boolean)
+      .join(" · ")
+    const panel = (
       <div
-        className="flex max-h-[min(45vh,420px)] flex-col rounded-xl border bg-muted/30 p-1"
+        className={cn(
+          "flex min-h-0 flex-col",
+          isMobile
+            ? "px-4 pb-3"
+            : "mx-3 max-h-[min(45vh,420px)] border-b py-1.5"
+        )}
         data-queue-editing={agent ? "true" : undefined}
       >
-        {/* One header for both modes, so that the queue keeps its height
-            when editing starts. A click on the header, but not on its
-            buttons, shows or hides the queue. */}
-        <div
-          className={cn(
-            "flex h-7 shrink-0 items-center gap-2 pr-0.5 pl-2 text-xs",
-            !editing && "cursor-default select-none"
-          )}
-          onMouseDown={(event) => {
-            if (!editing) keepFocus(event)
-          }}
-          onClick={(event) => {
-            if (editing) return
-            const target = event.target
-            if (target instanceof Element && target.closest("button")) return
-            toggleCollapsed()
-          }}
-        >
-          <TitleTooltip
-            title={editing ? null : `${collapsed ? "Show" : "Hide"} the queue`}
-            kbd="Shift+Alt+Q"
-          >
-            <button
-              type="button"
-              aria-expanded={!collapsed}
-              disabled={editing}
-              className="-ml-1 flex shrink-0 items-center gap-1 rounded-sm pr-1 font-medium"
-              onMouseDown={keepFocus}
-              onClick={toggleCollapsed}
-            >
-              <ChevronRightIcon
-                className={cn(
-                  "size-3.5 text-muted-foreground transition-transform",
-                  !collapsed && "rotate-90",
-                  editing && "invisible"
-                )}
-              />
-              {editing ? "Editing" : "Queue"}
-              <span className="font-normal text-muted-foreground tabular-nums">
-                {rows.length}
-              </span>
-            </button>
-          </TitleTooltip>
-          {heldForEdit || unsaved ? (
-            <span className="-ml-1 min-w-0 truncate text-muted-foreground">
-              {[heldForEdit && "held", unsaved && "unsaved"]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-          ) : null}
-          <span className="ml-auto flex shrink-0 items-center gap-1">
-            {paused ? (
+        <div className="flex shrink-0 items-center gap-1 text-sm md:h-8">
+          {isMobile ? (
+            <>
               <Button
-                size="xs"
-                variant="outline"
-                onMouseDown={keepFocus}
-                onClick={onStartPendingQueue}
+                variant="ghost"
+                size="icon"
+                className="size-11 [&_svg]:size-5"
+                aria-label={editing ? "Cancel" : "Close queue"}
+                onClick={() => (editing ? end() : setDrawerOpen(false))}
               >
-                <PlayIcon />
-                Resume
+                <XIcon />
               </Button>
-            ) : null}
-            {isMobile ? null : (
+              <DrawerTitle>
+                {editing ? "Edit Queue" : "Queue"}{" "}
+                <span className="font-normal text-muted-foreground">
+                  {rows.length}
+                </span>
+              </DrawerTitle>
+            </>
+          ) : editing ? (
+            <>
+              <span className="shrink-0 font-medium">Editing queue</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {editStatus}
+              </span>
+            </>
+          ) : (
+            <TitleTooltip title="Hide the queue" kbd="Shift+Alt+Q">
+              <button
+                type="button"
+                aria-expanded
+                className="flex flex-1 items-center gap-2 font-medium"
+                onMouseDown={keepFocus}
+                onClick={toggleCollapsed}
+              >
+                <ChevronRightIcon className="size-4 rotate-90 text-muted-foreground" />
+                Queue{" "}
+                <span className="font-normal text-muted-foreground">
+                  {rows.length}
+                </span>
+              </button>
+            </TitleTooltip>
+          )}
+          <span className="ml-auto flex items-center gap-1">
+            {!isMobile && resumeButton}
+            {!isMobile && (
               <TitleTooltip title="Shortcuts" rows={SHORTCUTS}>
                 <Button
                   size="icon-xs"
@@ -840,35 +907,47 @@ export const ComposerPendingMessages = React.memo(
                 </Button>
               </TitleTooltip>
             )}
-            <TitleTooltip title={allRemoved ? "Keep all" : "Remove all"}>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={allRemoved ? "Keep all" : "Remove all"}
-                onMouseDown={keepFocus}
-                onClick={toggleRemoveAll}
-              >
-                {allRemoved ? <Undo2Icon /> : <ListXIcon />}
-              </Button>
-            </TitleTooltip>
-            {agent ? (
+            {(!isMobile || editing) && (
+              <TitleTooltip title={allRemoved ? "Keep all" : "Remove all"}>
+                <Button
+                  size="icon-xs"
+                  className="max-md:size-11"
+                  variant="ghost"
+                  aria-label={allRemoved ? "Keep all" : "Remove all"}
+                  onMouseDown={keepFocus}
+                  onClick={toggleRemoveAll}
+                >
+                  {allRemoved ? <Undo2Icon /> : <ListXIcon />}
+                </Button>
+              </TitleTooltip>
+            )}
+            {editing ? (
               <>
+                {!isMobile && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onMouseDown={keepFocus}
+                    onClick={end}
+                  >
+                    Cancel
+                  </Button>
+                )}
                 <Button
                   size="xs"
-                  variant="ghost"
+                  className="max-md:size-11 max-md:rounded-full max-md:[&_svg]:size-5"
+                  aria-label="Save"
                   onMouseDown={keepFocus}
-                  onClick={end}
+                  onClick={save}
                 >
-                  Cancel
-                </Button>
-                <Button size="xs" onMouseDown={keepFocus} onClick={save}>
-                  Save
+                  {isMobile ? <CheckIcon /> : "Save"}
                 </Button>
               </>
             ) : (
               <TitleTooltip title="Edit the queue" kbd="Alt+Q">
                 <Button
                   size="xs"
+                  className="max-md:size-11 max-md:text-base"
                   variant="ghost"
                   onClick={() =>
                     begin(mostRecentQueueKey(currentPendingMessages))
@@ -880,13 +959,13 @@ export const ComposerPendingMessages = React.memo(
             )}
           </span>
         </div>
-
-        <div
-          className={cn(
-            "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto",
-            collapsed && "hidden"
-          )}
-        >
+        {isMobile && editStatus && (
+          <div className="pb-1 text-center text-xs text-muted-foreground">
+            {editStatus}
+          </div>
+        )}
+        {isMobile && resumeButton}
+        <div className="flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain">
           <DndContext
             sensors={dragSensors}
             collisionDetection={closestCorners}
@@ -905,7 +984,7 @@ export const ComposerPendingMessages = React.memo(
                   lane={lane.lane}
                   aria-label={`${lane.title} queue`}
                 >
-                  <div className="flex h-6 items-center gap-1 pr-0.5 pl-1 text-xs">
+                  <div className="flex h-11 items-center gap-1 pl-1 text-sm md:h-6 md:text-xs">
                     <span className={cn("font-medium", lane.titleClassName)}>
                       {lane.title}
                     </span>
@@ -919,7 +998,7 @@ export const ComposerPendingMessages = React.memo(
                         size="icon-xs"
                         variant="ghost"
                         aria-label={`Add a ${lane.title.toLowerCase()}`}
-                        className="ml-auto"
+                        className="ml-auto max-md:size-11 max-md:text-primary max-md:[&_svg]:size-5"
                         onMouseDown={keepFocus}
                         onClick={() => append(lane.lane)}
                       >
@@ -933,7 +1012,7 @@ export const ComposerPendingMessages = React.memo(
                       items={items.map((row) => row.key)}
                       strategy={verticalListSortingStrategy}
                     >
-                      <ol className="flex flex-col">
+                      <ol className="flex flex-col max-md:divide-y max-md:rounded-2xl max-md:bg-muted/60">
                         {items.map((row, index) => {
                           const selected = row.key === agent?.selectedKey
                           // A dragged row stays one line high.
@@ -947,10 +1026,10 @@ export const ComposerPendingMessages = React.memo(
                               id={row.key}
                               disabled={isMobile}
                               className={cn(
-                                "group/row flex items-start gap-1.5 rounded-lg px-1 py-0.5 text-sm",
+                                "group/row flex cursor-pointer items-start gap-1.5 rounded-lg px-1 py-0.5 text-sm max-md:min-h-12 max-md:items-center max-md:px-3 max-md:py-2 max-md:text-base",
                                 selected
                                   ? lane.selectedClassName
-                                  : "cursor-default hover:bg-foreground/5"
+                                  : "hover:bg-foreground/5"
                               )}
                               onMouseDown={(event) => {
                                 if (!selected) keepFocus(event)
@@ -962,7 +1041,7 @@ export const ComposerPendingMessages = React.memo(
                               {isMobile ? null : (
                                 <span
                                   aria-hidden="true"
-                                  className="flex h-6 shrink-0 cursor-grab items-center text-muted-foreground/40 group-hover/row:text-muted-foreground active:cursor-grabbing"
+                                  className="flex h-6 shrink-0 cursor-grab items-center text-muted-foreground opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 active:cursor-grabbing"
                                 >
                                   <GripVerticalIcon className="size-3.5" />
                                 </span>
@@ -1004,11 +1083,30 @@ export const ComposerPendingMessages = React.memo(
                                       handleEditorKeyDown(event, row)
                                     }
                                     onPaste={(event) =>
-                                      handleEditorPaste(event, row)
+                                      addImages(
+                                        row.key,
+                                        getClipboardImageFiles(
+                                          event.clipboardData
+                                        )
+                                      )
                                     }
                                   />
                                 ) : (
-                                  <QueueRowSummary row={row} />
+                                  <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onKeyDown={(event) => {
+                                      if (
+                                        event.key === "Enter" ||
+                                        event.key === " "
+                                      ) {
+                                        event.preventDefault()
+                                        select(row.key, "end")
+                                      }
+                                    }}
+                                  >
+                                    <QueueRowSummary row={row} />
+                                  </div>
                                 )}
 
                                 {editing && row.images.length > 0 ? (
@@ -1049,7 +1147,7 @@ export const ComposerPendingMessages = React.memo(
                                 </span>
                               ) : null}
 
-                              {editing ? (
+                              {editing && !isMobile ? (
                                 <span className="flex shrink-0 items-center">
                                   <Button
                                     size="icon-xs"
@@ -1102,7 +1200,94 @@ export const ComposerPendingMessages = React.memo(
             </DragOverlay>
           </DndContext>
         </div>
+        {isMobile && selectedKey && selectedRow && (
+          <div
+            className="flex shrink-0 items-center gap-1 border-t pt-1 [&_svg]:size-5"
+            data-vaul-no-drag=""
+          >
+            <input
+              hidden
+              type="file"
+              accept="image/*"
+              multiple
+              ref={imagePicker}
+              onChange={(event) => {
+                addImages(
+                  selectedKey,
+                  Array.from(event.target.files ?? []).filter((file) =>
+                    file.type.startsWith("image/")
+                  )
+                )
+                event.target.value = ""
+              }}
+            />
+            <Button
+              variant="ghost"
+              className="size-11"
+              aria-label="Add images"
+              disabled={selectedRow.images.length >= MAX_PROMPT_IMAGES}
+              onMouseDown={keepFocus}
+              onClick={() => imagePicker.current?.click()}
+            >
+              <ImagePlusIcon />
+            </Button>
+            {([-1, 1] as const).map((direction) => (
+              <Button
+                key={direction}
+                variant="ghost"
+                className="size-11"
+                aria-label={direction === -1 ? "Move up" : "Move down"}
+                disabled={!moveQueueRow(rows, selectedKey, direction)}
+                onMouseDown={keepFocus}
+                onClick={() => move(selectedKey, direction)}
+              >
+                {direction === -1 ? <ArrowUpIcon /> : <ArrowDownIcon />}
+              </Button>
+            ))}
+            <Button
+              variant="ghost"
+              className="ml-auto h-11"
+              onMouseDown={keepFocus}
+              onClick={() => toggleRemove(selectedKey)}
+            >
+              {selectedRow.removed ? (
+                <>
+                  <Undo2Icon />
+                  Undo
+                </>
+              ) : (
+                <>
+                  <Trash2Icon />
+                  Remove
+                </>
+              )}
+            </Button>
+          </div>
+        )}
       </div>
+    )
+    if (!isMobile) return panel
+    return (
+      <>
+        {preview}
+        <Drawer
+          open={expanded}
+          onOpenChange={(open) => {
+            if (!open && editing) end()
+            else setDrawerOpen(open)
+          }}
+          dismissible={!unsaved}
+          autoFocus={false}
+          restorePromptFocusOnClose={false}
+        >
+          <DrawerContent
+            aria-describedby={undefined}
+            className="overflow-hidden"
+          >
+            {panel}
+          </DrawerContent>
+        </Drawer>
+      </>
     )
   }
 )

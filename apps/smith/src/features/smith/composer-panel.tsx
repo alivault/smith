@@ -421,19 +421,6 @@ export function ComposerPanel({
       <div className={composerColumnClassName}>
         {topContent}
 
-        <ComposerPendingMessages
-          // An edit belongs to one agent. A switch ends it.
-          key={`${viewerContextId}:${activeAgentId ?? ""}`}
-          ref={queueRef}
-          currentPendingMessages={currentPendingMessages}
-          canStartQueue={canStartPendingQueue}
-          isStreaming={isStreaming}
-          onSavePendingQueue={onSavePendingQueue}
-          onHoldPendingQueue={onHoldPendingQueue}
-          onStartPendingQueue={onStartPendingQueue}
-          onExitEditing={focusPrompt}
-        />
-
         {notice}
 
         <div
@@ -442,6 +429,19 @@ export function ComposerPanel({
           }`}
           {...dropHandlers}
         >
+          <ComposerPendingMessages
+            // An edit belongs to one agent. A switch ends it.
+            key={`${viewerContextId}:${activeAgentId ?? ""}`}
+            ref={queueRef}
+            currentPendingMessages={currentPendingMessages}
+            canStartQueue={canStartPendingQueue}
+            isStreaming={isStreaming}
+            onSavePendingQueue={onSavePendingQueue}
+            onHoldPendingQueue={onHoldPendingQueue}
+            onStartPendingQueue={onStartPendingQueue}
+            onExitEditing={focusPrompt}
+          />
+
           <ComposerPromptEditor
             composerLineComments={composerLineComments}
             composerImages={composerImages}
