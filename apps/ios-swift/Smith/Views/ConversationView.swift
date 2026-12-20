@@ -366,7 +366,10 @@ struct ConversationView: View {
               .transition(.asymmetric(insertion: .push(from: swipeEdge), removal: .opacity))
           }
         }
-        .clipped()
+        // Keep swipes inside the workspace and below the tabs. Lists draw
+        // through the bottom safe area, so extend only the clip, not the layout.
+        .clipShape(Path(CGRect(x: 0, y: 0, width: width,
+          height: geometry.size.height + geometry.safeAreaInsets.bottom)))
         .contentShape(.rect)
         .gesture(TabSwipe(selection: tab) { step in
           let order = tabs.all
