@@ -6,6 +6,13 @@ import { Input } from "@/components/ui/input"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { buildRequestUrl, fetchJson } from "./app-shell-utils"
+import {
+  formatShortcutLabel,
+  isMacPlatform,
+  matchesShortcutEvent,
+} from "./keyboard-shortcuts"
+
+const findShortcut = isMacPlatform ? "Meta+F" : "Control+F"
 
 export type SearchHit = {
   id: string
@@ -49,7 +56,42 @@ export function ConversationSearch({
   const [results, setResults] = React.useState<Results>()
   const [error, setError] = React.useState("")
   const [busy, setBusy] = React.useState(false)
+  const trigger = React.useRef<HTMLButtonElement>(null)
   const field = React.useRef<HTMLInputElement>(null)
+  React.useEffect(() => {
+    function find(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        !matchesShortcutEvent(event, findShortcut)
+      )
+        return
+      const button = trigger.current
+      if (!button?.closest('[data-conversation-visible="true"]')) return
+      if (open) {
+        event.preventDefault()
+        field.current?.focus()
+        field.current?.select()
+        return
+      }
+      // The transcript often leaves focus on body. Keep browser and editor
+      // Find intact when another pane or a dialog has focus.
+      const target = event.target
+      if (
+        button.closest('[inert],[aria-hidden="true"]') ||
+        (target instanceof Element &&
+          target !== document.body &&
+          !target.closest(
+            '[data-desktop-panel="conversation"],[data-smith-agent-content]'
+          ))
+      )
+        return
+      event.preventDefault()
+      button.click()
+    }
+    window.addEventListener("keydown", find)
+    return () => window.removeEventListener("keydown", find)
+  }, [open])
   const navigation = React.useRef<AbortController | null>(null)
   React.useEffect(() => () => navigation.current?.abort(), [])
   React.useEffect(() => {
@@ -125,8 +167,13 @@ export function ConversationSearch({
   const more = results && offset + 50 < results.total
   return (
     <>
-      <TitleTooltip title="Search conversation">
+      <TitleTooltip
+        title="Search conversation"
+        kbd={formatShortcutLabel(findShortcut)}
+      >
         <Button
+          ref={trigger}
+          aria-keyshortcuts={findShortcut}
           size="icon"
           variant="ghost"
           className="shrink-0"

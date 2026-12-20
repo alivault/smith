@@ -1321,7 +1321,10 @@ function useAppShellTabsControllerView({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden"
+      data-conversation-visible={!isMobile || currentTab === "conversation"}
+    >
       <JobFocusWatcher
         agentId={agentPaneAgentId}
         viewerContextId={viewerContextId}
