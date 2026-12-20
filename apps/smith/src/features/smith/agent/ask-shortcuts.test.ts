@@ -48,7 +48,6 @@ describe("askShortcutAction", () => {
     expect(askShortcutAction(keys("Enter"))).toEqual({ type: "send" })
     expect(askShortcutAction(keys("NumpadEnter"))).toEqual({ type: "send" })
     expect(askShortcutAction(keys("Digit0"))).toEqual({ type: "focus" })
-    // Alt+Shift+Q stays "show or hide the queue".
     expect(askShortcutAction(keys("KeyQ"))).toBeNull()
     // Alt+Shift+Up stays "previous agent" on Windows and Linux.
     expect(askShortcutAction(keys("ArrowUp"))).toBeNull()

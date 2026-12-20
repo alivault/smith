@@ -105,7 +105,6 @@ export type AppShellConversationFrameHandle = {
   jumpToNextMessage: () => void
   jumpToPreviousMessage: () => void
   scrollConversationToBottom: () => void
-  scrollConversationToTop: () => void
   /**
    * Show `items`, the shown items up to the row of `from` (an element in
    * it), at once. Many rows go out in steps, after they hide.
@@ -195,10 +194,7 @@ function ConversationFirstMessageButton({
     draft || !hasMessages || (!scrollable.start && !canLoadFirst)
 
   return (
-    <TitleTooltip
-      title="Jump to first message"
-      kbd={formatShortcutLabel(conversationNavShortcut("ArrowUp"))}
-    >
+    <TitleTooltip title="Jump to first message">
       <Button
         variant="outline"
         size="icon"
@@ -960,14 +956,12 @@ function AppShellConversationScroller({
       jumpToNextMessage,
       jumpToPreviousMessage,
       scrollConversationToBottom,
-      scrollConversationToTop: jumpToFirstMessage,
       cutConversation,
     }),
     [
       jumpToNextMessage,
       jumpToPreviousMessage,
       scrollConversationToBottom,
-      jumpToFirstMessage,
       cutConversation,
     ]
   )

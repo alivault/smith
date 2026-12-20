@@ -48,20 +48,20 @@ export function agentNumberShortcut(number: number) {
 }
 
 // Alt+arrow keys move through the conversation on all platforms: Left and
-// Right go to the previous and next message, Up and Down to the top and
-// bottom. On macOS, Control+arrow keys open Mission Control and switch
+// Right go to the previous and next message, Down to the bottom. Alt+Up
+// edits the queue. On macOS, Control+arrow keys open Mission Control and switch
 // desktops, so Smith does not use them.
 export const conversationNavModifierFlag = { alt: true } as const
 
 export function conversationNavShortcut(
-  key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown"
+  key: "ArrowLeft" | "ArrowRight" | "ArrowDown"
 ) {
   return `Alt+${key}`
 }
 
 // The keys of a waiting question (see `agent/ask-shortcuts.ts`): Alt+Shift
 // with a key, on all platforms, matched by `event.code`. Plain Alt+1…9
-// stays for agents, and Alt+Q and Alt+Shift+Q for the queue. Alt+Shift+0
+// stays for agents, and Alt+Q and Alt+Up for the queue. Alt+Shift+0
 // focuses the question.
 // Change the modifiers here only: the key matching and the hints read them.
 export const askShortcutModifiers = { alt: true, shift: true } as const

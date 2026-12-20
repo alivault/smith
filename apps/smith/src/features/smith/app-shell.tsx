@@ -3875,9 +3875,6 @@ function useAppShellAgentWorkspaceView({
     scrollConversationToBottom: () => {
       conversationFrameRef.current?.scrollConversationToBottom()
     },
-    scrollConversationToTop: () => {
-      conversationFrameRef.current?.scrollConversationToTop()
-    },
     toggleGitPanel,
     toggleRightSidebarPane,
     toggleTerminalPanel,

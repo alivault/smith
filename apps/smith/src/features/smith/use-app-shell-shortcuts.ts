@@ -48,7 +48,6 @@ type ShortcutActions = {
   pullGitChanges: () => void | Promise<unknown>
   pushGitChanges: () => void | Promise<unknown>
   scrollConversationToBottom: () => void
-  scrollConversationToTop: () => void
   toggleGitPanel: () => void
   toggleRightSidebarPane: (pane: RightSidebarShortcutPane) => void
   toggleTerminalPanel: () => void
@@ -364,7 +363,7 @@ export function useAppShellShortcuts({
     shortcutActionsRef.current.focusPrompt()
   }
 
-  // Alt+Q edits the queue, Shift+Alt+Q shows or hides it, also when the
+  // Alt+Up edits the queue, Alt+Q shows or hides it, also when the
   // focus is not in the composer. The composer handles them first when it
   // has the focus. Alt on all platforms, as in the composer.
   const handleQueueShortcut = (event: KeyboardEvent) => {
@@ -379,7 +378,15 @@ export function useAppShellShortcuts({
     }
 
     const actions = shortcutActionsRef.current
-    if (event.shiftKey ? actions.toggleQueue() : actions.editQueue()) {
+    const edit = event.key === "ArrowUp"
+    // Preserve native cursor movement in other text fields.
+    if (
+      edit &&
+      isEditableTarget(event.target) &&
+      !isPromptTextareaTarget(event.target)
+    )
+      return
+    if (edit ? actions.editQueue() : actions.toggleQueue()) {
       event.preventDefault()
     }
   }
@@ -415,11 +422,6 @@ export function useAppShellShortcuts({
 
     if (event.key === "ArrowRight") {
       shortcutActionsRef.current.jumpToNextMessage()
-      return
-    }
-
-    if (event.key === "ArrowUp") {
-      shortcutActionsRef.current.scrollConversationToTop()
       return
     }
 
@@ -659,15 +661,16 @@ export function useAppShellShortcuts({
         },
       },
     },
-    ...([false, true] as const).map((shift) => ({
-      hotkey: { key: "Q", alt: true, shift } as const,
+    ...(["Q", "ArrowUp"] as const).map((key) => ({
+      hotkey: { key, alt: true } as const,
       callback: handleQueueShortcut,
       options: {
         meta: {
-          name: shift ? "Show or hide the queue" : "Edit the queue",
-          description: shift
-            ? "Show or hide the queued prompts."
-            : "Edit the queued prompts.",
+          name: key === "Q" ? "Show or hide the queue" : "Edit the queue",
+          description:
+            key === "Q"
+              ? "Show or hide the queued prompts."
+              : "Edit the queued prompts.",
         },
       },
     })),
@@ -681,18 +684,17 @@ export function useAppShellShortcuts({
         },
       },
     },
-    ...(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const).map(
-      (key) => ({
-        hotkey: { key, ...conversationNavModifierFlag },
-        callback: handleConversationJump,
-        options: {
-          meta: {
-            name: "Navigate conversation",
-            description: "Jump between messages or to conversation boundaries.",
-          },
+    ...(["ArrowLeft", "ArrowRight", "ArrowDown"] as const).map((key) => ({
+      hotkey: { key, ...conversationNavModifierFlag },
+      callback: handleConversationJump,
+      options: {
+        meta: {
+          name: "Navigate conversation",
+          description:
+            "Jump between messages or to the bottom of the conversation.",
         },
-      })
-    ),
+      },
+    })),
     ...(
       [
         { key: "ArrowUp", offset: -1 },

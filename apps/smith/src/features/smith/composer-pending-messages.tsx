@@ -128,8 +128,8 @@ const LANES: Array<{
 ]
 
 const SHORTCUTS = [
-  { title: "Edit the queue", kbd: "Alt+Q" },
-  { title: "Show or hide the queue", kbd: "Shift+Alt+Q" },
+  { title: "Edit the queue", kbd: "Alt+ArrowUp" },
+  { title: "Show or hide the queue", kbd: "Alt+Q" },
   { title: "Select", kbd: "↑↓" },
   { title: "Move, also to the other lane", kbd: "Alt+↑↓" },
   { title: "Insert", kbd: "Shift+Alt+↑↓" },
@@ -790,7 +790,7 @@ export const ComposerPendingMessages = React.memo(
       <div className="mx-3 flex items-center gap-2 border-b">
         <button
           type="button"
-          aria-keyshortcuts="Alt+Shift+Q"
+          aria-keyshortcuts="Alt+Q"
           aria-expanded={expanded}
           aria-haspopup={isMobile ? "dialog" : undefined}
           className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-sm md:min-h-10"
@@ -873,7 +873,7 @@ export const ComposerPendingMessages = React.memo(
           ) : (
             <button
               type="button"
-              aria-keyshortcuts="Alt+Shift+Q"
+              aria-keyshortcuts="Alt+Q"
               aria-expanded
               className="flex flex-1 items-center gap-2 font-medium"
               onMouseDown={keepFocus}

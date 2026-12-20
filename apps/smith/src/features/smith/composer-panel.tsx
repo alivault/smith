@@ -77,9 +77,9 @@ type PendingComposerMessage = {
 
 export type ComposerPanelHandle = {
   focusPrompt: (options?: FocusOptions) => void
-  /** Alt+Q: edit the queue. False when there is nothing to edit. */
+  /** Alt+Up: edit the queue. False when there is nothing to edit. */
   editQueue: () => boolean
-  /** Shift+Alt+Q: show or hide the queue. False when it cannot. */
+  /** Alt+Q: show or hide the queue. False when it cannot. */
   toggleQueue: () => boolean
   /** Attach dropped files. False when the composer is disabled. */
   attachFiles: (files: Array<File>) => boolean
@@ -947,17 +947,16 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
       }
     }
 
-    // Alt+Q edits the queue, Shift+Alt+Q shows or hides it. Not Alt+Up:
-    // Alt+Up goes to the top of the conversation. Use
-    // event.code, because Alt+Q types "œ" on macOS.
+    // Use event.code because Alt+Q types "œ" on macOS.
     if (
-      event.code === "KeyQ" &&
+      (event.key === "ArrowUp" || event.code === "KeyQ") &&
+      !event.shiftKey &&
       event.altKey &&
       !event.metaKey &&
       !event.ctrlKey &&
       !visibleCompletion &&
       !slashMenuState &&
-      (event.shiftKey
+      (event.code === "KeyQ"
         ? queueRef.current?.toggleCollapsed()
         : queueRef.current?.beginEditing())
     ) {
