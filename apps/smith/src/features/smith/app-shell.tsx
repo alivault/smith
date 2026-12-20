@@ -169,6 +169,7 @@ import {
   serializeComposerDraft,
 } from "@/features/smith/composer-utils"
 import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
+import { useGitFetch } from "./use-git-fetch"
 import {
   appShortcut,
   formatShortcutLabel,
@@ -1700,6 +1701,10 @@ function useAppShellAgentWorkspaceView({
     ])
   }
 
+  const { fetchChanges, fetching: gitFetching } = useGitFetch(
+    viewerContextId,
+    agentStore.state.cwd?.trim() || ""
+  )
   const gitPushMutation = useMutation({
     mutationKey: smithQueryKeys.gitAction(
       viewerContextId,
@@ -1813,6 +1818,7 @@ function useAppShellAgentWorkspaceView({
           : gitPushMutation
 
     if (
+      gitFetching ||
       gitPushMutation.isPending ||
       gitForcePushMutation.isPending ||
       gitPullMutation.isPending
@@ -3591,6 +3597,14 @@ function useAppShellAgentWorkspaceView({
         shortcut: formatShortcutLabel(appShortcut("Shift+P")),
         keywords: ["git", "force", "push", "remote", "upstream", "lease"],
         onSelect: forcePushGitChanges,
+      },
+      {
+        id: "fetch-changes",
+        group: "Git",
+        title: "Fetch changes",
+        description: "Check for incoming commits without merging",
+        keywords: ["git", "fetch", "remote", "upstream", "pull"],
+        onSelect: () => fetchChanges(agentStateRef.current.cwd?.trim() || ""),
       },
       {
         id: "pull-changes",

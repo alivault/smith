@@ -4,6 +4,7 @@ import {
   ChevronsUpDownIcon,
   DownloadIcon,
   GitCommitIcon,
+  RefreshCwIcon,
   UploadIcon,
 } from "lucide-react"
 import {
@@ -20,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useGitFetch } from "./use-git-fetch"
 import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
 import {
   appShortcut,
@@ -403,8 +405,13 @@ export function GitPanelToolbar({
   const pulling =
     (gitActionMutation.isPending && gitActionMutation.variables === "pull") ||
     shortcutPullMutatingCount > 0
+  const { fetching, fetchChanges } = useGitFetch(viewerContextId, normalizedCwd)
   const gitActionBusy =
-    gitActionMutation.isPending || pushing || forcePushing || pulling
+    fetching ||
+    gitActionMutation.isPending ||
+    pushing ||
+    forcePushing ||
+    pulling
   const showCommitAction = Boolean(
     viewerContextId && normalizedCwd && hasChanges
   )
@@ -420,8 +427,15 @@ export function GitPanelToolbar({
   const showPullAction = Boolean(
     viewerContextId && normalizedCwd && canPull && (!gitActionBusy || pulling)
   )
+  const showFetchAction = Boolean(
+    viewerContextId && normalizedCwd && hasRepository
+  )
   const showActions =
-    showCommitAction || showPushAction || showForcePushAction || showPullAction
+    showFetchAction ||
+    showCommitAction ||
+    showPushAction ||
+    showForcePushAction ||
+    showPullAction
   const [toolbarRef, narrow] = useNarrowerThan(NARROW_TOOLBAR_PX)
   const narrowLabelClassName = narrow ? "sr-only" : undefined
 
@@ -498,6 +512,19 @@ export function GitPanelToolbar({
               >
                 {forcePushing ? <Spinner /> : <UploadIcon />}
                 <span className={narrowLabelClassName}>Force Push</span>
+              </Button>
+            </TitleTooltip>
+          ) : null}
+          {showFetchAction ? (
+            <TitleTooltip title="Fetch remote changes without merging">
+              <Button
+                variant="outline"
+                size={isMobile ? "default" : "sm"}
+                disabled={gitActionBusy}
+                onClick={() => fetchChanges(normalizedCwd)}
+              >
+                {fetching ? <Spinner /> : <RefreshCwIcon />}
+                <span className={narrowLabelClassName}>Fetch</span>
               </Button>
             </TitleTooltip>
           ) : null}

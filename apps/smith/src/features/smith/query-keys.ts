@@ -146,7 +146,7 @@ export const smithQueryKeys = {
   gitAction: (
     viewerContextId: string,
     cwd: string,
-    action: "push" | "force-push" | "pull"
+    action: "push" | "force-push" | "pull" | "fetch"
   ) => ["smith", "git-action", viewerContextId, cwd, action] as const,
   projectFileTree: (viewerContextId: string, cwd: string) =>
     ["smith", "project-file-tree", viewerContextId, cwd] as const,

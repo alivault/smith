@@ -1998,6 +1998,12 @@ export function createApi(api: ApiContext) {
     )
   })
 
+  router.post("/api/git-fetch", async (request) => {
+    const body = await request.body<GitBody>()
+    const cwd = await gitCwd(request, body.cwd)
+    return gitAction(cwd, await git.fetchRemotes(cwd))
+  })
+
   router.post("/api/git-pull", async (request) => {
     const body = await request.body<GitBody>()
     const cwd = await gitCwd(request, body.cwd)

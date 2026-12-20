@@ -846,6 +846,42 @@ export async function push(cwd: string, force: boolean) {
   return { ...output, pushedCommitMessages: before }
 }
 
+/** Update remote-tracking refs without merging or touching the working tree.
+ * Never interpret a missing upstream as zero incoming commits. */
+export async function fetchRemotes(cwd: string) {
+  if (!(await git(cwd, ["remote"])).stdout.trim())
+    throw badRequest("No Git remote configured")
+  const output = await git(cwd, ["fetch", "--all", "--prune"], 120_000)
+  invalidate()
+  const upstream = (
+    await gitAllowFailure(cwd, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      "@{upstream}",
+    ])
+  ).stdout.trim()
+  if (!upstream)
+    return {
+      ...output,
+      message: "Fetched remotes. No upstream branch to compare.",
+    }
+  const { stdout } = await git(cwd, [
+    "rev-list",
+    "--left-right",
+    "--count",
+    `${upstream}...HEAD`,
+  ])
+  const [behind, ahead] = stdout.trim().split(/\s+/).map(Number)
+  const message =
+    behind === 0
+      ? "Nothing to pull"
+      : ahead
+        ? `Branches have diverged: ${behind} behind, ${ahead} ahead`
+        : `${behind} ${behind === 1 ? "commit" : "commits"} to pull`
+  return { ...output, message }
+}
+
 export async function pull(cwd: string) {
   const output = await git(cwd, ["pull", "--ff-only"], 120_000)
   invalidate()
