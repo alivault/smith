@@ -29,6 +29,8 @@ import {
   ImageIcon,
   ImagePlusIcon,
   KeyboardIcon,
+  ListEndIcon,
+  ListStartIcon,
   ListXIcon,
   PlayIcon,
   PlusIcon,
@@ -111,17 +113,17 @@ type ComposerPendingMessagesProps = {
 const LANES: Array<{
   lane: QueueLane
   title: string
-  titleClassName: string
+  Icon: typeof ListStartIcon
 }> = [
   {
     lane: "steer",
     title: "Steer",
-    titleClassName: "text-amber-700 dark:text-amber-300",
+    Icon: ListStartIcon,
   },
   {
     lane: "followUp",
     title: "Follow-up",
-    titleClassName: "text-sky-700 dark:text-sky-300",
+    Icon: ListEndIcon,
   },
 ]
 
@@ -802,9 +804,8 @@ export const ComposerPendingMessages = React.memo(
               <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
             )}
             <span className="sr-only">Up next: </span>
-            <span
-              className={cn("shrink-0 font-medium", nextLane.titleClassName)}
-            >
+            <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-muted-foreground">
+              <nextLane.Icon aria-hidden className="size-4" />
               {nextLane.title}
             </span>
             <div className="min-w-0 flex-1 overflow-hidden">
@@ -982,7 +983,8 @@ export const ComposerPendingMessages = React.memo(
                   aria-label={`${lane.title} queue`}
                 >
                   <div className="flex h-11 items-center gap-1 pl-1 text-sm md:h-6 md:text-xs">
-                    <span className={cn("font-medium", lane.titleClassName)}>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
+                      <lane.Icon aria-hidden className="size-4 md:size-3.5" />
                       {lane.title}
                     </span>
                     {items.length > 0 ? (
@@ -1046,12 +1048,7 @@ export const ComposerPendingMessages = React.memo(
                               {icon ? (
                                 <span
                                   aria-hidden="true"
-                                  className={cn(
-                                    "w-3.5 shrink-0 text-center leading-6 select-none",
-                                    row.removed
-                                      ? "text-destructive"
-                                      : lane.titleClassName
-                                  )}
+                                  className="w-3.5 shrink-0 text-center leading-6 text-destructive select-none"
                                 >
                                   {icon}
                                 </span>
@@ -1181,13 +1178,13 @@ export const ComposerPendingMessages = React.memo(
                   </span>
                   <span
                     aria-hidden="true"
-                    className={cn(
-                      "w-3.5 shrink-0 text-center leading-6 select-none",
-                      LANES.find((lane) => lane.lane === dragRow.lane)
-                        ?.titleClassName
-                    )}
+                    className="flex h-6 shrink-0 items-center text-muted-foreground"
                   >
-                    ›
+                    {dragRow.lane === "steer" ? (
+                      <ListStartIcon className="size-3.5" />
+                    ) : (
+                      <ListEndIcon className="size-3.5" />
+                    )}
                   </span>
                   <div className="min-w-0 flex-1">
                     <QueueRowSummary row={dragRow} />
