@@ -541,18 +541,13 @@ function getContextUsageRings(
   const fiveHourProviderUsage = providerUsageWindows.find(
     isFiveHourProviderUsageWindow
   )
-  const allModelsWeekly = providerUsageWindows.find(isWeeklyProviderUsageWindow)
-  // The agent's model can have its own weekly limit. The ring shows the
-  // limit that the agent reaches first.
+  // Keep Week tied to the selected model, even when overall usage is higher.
   const modelWeekly = providerUsageWindows.find(
     (window) =>
       windowAppliesToModel(window, model) && isModelWeeklyWindow(window)
   )
   const weeklyProviderUsage =
-    modelWeekly &&
-    (!allModelsWeekly || modelWeekly.usedPercent >= allModelsWeekly.usedPercent)
-      ? modelWeekly
-      : allModelsWeekly
+    modelWeekly ?? providerUsageWindows.find(isWeeklyProviderUsageWindow)
   const fiveHourPercent =
     fiveHourProviderUsage?.usedPercent ?? fiveHourUsage?.percent ?? null
   const weeklyPercent =
