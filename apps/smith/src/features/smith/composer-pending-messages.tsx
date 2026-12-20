@@ -788,45 +788,41 @@ export const ComposerPendingMessages = React.memo(
     ) : null
     const preview = (
       <div className="mx-3 flex items-center gap-2 border-b">
-        <TitleTooltip
-          title={isMobile ? null : "Show the queue"}
-          kbd="Shift+Alt+Q"
+        <button
+          type="button"
+          aria-keyshortcuts="Alt+Shift+Q"
+          aria-expanded={expanded}
+          aria-haspopup={isMobile ? "dialog" : undefined}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-sm md:min-h-10"
+          onMouseDown={keepFocus}
+          onClick={toggleCollapsed}
         >
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-haspopup={isMobile ? "dialog" : undefined}
-            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-sm md:min-h-10"
-            onMouseDown={keepFocus}
-            onClick={toggleCollapsed}
-          >
-            {!isMobile && (
-              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-            )}
-            <span className="sr-only">Up next: </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-muted-foreground">
-              <nextLane.Icon aria-hidden className="size-4" />
-              {nextLane.title}
+          {!isMobile && (
+            <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+          )}
+          <span className="sr-only">Up next: </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-muted-foreground">
+            <nextLane.Icon aria-hidden className="size-4" />
+            {nextLane.title}
+          </span>
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <QueueRowSummary row={first} />
+          </div>
+          {first.images.length > 0 && (
+            <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+              <ImageIcon className="size-3.5" />
+              {first.images.length}
             </span>
-            <div className="min-w-0 flex-1 overflow-hidden">
-              <QueueRowSummary row={first} />
-            </div>
-            {first.images.length > 0 && (
-              <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                <ImageIcon className="size-3.5" />
-                {first.images.length}
-              </span>
-            )}
-            {rows.length > 1 && (
-              <span className="shrink-0 text-xs text-muted-foreground">
-                +{rows.length - 1} more
-              </span>
-            )}
-            {isMobile && (
-              <ChevronUpIcon className="size-4 shrink-0 text-muted-foreground" />
-            )}
-          </button>
-        </TitleTooltip>
+          )}
+          {rows.length > 1 && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              +{rows.length - 1} more
+            </span>
+          )}
+          {isMobile && (
+            <ChevronUpIcon className="size-4 shrink-0 text-muted-foreground" />
+          )}
+        </button>
         {resumeButton}
       </div>
     )
@@ -875,21 +871,20 @@ export const ComposerPendingMessages = React.memo(
               </span>
             </>
           ) : (
-            <TitleTooltip title="Hide the queue" kbd="Shift+Alt+Q">
-              <button
-                type="button"
-                aria-expanded
-                className="flex flex-1 items-center gap-2 font-medium"
-                onMouseDown={keepFocus}
-                onClick={toggleCollapsed}
-              >
-                <ChevronRightIcon className="size-4 rotate-90 text-muted-foreground" />
-                Queue{" "}
-                <span className="font-normal text-muted-foreground">
-                  {rows.length}
-                </span>
-              </button>
-            </TitleTooltip>
+            <button
+              type="button"
+              aria-keyshortcuts="Alt+Shift+Q"
+              aria-expanded
+              className="flex flex-1 items-center gap-2 font-medium"
+              onMouseDown={keepFocus}
+              onClick={toggleCollapsed}
+            >
+              <ChevronRightIcon className="size-4 rotate-90 text-muted-foreground" />
+              Queue{" "}
+              <span className="font-normal text-muted-foreground">
+                {rows.length}
+              </span>
+            </button>
           )}
           <span className="ml-auto flex items-center gap-1">
             {!isMobile && resumeButton}
