@@ -37,8 +37,6 @@ import {
   type UserMessageActions,
 } from "@/features/smith/conversation-view"
 import { ToolRenderContext } from "@/features/smith/tool-renderers/registry"
-import { agentWaitingLabel } from "@/features/smith/agent-waiting"
-import { useWaitingForSubagents } from "@/features/smith/sidebar-store-context"
 import { WaitingCardChip } from "@/features/smith/agent/waiting-cards"
 
 export type AppShellAgentContentProps = {
@@ -97,8 +95,6 @@ export function AppShellAgentContent({
       cwd: currentAgentState.cwd,
       draft: currentAgentState.draft,
       agentId: currentAgentState.agentId,
-      agentFile: currentAgentState.agentFile,
-      compacting: currentAgentState.compacting,
       streaming: currentAgentState.streaming,
     }),
     { compare: shallowRecordEqual }
@@ -109,10 +105,6 @@ export function AppShellAgentContent({
     (settings) => settings.centerMessages
   )
   const shownAgentId = agentState.draft ? undefined : agentState.agentId
-  const waitingForSubagents = useWaitingForSubagents(
-    shownAgentId,
-    agentState.agentFile
-  )
   const toolRenderContext = {
     viewerContextId,
     agentId: shownAgentId,
@@ -196,19 +188,6 @@ export function AppShellAgentContent({
               centerMessages && "mx-auto w-full max-w-[calc(80ch+2rem)]"
             )}
           >
-            {waitingForSubagents &&
-            !agentState.streaming &&
-            !agentState.compacting &&
-            !isAgentViewLoading &&
-            !isSubmitting &&
-            !awaitingFirstTurn ? (
-              <span
-                role="status"
-                className="py-1 text-xs text-muted-foreground"
-              >
-                {agentWaitingLabel("subagents")}
-              </span>
-            ) : null}
             <WaitingCardChip
               agentId={toolRenderContext.agentId}
               viewerContextId={viewerContextId}
