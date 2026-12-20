@@ -1,46 +1,65 @@
-import { describe, expect, it } from "vite-plus/test"
-
+import { describe, expect, it, vi } from "vite-plus/test"
 import {
   DESK_IDLE_MS,
-  deskIdleDeadline,
-  isDeskActive,
-  type DeskState,
-} from "@/features/smith/desk-presence"
+  recentInputAge,
+  startDeskPresence,
+} from "./desk-presence"
 
-const now = 10_000_000
-const desk: DeskState = {
-  desktop: true,
-  visible: true,
-  focused: true,
-  lastInputAt: now - 1_000,
-  now,
-  idleMs: DESK_IDLE_MS,
-}
-
-describe("isDeskActive", () => {
-  it("is active when visible, focused, and with recent input", () => {
-    expect(isDeskActive(desk)).toBe(true)
-    expect(deskIdleDeadline(desk)).toBe(now - 1_000 + DESK_IDLE_MS)
+describe("desktop input", () => {
+  it("never counts a page that opened without input", () => {
+    expect(recentInputAge(0, 1000)).toBeUndefined()
   })
-
-  it("needs visibility, focus, and input", () => {
-    expect(isDeskActive({ ...desk, visible: false })).toBe(false)
-    expect(isDeskActive({ ...desk, focused: false })).toBe(false)
-    expect(isDeskActive({ ...desk, lastInputAt: 0 })).toBe(false)
-    expect(deskIdleDeadline({ ...desk, focused: false })).toBeUndefined()
+  it("keeps counting from input, not from the last heartbeat", () => {
+    expect(DESK_IDLE_MS).toBe(600_000)
+    expect(recentInputAge(1000, 31_000)).toBe(30_000)
+    expect(recentInputAge(1000, 600_999)).toBe(599_999)
+    expect(recentInputAge(1000, 601_000)).toBeUndefined()
   })
-
-  it("ends after the idle time without input", () => {
-    expect(DESK_IDLE_MS).toBe(10 * 60_000)
-    expect(isDeskActive({ ...desk, lastInputAt: now - DESK_IDLE_MS + 1 })).toBe(
-      true
-    )
-    expect(isDeskActive({ ...desk, lastInputAt: now - DESK_IDLE_MS })).toBe(
-      false
-    )
+  it("does not register a reporter on touch-only devices", () => {
+    const stop = startDeskPresence({ desktop: false })
+    expect(stop()).toBeUndefined()
   })
-
-  it("is never active on a touch-only device", () => {
-    expect(isDeskActive({ ...desk, desktop: false })).toBe(false)
+  it("flushes the latest input on blur and close without sending inactive", () => {
+    vi.useFakeTimers()
+    const handlers = new Map<string, EventListener>()
+    const win = {
+      location: { origin: "https://smith.example" },
+      addEventListener: (name: string, fn: EventListener) =>
+        handlers.set(name, fn),
+      removeEventListener: (name: string) => handlers.delete(name),
+    }
+    const reports: Array<{ active: boolean; inputAgeMs: number }> = []
+    vi.stubGlobal("window", win)
+    vi.stubGlobal("document", { ...win, hasFocus: () => false })
+    vi.stubGlobal("fetch", async (_url: URL, init: { body: string }) => {
+      reports.push(JSON.parse(init.body))
+    })
+    const send = (type: string) =>
+      handlers.get(type)!({ type, isTrusted: true } as Event)
+    try {
+      const stop = startDeskPresence({ desktop: true })
+      send("pageshow")
+      send("pointermove")
+      expect(reports).toHaveLength(0)
+      send("keydown")
+      vi.advanceTimersByTime(5000)
+      send("keydown")
+      vi.advanceTimersByTime(1000)
+      send("blur")
+      send("visibilitychange")
+      vi.advanceTimersByTime(24_000)
+      send("pagehide")
+      expect(reports.map((r) => r.inputAgeMs)).toEqual([
+        0, 1000, 1000, 25_000, 25_000,
+      ])
+      expect(reports.every((r) => r.active)).toBe(true)
+      vi.advanceTimersByTime(DESK_IDLE_MS)
+      send("pageshow")
+      stop()
+      expect(reports).toHaveLength(5)
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
   })
 })

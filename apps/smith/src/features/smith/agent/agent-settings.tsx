@@ -292,7 +292,8 @@ function testResultText(result: PushTestResult) {
 /** The status line of the presence setting. */
 function presenceText(status: PresenceStatus | undefined) {
   if (!status) return "Checking for an active computer…"
-  if (status.active > 0) return "A computer is active now."
+  if (status.active > 0)
+    return "Smith was used on a computer in the last 10 minutes."
   if (!status.lastActiveAt) return "No computer active."
   const at = new Date(status.lastActiveAt).toLocaleTimeString([], {
     hour: "2-digit",
@@ -455,7 +456,7 @@ function NotificationsPage({ viewerContextId }: SettingsPageProps) {
                         {
                           id: "silence-phone",
                           title:
-                            "Only in-app notifications while I use Smith on a computer",
+                            "Silence phone notifications for 10 minutes after I use Smith on a computer",
                           description: presenceText(presence.data),
                           keywords: ["presence", "desktop", "iPhone", "focus"],
                           checked: hub.settings.silencePhoneAtComputer,

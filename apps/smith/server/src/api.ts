@@ -2531,13 +2531,23 @@ export function createApi(api: ApiContext) {
   router.get("/api/presence", () => ({ ok: true, ...api.presence.status() }))
 
   router.post("/api/presence", async (request) => {
-    const body = await request.body<{ clientId?: unknown; active?: unknown }>()
+    const body = await request.body<{
+      clientId?: unknown
+      active?: unknown
+      inputAgeMs?: unknown
+    }>()
     const clientId = stringField(body.clientId)
     if (!clientId || clientId.length > 100)
       throw badRequest("clientId is required")
     if (typeof body.active !== "boolean")
       throw badRequest("active must be true or false")
-    api.presence.report(clientId, body.active)
+    const age = body.inputAgeMs
+    if (
+      age !== undefined &&
+      (typeof age !== "number" || !Number.isSafeInteger(age) || age < 0)
+    )
+      throw badRequest("inputAgeMs must be a nonnegative integer")
+    api.presence.report(clientId, body.active, age)
     return { ok: true, ...api.presence.status() }
   })
 

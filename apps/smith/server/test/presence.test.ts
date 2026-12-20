@@ -56,6 +56,25 @@ void test("a client counts as active until its last report is too old", () => {
   assert.equal(presence.status().lastActiveAt, now - 1_000)
 })
 
+void test("quiet period follows the last input, not focus, heartbeats or page lifetime", () => {
+  let now = 1_000_000
+  const p = new Presence({ now: () => now })
+  p.report("desk", true, 0)
+  now += 120_000
+  assert.equal(p.isActive(), true)
+  p.report("desk", true, 30_000)
+  const last = now - 30_000
+  p.report("desk", true, 120_000)
+  now = last + 599_999
+  p.report("desk", true, 599_999)
+  assert.deepEqual(p.status(), { active: 1, lastActiveAt: last })
+  now++
+  assert.deepEqual(p.status(), { active: 0, lastActiveAt: last })
+  p.report("desk", true, 0)
+  now += 600_000
+  assert.equal(p.isActive(), false)
+})
+
 /** A fake APNs that answers 200 and counts the requests. */
 async function fakeApns() {
   const paths: string[] = []
@@ -317,6 +336,16 @@ void test("the presence routes keep client IDs on the hub, and the setting is st
       lastActiveAt: 0,
     })
     assert.equal((await call("/api/presence", { active: true })).status, 400)
+    assert.equal(
+      (
+        await call("/api/presence", {
+          clientId: "c1",
+          active: true,
+          inputAgeMs: -1,
+        })
+      ).status,
+      400
+    )
     assert.equal(
       (await call("/api/presence", { clientId: "c1", active: "yes" })).status,
       400
