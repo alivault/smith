@@ -112,19 +112,16 @@ const LANES: Array<{
   lane: QueueLane
   title: string
   titleClassName: string
-  selectedClassName: string
 }> = [
   {
     lane: "steer",
     title: "Steer",
     titleClassName: "text-amber-700 dark:text-amber-300",
-    selectedClassName: "bg-amber-500/10 ring-1 ring-amber-500/50 ring-inset",
   },
   {
     lane: "followUp",
     title: "Follow-up",
     titleClassName: "text-sky-700 dark:text-sky-300",
-    selectedClassName: "bg-sky-500/10 ring-1 ring-sky-500/50 ring-inset",
   },
 ]
 
@@ -1028,7 +1025,7 @@ export const ComposerPendingMessages = React.memo(
                               className={cn(
                                 "group/row flex cursor-pointer items-start gap-1.5 rounded-lg px-1 py-0.5 text-sm max-md:min-h-12 max-md:items-center max-md:px-3 max-md:py-2 max-md:text-base",
                                 selected
-                                  ? lane.selectedClassName
+                                  ? "ring-1 ring-foreground/25 ring-inset"
                                   : "hover:bg-foreground/5"
                               )}
                               onMouseDown={(event) => {
