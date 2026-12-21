@@ -16,7 +16,6 @@ struct AgentPanelView: View {
   @State private var cancelling: AgentTimer?
   @State private var showFinishedJobs = false
   /// The list's safe area at the sides (landscape), for its margins.
-  @State private var sideInsets = EdgeInsets()
   /// The plan: the item whose text is edited, a new item, and an error.
   @State private var editing: TodoItem?
   @State private var editText = ""
@@ -349,11 +348,8 @@ struct AgentPanelView: View {
     // Fixed side margins: by default the list takes its margins from the
     // page's edges, which the pager moves, so a page that slid in laid its
     // rows out again (290 to 278 pt on a 440 pt iPhone) at the end of the
-    // slide, in its animation. The safe area comes from the layout, which
-    // the pager's offset does not change.
-    .contentMargins(.leading, 20 + sideInsets.leading, for: .scrollContent)
-    .contentMargins(.trailing, 20 + sideInsets.trailing, for: .scrollContent)
-    .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sideInsets = $0 }
+    // slide, in its animation.
+    .pageMargins()
     #if DEBUG
       .background(PagerProbe(tag: "list"))
     #endif

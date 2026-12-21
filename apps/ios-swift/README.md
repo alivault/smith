@@ -114,8 +114,17 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   page around the match. Scroll in either direction to load more.
 - **Tabs**: one glass bar below the title holds all tabs, in line with
   the navigation bar's buttons; scroll it sideways. The selected tab has a
-  filled capsule (a plain fill, not glass in glass), which slides to the
-  next tab on a tap or a swipe (with Reduce Motion it moves at once). The
+  filled capsule (a plain fill, not glass in glass). Swipe sideways on a
+  page to go to the next tab: the pages lie side by side and follow the
+  finger, and the capsule moves between the two tabs with them. Let go
+  to land on the nearer page; a flick goes one page on; past the first
+  and the last page the pages resist. A tap on a tab slides the pages
+  the same way. A swipe to the right on Conversation is Back. With
+  Reduce Motion the pages do not move: the swipe changes the tab when you
+  let go, with a cross-fade. A page is built the first time it shows (or
+  a swipe reveals it), and then keeps its scroll position while the
+  conversation is open; Browser, Terminal, Preview, file tabs and Files
+  inside a folder are built only while they show. The
   tabs fade out at an end of the bar where more tabs continue past it.
   The bar floats over the content (`safeAreaBar`): lists scroll under it
   and under the navigation bar, and fade there with the system's soft
@@ -130,6 +139,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   Linear or GitHub. Tap × to close a tool or file tab.
   In a wide iPad window, selecting a tool, Agent or Changes opens it
   beside the chat, and the tab row spans both. Tap Conversation to give the chat the full width.
+  There a swipe moves the pages inside the panel only; from Conversation
+  it pulls the panel in from the right edge.
 - **Linear**: connect a workspace and map teams or projects in Settings.
   The Linear tab lists issues. Tap an issue, the ticket in an agent's
   header, or a linked ticket in a reply to open its details and comments.
@@ -1331,6 +1342,68 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   narration looks exactly like other text. Checked with a temporary unit
   test of the web's parity steps (thinking, replace, append: one text
   block, narration, "Here are the steps. More.").
+
+- **The tab pages follow the finger** (`TabPager`, `PagerSlot`,
+  `TabSwipe`). Before, a swipe changed the tab when it ended, and the new
+  page pushed in while the old one faded.
+  - **How:** the pages lie side by side in the order of the tabs. The
+    pager has one number, the position in pages (1.5 is half way from
+    the second page to the third). Each page has an offset of its
+    distance from the position; a page a whole page away is hidden. The
+    selection capsule of the bar lies between the frames of the two
+    tabs at the same position (the frames come from an anchor
+    preference; `matchedGeometryEffect` is gone).
+  - **Why our own pan and not a paging `ScrollView`:** `TabSwipe` already
+    gives way to the edge Back swipe, to sideways scrollers (code,
+    tables, diffs, a file), to the row swipe actions, and to the live
+    browser, a terminal and a web page, and it sends a swipe to the
+    right on Conversation to Back. A paging scroll view takes all of
+    these pans itself. `TabSwipe` now reports the pan while it moves; its
+    rules did not change.
+  - **No work per frame in the conversation:** only `PagerSlot` (one
+    small modifier per page) and the capsule read the position
+    (Observation), so a frame of a drag moves layers; it does not build
+    `ConversationView`, the chat list or a page again. No frame and no
+    identity changes during a drag.
+  - **The slide is a spring on a display link**, not a SwiftUI animation
+    (no bounce, about a third of a second, it starts at the finger's
+    speed). A touch in the middle of a slide takes the pages where they
+    are; a SwiftUI animation would jump to its end there.
+    `CADisableMinimumFrameDurationOnPhone` is set in `Info.plist`, so the
+    display link runs at 120 Hz on a ProMotion iPhone.
+  - **Pages are lazy and stay:** a page is built when it is first
+    selected, or when a drag first reveals it (it then loads as a
+    selected page does). It stays built while the conversation is open.
+    Closing a tab takes its page down.
+  - **Pages that do not stay** (`staysBuilt`): Browser, Terminal and
+    Preview, so no hidden stream or web view runs; each keeps its state
+    outside its view and connects again. And a file tab, and Files inside
+    a folder: a built page puts its title and buttons in the
+    conversation's navigation bar also while it is hidden (nested
+    `NavigationStack`), and SwiftUI has no way to hold them back. So when
+    a drag reveals such a page, the navigation bar changes to it at once.
+  - **Fixed list margins on the pages** (`pageMargins()`): a list takes
+    its side margins from its host's edges, so a page that is off its
+    place laid its rows out wider, and text wrapped in another way in
+    the middle of a drag. The Agent list had this fix already; now the
+    lists of Changes, Files, GitHub, Linear and Preview have it too.
+  - **Wide layout (iPad):** the chat stays on the left and does not move.
+    The pages move inside the panel. Between Conversation and the first
+    page the panel moves over the chat, and the chat gets its new width
+    when the tab changes (with an animation), not during the drag: a new
+    width for each frame would lay the chat out for each frame.
+  - **A tab that was never opened is empty** while a tap on a far tab
+    slides past it.
+  - **Checked** in the simulator (iPhone 17, iPad Pro 13-inch) with slow
+    drags recorded as video: both pages show in the middle of a drag
+    (Conversation and Agent, Agent and Changes, Changes and Files); a
+    short drag goes back; a flick changes the page; a tap on a far tab;
+    the last tab resists; a swipe to the right on Conversation is the
+    interactive Back; the edge swipe; a code block still scrolls
+    sideways; Discard still shows on a swipe of a changed file; the chat
+    keeps its reading position; the keyboard goes away when a drag lands
+    on another tab; closing tabs; the tabs of an agent come back after a
+    relaunch; dark and light; Reduce Motion; the split on the iPad.
 
 - **Conversation and Agent are tabs again, in our own pager** (after the
   drawer; see the last item). The two pages

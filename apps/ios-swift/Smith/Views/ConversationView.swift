@@ -67,7 +67,13 @@ struct ConversationView: View {
   @State private var newName = ""
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var tabs = ConversationTabs()
-  @State private var swipeEdge: Edge = .trailing
+  /// Where the tab pages are (a drag, a slide).
+  @State private var pager = TabPager()
+  /// The pages that are built: a page is built when it is first selected
+  /// or when a drag first reveals it, and then stays (see `rest`).
+  @State private var mounted: Set<ConversationTab> = []
+  /// The page that a drag reveals: it loads as a selected page does.
+  @State private var revealed: ConversationTab?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var browser = BrowserRequest()
   @State private var preview: DevServer?
@@ -337,8 +343,21 @@ struct ConversationView: View {
     return FileTarget(path: text, line: line, endLine: endLine)
   }
 
-  /// Keep the chat mounted across tab switches and width changes. Replacing
-  /// its collection view would lose the reading position and composer.
+  /// The pages lie side by side, in the order of the tabs, and move
+  /// together (`TabPager`): a drag moves them with the finger, and a
+  /// release or a tap on a tab slides them to that page.
+  ///
+  /// The chat is always built: replacing its collection view would lose
+  /// the reading position and the composer. Another page is built when it
+  /// is first selected, or when a drag first reveals it, and then stays
+  /// for as long as this screen is open, with its scroll position. Some
+  /// pages are built only while they show: see `staysBuilt`. The pages
+  /// move by an offset only: no frame and no identity changes during a
+  /// drag.
+  ///
+  /// In the wide layout (iPad) the chat stays on the left, and the pages
+  /// move inside the panel on the right. The panel itself slides in from
+  /// the right edge between Conversation and the first page.
   ///
   /// The tab row is a `safeAreaBar`: it floats over the content, its height
   /// is part of the top safe area (so each list rests below it, with its
@@ -348,39 +367,62 @@ struct ConversationView: View {
   private func workspace(_ store: ConversationStore) -> some View {
     GeometryReader { geometry in
       let width = geometry.size.width
-      let split = sizeClass == .regular && width >= 680 && tab != .conversation
-      let visible = split || tab == .conversation
-      let side = split ? (width * 0.46).rounded() : width
+      let height = geometry.size.height
+      let wide = sizeClass == .regular && width >= 680
+      let split = wide && tab != .conversation
+      let side = wide ? (width * 0.46).rounded() : width
+      let order = tabs.all
+      // Lists draw through the safe area (under the tab row and the
+      // navigation bar, and to the bottom of the screen), so extend only
+      // the clip, not the layout.
+      let top = geometry.safeAreaInsets.top
+      let tall = height + top + geometry.safeAreaInsets.bottom
       ZStack(alignment: .leading) {
         content(store)
-          .frame(width: split ? width - side : width, height: geometry.size.height)
-          .opacity(visible ? 1 : 0)
-          .offset(x: visible || reduceMotion ? 0 : -width)
-          .allowsHitTesting(visible)
-          .accessibilityHidden(!visible)
-        if tab != .conversation {
-          panel(store)
-            .frame(width: side, height: geometry.size.height)
-            .overlay(alignment: .leading) {
-              if split { Rectangle().fill(.separator).frame(width: 0.5) }
-            }
-            .frame(width: width, alignment: .trailing)
-            .id(tab)
-            .transition(.asymmetric(insertion: .push(from: swipeEdge), removal: .opacity))
+          .frame(width: split ? width - side : width, height: height)
+          .modifier(PagerSlot(pager: pager, width: width, reduceMotion: reduceMotion) { wide ? 0 : -$0 })
+          .allowsHitTesting(wide || tab == .conversation)
+          .accessibilityHidden(!wide && tab != .conversation)
+        ZStack(alignment: .leading) {
+          ForEach(order.filter { $0 != .conversation && mounted.contains($0) }, id: \.self) { page in
+            let index = CGFloat(order.firstIndex(of: page) ?? 0)
+            panel(store, page)
+              .frame(width: side, height: height)
+              .modifier(PagerSlot(pager: pager, width: side, reduceMotion: reduceMotion) {
+                index - (wide ? max($0, 1) : $0)
+              })
+              .allowsHitTesting(page == tab)
+              .accessibilityHidden(page != tab)
+          }
         }
+        .frame(width: side, height: height, alignment: .leading)
+        .overlay(alignment: .leading) {
+          if wide { Rectangle().fill(.separator).frame(width: 0.5) }
+        }
+        // The pages stay inside the panel.
+        .clipShape(Path(CGRect(x: 0, y: -top, width: side, height: tall)))
+        .modifier(PagerSlot(pager: pager, width: side, reduceMotion: reduceMotion) { wide ? 1 - min($0, 1) : 0 })
+        .frame(width: width, alignment: .trailing)
       }
-      // Keep swipes inside the workspace. Lists draw through the safe
-      // area (under the tab row and the navigation bar, and to the bottom
-      // of the screen), so extend only the clip, not the layout.
-      .clipShape(Path(CGRect(x: 0, y: -geometry.safeAreaInsets.top, width: width,
-        height: geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom)))
+      // Keep the pages inside the workspace during a drag.
+      .clipShape(Path(CGRect(x: 0, y: -top, width: width, height: tall)))
       .contentShape(.rect)
-      .gesture(TabSwipe(selection: tab) { step in
-        let order = tabs.all
-        guard let index = order.firstIndex(of: tab), order.indices.contains(index + step) else { return }
-        swipeEdge = step > 0 ? .trailing : .leading
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { tab = order[index + step] }
-      })
+      .gesture(TabSwipe(selection: tab) { drag($0, pageWidth: side) })
+      // The chat gets its new width in the wide layout.
+      .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: split)
+    }
+    .modifier(PagerRest(pager: pager, action: rest))
+    .onChange(of: tabs.selected, initial: true) { old, selected in
+      mounted.insert(selected)
+      // The page is built first, then it slides in.
+      pager.settle(to: tabs.all.firstIndex(of: selected) ?? 0, animated: !reduceMotion && old != selected)
+      // No slide (Reduce Motion, or the page shows already).
+      if !pager.moving { rest() }
+    }
+    .onChange(of: tabs.all) { old, all in
+      mounted.formIntersection(all)
+      // A closed tab moves the pages after it: no slide for that.
+      if all.count < old.count { pager.jump(to: all.firstIndex(of: tabs.selected) ?? 0) }
     }
     .overlay(alignment: .top) {
       if let opened = store.agentOpenedFile {
@@ -397,7 +439,7 @@ struct ConversationView: View {
     }
     .animation(.snappy(duration: 0.3), value: store.agentOpenedFile)
     .safeAreaBar(edge: .top, spacing: 0) {
-      ConversationTabStrip(tabs: $tabs, running: runningCount(store),
+      ConversationTabStrip(tabs: $tabs, pager: pager, running: runningCount(store),
         changed: changes?.status?.changedFiles ?? 0, githubAvailable: github?.available == true)
     }
     .onChange(of: tabs.extra) { _, extra in
@@ -416,8 +458,84 @@ struct ConversationView: View {
     }
   }
 
-  @ViewBuilder private func panel(_ store: ConversationStore) -> some View {
-    switch tab {
+  /// A pan across the pages (`TabSwipe`). The pages follow the finger; the
+  /// release goes to the nearer page, or with a flick to the next page
+  /// that way. With Reduce Motion the pages do not move: the release
+  /// changes the tab, as a deliberate swipe did before.
+  private func drag(_ event: TabSwipe.Event, pageWidth: CGFloat) {
+    let order = tabs.all
+    let current = order.firstIndex(of: tab) ?? 0
+    func select(_ index: Int, speed: CGFloat = 0) {
+      let index = min(max(index, 0), order.count - 1)
+      pager.endDrag()
+      tab = order[index]
+      pager.settle(to: index, speed: speed, animated: !reduceMotion)
+    }
+    switch event {
+    case .began:
+      if !reduceMotion { pager.beginDrag() }
+    case .moved(let distance):
+      guard !reduceMotion, pageWidth > 0 else { return }
+      let position = pager.drag(by: -distance / pageWidth, pages: order.count)
+      // Build the page that comes in, the first time. It loads as a
+      // selected page does.
+      let before = Int(position.rounded(.down))
+      let shown = [before, before + 1].filter { order.indices.contains($0) && $0 != current }
+      for index in shown where !mounted.contains(order[index]) { mounted.insert(order[index]) }
+      if let index = position > CGFloat(current) ? shown.last : shown.first, revealed != order[index] {
+        revealed = order[index]
+      }
+    case .ended(let delta, let speed):
+      if reduceMotion {
+        guard abs(delta.width) > abs(delta.height) * 1.5,
+          abs(delta.width) > 54 || (abs(delta.width) > 16 && abs(speed) > 480 && speed * delta.width > 0)
+        else { return }
+        return select(current + (delta.width < 0 ? 1 : -1))
+      }
+      guard pageWidth > 0 else { return select(current) }
+      let position = pager.drag(by: -delta.width / pageWidth, pages: order.count)
+      // A flick goes one page on from where the finger is.
+      if speed < -350 { return select(Int(position.rounded(.down)) + 1, speed: -speed / pageWidth) }
+      if speed > 350 { return select(Int(position.rounded(.up)) - 1, speed: -speed / pageWidth) }
+      select(Int(position.rounded()), speed: -speed / pageWidth)
+    case .cancelled:
+      select(current)
+    }
+  }
+
+  /// The pages stopped: take down the pages that do not stay built.
+  private func rest() {
+    if revealed != nil { revealed = nil }
+    let gone = mounted.filter { $0 != tab && !staysBuilt($0) }
+    if !gone.isEmpty { mounted.subtract(gone) }
+  }
+
+  /// Whether a page stays built while another page shows, so that it
+  /// keeps its scroll position and comes back at once.
+  ///
+  /// Not the live pages (the browser's frames, a terminal, a dev server's
+  /// page): no hidden stream or web view runs. Each of them keeps its
+  /// state outside its view (the browser session of the server, the
+  /// terminal tabs, the selected dev server) and connects again when it
+  /// shows.
+  ///
+  /// And not a page that puts a title and buttons in the conversation's
+  /// navigation bar (a file, and Files inside a folder): a page that is
+  /// built shows them there also while it is hidden, and SwiftUI has no
+  /// way to hold them back. Files keeps its folder in `ProjectFiles`.
+  private func staysBuilt(_ page: ConversationTab) -> Bool {
+    switch page {
+    case .conversation, .agent, .changes, .github, .linear: true
+    case .files: files?.path.isEmpty != false
+    case .browser, .terminal, .preview, .file: false
+    }
+  }
+
+  /// A page loads its data when it is selected, or when a drag reveals it.
+  private func shows(_ page: ConversationTab) -> Bool { tab == page || revealed == page }
+
+  @ViewBuilder private func panel(_ store: ConversationStore, _ page: ConversationTab) -> some View {
+    switch page {
     case .conversation: EmptyView()
     case .agent:
       AgentPanelView(onOpen: onOpen, onOpenJob: showJob, openMachineAgent: openMachineAgent) { server in
@@ -429,7 +547,7 @@ struct ConversationView: View {
       filesPage
     case .github:
       if let github {
-        GitHubTab(github: github, branch: changes?.status?.branch, visible: true) { pushedRun = $0 }
+        GitHubTab(github: github, branch: changes?.status?.branch, visible: shows(.github)) { pushedRun = $0 }
           .gitNotice(changes)
       } else { SmithLoader() }
     case .browser:
@@ -493,8 +611,8 @@ struct ConversationView: View {
       if let id { github?.agentId = id }
     }
     // The Git status colors of the Files tab come from the changed files.
-    .task(id: tab == .files ? changes?.cwd : nil) {
-      guard tab == .files else { return }
+    .task(id: shows(.files) ? changes?.cwd : nil) {
+      guard shows(.files) else { return }
       await changes?.loadFiles()
     }
     // Links, tool cards and the Open banner use the same path-keyed tab.
@@ -546,7 +664,7 @@ struct ConversationView: View {
 
   @ViewBuilder private var filesPage: some View {
     if let files {
-      FilesTab(files: files, status: gitStatus, visible: tab == .files)
+      FilesTab(files: files, status: gitStatus, visible: shows(.files))
     } else {
       SmithLoader()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -555,7 +673,7 @@ struct ConversationView: View {
 
   @ViewBuilder private var changesPage: some View {
     if let changes {
-      ChangesView(changes: changes, visible: true, startAtHistory: startAtHistory,
+      ChangesView(changes: changes, visible: shows(.changes), startAtHistory: startAtHistory,
         pullRequest: github.flatMap { hub in
           guard hub.available, !app.isDemo, let branch = changes.status?.branch,
             branch != hub.repo?.defaultBranch else { return nil }

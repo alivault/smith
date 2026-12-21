@@ -107,6 +107,7 @@ struct ChangesView: View {
         historySection
       }
       .listStyle(.insetGrouped)
+      .pageMargins()
       .scrollEdgeEffectStyle(.soft, for: .all)
       .refreshable { await changes.refresh() }
       .safeAreaInset(edge: .bottom) {

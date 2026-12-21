@@ -143,6 +143,7 @@ struct GHList: View {
       GHLink("Open on GitHub", listURL)
     }
     .scrollDismissesKeyboard(.interactively)
+    .pageMargins()
     .ghAction(action)
     .refreshable {
       await load()

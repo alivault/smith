@@ -56,6 +56,7 @@ struct FilesTab: View {
       FolderContent(files: files, folder: .root, index: 0, status: status)
     }
     .listStyle(.insetGrouped)
+    .pageMargins()
     .scrollEdgeEffectStyle(.soft, for: .all)
     .refreshable { await files.load() }
   }
@@ -153,6 +154,7 @@ private struct FolderPage: View {
       FolderContent(files: files, folder: folder, index: index, status: status).id(refresh)
     }
     .listStyle(.insetGrouped)
+    .pageMargins()
     .navigationTitle(files.name(folder))
     .navigationBarTitleDisplayMode(.inline)
     .toolbarTitleMenu { FolderTitleMenu(files: files, folder: folder) }

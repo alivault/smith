@@ -82,12 +82,23 @@ struct ConversationTabs {
   }
 }
 
-/// Recognize only a deliberate horizontal pan. Give the tab pan priority
-/// over iOS 26's full-width Back, never the separate edge gesture. This
-/// requirement lasts for one touch, so pushed pages retain normal Back.
+/// Recognize only a deliberate horizontal pan, and report it while it
+/// moves: the pages follow the finger (`TabPager`). Give the tab pan
+/// priority over iOS 26's full-width Back, never the separate edge
+/// gesture. This requirement lasts for one touch, so pushed pages retain
+/// normal Back.
 struct TabSwipe: UIGestureRecognizerRepresentable {
+  enum Event {
+    case began
+    /// The distance from where the pan began, in points.
+    case moved(CGFloat)
+    /// The distance, and the speed in points each second.
+    case ended(CGSize, speed: CGFloat)
+    case cancelled
+  }
+
   let selection: ConversationTab
-  let move: (Int) -> Void
+  let handle: (Event) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -100,13 +111,20 @@ struct TabSwipe: UIGestureRecognizerRepresentable {
   }
 
   func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-    guard pan.state == .ended, context.coordinator.start == selection else { return }
-    let delta = pan.translation(in: nil)
-    let speed = pan.velocity(in: nil).x
-    guard abs(delta.x) > abs(delta.y) * 1.5,
-      abs(delta.x) > 64 || (abs(delta.x) > 26 && abs(speed) > 480 && speed * delta.x > 0)
-    else { return }
-    move(delta.x < 0 ? 1 : -1)
+    switch pan.state {
+    case .began:
+      // The pages start under the finger, not a touch slop away.
+      pan.setTranslation(.zero, in: nil)
+      handle(.began)
+    case .changed:
+      handle(.moved(pan.translation(in: nil).x))
+    case .ended:
+      let delta = pan.translation(in: nil)
+      handle(.ended(CGSize(width: delta.x, height: delta.y), speed: pan.velocity(in: nil).x))
+    case .cancelled, .failed:
+      handle(.cancelled)
+    default: break
+    }
   }
 
   func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
@@ -115,12 +133,10 @@ struct TabSwipe: UIGestureRecognizerRepresentable {
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     var selection: ConversationTab = .conversation
-    var start: ConversationTab?
     weak var contentPop: UIGestureRecognizer?
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
       guard let window = touch.window, touch.location(in: window).x > 24 else { return false }
-      start = selection
       contentPop = nil
       var responder: UIResponder? = touch.view
       while let current = responder {
@@ -161,11 +177,10 @@ struct TabSwipe: UIGestureRecognizerRepresentable {
 
 struct ConversationTabStrip: View {
   @Binding var tabs: ConversationTabs
+  let pager: TabPager
   let running: Int
   let changed: Int
   let githubAvailable: Bool
-  @Namespace private var capsule
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorSchemeContrast) private var contrast
   @State private var hidden = HiddenTabs()
 
@@ -220,14 +235,16 @@ struct ConversationTabStrip: View {
             item(tab).id(tab)
           }
         }
-        // One filled capsule takes the frame of the selected tab, so it
-        // slides for a tap and for a swipe and never draws twice. A plain
-        // fill, not glass: Liquid Glass does not sample other glass.
-        .background {
-          Capsule().fill(contrast == .increased ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
-            .matchedGeometryEffect(id: tabs.selected, in: capsule, isSource: false)
+        // One filled capsule lies between the frames of two tabs, as far
+        // along as the pages are (`SelectionCapsule`): it follows a drag
+        // of the pages, and slides for a tap. A plain fill, not glass:
+        // Liquid Glass does not sample other glass.
+        .backgroundPreferenceValue(TabFrames.self) { anchors in
+          GeometryReader { proxy in
+            SelectionCapsule(pager: pager, frames: tabs.all.map { tab in anchors[tab].map { proxy[$0] } },
+              style: contrast == .increased ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
+          }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: tabs.selected)
         .padding(.horizontal, 4)
         // Counts can arrive after selection and push a close button out of view.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
@@ -299,12 +316,50 @@ struct ConversationTabStrip: View {
     // The label color, not the accent: a tint has low contrast on glass.
     // Stronger than secondary, which is faint over busy content.
     .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.7))
-    // The selection is shorter than the 44 pt touch target.
-    .background { Color.clear.matchedGeometryEffect(id: tab, in: capsule).padding(.vertical, 4) }
+    .anchorPreference(key: TabFrames.self, value: .bounds) { [tab: $0] }
     .contextMenu {
       if case .file(let path) = tab { Text(path) }
       if closable { Button("Close Tab", icon: .close) { tabs.close(tab) } }
     }
+  }
+}
+
+/// The frame of each tab in the bar, for the selection capsule.
+private struct TabFrames: PreferenceKey {
+  static let defaultValue: [ConversationTab: Anchor<CGRect>] = [:]
+  static func reduce(value: inout [ConversationTab: Anchor<CGRect>], nextValue: () -> [ConversationTab: Anchor<CGRect>]) {
+    value.merge(nextValue()) { $1 }
+  }
+}
+
+/// The selection of the tab bar. It reads the pager's position, so it is
+/// the only part of the bar that is drawn again while the pages move.
+private struct SelectionCapsule: View {
+  let pager: TabPager
+  /// The frames of the tabs in order, in the row.
+  let frames: [CGRect?]
+  let style: AnyShapeStyle
+
+  var body: some View {
+    if let frame {
+      // The selection is shorter than the 44 pt touch target.
+      Capsule().fill(style)
+        .frame(width: frame.width, height: max(frame.height - 8, 0))
+        .offset(x: frame.minX, y: frame.minY + 4)
+    }
+  }
+
+  /// Between the tab before the position and the tab after it.
+  private var frame: CGRect? {
+    guard !frames.isEmpty else { return nil }
+    let position = min(max(pager.position, 0), CGFloat(frames.count - 1))
+    let index = min(Int(position), frames.count - 1)
+    guard let from = frames[index] else { return nil }
+    let part = position - CGFloat(index)
+    guard part > 0, index + 1 < frames.count, let to = frames[index + 1] else { return from }
+    return CGRect(
+      x: from.minX + (to.minX - from.minX) * part, y: from.minY,
+      width: from.width + (to.width - from.width) * part, height: from.height)
   }
 }
 
@@ -363,6 +418,7 @@ struct PreviewTab: View {
             description: Text("Start a dev server in Smith to preview it here."))
         }
       }
+      .pageMargins()
       .refreshable { await model.load(hub) }
       .task {
         while !Task.isCancelled {

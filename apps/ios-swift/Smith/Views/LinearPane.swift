@@ -91,6 +91,7 @@ struct LinearPane: View {
       }
     }
     .scrollDismissesKeyboard(.immediately)
+    .pageMargins()
     .task { await load() }
     .refreshable { await load() }
     .sheet(isPresented: $settings, onDismiss: {

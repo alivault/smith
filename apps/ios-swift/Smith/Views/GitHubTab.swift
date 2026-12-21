@@ -291,6 +291,7 @@ struct GitHubTab: View {
       }
     }
     .listStyle(.insetGrouped)
+    .pageMargins()
     .scrollEdgeEffectStyle(.soft, for: .all)
     .refreshable { await github.loadRuns(branch: listBranch) }
     .safeAreaInset(edge: .bottom) {

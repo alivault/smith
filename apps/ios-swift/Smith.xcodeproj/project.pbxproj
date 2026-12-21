@@ -47,6 +47,7 @@
 		3F874EED0FADBCA0ECBD42D9 /* Git.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75160CA88481EEBE9B54C916 /* Git.swift */; };
 		4227E7B732E5F9EBD90BBECF /* Queue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B3603973A6F754A37620F7 /* Queue.swift */; };
 		431AC5EADF5D6D3EBEBA6CD9 /* FilesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DE4A5FC597AD115054960EA /* FilesViews.swift */; };
+		44A8AC8C0BB2FF3FC1CBDD11 /* TabPager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB8075628622E39E07068A /* TabPager.swift */; };
 		45BC0817206CAAC325A8846E /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48F682AB9564B8D6289BE27A /* ConversationView.swift */; };
 		45F3A51DAFDE143EC7B2B2BA /* AgentManagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9003E8B95E9E15774F8644C5 /* AgentManagement.swift */; };
 		46C382D141B6045FFB0C6049 /* ChatDiffMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2941E6D1C11442BFADA7810 /* ChatDiffMarks.swift */; };
@@ -155,6 +156,7 @@
 		0742DD36C560ACE047CA70B0 /* ProjectManagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectManagement.swift; sourceTree = "<group>"; };
 		0842CCD694B1940B50E86500 /* ChatList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatList.swift; sourceTree = "<group>"; };
 		0C91C61710E7EC01CB056F6C /* BrowserNotificationDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserNotificationDevices.swift; sourceTree = "<group>"; };
+		0DAB8075628622E39E07068A /* TabPager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabPager.swift; sourceTree = "<group>"; };
 		10215EC2B92081944350A3B0 /* NewAgentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewAgentView.swift; sourceTree = "<group>"; };
 		10B3603973A6F754A37620F7 /* Queue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Queue.swift; sourceTree = "<group>"; };
 		11FEAD30713C936B731C14CD /* UsageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageViews.swift; sourceTree = "<group>"; };
@@ -487,6 +489,7 @@
 				3158D68CCB228CBD0D394FD9 /* SourceReview.swift */,
 				AB3E0A03C6260510C91C6207 /* SubagentToolRow.swift */,
 				C7DC6D2D3F22DFB566903E98 /* SystemPromptView.swift */,
+				0DAB8075628622E39E07068A /* TabPager.swift */,
 				A64996C2F52B8B43DF10130F /* TerminalPane.swift */,
 				C43DAC7D37B92A8B13111710 /* TerminalScreen.swift */,
 				8D2BC140F0E2EDCB8556E183 /* ToolProfiles.swift */,
@@ -732,6 +735,7 @@
 				54CD8EA0B9D67F35545325EE /* SubagentToolRow.swift in Sources */,
 				47C50D9D0399FDE9D98E1CBD /* SyntaxHighlighter.swift in Sources */,
 				D7BB4BFC310A2BF207193E6A /* SystemPromptView.swift in Sources */,
+				44A8AC8C0BB2FF3FC1CBDD11 /* TabPager.swift in Sources */,
 				69EDD88CCD2836BB38921508 /* Tailnet.swift in Sources */,
 				1555387119228E45ECF37542 /* TerminalCall.swift in Sources */,
 				8E4593CE3707581C127907EB /* TerminalPane.swift in Sources */,
