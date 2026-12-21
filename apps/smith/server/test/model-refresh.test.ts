@@ -106,6 +106,35 @@ void test("picker opens share one refresh and one queued force; provider failure
   assert.deepEqual(calls, [false, true, true])
 })
 
+void test("a picker waits for the active refresh, then reads auth changes during the throttle window", async () => {
+  let available = false
+  let reads = 0
+  const refresh = new ModelRefresh(
+    {
+      async refresh() {
+        await setImmediate()
+        available = true
+        return ok
+      },
+    },
+    {
+      availableModels() {
+        reads++
+        return available ? [opus] : []
+      },
+    },
+    new EventHub()
+  )
+  const forced = refresh.refresh(true)
+  await Promise.resolve()
+  const picker = refresh.refresh(false)
+  assert.equal(reads, 1)
+  assert.deepEqual((await picker).availableModels, [opus])
+  assert.deepEqual(await picker, await forced)
+  available = false // The user logged out.
+  assert.deepEqual((await refresh.refresh(false)).availableModels, [])
+})
+
 void test("a failed pass can be retried and shutdown aborts the pending request", async () => {
   let attempts = 0
   const hub = new EventHub()
