@@ -391,6 +391,8 @@ final class DemoWorld: @unchecked Sendable {
     case ("POST", "/api/abort"):
       if let id = agentID { stop(id) }
       return json([:])
+    case ("POST", "/api/models/refresh"):
+      return json(["availableModels": DemoContent.models, "errors": []])
     case ("POST", "/api/model"):
       if let id = agentID, let modelID = body["modelId"] as? String,
         let model = DemoContent.models.first(where: { $0["id"] as? String == modelID })

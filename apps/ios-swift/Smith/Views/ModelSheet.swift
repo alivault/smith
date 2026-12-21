@@ -20,6 +20,9 @@ struct ModelSheet: View {
   @State private var search = ""
   @State private var searching = false
   @State private var feedback = 0
+  @State private var refresh = 0
+  @State private var refreshing = false
+  @State private var refreshError: String?
   @State private var path: [String] = []
   @State private var height = PresentationDetent.large
 
@@ -76,7 +79,24 @@ struct ModelSheet: View {
       .scrollEdgeEffectStyle(.soft, for: .all)
       .navigationTitle("Model")
       .navigationBarTitleDisplayMode(.inline)
+      .safeAreaInset(edge: .top) {
+        if let refreshError {
+          Text(refreshError)
+            .font(.footnote)
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(.regularMaterial)
+        }
+      }
       .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
+          if refreshing {
+            ProgressView().accessibilityLabel("Refreshing models")
+          } else {
+            Button("Refresh Models", systemImage: "arrow.clockwise") { refresh += 1 }
+          }
+        }
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
         }
@@ -91,9 +111,29 @@ struct ModelSheet: View {
           .navigationBarTitleDisplayMode(.inline)
       }
     }
+    .task(id: refresh) { await refreshModels(force: refresh > 0) }
     .sensoryFeedback(.selection, trigger: feedback)
     .presentationDetents([.medium, .large], selection: $height)
     .presentationDragIndicator(.visible)
+  }
+
+  private func refreshModels(force: Bool) async {
+    refreshing = true
+    refreshError = nil
+    defer { refreshing = false }
+    do {
+      let failures = try await store.refreshModels(force: force)
+      if force, !failures.isEmpty {
+        refreshError = "Could not refresh models for \(failures.formatted())."
+      }
+    } catch {
+      guard force, !Task.isCancelled else { return }
+      if let error = error as? APIError, [404, 405].contains(error.status) {
+        refreshError = "Update the Smith server to refresh models."
+      } else {
+        refreshError = "Could not refresh models. Try again."
+      }
+    }
   }
 
   private func rows(_ options: [ModelOption], in catalog: [ModelOption], current: ModelOption?) -> some View {

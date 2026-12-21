@@ -749,6 +749,20 @@ final class ConversationStore {
     AppDefaults.for(api.client).stringArray(forKey: recentModelsKey) ?? []
   }
 
+  /// Refresh only the catalog. The user can still change model or effort while this runs.
+  func refreshModels(force: Bool) async throws -> [String] {
+    struct Catalog: Decodable {
+      let availableModels: [ModelOption]
+      let errors: [String]
+    }
+    let machine = client
+    let catalog = try await machine.post("/api/models/refresh", ["force": .bool(force)], as: Catalog.self)
+    try Task.checkCancellation()
+    guard client == machine else { return [] }
+    state.availableModels = catalog.availableModels
+    return catalog.errors
+  }
+
   func setModel(_ model: ModelOption) async {
     do {
       let result = try await api.setModel(model)
