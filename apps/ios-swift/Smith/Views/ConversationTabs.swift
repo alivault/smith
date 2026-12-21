@@ -164,17 +164,26 @@ struct ConversationTabStrip: View {
   let running: Int
   let changed: Int
   let githubAvailable: Bool
+  @Namespace private var capsule
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     HStack(spacing: 0) {
       ScrollViewReader { proxy in
         ScrollView(.horizontal) {
-          HStack(spacing: 4) {
+          HStack(spacing: 2) {
             ForEach(tabs.all, id: \.self) { tab in
               item(tab).id(tab)
             }
           }
-          .padding(.horizontal, 6)
+          // One glass capsule takes the frame of the selected tab, so it
+          // slides for a tap and for a swipe and never draws twice.
+          .background {
+            Color.clear.glassEffect(.regular, in: .capsule)
+              .matchedGeometryEffect(id: tabs.selected, in: capsule, isSource: false)
+          }
+          .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: tabs.selected)
+          .padding(.horizontal, 8)
           // Counts can arrive after selection and push a close button out of view.
           .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
             proxy.scrollTo(tabs.selected, anchor: .center)
@@ -200,7 +209,6 @@ struct ConversationTabStrip: View {
     }
     .fixedSize(horizontal: false, vertical: true)
     .background(.background)
-    Divider()
   }
 
   private func item(_ tab: ConversationTab) -> some View {
@@ -219,7 +227,7 @@ struct ConversationTabStrip: View {
               .padding(.horizontal, 5).padding(.vertical, 2).background(.quaternary, in: Capsule())
           }
         }
-        .padding(.leading, 8).padding(.trailing, closable ? 0 : 8)
+        .padding(.leading, 12).padding(.trailing, closable ? 0 : 12)
         .frame(minHeight: 46).contentShape(.rect)
       }
       .accessibilityLabel(tab.title)
@@ -230,15 +238,16 @@ struct ConversationTabStrip: View {
         Button { tabs.close(tab) } label: {
           Image(icon: .close).font(.caption).frame(width: 40, height: 44).contentShape(.rect)
         }
+        .foregroundStyle(.secondary)
         .accessibilityLabel("Close \(tab.title)")
       }
     }
     .font(.subheadline.weight(.medium))
     .buttonStyle(.plain)
-    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-    .overlay(alignment: .bottom) {
-      if selected { Capsule().fill(.tint).frame(height: 2) }
-    }
+    // The label color, not the accent: a tint has low contrast on glass.
+    .foregroundStyle(selected ? .primary : .secondary)
+    // The capsule is shorter than the 44 pt touch target.
+    .background { Color.clear.matchedGeometryEffect(id: tab, in: capsule).padding(.vertical, 5) }
     .contextMenu {
       if case .file(let path) = tab { Text(path) }
       if closable { Button("Close Tab", icon: .close) { tabs.close(tab) } }
