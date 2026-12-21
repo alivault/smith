@@ -121,10 +121,11 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   and under the navigation bar, and fade there with the system's soft
   scroll edge. The first row of a list rests below the bar. Terminal,
   Browser and Preview do not go under it. With Reduce Transparency the
-  system draws the bars opaque; with Increase Contrast the bar and + have
-  an opaque fill. Conversation, Agent and
+  system draws the bars opaque; with Increase Contrast the bar has an
+  opaque fill. Conversation, Agent and
   Changes stay in place. Agent counts running jobs, timers and subagents;
-  Changes counts changed files. Tap the round + button beside the bar for
+  Changes counts changed files. Tap + at the end of the bar (it stays
+  there while the tabs scroll) for
   Browser, Terminal, Preview, Files,
   Linear or GitHub. Tap × to close a tool or file tab.
   In a wide iPad window, selecting a tool, Agent or Changes opens it

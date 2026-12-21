@@ -179,35 +179,32 @@ struct ConversationTabStrip: View {
   private static let fade: CGFloat = 28
 
   var body: some View {
-    // One glass bar for all tabs and a round glass button for "+", as the
-    // system's tab bar: the labels stay readable over any content that
-    // scrolls behind the row. The container draws both shapes together.
-    GlassEffectContainer(spacing: 8) {
-      HStack(spacing: 8) {
-        row
-          // The contrast setting first, so the glass can still take the
-          // shape of the bar.
-          .background { if contrast == .increased { Capsule().fill(.background) } }
-          .clipShape(.capsule)
-          .glassEffect(.regular, in: .capsule)
-        Menu {
-          ForEach(ConversationTab.tools, id: \.self) { tab in
-            if tab != .github || githubAvailable || tabs.extra.contains(tab) {
-              Button(tab.title, icon: tab.icon) { tabs.select(tab) }
-            }
+    // One glass bar for the tabs and "+", as the system's tab bar: the
+    // labels stay readable over any content that scrolls behind the row.
+    // "+" stays at the end of the bar while the tabs scroll, so it is
+    // always in reach.
+    HStack(spacing: 0) {
+      row
+      Menu {
+        ForEach(ConversationTab.tools, id: \.self) { tab in
+          if tab != .github || githubAvailable || tabs.extra.contains(tab) {
+            Button(tab.title, icon: tab.icon) { tabs.select(tab) }
           }
-        } label: {
-          // The label color, as the tabs: the accent is lost on glass over
-          // a message bubble of the same color.
-          Image(icon: .add).font(.body.weight(.medium)).foregroundStyle(Color.primary)
-            .frame(width: 44, height: 44).contentShape(.circle)
         }
-        .background { if contrast == .increased { Circle().fill(.background) } }
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("Open Tab")
-        .accessibilityIdentifier("open-tab")
+      } label: {
+        // The label color, as the tabs: the accent is lost on glass over
+        // a message bubble of the same color.
+        Image(icon: .add).font(.body.weight(.medium)).foregroundStyle(Color.primary)
+          .frame(width: 44, height: 44).contentShape(.rect)
       }
+      .accessibilityLabel("Open Tab")
+      .accessibilityIdentifier("open-tab")
     }
+    // The contrast setting first, so the glass can still take the shape of
+    // the bar.
+    .background { if contrast == .increased { Capsule().fill(.background) } }
+    .clipShape(.capsule)
+    .glassEffect(.regular, in: .capsule)
     .fixedSize(horizontal: false, vertical: true)
     // In line with the navigation bar's buttons.
     .padding(.horizontal, 16)
