@@ -562,8 +562,10 @@ struct SettingsView: View {
 /// "Compact at", as in the web's agent settings: the token count where an
 /// agent's context is summarized; empty is Auto (near the full window).
 /// `GET` and `POST /api/settings/agent` with `compactAtTokens`.
-private struct CompactAtSection: View {
+struct CompactAtSection: View {
   let client: SmithClient
+  /// The Usage sheet shows it below its own Context rows, without a header.
+  var header = true
   @State private var text = ""
   @State private var saved = ""
   @State private var loaded = false
@@ -591,7 +593,7 @@ private struct CompactAtSection: View {
         Text(message).font(.footnote).foregroundStyle(.red)
       }
     } header: {
-      Text("Context")
+      if header { Text("Context") }
     } footer: {
       Text(
         "Summarize old messages when the context of an agent gets to this many tokens, for example 200k. A summary starts in the background about 33k before. Leave empty to compact near the full context window."
@@ -606,6 +608,8 @@ private struct CompactAtSection: View {
     .onChange(of: focused) { _, isFocused in
       if !isFocused { save() }
     }
+    // Done closes the sheet with the field still focused.
+    .onDisappear(perform: save)
   }
 
   private func save() {

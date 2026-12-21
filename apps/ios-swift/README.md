@@ -1983,7 +1983,9 @@ NOTICE                   third-party licenses (Lucide, Mermaid, Vega)
   one hit area, glyphs at 45% of it in bold; "+", Follow-up, and Steer
   also share the gray circle (`tertiarySystemFill`, no outline). Settings has the web's "Compact at" (`compactAtTokens`, `POST
   /api/settings/agent`), with its token format ("200k", "1.5M", empty =
-  Auto).
+  Auto). The Usage sheet of the Agent tab has the same field below its
+  Context rows, for the agent's machine. The field also saves when its
+  sheet closes.
 - **A message you send stops below the soft edge.** The soft scroll edge
   reaches about 28 pt below the top bar (measured by screenshots with and
   without it, `-noTopEdge`; no API reports it), so the message stops 38 pt

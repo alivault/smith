@@ -159,6 +159,9 @@ struct UsageSheet: View {
             } footer: {
               if let text = view.compactionText { Text(text) }
             }
+            // The setting behind the mark on the Context bar, as the web's
+            // usage menu opens it. It belongs to the agent's machine.
+            CompactAtSection(client: store.client, header: false).id(store.client)
             let quotas = quotaRows(view)
             if !quotas.isEmpty {
               Section {
