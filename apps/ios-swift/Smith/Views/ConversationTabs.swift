@@ -183,6 +183,9 @@ struct ConversationTabStrip: View {
   let githubAvailable: Bool
   @Environment(\.colorSchemeContrast) private var contrast
   @State private var hidden = HiddenTabs()
+  @State private var scroll = ScrollPosition(edge: .leading)
+  @State private var viewport: CGFloat = 0
+  @State private var actualOffset: CGFloat = 0
 
   /// Whether tabs are scrolled out of view at each edge.
   private struct HiddenTabs: Equatable {
@@ -228,55 +231,46 @@ struct ConversationTabStrip: View {
   }
 
   private var row: some View {
-    ScrollViewReader { proxy in
-      ScrollView(.horizontal) {
-        HStack(spacing: 0) {
-          ForEach(tabs.all, id: \.self) { tab in
-            item(tab).id(tab)
-          }
-        }
-        // One filled capsule lies between the frames of two tabs, as far
-        // along as the pages are (`SelectionCapsule`): it follows a drag
-        // of the pages, and slides for a tap. A plain fill, not glass:
-        // Liquid Glass does not sample other glass.
-        .backgroundPreferenceValue(TabFrames.self) { anchors in
-          GeometryReader { proxy in
-            SelectionCapsule(pager: pager, frames: tabs.all.map { tab in anchors[tab].map { proxy[$0] } },
-              style: contrast == .increased ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
-          }
-        }
-        .padding(.horizontal, 4)
-        // Counts can arrive after selection and push a close button out of view.
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
-          proxy.scrollTo(tabs.selected, anchor: .center)
+    ScrollView(.horizontal) {
+      HStack(spacing: 0) {
+        ForEach(tabs.all, id: \.self) { tab in
+          item(tab)
         }
       }
-      .scrollIndicators(.hidden)
-      // A soft edge only where tabs continue past it, so that the first
-      // and the last tab stay sharp at the ends of the bar. It fades the
-      // tabs only: the glass of the bar keeps its round ends.
-      .onScrollGeometryChange(for: HiddenTabs.self) { geometry in
-        HiddenTabs(
-          leading: geometry.contentOffset.x > 1,
-          trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1)
-      } action: { _, value in
-        hidden = value
-      }
-      .mask {
-        HStack(spacing: 0) {
-          LinearGradient(colors: [.black.opacity(hidden.leading ? 0 : 1), .black],
-            startPoint: .leading, endPoint: .trailing)
-            .frame(width: Self.fade)
-          Color.black
-          LinearGradient(colors: [.black, .black.opacity(hidden.trailing ? 0 : 1)],
-            startPoint: .leading, endPoint: .trailing)
-            .frame(width: Self.fade)
+      .padding(.horizontal, 4)
+      // One filled capsule lies between the frames of two tabs, as far
+      // along as the pages are (`SelectionCapsule`): it follows a drag
+      // of the pages, and slides for a tap. A plain fill, not glass:
+      // Liquid Glass does not sample other glass.
+      .backgroundPreferenceValue(TabFrames.self) { anchors in
+        GeometryReader { proxy in
+          SelectionCapsule(pager: pager, frames: tabs.all.map { tab in anchors[tab].map { proxy[$0] } },
+            overflow: max(proxy.size.width - viewport, 0), viewport: viewport, scroll: $scroll, actualOffset: $actualOffset,
+            style: contrast == .increased ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
         }
+      }
+    }
+    .scrollPosition($scroll)
+    .scrollIndicators(.hidden)
+    .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in
+      actualOffset = geometry.contentOffset.x
+      viewport = geometry.containerSize.width
+      hidden = HiddenTabs(
+        leading: geometry.contentOffset.x > 1,
+        trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1)
+    }
+    // Fade only the tabs, and only at edges where more tabs continue.
+    .mask {
+      HStack(spacing: 0) {
+        LinearGradient(colors: [.black.opacity(hidden.leading ? 0 : 1), .black],
+          startPoint: .leading, endPoint: .trailing)
+          .frame(width: Self.fade)
+        Color.black
+        LinearGradient(colors: [.black, .black.opacity(hidden.trailing ? 0 : 1)],
+          startPoint: .leading, endPoint: .trailing)
+          .frame(width: Self.fade)
       }
       .animation(.easeOut(duration: 0.15), value: hidden)
-      .onChange(of: tabs.selected, initial: true) { _, tab in
-        proxy.scrollTo(tab, anchor: .center)
-      }
     }
   }
 
@@ -332,34 +326,63 @@ private struct TabFrames: PreferenceKey {
   }
 }
 
-/// The selection of the tab bar. It reads the pager's position, so it is
-/// the only part of the bar that is drawn again while the pages move.
+/// Only this part of the bar reads the pager's position. The capsule and
+/// the scroll view use the same pair of tabs and the same fraction.
 private struct SelectionCapsule: View {
   let pager: TabPager
   /// The frames of the tabs in order, in the row.
   let frames: [CGRect?]
+  let overflow: CGFloat
+  let viewport: CGFloat
+  @Binding var scroll: ScrollPosition
+  @Binding var actualOffset: CGFloat
   let style: AnyShapeStyle
+  @State private var origin: (index: Int, x: CGFloat)?
+
+  private struct Placement: Equatable {
+    let position: CGFloat
+    let moving: Bool
+    let viewport: CGFloat
+    let overflow: CGFloat
+    let count: Int
+  }
 
   var body: some View {
-    if let frame {
-      // The selection is shorter than the 44 pt touch target.
-      Capsule().fill(style)
-        .frame(width: frame.width, height: max(frame.height - 8, 0))
-        .offset(x: frame.minX, y: frame.minY + 4)
+    if !frames.isEmpty {
+      let position = min(max(pager.position, 0), CGFloat(frames.count - 1))
+      let index = Int(position)
+      if let from = frames[index], let to = frames[min(index + 1, frames.count - 1)] {
+        let part = position - CGFloat(index)
+        // The selection is shorter than the 44 pt touch target.
+        Capsule().fill(style)
+          .frame(width: from.width + (to.width - from.width) * part, height: max(from.height - 8, 0))
+          .offset(x: from.minX + (to.minX - from.minX) * part, y: from.minY + 4)
+          // Counts can arrive after selection and push a close button out of view.
+          .onChange(of: Placement(position: position, moving: pager.moving,
+            viewport: viewport, overflow: overflow, count: frames.count), initial: true) { old, new in
+            guard viewport > 0 else { return }
+            // A manual scroll can leave the current tab anywhere. Substitute
+            // its real offset until we reach another page. A cancelled drag
+            // retraces the same path, even if a new drag interrupts the spring.
+            if !old.moving {
+              origin = new.moving ? (Int(old.position.rounded()), actualOffset) : nil
+            }
+            if let origin, abs(position - CGFloat(origin.index)) >= 1 {
+              self.origin = nil
+            }
+            // Clamp each destination before interpolating, not the result:
+            // even a tab near an end moves for the whole slide.
+            let start = destination(from, at: index)
+            let end = destination(to, at: index + 1)
+            scroll.scrollTo(x: start + (end - start) * part)
+          }
+      }
     }
   }
 
-  /// Between the tab before the position and the tab after it.
-  private var frame: CGRect? {
-    guard !frames.isEmpty else { return nil }
-    let position = min(max(pager.position, 0), CGFloat(frames.count - 1))
-    let index = min(Int(position), frames.count - 1)
-    guard let from = frames[index] else { return nil }
-    let part = position - CGFloat(index)
-    guard part > 0, index + 1 < frames.count, let to = frames[index + 1] else { return from }
-    return CGRect(
-      x: from.minX + (to.minX - from.minX) * part, y: from.minY,
-      width: from.width + (to.width - from.width) * part, height: from.height)
+  private func destination(_ frame: CGRect, at index: Int) -> CGFloat {
+    let x = if let origin, origin.index == index { origin.x } else { frame.midX - viewport / 2 }
+    return min(max(x, 0), overflow)
   }
 }
 
