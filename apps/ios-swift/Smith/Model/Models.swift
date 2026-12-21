@@ -139,6 +139,54 @@ nonisolated struct ModelOption: Codable, Sendable, Hashable {
   }
 }
 
+extension ModelOption {
+  /// The server can change a model's name or capabilities between visits.
+  var choiceKey: String { (provider ?? "") + "\n" + id }
+
+  var providerName: String {
+    let brands = ["openai": "OpenAI", "openrouter": "OpenRouter", "ai": "AI", "xai": "xAI",
+                  "deepseek": "DeepSeek", "github": "GitHub", "aws": "AWS", "huggingface": "Hugging Face"]
+    return group.split { $0 == "-" || $0 == "_" }.map {
+      brands[$0.lowercased()] ?? ($0 == $0.lowercased() ? $0.capitalized : String($0))
+    }.joined(separator: " ")
+  }
+
+  /// Alphabetical families, then numeric descending versions (5.10 before 5.9).
+  private var family: String {
+    label.lowercased().split { !$0.isLetter && !$0.isNumber }.flatMap { word in
+      word.split(whereSeparator: \.isNumber)
+    }.joined(separator: " ")
+  }
+
+  static func pickerOrder(_ a: Self, _ b: Self) -> Bool {
+    let left = a.family, right = b.family
+    if left != right { return left < right }
+    let order = a.label.localizedStandardCompare(b.label)
+    if order != .orderedSame { return order == .orderedDescending }
+    return a.id.localizedStandardCompare(b.id) == .orderedDescending
+  }
+
+  /// Only show the differing part of duplicate names' IDs, not a second label.
+  func pickerName(in models: [Self]) -> String {
+    let duplicates = models.filter { $0.label == label }
+    let siblings = duplicates.filter { $0.group == group }
+    var parts = [label]
+    if siblings.count > 1 {
+      let ids = siblings.map { $0.id.split(separator: "-", omittingEmptySubsequences: false) }
+      var common = 0
+      while ids.allSatisfy({ $0.count > common && $0[common] == ids[0][common] }) { common += 1 }
+      let variant = id.split(separator: "-", omittingEmptySubsequences: false).dropFirst(common).joined(separator: "-")
+      if variant.count == 8 && variant.hasPrefix("20") && variant.allSatisfy(\.isNumber) {
+        parts.append("\(variant.prefix(4))-\(variant.dropFirst(4).prefix(2))-\(variant.suffix(2))")
+      } else {
+        parts.append(variant.isEmpty ? "Default" : variant)
+      }
+    }
+    if siblings.count < duplicates.count { parts.append(providerName) }
+    return parts.joined(separator: " · ")
+  }
+}
+
 nonisolated struct ConversationImage: Codable, Sendable, Hashable {
   var mimeType: String?
   var url: String

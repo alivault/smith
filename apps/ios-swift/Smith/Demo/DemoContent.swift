@@ -80,7 +80,12 @@ nonisolated enum DemoContent {
   nonisolated(unsafe) static let models: [[String: Any]] = [
     model,
     ["id": "claude-sonnet-4-5", "provider": "anthropic", "name": "Claude Sonnet 4.5", "reasoning": true],
+    ["id": "claude-opus-4-20250514", "provider": "anthropic", "name": "Claude Opus 4", "reasoning": true],
+    ["id": "claude-opus-4-20250620", "provider": "anthropic", "name": "Claude Opus 4", "reasoning": true],
+    ["id": "claude-opus-4-6", "provider": "anthropic", "name": "Claude Opus 4.6", "reasoning": true],
     ["id": "gpt-5", "provider": "openai", "name": "GPT-5", "reasoning": true],
+    ["id": "gpt-5-codex", "provider": "openai-codex", "name": "GPT-5", "reasoning": true],
+    ["id": "gpt-5.2-codex", "provider": "openai-codex", "name": "GPT-5.2", "reasoning": true],
   ]
   static let thinkingLevels = ["off", "minimal", "low", "medium", "high"]
 

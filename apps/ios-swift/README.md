@@ -322,9 +322,9 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   same face (height, fill) has the model and the effort ("Opus 5.5
   Medium", the effort faded; the model name truncates first, and at the
   accessibility text sizes the effort goes). It opens the Model sheet, with the effort levels of the
-  model at the top and the models in a section for each provider, with
-  short names as on the web, the model ID, a Reasoning tag, and a
-  checkmark; a search field with more than 8 models). The usage is the
+  model at the top, the checked model, and up to five other recent choices
+  for this server and machine. Open a provider to browse its models, newest
+  first in each family, or search all providers by name or ID). The usage is the
   first item of the Agent tab: small bars with a percent for the context window and, when the provider
   reports them, the 5h and weekly usage (a mark shows the compaction
   point, or how much of the window passed). A tap on the usage opens a

@@ -18,40 +18,58 @@ struct ModelSheet: View {
   @Environment(ConversationStore.self) private var store
   @Environment(\.dismiss) private var dismiss
   @State private var search = ""
+  @State private var searching = false
   @State private var feedback = 0
-
-  /// A search field shows with more models than this.
-  private static let searchFrom = 8
+  @State private var path: [String] = []
+  @State private var height = PresentationDetent.large
 
   var body: some View {
     let state = store.state
     let models = state.availableModels
-    let prefixes = ModelOption.familyPrefixes(models)
-    NavigationStack {
+    let current = state.model.map { model in
+      models.first { $0.id == model.id && (model.provider == nil || $0.provider == model.provider) } ?? model
+    }
+    let recent = store.recentModelKeys.filter { $0 != current?.choiceKey }.compactMap { key in
+      models.first { $0.choiceKey == key }
+    }.prefix(5)
+    let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+    let matches = query.isEmpty ? models : models.filter { model in
+      [model.label, model.id, model.group, model.providerName].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+    let groups = Dictionary(grouping: matches, by: \.group)
+    let providers = groups.values.compactMap(\.first).sorted { $0.providerName < $1.providerName }
+    NavigationStack(path: $path) {
       List {
-        if !state.availableThinkingLevels.isEmpty && search.isEmpty {
-          Section("Effort") {
-            EffortPicker(levels: state.availableThinkingLevels, level: state.thinkingLevel) { level in
-              feedback += 1
-              Task { await store.setThinking(level) }
-            }
-          }
-        }
-        ForEach(ComposerView.providerGroups(filtered(models)), id: \.provider) { group in
-          Section(group.provider) {
-            ForEach(group.models, id: \.self) { option in
-              ModelRow(
-                name: ModelOption.withoutPrefix(option.label, prefixes[group.provider] ?? ""), option: option,
-                selected: state.model.map { ComposerView.same(option, $0) } ?? false
-              ) {
+        if query.isEmpty {
+          if !state.availableThinkingLevels.isEmpty {
+            Section("Effort") {
+              EffortPicker(levels: state.availableThinkingLevels, level: state.thinkingLevel) { level in
                 feedback += 1
-                Task { await store.setModel(option) }
+                Task { await store.setThinking(level) }
               }
             }
           }
-        }
-        if !search.isEmpty && filtered(models).isEmpty {
+          if let current {
+            Section("Current") { row(current, in: models, current: current) }
+          }
+          if !recent.isEmpty {
+            Section("Recent") {
+              ForEach(recent, id: \.choiceKey) { row($0, in: models, current: current) }
+            }
+          }
+          Section("Providers") {
+            ForEach(providers, id: \.group) { provider in
+              NavigationLink(provider.providerName, value: provider.group)
+            }
+          }
+        } else if matches.isEmpty {
           ContentUnavailableView.search(text: search)
+        } else {
+          ForEach(providers, id: \.group) { provider in
+            Section(provider.providerName) {
+              rows(groups[provider.group] ?? [], in: models.filter { $0.group == provider.group }, current: current)
+            }
+          }
         }
       }
       .listStyle(.insetGrouped)
@@ -63,31 +81,36 @@ struct ModelSheet: View {
           Button("Done") { dismiss() }
         }
       }
-      .modifier(SearchIf(active: models.count > Self.searchFrom, text: $search))
+      .searchable(
+        text: $search, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
+        prompt: "Search Models")
+      .navigationDestination(for: String.self) { group in
+        let options = models.filter { $0.group == group }
+        List { rows(options, in: options, current: current) }
+          .navigationTitle(options.first?.providerName ?? group)
+          .navigationBarTitleDisplayMode(.inline)
+      }
     }
     .sensoryFeedback(.selection, trigger: feedback)
+    .presentationDetents([.medium, .large], selection: $height)
+    .presentationDragIndicator(.visible)
   }
 
-  private func filtered(_ models: [ModelOption]) -> [ModelOption] {
-    let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
-    guard !needle.isEmpty else { return models }
-    return models.filter {
-      $0.label.lowercased().contains(needle) || $0.id.lowercased().contains(needle)
-        || $0.group.lowercased().contains(needle)
+  private func rows(_ options: [ModelOption], in catalog: [ModelOption], current: ModelOption?) -> some View {
+    ForEach(options.sorted(by: ModelOption.pickerOrder), id: \.choiceKey) { option in
+      row(option, in: catalog, current: current)
     }
   }
-}
 
-/// `.searchable` only when there are many models.
-private struct SearchIf: ViewModifier {
-  let active: Bool
-  @Binding var text: String
-
-  func body(content: Content) -> some View {
-    if active {
-      content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Models")
-    } else {
-      content
+  private func row(_ option: ModelOption, in options: [ModelOption], current: ModelOption?) -> some View {
+    let selected = option.choiceKey == current?.choiceKey
+    return ModelRow(name: option.pickerName(in: options), selected: selected) {
+      path = []
+      searching = false
+      search = ""
+      guard !selected else { return }
+      feedback += 1
+      Task { await store.setModel(option) }
     }
   }
 }
@@ -159,39 +182,23 @@ private struct EffortPicker: View {
   }
 }
 
-/// A model: the short name, the model ID and its tags, and a checkmark on
-/// the current one.
 private struct ModelRow: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let name: String
-  let option: ModelOption
   let selected: Bool
   let action: () -> Void
 
   var body: some View {
     Button(action: action) {
       HStack(spacing: 12) {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(name)
-            .foregroundStyle(.primary)
-          HStack(spacing: 6) {
-            Text(option.id)
-              .font(.footnote.monospaced())
-              .foregroundStyle(.secondary)
-              .lineLimit(1)
-              .truncationMode(.middle)
-            if option.reasoning == true {
-              Text("Reasoning")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1)
-                .background(Color(.tertiarySystemFill), in: .capsule)
-            }
-          }
-        }
+        Text(name)
+          .foregroundStyle(.primary)
+          .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+          .truncationMode(.middle)
         Spacer(minLength: 8)
         if selected {
           Image(icon: .check)
+            .accessibilityHidden(true)
             .font(.body.weight(.semibold))
             .foregroundStyle(.tint)
         }

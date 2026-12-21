@@ -741,9 +741,20 @@ final class ConversationStore {
     do { try await api.abort() } catch { self.error = error.localizedDescription }
   }
 
+  private var recentModelsKey: String {
+    "smith.recentModels.\(api.client.base.absoluteString)#\(api.client.machine)"
+  }
+
+  var recentModelKeys: [String] {
+    AppDefaults.for(api.client).stringArray(forKey: recentModelsKey) ?? []
+  }
+
   func setModel(_ model: ModelOption) async {
     do {
       let result = try await api.setModel(model)
+      // Leave room for the current choice plus five others.
+      let keys = [model.choiceKey] + recentModelKeys.filter { $0 != model.choiceKey }
+      AppDefaults.for(api.client).set(Array(keys.prefix(6)), forKey: recentModelsKey)
       state.model = model
       if api.isDraft {
         chosenModel = model

@@ -108,7 +108,6 @@ struct ComposerView: View {
     .sheet(isPresented: $showModels) {
       ModelSheet()
         .environment(store)
-        .composerSheet()
     }
     // The 5h and weekly usage change with each request: get them for the
     // model's provider, and again when a turn ends.
@@ -382,24 +381,6 @@ struct ComposerView: View {
   private func attachMenu(size: CGFloat) -> some View {
     AttachButton(size: size) { showAttach = true }
       .equatable()
-  }
-
-  static func same(_ left: ModelOption, _ right: ModelOption) -> Bool {
-    left.id == right.id && (left.provider == nil || right.provider == nil || left.provider == right.provider)
-  }
-
-  /// The models by provider, in the order of the list.
-  static func providerGroups(_ models: [ModelOption]) -> [(provider: String, models: [ModelOption])] {
-    var groups: [(provider: String, models: [ModelOption])] = []
-    for model in models {
-      let provider = model.group
-      if let index = groups.firstIndex(where: { $0.provider == provider }) {
-        groups[index].models.append(model)
-      } else {
-        groups.append((provider, [model]))
-      }
-    }
-    return groups
   }
 
   static func effortLabel(_ level: String) -> String {
