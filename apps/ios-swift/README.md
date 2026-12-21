@@ -115,12 +115,17 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
 - **Tabs**: scroll the strip below the title. The selected tab is in a
   glass capsule, which slides to the next tab on a tap or a swipe (with
   Reduce Motion it moves at once). The row fades out at an edge where
-  more tabs continue past it. Conversation, Agent and
+  more tabs continue past it. The row floats over the content
+  (`safeAreaBar`): lists scroll under it and under the navigation bar,
+  and fade there with the system's soft scroll edge. The first row of a
+  list rests below the row. Terminal, Browser and Preview do not go under
+  it. With Reduce Transparency the system draws the bar opaque; with
+  Increase Contrast the row has an opaque background. Conversation, Agent and
   Changes stay in place. Agent counts running jobs, timers and subagents;
   Changes counts changed files. Tap + for Browser, Terminal, Preview, Files,
   Linear or GitHub. Tap × to close a tool or file tab.
   In a wide iPad window, selecting a tool, Agent or Changes opens it
-  beside the chat. Tap Conversation to give the chat the full width.
+  beside the chat, and the tab row spans both. Tap Conversation to give the chat the full width.
 - **Linear**: connect a workspace and map teams or projects in Settings.
   The Linear tab lists issues. Tap an issue, the ticket in an agent's
   header, or a linked ticket in a reply to open its details and comments.

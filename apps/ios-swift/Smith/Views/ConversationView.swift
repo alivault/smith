@@ -339,59 +339,66 @@ struct ConversationView: View {
 
   /// Keep the chat mounted across tab switches and width changes. Replacing
   /// its collection view would lose the reading position and composer.
+  ///
+  /// The tab row is a `safeAreaBar`: it floats over the content, its height
+  /// is part of the top safe area (so each list rests below it, with its
+  /// scroll indicator), and the system draws its soft scroll edge behind
+  /// the row and the navigation bar as one. Content that does not ignore
+  /// the safe area (Terminal, Browser, Preview) starts below the row.
   private func workspace(_ store: ConversationStore) -> some View {
-    VStack(spacing: 0) {
+    GeometryReader { geometry in
+      let width = geometry.size.width
+      let split = sizeClass == .regular && width >= 680 && tab != .conversation
+      let visible = split || tab == .conversation
+      let side = split ? (width * 0.46).rounded() : width
+      ZStack(alignment: .leading) {
+        content(store)
+          .frame(width: split ? width - side : width, height: geometry.size.height)
+          .opacity(visible ? 1 : 0)
+          .offset(x: visible || reduceMotion ? 0 : -width)
+          .allowsHitTesting(visible)
+          .accessibilityHidden(!visible)
+        if tab != .conversation {
+          panel(store)
+            .frame(width: side, height: geometry.size.height)
+            .overlay(alignment: .leading) {
+              if split { Rectangle().fill(.separator).frame(width: 0.5) }
+            }
+            .frame(width: width, alignment: .trailing)
+            .id(tab)
+            .transition(.asymmetric(insertion: .push(from: swipeEdge), removal: .opacity))
+        }
+      }
+      // Keep swipes inside the workspace. Lists draw through the safe
+      // area (under the tab row and the navigation bar, and to the bottom
+      // of the screen), so extend only the clip, not the layout.
+      .clipShape(Path(CGRect(x: 0, y: -geometry.safeAreaInsets.top, width: width,
+        height: geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom)))
+      .contentShape(.rect)
+      .gesture(TabSwipe(selection: tab) { step in
+        let order = tabs.all
+        guard let index = order.firstIndex(of: tab), order.indices.contains(index + step) else { return }
+        swipeEdge = step > 0 ? .trailing : .leading
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { tab = order[index + step] }
+      })
+    }
+    .overlay(alignment: .top) {
+      if let opened = store.agentOpenedFile {
+        OpenedFileBanner(opened: opened) {
+          store.agentOpenedFile = nil
+          store.fileToShow = opened.target
+        } close: {
+          store.agentOpenedFile = nil
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .transition(.move(edge: .top).combined(with: .opacity))
+      }
+    }
+    .animation(.snappy(duration: 0.3), value: store.agentOpenedFile)
+    .safeAreaBar(edge: .top, spacing: 0) {
       ConversationTabStrip(tabs: $tabs, running: runningCount(store),
         changed: changes?.status?.changedFiles ?? 0, githubAvailable: github?.available == true)
-      GeometryReader { geometry in
-        let width = geometry.size.width
-        let split = sizeClass == .regular && width >= 680 && tab != .conversation
-        let visible = split || tab == .conversation
-        let side = split ? (width * 0.46).rounded() : width
-        ZStack(alignment: .leading) {
-          content(store)
-            .frame(width: split ? width - side : width, height: geometry.size.height)
-            .opacity(visible ? 1 : 0)
-            .offset(x: visible || reduceMotion ? 0 : -width)
-            .allowsHitTesting(visible)
-            .accessibilityHidden(!visible)
-          if tab != .conversation {
-            panel(store)
-              .frame(width: side, height: geometry.size.height)
-              .overlay(alignment: .leading) {
-                if split { Rectangle().fill(.separator).frame(width: 0.5) }
-              }
-              .frame(width: width, alignment: .trailing)
-              .id(tab)
-              .transition(.asymmetric(insertion: .push(from: swipeEdge), removal: .opacity))
-          }
-        }
-        // Keep swipes inside the workspace and below the tabs. Lists draw
-        // through the bottom safe area, so extend only the clip, not the layout.
-        .clipShape(Path(CGRect(x: 0, y: 0, width: width,
-          height: geometry.size.height + geometry.safeAreaInsets.bottom)))
-        .contentShape(.rect)
-        .gesture(TabSwipe(selection: tab) { step in
-          let order = tabs.all
-          guard let index = order.firstIndex(of: tab), order.indices.contains(index + step) else { return }
-          swipeEdge = step > 0 ? .trailing : .leading
-          withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { tab = order[index + step] }
-        })
-      }
-      .overlay(alignment: .top) {
-        if let opened = store.agentOpenedFile {
-          OpenedFileBanner(opened: opened) {
-            store.agentOpenedFile = nil
-            store.fileToShow = opened.target
-          } close: {
-            store.agentOpenedFile = nil
-          }
-          .padding(.horizontal, 12)
-          .padding(.top, 6)
-          .transition(.move(edge: .top).combined(with: .opacity))
-        }
-      }
-      .animation(.snappy(duration: 0.3), value: store.agentOpenedFile)
     }
     .onChange(of: tabs.extra) { _, extra in
       tabs.save(store)

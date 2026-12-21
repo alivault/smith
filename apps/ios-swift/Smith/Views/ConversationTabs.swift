@@ -166,6 +166,7 @@ struct ConversationTabStrip: View {
   let githubAvailable: Bool
   @Namespace private var capsule
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorSchemeContrast) private var contrast
   @State private var hidden = HiddenTabs()
 
   /// Whether tabs are scrolled out of view at each edge.
@@ -238,7 +239,17 @@ struct ConversationTabStrip: View {
       .accessibilityIdentifier("open-tab")
     }
     .fixedSize(horizontal: false, vertical: true)
-    .background(.background)
+    // No background: the row is a bar over the content (`safeAreaBar` in
+    // `ConversationView.workspace`), and the system's soft scroll edge
+    // fades the content behind it. With Reduce Transparency the system
+    // draws an opaque bar itself. With Increase Contrast it does not, so
+    // the row gets an opaque band (up through the navigation bar) there.
+    .background {
+      if contrast == .increased {
+        Rectangle().fill(.background).ignoresSafeArea(edges: .top)
+          .overlay(alignment: .bottom) { Divider() }
+      }
+    }
   }
 
   private func item(_ tab: ConversationTab) -> some View {
