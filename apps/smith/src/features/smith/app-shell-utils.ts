@@ -70,7 +70,7 @@ function sameModel(left: AgentState["model"], right: AgentState["model"]) {
   )
 }
 
-function sameModelArray(
+export function sameModelArray(
   left: AgentState["availableModels"],
   right: AgentState["availableModels"]
 ) {

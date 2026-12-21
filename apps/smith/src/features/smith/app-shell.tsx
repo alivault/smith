@@ -4137,6 +4137,8 @@ function useAppShellAgentWorkspaceView({
       <AppShellModelDialog
         ref={modelDialogRef}
         agentStore={agentStore}
+        setAgentState={setAgentState}
+        viewerContextId={viewerContextId}
         openRef={modelOpenRef}
         onSelectModel={(value) => {
           void setModel(value)

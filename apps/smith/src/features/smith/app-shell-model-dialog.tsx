@@ -1,5 +1,7 @@
 import * as React from "react"
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, RefreshCwIcon } from "lucide-react"
+import { toast } from "@/lib/smith/toast"
+import { buildRequestUrl, fetchJson, sameModelArray } from "./app-shell-utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
   machineLocalStorageGetItem,
@@ -59,11 +61,15 @@ function ModelMenu({
   models,
   current,
   isMobile,
+  refreshing,
+  refresh,
   select,
 }: {
   models: ModelOption[]
   current: string
   isMobile: boolean
+  refreshing: boolean
+  refresh: () => void
   select: (key: string) => void
 }) {
   const machineId = useMachineId()
@@ -158,26 +164,53 @@ function ModelMenu({
         event.stopPropagation()
       }}
     >
-      <CommandInput
-        ref={input}
-        value={query}
-        onValueChange={(value) => {
-          setQuery(value)
-          setSubmenu("")
-          if (!value.trim())
-            setActive(
-              recent.length
-                ? `recent:${recent[0]!.key}`
-                : `provider:${provider}`
-            )
-        }}
-        placeholder="Search models"
-        className="text-base md:text-sm"
-      />
+      <div className="flex items-center gap-1 pr-1 [&>[data-slot=command-input-wrapper]]:min-w-0 [&>[data-slot=command-input-wrapper]]:flex-1">
+        <CommandInput
+          ref={input}
+          value={query}
+          onValueChange={(value) => {
+            setQuery(value)
+            setSubmenu("")
+            if (!value.trim())
+              setActive(
+                recent.length
+                  ? `recent:${recent[0]!.key}`
+                  : `provider:${provider}`
+              )
+          }}
+          placeholder="Search models"
+          className="text-base md:text-sm"
+        />
+        <button
+          type="button"
+          onKeyDown={(event) => {
+            // Don't let the command list select a model instead.
+            if (event.key === "Enter") event.stopPropagation()
+          }}
+          title="Refresh models"
+          aria-label="Refresh models"
+          aria-busy={refreshing}
+          disabled={refreshing}
+          className="mt-1 flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50 md:size-8"
+          onClick={() => {
+            refresh()
+            if (!isMobile) input.current?.focus()
+          }}
+        >
+          <RefreshCwIcon
+            className={
+              refreshing ? "size-4 motion-safe:animate-spin" : "size-4"
+            }
+          />
+        </button>
+      </div>
       {inside ? (
         <button
           type="button"
           className="flex min-h-11 items-center gap-1 px-2 text-sm font-medium"
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.stopPropagation()
+          }}
           onClick={back}
         >
           <ChevronLeftIcon className="size-4" />
@@ -266,11 +299,15 @@ function ModelMenu({
 
 export function AppShellModelDialog({
   agentStore,
+  viewerContextId,
+  setAgentState,
   openRef,
   onSelectModel,
   ref,
 }: {
   agentStore: SmithStore<AgentState>
+  viewerContextId: string
+  setAgentState: React.Dispatch<React.SetStateAction<AgentState>>
   /** True while the dialog is open, so the app shortcuts stay off. */
   openRef: React.RefObject<boolean>
   onSelectModel: (value: string) => void
@@ -289,8 +326,52 @@ export function AppShellModelDialog({
     { compare: sameModelState }
   )
 
+  const machineId = useMachineId()
+  const [refreshing, setRefreshing] = React.useState(false)
+  const refresh = async (force: boolean) => {
+    if (disabled || refreshing) return
+    setRefreshing(true)
+    try {
+      const result = await fetchJson<{
+        availableModels: ModelOption[]
+        errors: string[]
+      }>(
+        buildRequestUrl("/api/models/refresh", {
+          machineId,
+          contextId: viewerContextId,
+        }),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ force }),
+        }
+      )
+      // A live sync may already have supplied a newer list during the request.
+      if (!sameModelArray(availableModels, result.availableModels)) {
+        setAgentState((state) =>
+          state.availableModels === availableModels
+            ? { ...state, availableModels: result.availableModels }
+            : state
+        )
+      }
+      if (force) {
+        if (result.errors.length)
+          toast.error(
+            `Could not refresh ${result.errors.map(providerLabel).join(", ")}`
+          )
+        else toast.success("Models refreshed")
+      }
+    } catch {
+      // Older machines can still use the last synced catalog.
+      if (force) toast.error("Could not refresh models")
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   const handleOpenChange = (next: boolean) => {
     if (next && disabled) return
+    if (next && !openRef.current) void refresh(false)
     openRef.current = next
     setOpen(next)
   }
@@ -306,6 +387,8 @@ export function AppShellModelDialog({
       models={availableModels.length ? availableModels : model ? [model] : []}
       current={model ? modelKey(model) : ""}
       isMobile={isMobile}
+      refreshing={refreshing}
+      refresh={() => void refresh(true)}
       select={(key) => {
         if (disabled) return
         onSelectModel(key)
