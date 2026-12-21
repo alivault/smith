@@ -166,6 +166,16 @@ struct ConversationTabStrip: View {
   let githubAvailable: Bool
   @Namespace private var capsule
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var hidden = HiddenTabs()
+
+  /// Whether tabs are scrolled out of view at each edge.
+  private struct HiddenTabs: Equatable {
+    var leading = false
+    var trailing = false
+  }
+
+  /// The width of the soft edge of the row.
+  private static let fade: CGFloat = 28
 
   var body: some View {
     HStack(spacing: 0) {
@@ -190,11 +200,31 @@ struct ConversationTabStrip: View {
           }
         }
         .scrollIndicators(.hidden)
+        // A soft edge only where tabs continue past it, so that the first
+        // and the last tab stay sharp at the ends of the row.
+        .onScrollGeometryChange(for: HiddenTabs.self) { geometry in
+          HiddenTabs(
+            leading: geometry.contentOffset.x > 1,
+            trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1)
+        } action: { _, value in
+          hidden = value
+        }
+        .mask {
+          HStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(hidden.leading ? 0 : 1), .black],
+              startPoint: .leading, endPoint: .trailing)
+              .frame(width: Self.fade)
+            Color.black
+            LinearGradient(colors: [.black, .black.opacity(hidden.trailing ? 0 : 1)],
+              startPoint: .leading, endPoint: .trailing)
+              .frame(width: Self.fade)
+          }
+        }
+        .animation(.easeOut(duration: 0.15), value: hidden)
         .onChange(of: tabs.selected, initial: true) { _, tab in
           proxy.scrollTo(tab, anchor: .center)
         }
       }
-      Divider().frame(height: 22)
       Menu {
         ForEach(ConversationTab.tools, id: \.self) { tab in
           if tab != .github || githubAvailable || tabs.extra.contains(tab) {

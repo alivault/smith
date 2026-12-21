@@ -114,7 +114,8 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   page around the match. Scroll in either direction to load more.
 - **Tabs**: scroll the strip below the title. The selected tab is in a
   glass capsule, which slides to the next tab on a tap or a swipe (with
-  Reduce Motion it moves at once). Conversation, Agent and
+  Reduce Motion it moves at once). The row fades out at an edge where
+  more tabs continue past it. Conversation, Agent and
   Changes stay in place. Agent counts running jobs, timers and subagents;
   Changes counts changed files. Tap + for Browser, Terminal, Preview, Files,
   Linear or GitHub. Tap × to close a tool or file tab.
