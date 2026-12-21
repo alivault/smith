@@ -179,75 +179,89 @@ struct ConversationTabStrip: View {
   private static let fade: CGFloat = 28
 
   var body: some View {
-    HStack(spacing: 0) {
-      ScrollViewReader { proxy in
-        ScrollView(.horizontal) {
-          HStack(spacing: 2) {
-            ForEach(tabs.all, id: \.self) { tab in
-              item(tab).id(tab)
+    // One glass bar for all tabs and a round glass button for "+", as the
+    // system's tab bar: the labels stay readable over any content that
+    // scrolls behind the row. The container draws both shapes together.
+    GlassEffectContainer(spacing: 8) {
+      HStack(spacing: 8) {
+        row
+          // The contrast setting first, so the glass can still take the
+          // shape of the bar.
+          .background { if contrast == .increased { Capsule().fill(.background) } }
+          .clipShape(.capsule)
+          .glassEffect(.regular, in: .capsule)
+        Menu {
+          ForEach(ConversationTab.tools, id: \.self) { tab in
+            if tab != .github || githubAvailable || tabs.extra.contains(tab) {
+              Button(tab.title, icon: tab.icon) { tabs.select(tab) }
             }
           }
-          // One glass capsule takes the frame of the selected tab, so it
-          // slides for a tap and for a swipe and never draws twice.
-          .background {
-            Color.clear.glassEffect(.regular, in: .capsule)
-              .matchedGeometryEffect(id: tabs.selected, in: capsule, isSource: false)
-          }
-          .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: tabs.selected)
-          .padding(.horizontal, 8)
-          // Counts can arrive after selection and push a close button out of view.
-          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
-            proxy.scrollTo(tabs.selected, anchor: .center)
-          }
+        } label: {
+          // The label color, as the tabs: the accent is lost on glass over
+          // a message bubble of the same color.
+          Image(icon: .add).font(.body.weight(.medium)).foregroundStyle(Color.primary)
+            .frame(width: 44, height: 44).contentShape(.circle)
         }
-        .scrollIndicators(.hidden)
-        // A soft edge only where tabs continue past it, so that the first
-        // and the last tab stay sharp at the ends of the row.
-        .onScrollGeometryChange(for: HiddenTabs.self) { geometry in
-          HiddenTabs(
-            leading: geometry.contentOffset.x > 1,
-            trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1)
-        } action: { _, value in
-          hidden = value
-        }
-        .mask {
-          HStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(hidden.leading ? 0 : 1), .black],
-              startPoint: .leading, endPoint: .trailing)
-              .frame(width: Self.fade)
-            Color.black
-            LinearGradient(colors: [.black, .black.opacity(hidden.trailing ? 0 : 1)],
-              startPoint: .leading, endPoint: .trailing)
-              .frame(width: Self.fade)
-          }
-        }
-        .animation(.easeOut(duration: 0.15), value: hidden)
-        .onChange(of: tabs.selected, initial: true) { _, tab in
-          proxy.scrollTo(tab, anchor: .center)
-        }
+        .background { if contrast == .increased { Circle().fill(.background) } }
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Open Tab")
+        .accessibilityIdentifier("open-tab")
       }
-      Menu {
-        ForEach(ConversationTab.tools, id: \.self) { tab in
-          if tab != .github || githubAvailable || tabs.extra.contains(tab) {
-            Button(tab.title, icon: tab.icon) { tabs.select(tab) }
-          }
-        }
-      } label: {
-        Image(icon: .add).frame(width: 44, height: 44).contentShape(.rect)
-      }
-      .accessibilityLabel("Open Tab")
-      .accessibilityIdentifier("open-tab")
     }
     .fixedSize(horizontal: false, vertical: true)
-    // No background: the row is a bar over the content (`safeAreaBar` in
-    // `ConversationView.workspace`), and the system's soft scroll edge
-    // fades the content behind it. With Reduce Transparency the system
-    // draws an opaque bar itself. With Increase Contrast it does not, so
-    // the row gets an opaque band (up through the navigation bar) there.
-    .background {
-      if contrast == .increased {
-        Rectangle().fill(.background).ignoresSafeArea(edges: .top)
-          .overlay(alignment: .bottom) { Divider() }
+    // In line with the navigation bar's buttons.
+    .padding(.horizontal, 16)
+    .padding(.top, 2)
+    .padding(.bottom, 6)
+  }
+
+  private var row: some View {
+    ScrollViewReader { proxy in
+      ScrollView(.horizontal) {
+        HStack(spacing: 0) {
+          ForEach(tabs.all, id: \.self) { tab in
+            item(tab).id(tab)
+          }
+        }
+        // One filled capsule takes the frame of the selected tab, so it
+        // slides for a tap and for a swipe and never draws twice. A plain
+        // fill, not glass: Liquid Glass does not sample other glass.
+        .background {
+          Capsule().fill(contrast == .increased ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
+            .matchedGeometryEffect(id: tabs.selected, in: capsule, isSource: false)
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: tabs.selected)
+        .padding(.horizontal, 4)
+        // Counts can arrive after selection and push a close button out of view.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+          proxy.scrollTo(tabs.selected, anchor: .center)
+        }
+      }
+      .scrollIndicators(.hidden)
+      // A soft edge only where tabs continue past it, so that the first
+      // and the last tab stay sharp at the ends of the bar. It fades the
+      // tabs only: the glass of the bar keeps its round ends.
+      .onScrollGeometryChange(for: HiddenTabs.self) { geometry in
+        HiddenTabs(
+          leading: geometry.contentOffset.x > 1,
+          trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1)
+      } action: { _, value in
+        hidden = value
+      }
+      .mask {
+        HStack(spacing: 0) {
+          LinearGradient(colors: [.black.opacity(hidden.leading ? 0 : 1), .black],
+            startPoint: .leading, endPoint: .trailing)
+            .frame(width: Self.fade)
+          Color.black
+          LinearGradient(colors: [.black, .black.opacity(hidden.trailing ? 0 : 1)],
+            startPoint: .leading, endPoint: .trailing)
+            .frame(width: Self.fade)
+        }
+      }
+      .animation(.easeOut(duration: 0.15), value: hidden)
+      .onChange(of: tabs.selected, initial: true) { _, tab in
+        proxy.scrollTo(tab, anchor: .center)
       }
     }
   }
@@ -269,7 +283,7 @@ struct ConversationTabStrip: View {
           }
         }
         .padding(.leading, 12).padding(.trailing, closable ? 0 : 12)
-        .frame(minHeight: 46).contentShape(.rect)
+        .frame(minHeight: 44).contentShape(.rect)
       }
       .accessibilityLabel(tab.title)
       .accessibilityValue(count > 0 ? "\(count)" : "")
@@ -286,9 +300,10 @@ struct ConversationTabStrip: View {
     .font(.subheadline.weight(.medium))
     .buttonStyle(.plain)
     // The label color, not the accent: a tint has low contrast on glass.
-    .foregroundStyle(selected ? .primary : .secondary)
-    // The capsule is shorter than the 44 pt touch target.
-    .background { Color.clear.matchedGeometryEffect(id: tab, in: capsule).padding(.vertical, 5) }
+    // Stronger than secondary, which is faint over busy content.
+    .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.7))
+    // The selection is shorter than the 44 pt touch target.
+    .background { Color.clear.matchedGeometryEffect(id: tab, in: capsule).padding(.vertical, 4) }
     .contextMenu {
       if case .file(let path) = tab { Text(path) }
       if closable { Button("Close Tab", icon: .close) { tabs.close(tab) } }

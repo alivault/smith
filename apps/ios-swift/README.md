@@ -112,17 +112,20 @@ More iPad screens are in [docs/screenshots](docs/screenshots).
   session, newest first (`/api/agent/search`). Tap a result to return to
   Conversation and highlight it. For an older result, the app loads one
   page around the match. Scroll in either direction to load more.
-- **Tabs**: scroll the strip below the title. The selected tab is in a
-  glass capsule, which slides to the next tab on a tap or a swipe (with
-  Reduce Motion it moves at once). The row fades out at an edge where
-  more tabs continue past it. The row floats over the content
-  (`safeAreaBar`): lists scroll under it and under the navigation bar,
-  and fade there with the system's soft scroll edge. The first row of a
-  list rests below the row. Terminal, Browser and Preview do not go under
-  it. With Reduce Transparency the system draws the bar opaque; with
-  Increase Contrast the row has an opaque background. Conversation, Agent and
+- **Tabs**: one glass bar below the title holds all tabs, in line with
+  the navigation bar's buttons; scroll it sideways. The selected tab has a
+  filled capsule (a plain fill, not glass in glass), which slides to the
+  next tab on a tap or a swipe (with Reduce Motion it moves at once). The
+  tabs fade out at an end of the bar where more tabs continue past it.
+  The bar floats over the content (`safeAreaBar`): lists scroll under it
+  and under the navigation bar, and fade there with the system's soft
+  scroll edge. The first row of a list rests below the bar. Terminal,
+  Browser and Preview do not go under it. With Reduce Transparency the
+  system draws the bars opaque; with Increase Contrast the bar and + have
+  an opaque fill. Conversation, Agent and
   Changes stay in place. Agent counts running jobs, timers and subagents;
-  Changes counts changed files. Tap + for Browser, Terminal, Preview, Files,
+  Changes counts changed files. Tap the round + button beside the bar for
+  Browser, Terminal, Preview, Files,
   Linear or GitHub. Tap × to close a tool or file tab.
   In a wide iPad window, selecting a tool, Agent or Changes opens it
   beside the chat, and the tab row spans both. Tap Conversation to give the chat the full width.
