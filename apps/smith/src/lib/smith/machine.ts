@@ -180,6 +180,7 @@ const MACHINE_SCOPED_KEYS = new Set([
   "smith-collapsed-directories",
   "smith-pinned-sessions",
   "smith-recent-directories",
+  "smith-recent-models",
   "smith-terminal-tabs",
   "smith-job-focus-seen",
   "smith-jobs-seen",

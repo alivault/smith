@@ -1,5 +1,17 @@
 import * as React from "react"
-import { CheckIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
+import { useMachineId } from "@/lib/smith/machine-context"
+import {
+  machineLocalStorageGetItem,
+  machineLocalStorageSetItem,
+} from "@/lib/smith/storage"
+import {
+  modelCatalog,
+  modelKey,
+  providerLabel,
+  recentModels,
+  type ModelRow,
+} from "./model-picker"
 
 import type { AgentState, ModelOption } from "@/lib/smith"
 
@@ -22,10 +34,6 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useMachineReadOnly } from "@/features/smith/machine-store"
 import {
-  modelFamilyPrefixes,
-  withoutPrefix,
-} from "@/features/smith/model-label"
-import {
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
@@ -35,7 +43,8 @@ export type AppShellModelDialogHandle = {
 }
 
 const TITLE = "Model"
-const DESCRIPTION = "Search the models and press Enter to use one."
+const DESCRIPTION = "Choose a provider or search all models."
+const RECENT_KEY = "smith-recent-models"
 
 function sameModelState(
   left: Pick<AgentState, "availableModels" | "model">,
@@ -46,20 +55,212 @@ function sameModelState(
   )
 }
 
-/** A searchable list of the models, grouped by provider. Opens with Mod+M. */
-function compareModelOptions(left: ModelOption, right: ModelOption) {
-  return (
-    (left.provider || "").localeCompare(right.provider || "") ||
-    (left.name || left.id).localeCompare(right.name || right.id)
+function ModelMenu({
+  models,
+  current,
+  isMobile,
+  select,
+}: {
+  models: ModelOption[]
+  current: string
+  isMobile: boolean
+  select: (key: string) => void
+}) {
+  const machineId = useMachineId()
+  const rows = React.useMemo(() => modelCatalog(models), [models])
+  const groups = React.useMemo(() => {
+    const result = new Map<string, ModelRow[]>()
+    for (const row of rows) {
+      const group = result.get(row.provider)
+      if (group) group.push(row)
+      else result.set(row.provider, [row])
+    }
+    return result
+  }, [rows])
+  const [saved] = React.useState(() =>
+    machineLocalStorageGetItem(machineId, RECENT_KEY)
   )
-}
-
-function modelOptionMatches(entry: ModelOption, normalizedQuery: string) {
+  const recent = recentModels(rows, current, saved)
+  const [query, setQuery] = React.useState("")
+  const [submenu, setSubmenu] = React.useState("")
+  const [active, setActive] = React.useState(
+    recent.length ? `recent:${recent[0]!.key}` : ""
+  )
+  const input = React.useRef<HTMLInputElement>(null)
+  const terms = query.trim().toLowerCase().split(/\s+/)
+  const searching = !!terms[0]
+  const provider = groups.has(submenu)
+    ? submenu
+    : (recent[0]?.provider ?? rows[0]?.provider ?? "")
+  const inside = isMobile && !!submenu && !searching
+  const enter = (id: string) => {
+    setSubmenu(id)
+    const options = groups.get(id) ?? []
+    setActive(
+      (options.find((row) => row.key === current) ?? options[0])?.key ?? ""
+    )
+  }
+  const back = () => {
+    setActive(`provider:${provider}`)
+    if (isMobile) setSubmenu("")
+  }
+  const item = (row: ModelRow, shortcut = false) => (
+    <CommandItem
+      key={row.key}
+      value={shortcut ? `recent:${row.key}` : row.key}
+      data-checked={row.key === current}
+      className="min-h-11 md:min-h-8"
+      onSelect={() => {
+        const keys = [
+          ...new Set([row.key, ...recent.map((model) => model.key)]),
+        ].slice(0, 5)
+        machineLocalStorageSetItem(machineId, RECENT_KEY, JSON.stringify(keys))
+        select(row.key)
+      }}
+    >
+      <span className="truncate">{row.label}</span>
+      {shortcut &&
+      rows.some(
+        (other) => other.label === row.label && other.provider !== row.provider
+      ) ? (
+        <span className="truncate text-xs text-muted-foreground">
+          {providerLabel(row.provider)}
+        </span>
+      ) : null}
+    </CommandItem>
+  )
   return (
-    !normalizedQuery ||
-    `${entry.provider || ""} ${entry.name || ""} ${entry.id}`
-      .toLowerCase()
-      .includes(normalizedQuery)
+    <Command
+      label="Models"
+      shouldFilter={false}
+      loop
+      value={active}
+      onValueChange={(value) => {
+        setActive(value)
+        if (!isMobile && value.startsWith("provider:"))
+          setSubmenu(value.slice(9))
+      }}
+      className="min-h-0 flex-1"
+      onKeyDownCapture={(event) => {
+        if (query || event.nativeEvent.isComposing) return
+        if (event.key === "ArrowRight" && active.startsWith("provider:"))
+          enter(active.slice(9))
+        else if (
+          event.key === "ArrowLeft" &&
+          (inside ||
+            (!isMobile &&
+              !active.startsWith("provider:") &&
+              !active.startsWith("recent:")))
+        )
+          back()
+        else return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+    >
+      <CommandInput
+        ref={input}
+        value={query}
+        onValueChange={(value) => {
+          setQuery(value)
+          setSubmenu("")
+          if (!value.trim())
+            setActive(
+              recent.length
+                ? `recent:${recent[0]!.key}`
+                : `provider:${provider}`
+            )
+        }}
+        placeholder="Search models"
+        className="text-base md:text-sm"
+      />
+      {inside ? (
+        <button
+          type="button"
+          className="flex min-h-11 items-center gap-1 px-2 text-sm font-medium"
+          onClick={back}
+        >
+          <ChevronLeftIcon className="size-4" />
+          {providerLabel(provider)}
+        </button>
+      ) : null}
+      <CommandList
+        className={
+          isMobile
+            ? "max-h-none min-h-0 flex-1"
+            : "h-[min(60vh,26rem)] max-h-none"
+        }
+      >
+        {searching ? (
+          <>
+            <CommandEmpty>No models match your search.</CommandEmpty>
+            {[...groups].map(([id, options]) => {
+              const matches = options.filter((row) =>
+                terms.every((term) => row.search.includes(term))
+              )
+              return matches.length ? (
+                <CommandGroup key={id} heading={providerLabel(id)}>
+                  {matches.map((row) => item(row))}
+                </CommandGroup>
+              ) : null
+            })}
+          </>
+        ) : (
+          <div className={isMobile ? undefined : "grid grid-cols-[42%_58%]"}>
+            {!inside ? (
+              <div
+                className={
+                  isMobile
+                    ? undefined
+                    : "h-[min(60vh,26rem)] overflow-y-auto border-r"
+                }
+              >
+                {recent.length ? (
+                  <CommandGroup heading="Recently used">
+                    {recent.map((row) => item(row, true))}
+                  </CommandGroup>
+                ) : null}
+                <CommandGroup heading="Providers">
+                  {[...groups.keys()].map((id) => (
+                    <CommandItem
+                      key={id}
+                      value={`provider:${id}`}
+                      aria-haspopup="listbox"
+                      aria-expanded={!isMobile && provider === id}
+                      className="min-h-11 aria-expanded:bg-muted md:min-h-8 [&>svg:last-child]:hidden"
+                      onSelect={() => {
+                        enter(id)
+                        if (!isMobile) input.current?.focus()
+                      }}
+                    >
+                      <span className="truncate">{providerLabel(id)}</span>
+                      <ChevronRightIcon className="ml-auto text-muted-foreground" />
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </div>
+            ) : null}
+            {!isMobile || inside ? (
+              <div
+                key={provider}
+                className={
+                  isMobile
+                    ? "motion-safe:animate-in motion-safe:slide-in-from-right-2"
+                    : "h-[min(60vh,26rem)] overflow-y-auto"
+                }
+              >
+                <CommandGroup
+                  heading={isMobile ? undefined : providerLabel(provider)}
+                  value={provider}
+                >
+                  {groups.get(provider)?.map((row) => item(row))}
+                </CommandGroup>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </CommandList>
+    </Command>
   )
 }
 
@@ -79,7 +280,6 @@ export function AppShellModelDialog({
   // An offline machine is read-only until it is back.
   const disabled = useMachineReadOnly()
   const [open, setOpen] = React.useState(false)
-  const [query, setQuery] = React.useState("")
   const { availableModels, model } = useSelector(
     agentStore,
     (state) => ({
@@ -93,7 +293,6 @@ export function AppShellModelDialog({
     if (next && disabled) return
     openRef.current = next
     setOpen(next)
-    if (!next) setQuery("")
   }
 
   React.useImperativeHandle(ref, () => ({
@@ -102,70 +301,17 @@ export function AppShellModelDialog({
 
   const shown = open && !disabled
 
-  const currentValue = model ? `${model.provider}/${model.id}` : ""
-  const normalizedQuery = query.trim().toLowerCase()
-  const modelOptions =
-    availableModels.length > 0 ? availableModels : model ? [model] : []
-  const filteredModels = modelOptions
-    .toSorted(compareModelOptions)
-    .filter((entry) => modelOptionMatches(entry, normalizedQuery))
-  const groupedModels = new Map<string, Array<ModelOption>>()
-  for (const entry of filteredModels) {
-    const provider = entry.provider || "Models"
-    groupedModels.set(provider, [...(groupedModels.get(provider) ?? []), entry])
-  }
-  // From all models, so that the names do not change while the user types.
-  const familyPrefixes = modelFamilyPrefixes(availableModels)
-
   const body = (
-    <Command
-      // Start on the current model, so Enter keeps it.
-      defaultValue={currentValue}
-      shouldFilter={false}
-      loop
-      className="min-h-0 flex-1"
-    >
-      <CommandInput
-        value={query}
-        onValueChange={setQuery}
-        placeholder="Search models"
-        className="text-base md:text-sm"
-      />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
-        <CommandEmpty>No models match your search.</CommandEmpty>
-        {[...groupedModels].map(([provider, items]) => (
-          <CommandGroup key={provider} heading={provider}>
-            {items.map((entry) => {
-              const value = `${entry.provider}/${entry.id}`
-              return (
-                <CommandItem
-                  key={value}
-                  value={value}
-                  onSelect={() => {
-                    if (disabled) return
-                    onSelectModel(value)
-                    handleOpenChange(false)
-                  }}
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate font-medium">
-                      {withoutPrefix(
-                        entry.name || entry.id,
-                        familyPrefixes.get(provider) ?? ""
-                      )}
-                    </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {value}
-                    </span>
-                  </div>
-                  {value === currentValue ? <CheckIcon /> : null}
-                </CommandItem>
-              )
-            })}
-          </CommandGroup>
-        ))}
-      </CommandList>
-    </Command>
+    <ModelMenu
+      models={availableModels.length ? availableModels : model ? [model] : []}
+      current={model ? modelKey(model) : ""}
+      isMobile={isMobile}
+      select={(key) => {
+        if (disabled) return
+        onSelectModel(key)
+        handleOpenChange(false)
+      }}
+    />
   )
 
   if (isMobile) {
@@ -174,7 +320,9 @@ export function AppShellModelDialog({
         <DrawerContent className="max-h-[90svh] overflow-hidden">
           <DrawerHeader>
             <DrawerTitle>{TITLE}</DrawerTitle>
-            <DrawerDescription>{DESCRIPTION}</DrawerDescription>
+            <DrawerDescription className="sr-only">
+              {DESCRIPTION}
+            </DrawerDescription>
           </DrawerHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
             {body}
