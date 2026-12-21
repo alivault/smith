@@ -48,15 +48,12 @@ function showDoneNotification(
  * window title. The most urgent state wins:
  * - "question" (❓): an agent waits for the user's answer. Only this needs
  *   the user, so it shows also while other agents work.
- * - "working" (a moon that goes through its phases): an agent runs a turn.
+ * - "working": no symbol while an agent runs a turn.
  * - "waiting" (⏳): an agent waits on a job, a timer, or a watch, and no
  *   agent works: work continues later by itself.
  * - "idle": no symbol.
  */
 export type TitleActivity = "question" | "working" | "waiting" | "idle"
-
-const TITLE_WORKING_FRAMES = ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"]
-const TITLE_WORKING_INTERVAL_MS = 500
 
 export function titleActivity(
   agents: ReadonlyArray<{
@@ -74,14 +71,13 @@ export function titleActivity(
   return "idle"
 }
 
-function titleActivityPrefix(activity: TitleActivity, frameIndex: number) {
+function titleActivityPrefix(activity: TitleActivity) {
   switch (activity) {
     case "question":
       return "❓ "
-    case "working":
-      return `${TITLE_WORKING_FRAMES[frameIndex]} `
     case "waiting":
       return "⏳ "
+    case "working":
     case "idle":
       return ""
   }
@@ -113,15 +109,13 @@ function setSmithDocumentTitle({
   currentPageTitle,
   activity,
   sidebarUnreadVersion,
-  titleWorkingFrameIndex,
 }: {
   backgroundCurrentAgentUnreadKey: string
   currentPageTitle: string
   activity: TitleActivity
   sidebarUnreadVersion: string
-  titleWorkingFrameIndex: number
 }) {
-  const nextTitle = `${titleActivityPrefix(activity, titleWorkingFrameIndex)}${currentPageTitle}`
+  const nextTitle = `${titleActivityPrefix(activity)}${currentPageTitle}`
   const unreadAgentCount = getWindowTitleUnreadCount(
     sidebarUnreadVersion,
     backgroundCurrentAgentUnreadKey
@@ -267,10 +261,8 @@ function AppShellWindowEffects({
       working: currentAgentWorking,
     })
   )
-  const agentWorking = activity === "working"
   const isPageForegroundRef = React.useRef(getIsPageForeground())
   const backgroundCurrentAgentUnreadKeyRef = React.useRef("")
-  const titleWorkingFrameIndexRef = React.useRef(0)
   const titleSnapshotRef = React.useRef({
     currentPageTitle,
     activity,
@@ -283,7 +275,6 @@ function AppShellWindowEffects({
       ...titleSnapshotRef.current,
       backgroundCurrentAgentUnreadKey:
         backgroundCurrentAgentUnreadKeyRef.current,
-      titleWorkingFrameIndex: titleWorkingFrameIndexRef.current,
     })
   }
 
@@ -295,24 +286,6 @@ function AppShellWindowEffects({
     }
     updateDocumentTitle()
   }, [currentPageTitle, activity, sidebarUnreadVersion])
-
-  React.useEffect(() => {
-    if (!agentWorking) {
-      titleWorkingFrameIndexRef.current = 0
-      updateDocumentTitle()
-      return
-    }
-
-    const intervalId = window.setInterval(() => {
-      titleWorkingFrameIndexRef.current =
-        (titleWorkingFrameIndexRef.current + 1) % TITLE_WORKING_FRAMES.length
-      updateDocumentTitle()
-    }, TITLE_WORKING_INTERVAL_MS)
-
-    return () => {
-      window.clearInterval(intervalId)
-    }
-  }, [agentWorking])
 
   React.useEffect(() => {
     const syncPageForeground = () => {
