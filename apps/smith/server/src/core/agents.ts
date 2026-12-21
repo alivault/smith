@@ -2118,8 +2118,8 @@ export class Agents implements HostAgents {
       ...(modelRef ? { model: this.#modelOption(modelRef) } : {}),
       thinkingLevel: agentState?.thinkingLevel ?? this.defaultThinkingLevel(),
       availableThinkingLevels: this.thinkingLevels(modelRef),
-      availableModels: this.availableModels(),
       availableSkills: await this.#skills(meta.cwd),
+      availableModels: this.availableModels(),
       ...(contextUsage ? { contextUsage } : {}),
       uiState: {
         statuses: {},
@@ -2159,8 +2159,8 @@ export class Agents implements HostAgents {
       ...(modelRef ? { model: this.#modelOption(modelRef) } : {}),
       thinkingLevel: draft.thinkingLevel ?? this.defaultThinkingLevel(),
       availableThinkingLevels: this.thinkingLevels(modelRef),
-      availableModels: this.availableModels(),
       availableSkills: await this.#skills(draft.cwd),
+      availableModels: this.availableModels(),
       firstMessage: "",
       uiState: { statuses: {} },
     }

@@ -17,6 +17,7 @@ import { WebSocketServer, type WebSocket } from "ws"
 import { createApi } from "./api.ts"
 import { VERSION, type ServerPaths } from "./config.ts"
 import { Auth, UiRequests } from "./core/auth.ts"
+import { ModelRefresh } from "./core/model-refresh.ts"
 import { openRuntime, type Runtime } from "./core/runtime.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 
@@ -340,7 +341,9 @@ export async function startServer(options: {
   let hurried = false
   let listeningPort = options.port
 
+  const modelRefresh = new ModelRefresh(runtime.models, agents, hub)
   const router = createApi({
+    modelRefresh,
     runtime,
     dataDir: options.paths.dataDir,
     host,
@@ -1118,6 +1121,7 @@ export async function startServer(options: {
     await runtime.close()
     throw error
   }
+  modelRefresh.start()
   machines.start()
   searchIndex.start()
   listenForLinear()
@@ -1167,6 +1171,7 @@ export async function startServer(options: {
           )
         }
         host.stopping = true
+        modelRefresh.stop()
         updater.stop()
         pressure.stop()
         clearTimeout(resumeLinear)

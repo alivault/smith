@@ -19,6 +19,7 @@ import {
 } from "./config.ts"
 import type { Auth, UiRequests } from "./core/auth.ts"
 import { ClientItems } from "./core/client-items.ts"
+import type { ModelRefresh } from "./core/model-refresh.ts"
 import { searchHistory } from "./core/history-search.ts"
 import { PromptTokenCounter } from "./core/prompt-tokens.ts"
 import { scopeText } from "./core/system-prompt.ts"
@@ -84,6 +85,7 @@ export type ApiContext = {
   viewers: Viewers
   hub: EventHub
   auth: Auth
+  modelRefresh: ModelRefresh
   ui: UiRequests
   gitWatcher: git.GitWatcher
   githubWatcher: GitHubWatcher
@@ -678,6 +680,17 @@ export function createApi(api: ApiContext) {
       ok: true,
       wasPaused,
       pendingMessages: await agents.pendingMessages(id),
+    }
+  })
+
+  router.post("/api/models/refresh", async (request) => {
+    const body = await request.body<{ force?: boolean }>()
+    if (typeof body?.force !== "boolean")
+      throw badRequest("force must be a boolean")
+    try {
+      return await api.modelRefresh.refresh(body.force)
+    } catch {
+      throw unavailable("Could not refresh models. Try again in a moment.")
     }
   })
 
@@ -3229,7 +3242,13 @@ function streamEvents(
     const payload = event.payload
     if (payload.type === "state_sync") {
       if (!Array.isArray(payload.items)) {
-        stream.send(payload, event.sequence)
+        // Native draft composers accept only syncs marked as drafts.
+        stream.send(
+          !agent && payload.availableModels
+            ? { ...payload, draft: true }
+            : payload,
+          event.sequence
+        )
         return
       }
       // A patch has no history offset. When the history window slides, or

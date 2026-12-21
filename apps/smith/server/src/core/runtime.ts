@@ -108,7 +108,6 @@ export async function openRuntime(
     modelsPath: join(agentDir, "models.json"),
     allowModelNetwork: true,
   })
-  void models.refresh({ allowNetwork: true }).catch(() => undefined)
 
   const resources = new ResourceCache(agentDir)
   const registry = createRegistry()
