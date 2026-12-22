@@ -68,14 +68,15 @@ test("device login displays the code, copies only the code and opens the origina
   const code = document.querySelector("code")!
   expect(code.textContent).toBe(authDeviceCode)
   expect(code.closest(".sr-only")).toBeNull()
-  const buttons = Array.from(document.querySelectorAll("button"))
-  const click = async (label: string) =>
+  const click = async (value: string) =>
     act(async () =>
-      buttons.find((b) => b.textContent?.trim() === label)!.click()
+      document
+        .querySelector<HTMLElement>(`[cmdk-item][data-value="${value}"]`)!
+        .click()
     )
-  await click("Copy code")
+  await click("copy-code")
   expect(copyTextToClipboard).toHaveBeenCalledWith(authDeviceCode)
-  await click("Open login page")
+  await click("open-login-page")
   expect(open).toHaveBeenCalledWith(
     request.authUrl,
     "_blank",
@@ -98,6 +99,15 @@ test.each([true, false])(
     expect(document.querySelector("[cmdk-list]")?.textContent).toContain(
       message
     )
+    const copy = document.querySelector<HTMLElement>(
+      '[cmdk-item][data-value="copy-code"]'
+    )
+    if (authManualAllowed) expect(copy).toBeNull()
+    else {
+      expect(copy?.textContent).toContain("Copy code")
+      await act(async () => copy!.click())
+      expect(copyTextToClipboard).toHaveBeenLastCalledWith("TEST-1234")
+    }
     expect(
       Boolean(document.querySelector('[data-value="paste-redirect-url"]'))
     ).toBe(authManualAllowed)

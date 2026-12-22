@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ArrowLeftIcon, CopyIcon } from "lucide-react"
+import { ArrowLeftIcon } from "lucide-react"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/smith/toast"
 
@@ -208,11 +208,13 @@ function AuthMobileCancelButton({ onCancel }: { onCancel: () => void }) {
 
 function AuthLoginActions({
   request,
+  code,
   isMobile,
   onManualMode,
   onCancel,
 }: {
   request: ExtensionUiEvent & { method: "auth"; authUrl: string }
+  code: string | undefined
   isMobile: boolean
   onManualMode: () => void
   onCancel: () => void
@@ -226,57 +228,6 @@ function AuthLoginActions({
       () => toast.error("Could not copy login link")
     )
   }
-  const code = request.authDeviceCode
-  if (code) {
-    return (
-      <div className="flex flex-col gap-4 p-4">
-        {!isMobile ? (
-          <h2 className="text-base font-medium">
-            {request.title || "Provider login"}
-          </h2>
-        ) : null}
-        <div className="flex flex-wrap items-center justify-center gap-3 rounded-lg bg-muted px-3 py-4">
-          <code
-            className="text-xl font-semibold tracking-wider break-all select-all"
-            dir="ltr"
-          >
-            {code}
-          </code>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void copyTextToClipboard(code).then(
-                () => toast.success("Device code copied"),
-                () => toast.error("Could not copy device code")
-              )
-            }}
-          >
-            <CopyIcon /> Copy code
-          </Button>
-        </div>
-        <p className="text-sm">
-          Enter this code on the provider’s login page if prompted. Never share
-          it with anyone.
-        </p>
-        <Button type="button" onClick={openLogin}>
-          Open login page
-        </Button>
-        <div className="flex items-center justify-between gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={copyLink}>
-            Copy login link
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={onCancel}>
-            Cancel login
-          </Button>
-        </div>
-        <p role="status" className="text-center text-sm text-muted-foreground">
-          Waiting for authorization…
-        </p>
-      </div>
-    )
-  }
   return (
     <Command loop shouldFilter>
       <CommandInput
@@ -284,7 +235,15 @@ function AuthLoginActions({
         className="text-base md:text-sm"
       />
       <CommandList>
-        {!isMobile && request.message ? (
+        {code ? (
+          <p className="px-3 pt-2 text-sm">
+            Enter code{" "}
+            <code dir="ltr" className="font-semibold select-all">
+              {code}
+            </code>{" "}
+            to continue.
+          </p>
+        ) : !isMobile && request.message ? (
           <p className="px-3 pt-2 text-sm whitespace-pre-wrap">
             {request.message}
           </p>
@@ -298,13 +257,34 @@ function AuthLoginActions({
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="truncate font-medium">Open login page</span>
               <span className="line-clamp-2 text-xs text-muted-foreground">
-                Keep Smith open while you sign in.
+                {code
+                  ? "Waiting for authorization…"
+                  : "Keep Smith open while you sign in."}
               </span>
             </div>
             <CommandShortcut className="inline shrink-0 tracking-normal normal-case">
               Enter
             </CommandShortcut>
           </CommandItem>
+          {code ? (
+            <CommandItem
+              value="copy-code"
+              keywords={["copy", "device", "code"]}
+              onSelect={() => {
+                void copyTextToClipboard(code).then(
+                  () => toast.success("Device code copied"),
+                  () => toast.error("Could not copy device code")
+                )
+              }}
+            >
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate font-medium">Copy code</span>
+                <span className="text-xs text-muted-foreground">
+                  Paste it on the login page. Never share it with anyone.
+                </span>
+              </div>
+            </CommandItem>
+          ) : null}
           <CommandItem
             value="copy-login-link"
             keywords={["copy", "link", "url", "login"]}
@@ -617,6 +597,15 @@ function AppShellUiRequestDialog({
       authUrl: string
     }
 
+    // Older machines include the device code only in Smith's login prompt.
+    const code =
+      authRequest.authDeviceCode ??
+      (authRequest.authManualAllowed === false
+        ? /^Enter code (\S+) to continue\.$/.exec(
+            authRequest.message ?? ""
+          )?.[1]
+        : undefined)
+
     if (authManualMode) {
       return (
         <AuthRequestSurface
@@ -648,14 +637,15 @@ function AppShellUiRequestDialog({
         }}
         title={authRequest.title || "Log in to provider"}
         description={
-          authRequest.authDeviceCode
-            ? "Your device code"
+          code
+            ? "Device login"
             : authRequest.message ||
               "Open the login page, then complete login in your browser."
         }
       >
         <AuthLoginActions
           request={authRequest}
+          code={code}
           isMobile={isMobile}
           onManualMode={() => {
             onPendingUiValueChange("")
