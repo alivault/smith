@@ -165,6 +165,7 @@ export type UiRequest = {
   placeholder?: string
   prefill?: string
   authUrl?: string
+  authDeviceCode?: string
   authManualAllowed?: boolean
   allowEmpty?: boolean
   notifyType?: "info" | "success" | "warning" | "error"

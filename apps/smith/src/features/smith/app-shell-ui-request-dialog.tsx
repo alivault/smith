@@ -1,5 +1,6 @@
 import * as React from "react"
-import { ArrowLeftIcon } from "lucide-react"
+import { ArrowLeftIcon, CopyIcon } from "lucide-react"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/smith/toast"
 
 import type { ExtensionUiEvent, UiRequestResponse } from "@/lib/smith/api"
@@ -216,6 +217,66 @@ function AuthLoginActions({
   onManualMode: () => void
   onCancel: () => void
 }) {
+  const openLogin = () => {
+    window.open(request.authUrl, "_blank", "noopener,noreferrer")
+  }
+  const copyLink = () => {
+    void copyTextToClipboard(request.authUrl).then(
+      () => toast.success("Login link copied"),
+      () => toast.error("Could not copy login link")
+    )
+  }
+  const code = request.authDeviceCode
+  if (code) {
+    return (
+      <div className="flex flex-col gap-4 p-4">
+        {!isMobile ? (
+          <h2 className="text-base font-medium">
+            {request.title || "Provider login"}
+          </h2>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-center gap-3 rounded-lg bg-muted px-3 py-4">
+          <code
+            className="text-xl font-semibold tracking-wider break-all select-all"
+            dir="ltr"
+          >
+            {code}
+          </code>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void copyTextToClipboard(code).then(
+                () => toast.success("Device code copied"),
+                () => toast.error("Could not copy device code")
+              )
+            }}
+          >
+            <CopyIcon /> Copy code
+          </Button>
+        </div>
+        <p className="text-sm">
+          Enter this code on the provider’s login page if prompted. Never share
+          it with anyone.
+        </p>
+        <Button type="button" onClick={openLogin}>
+          Open login page
+        </Button>
+        <div className="flex items-center justify-between gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={copyLink}>
+            Copy login link
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+            Cancel login
+          </Button>
+        </div>
+        <p role="status" className="text-center text-sm text-muted-foreground">
+          Waiting for authorization…
+        </p>
+      </div>
+    )
+  }
   return (
     <Command loop shouldFilter>
       <CommandInput
@@ -223,19 +284,21 @@ function AuthLoginActions({
         className="text-base md:text-sm"
       />
       <CommandList>
+        {!isMobile && request.message ? (
+          <p className="px-3 pt-2 text-sm whitespace-pre-wrap">
+            {request.message}
+          </p>
+        ) : null}
         <CommandGroup heading={request.title || "Provider login"}>
           <CommandItem
             value="open-login-page"
             keywords={["open", "browser", "login", "page"]}
-            onSelect={() => {
-              window.open(request.authUrl, "_blank", "noopener,noreferrer")
-            }}
+            onSelect={openLogin}
           >
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="truncate font-medium">Open login page</span>
               <span className="line-clamp-2 text-xs text-muted-foreground">
-                Continue OAuth in your browser. Keep Smith open while the
-                provider redirects back.
+                Keep Smith open while you sign in.
               </span>
             </div>
             <CommandShortcut className="inline shrink-0 tracking-normal normal-case">
@@ -245,10 +308,7 @@ function AuthLoginActions({
           <CommandItem
             value="copy-login-link"
             keywords={["copy", "link", "url", "login"]}
-            onSelect={() => {
-              void navigator.clipboard.writeText(request.authUrl)
-              toast.success("Login link copied")
-            }}
+            onSelect={copyLink}
           >
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="truncate font-medium">Copy login link</span>
@@ -588,8 +648,10 @@ function AppShellUiRequestDialog({
         }}
         title={authRequest.title || "Log in to provider"}
         description={
-          authRequest.message ||
-          "Open the login page, then complete login in your browser."
+          authRequest.authDeviceCode
+            ? "Your device code"
+            : authRequest.message ||
+              "Open the login page, then complete login in your browser."
         }
       >
         <AuthLoginActions

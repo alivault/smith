@@ -320,6 +320,7 @@ export class Auth {
               title,
               message: `Enter code ${event.userCode} to continue.`,
               authUrl: event.verificationUri,
+              authDeviceCode: event.userCode,
               authManualAllowed: false,
             }).then((response) => {
               if (response.cancelled) abort.abort()
