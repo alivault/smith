@@ -101,6 +101,7 @@ export function ProjectFileImage({
           onOpenChange={setLightboxOpen}
           imageSrc={src}
           imageAlt={path}
+          downloadName={name}
           title={name}
           description={`Expanded preview of ${path}.`}
           // An SVG scales without loss: let it fill the lightbox.

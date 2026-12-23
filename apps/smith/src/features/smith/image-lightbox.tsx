@@ -1,7 +1,15 @@
 "use client"
 
 import * as React from "react"
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react"
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  MaximizeIcon,
+  MinusIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react"
 
 import {
   Dialog,
@@ -24,6 +32,7 @@ type ImageLightboxProps = {
    */
   fullImageSrc?: string | null
   imageAlt: string
+  downloadName?: string
   title: string
   description?: string
   emptyState?: React.ReactNode
@@ -68,11 +77,14 @@ type GestureState =
       startTransform: Transform
     }
 
-const minScale = 1
+const fitScale = 1
 /** The distance in px, and the time in ms, of a swipe to the next image. */
 const swipeMinDistance = 50
 const swipeMaxTime = 800
 const maxScale = 5
+const zoomStep = 1.25
+const controlClass =
+  "inline-flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-white/15 focus-visible:outline-2 disabled:opacity-40 sm:size-9 [&_svg]:size-4"
 /** A mouse that moves less than this between press and release clicks. */
 const clickMaxDistance = 5
 /** How far a line of the wheel (`deltaMode` 1) scrolls, in px. */
@@ -100,6 +112,7 @@ export function ImageLightbox({
   imageSrc,
   fullImageSrc = null,
   imageAlt,
+  downloadName,
   title,
   description,
   emptyState,
@@ -124,10 +137,16 @@ export function ImageLightbox({
   // The dialog popup stops keydown propagation, so handle the arrow keys on
   // the popup and not on the window.
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (!canNavigate) return
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-      return
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (base && shownSrc !== failedSrc) {
+      const scale = zoomTarget(event.key)
+      if (scale !== undefined) {
+        event.preventDefault()
+        zoomAtCenter(scale)
+        return
+      }
     }
+    if (!canNavigate || event.shiftKey) return
     if (event.key === "ArrowLeft") {
       event.preventDefault()
       showPrevious()
@@ -168,6 +187,7 @@ export function ImageLightbox({
   } | null>(null)
   /** The full image, when it is loaded and decoded. */
   const [loadedFullSrc, setLoadedFullSrc] = React.useState<string | null>(null)
+  const [failedFullSrc, setFailedFullSrc] = React.useState<string | null>(null)
 
   React.useEffect(() => {
     if (!open || !fullImageSrc) return
@@ -178,9 +198,14 @@ export function ImageLightbox({
     image
       .decode()
       .then(() => {
-        if (!cancelled) setLoadedFullSrc(fullImageSrc)
+        if (!cancelled) {
+          setFailedFullSrc(null)
+          setLoadedFullSrc(fullImageSrc)
+        }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setFailedFullSrc(fullImageSrc)
+      })
     return () => {
       cancelled = true
     }
@@ -191,6 +216,36 @@ export function ImageLightbox({
     fullImageSrc && base && loadedFullSrc === fullImageSrc
   )
   const shownSrc = showFull ? fullImageSrc : imageSrc
+  const downloadSrc =
+    fullImageSrc && fullImageSrc !== failedFullSrc ? fullImageSrc : imageSrc
+  // 100% uses the base image's CSS dimensions even when the download is a
+  // 2x screenshot. A small SVG may already be enlarged to fit the window.
+  const [actualScale, setActualScale] = React.useState(1)
+  const minScale = Math.min(fitScale, actualScale)
+  const verticalInset = React.useRef(0)
+  React.useLayoutEffect(() => {
+    const image = imageRef.current
+    const container = containerRef.current
+    if (!open || !image || !container || !base) return
+    const measure = () => {
+      // Leave room to pan the last line of a screenshot above the toolbar.
+      verticalInset.current =
+        parseFloat(getComputedStyle(container).paddingBottom) || 0
+      if (image.offsetWidth && image.offsetHeight) {
+        setActualScale(
+          Math.max(
+            base.width / image.offsetWidth,
+            base.height / image.offsetHeight
+          )
+        )
+      }
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(image)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [open, base, shownSrc])
 
   React.useEffect(() => {
     activePointersRef.current.clear()
@@ -198,7 +253,7 @@ export function ImageLightbox({
     transformRef.current = initialTransform
     setTransform(initialTransform)
     setSwipeX(0)
-  }, [imageSrc, open])
+  }, [imageSrc, index, open])
 
   function getPointFromEvent(
     event:
@@ -220,25 +275,37 @@ export function ImageLightbox({
     }
   }
 
-  /**
-   * The scale that shows the image at its own size (100%): one image pixel
-   * for each CSS pixel. The size of `imageSrc` counts, also when the larger
-   * original shows, so a 2x screenshot shows at the size it was taken at.
-   */
-  function actualSizeScale() {
-    const image = imageRef.current
-    if (!image || !base || image.offsetWidth <= 0) return minScale
-    return base.width / image.offsetWidth
+  function scaleLimit() {
+    return Math.max(maxScale, actualScale)
   }
 
-  function scaleLimit() {
-    return Math.max(maxScale, actualSizeScale())
+  function zoomTarget(key: string) {
+    switch (key) {
+      case "+":
+      case "=":
+        return transformRef.current.scale * zoomStep
+      case "-":
+        return transformRef.current.scale / zoomStep
+      case "0":
+        return fitScale
+      case "1":
+        return actualScale
+    }
+  }
+
+  function zoomAtCenter(scale: number) {
+    const rect = containerRef.current?.getBoundingClientRect()
+    if (rect)
+      zoomAroundPoint(scale, {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      })
   }
 
   function clampTransform(nextTransform: Transform) {
     const nextScale = clamp(nextTransform.scale, minScale, scaleLimit())
 
-    if (nextScale <= minScale) return initialTransform
+    if (nextScale <= fitScale) return { ...initialTransform, scale: nextScale }
 
     const container = containerRef.current
     const image = imageRef.current
@@ -257,7 +324,8 @@ export function ImageLightbox({
     )
     const maxY = Math.max(
       0,
-      (image.offsetHeight * nextScale - container.clientHeight) / 2
+      (image.offsetHeight * nextScale - container.clientHeight) / 2 +
+        verticalInset.current
     )
 
     return {
@@ -278,8 +346,8 @@ export function ImageLightbox({
     const relativePoint = getPointRelativeToCenter(screenPoint)
     const clampedScale = clamp(nextScale, minScale, scaleLimit())
 
-    if (clampedScale <= minScale) {
-      updateTransform(initialTransform)
+    if (clampedScale <= fitScale) {
+      updateTransform({ ...initialTransform, scale: clampedScale })
       return
     }
 
@@ -390,7 +458,7 @@ export function ImageLightbox({
       const canSwipe =
         canNavigate &&
         event.pointerType !== "mouse" &&
-        transformRef.current.scale <= minScale
+        transformRef.current.scale <= fitScale
       startPanGesture(
         event.pointerId,
         point,
@@ -459,7 +527,7 @@ export function ImageLightbox({
   /** Move a zoomed image as a page scrolls: content up for a positive delta. */
   function scrollBy(dx: number, dy: number) {
     const current = transformRef.current
-    if (current.scale <= minScale) return
+    if (current.scale <= fitScale) return
     updateTransform({ ...current, x: current.x - dx, y: current.y - dy })
   }
 
@@ -495,13 +563,11 @@ export function ImageLightbox({
 
   /** A mouse click on the image: 100% at the clicked point, or fit again. */
   function toggleActualSize(event: React.MouseEvent<HTMLDivElement>) {
-    if (transformRef.current.scale > minScale) {
+    if (transformRef.current.scale !== fitScale) {
       updateTransform(initialTransform)
       return
     }
-    const scale = actualSizeScale()
-    if (scale <= minScale * 1.01) return
-    zoomAroundPoint(scale, getPointFromEvent(event))
+    zoomAroundPoint(actualScale, getPointFromEvent(event))
   }
 
   function isMouseClick(event: React.MouseEvent<HTMLDivElement>) {
@@ -516,7 +582,9 @@ export function ImageLightbox({
   }
 
   function handleScrollKey(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (transformRef.current.scale <= minScale) return false
+    if (transformRef.current.scale <= fitScale) return false
+    if (event.key === " " && event.target instanceof HTMLButtonElement)
+      return false
     if (event.altKey || event.ctrlKey || event.metaKey) return false
     const page = (containerRef.current?.clientHeight ?? 800) * 0.9
     const steps: Record<string, number> = {
@@ -538,7 +606,7 @@ export function ImageLightbox({
     // A mouse zooms with one click (see `toggleActualSize`).
     if (pressRef.current?.pointerType === "mouse") return
 
-    if (transformRef.current.scale > minScale) {
+    if (transformRef.current.scale > fitScale) {
       updateTransform(initialTransform)
     } else {
       zoomAroundPoint(2, getPointFromEvent(event))
@@ -623,9 +691,75 @@ export function ImageLightbox({
           </DialogClose>
         </div>
 
+        {base && downloadSrc && shownSrc !== failedSrc ? (
+          <div
+            role="group"
+            aria-label="Image controls"
+            className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-1/2 z-10 flex -translate-x-1/2 items-center rounded-full border border-white/15 bg-black/75 p-1 text-sm text-white shadow-lg backdrop-blur-md"
+          >
+            <button
+              type="button"
+              className={controlClass}
+              title="Zoom out (-)"
+              aria-label="Zoom out"
+              disabled={transform.scale <= minScale}
+              onClick={() =>
+                zoomAtCenter(transformRef.current.scale / zoomStep)
+              }
+            >
+              <MinusIcon />
+            </button>
+            <span
+              className="min-w-14 text-center tabular-nums"
+              aria-label="Zoom level"
+            >
+              {Math.round((100 * transform.scale) / actualScale)}%
+            </span>
+            <button
+              type="button"
+              className={controlClass}
+              title="Zoom in (+)"
+              aria-label="Zoom in"
+              disabled={transform.scale >= scaleLimit()}
+              onClick={() =>
+                zoomAtCenter(transformRef.current.scale * zoomStep)
+              }
+            >
+              <PlusIcon />
+            </button>
+            <button
+              type="button"
+              className={cn(controlClass, "w-12 text-xs font-medium sm:w-12")}
+              title="Actual size (1)"
+              aria-label="Actual size"
+              onClick={() => zoomAtCenter(actualScale)}
+            >
+              1:1
+            </button>
+            <button
+              type="button"
+              className={controlClass}
+              title="Fit to window (0)"
+              aria-label="Fit to window"
+              onClick={() => updateTransform(initialTransform)}
+            >
+              <MaximizeIcon />
+            </button>
+            <span className="mx-1 h-5 w-px bg-white/25" />
+            <a
+              href={downloadSrc}
+              download={downloadName ?? `smith-image-${index + 1}`}
+              className={controlClass}
+              title="Download image"
+              aria-label="Download image"
+            >
+              <DownloadIcon />
+            </a>
+          </div>
+        ) : null}
         <div
           ref={containerRef}
-          className="flex h-full w-full touch-none items-center justify-center overflow-hidden p-4"
+          className="flex h-full w-full touch-none items-center justify-center overflow-hidden px-4 py-[calc(4.25rem+env(safe-area-inset-bottom))]"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={(event) =>
@@ -666,12 +800,14 @@ export function ImageLightbox({
               }}
               onError={() => {
                 // Without the full image, the image itself shows again.
-                if (showFull) setLoadedFullSrc(null)
-                else setFailedSrc(shownSrc)
+                if (showFull) {
+                  setLoadedFullSrc(null)
+                  setFailedFullSrc(fullImageSrc)
+                } else setFailedSrc(shownSrc)
               }}
               className={cn(
                 "block max-h-full max-w-full object-contain",
-                transform.scale > minScale
+                transform.scale > fitScale
                   ? "cursor-zoom-out active:cursor-grabbing"
                   : "cursor-zoom-in",
                 imageClassName
