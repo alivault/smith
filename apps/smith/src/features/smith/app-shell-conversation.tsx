@@ -62,6 +62,8 @@ import {
 } from "@/features/smith/use-app-shell-message-scroll"
 import { smithAgentScopeKey } from "@/features/smith/query-keys"
 import { useMachineFeature } from "@/features/smith/machine-store"
+import { useMachineId } from "@/lib/smith/machine-context"
+import { openConversationDevLink } from "./conversation-dev-link"
 import {
   historyGapCount,
   type HistoryLoadKind,
@@ -716,6 +718,10 @@ function AppShellConversationScroller({
     stopScrollMomentum,
     viewport,
   } = useAppShellMessageScroll()
+  const machineId = useMachineId()
+  const onLinkClick = (event: React.MouseEvent) => {
+    void openConversationDevLink(event, machineId)
+  }
   const canLoadHistoryHead = useMachineFeature("conversation-history-after")
   const canLoadFirst =
     canLoadHistoryHead &&
@@ -971,6 +977,8 @@ function AppShellConversationScroller({
       <MessageScrollerViewport
         ref={setViewport}
         data-conversation-viewport="true"
+        onClick={onLinkClick}
+        onAuxClick={onLinkClick}
         aria-label="Conversation messages"
         // Without centered messages, the text fills the width. The right
         // padding keeps it clear of the jump buttons: inset, button width,
