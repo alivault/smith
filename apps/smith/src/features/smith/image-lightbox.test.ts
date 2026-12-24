@@ -49,6 +49,26 @@ test("lightbox controls use the base size for zoom and the full source for downl
           .click()
       )
     expect(level()).toBe("50%")
+    const wheel = async (options: WheelEventInit) => {
+      const event = new WheelEvent("wheel", {
+        ...options,
+        bubbles: true,
+        cancelable: true,
+      })
+      await act(async () => {
+        image.dispatchEvent(event)
+      })
+      expect(event.defaultPrevented).toBe(true)
+    }
+    await wheel({ deltaY: -100 })
+    expect(level()).toBe("64%")
+    await wheel({ shiftKey: true, deltaY: 40 })
+    expect(image.style.transform).toContain("0px, -40px")
+    await wheel({ shiftKey: true, deltaX: 40 })
+    expect(image.style.transform).toContain("0px, -80px")
+    expect(level()).toBe("64%")
+    await wheel({ deltaY: 100 })
+    expect(level()).toBe("50%")
     await click("Zoom in")
     expect(level()).toBe("63%")
     await click("Zoom out")

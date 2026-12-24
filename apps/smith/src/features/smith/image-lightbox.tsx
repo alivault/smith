@@ -259,7 +259,7 @@ export function ImageLightbox({
     event:
       | React.MouseEvent<HTMLDivElement>
       | React.PointerEvent<HTMLDivElement>
-      | React.WheelEvent<HTMLDivElement>
+      | WheelEvent
   ) {
     return { x: event.clientX, y: event.clientY }
   }
@@ -531,35 +531,35 @@ export function ImageLightbox({
     updateTransform({ ...current, x: current.x - dx, y: current.y - dy })
   }
 
-  // A trackpad pinch (and Ctrl with the wheel) zooms. The wheel and a
-  // two-finger swipe scroll a zoomed image, as a page scrolls: long
-  // screenshots read from top to bottom.
-  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
-    if (!imageSrc) return
-
+  // Wheel and pinch zoom at the pointer. Hold Shift to read a tall image.
+  const handleWheel = React.useEffectEvent((event: WheelEvent) => {
     event.preventDefault()
-    if (event.ctrlKey) {
-      // A mouse wheel step is about 100; a pinch sends small steps.
-      const scaleDelta = Math.exp(-clamp(event.deltaY, -25, 25) * 0.01)
-      zoomAroundPoint(
-        transformRef.current.scale * scaleDelta,
-        getPointFromEvent(event)
-      )
-      return
-    }
     const unit =
       event.deltaMode === 1
         ? wheelLinePx
         : event.deltaMode === 2
           ? (containerRef.current?.clientHeight ?? 800)
           : 1
-    // Shift with a mouse wheel scrolls across.
-    const swap = event.shiftKey && event.deltaX === 0
-    scrollBy(
-      (swap ? event.deltaY : event.deltaX) * unit,
-      (swap ? 0 : event.deltaY) * unit
+    if (event.shiftKey && !event.ctrlKey) {
+      // Some browsers report Shift + vertical wheel as horizontal only.
+      if (event.deltaY === 0) scrollBy(0, event.deltaX * unit)
+      else scrollBy(event.deltaX * unit, event.deltaY * unit)
+      return
+    }
+    const scaleDelta = Math.exp(-clamp(event.deltaY * unit, -25, 25) * 0.01)
+    zoomAroundPoint(
+      transformRef.current.scale * scaleDelta,
+      getPointFromEvent(event)
     )
-  }
+  })
+
+  React.useEffect(() => {
+    const container = containerRef.current
+    if (!open || !base || !container) return
+    // React's passive wheel listener cannot prevent page scroll or zoom.
+    container.addEventListener("wheel", handleWheel, { passive: false })
+    return () => container.removeEventListener("wheel", handleWheel)
+  }, [open, base])
 
   /** A mouse click on the image: 100% at the clicked point, or fit again. */
   function toggleActualSize(event: React.MouseEvent<HTMLDivElement>) {
@@ -767,7 +767,6 @@ export function ImageLightbox({
           }
           onPointerCancel={(event) => finishPointer(event.pointerId)}
           onLostPointerCapture={(event) => finishPointer(event.pointerId)}
-          onWheel={handleWheel}
           onDoubleClick={handleDoubleClick}
           onClick={(event) => {
             if (imageSrc && isMouseClick(event)) {
