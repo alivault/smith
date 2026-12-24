@@ -71,10 +71,11 @@ export function ProjectFileImage({
         <button
           type="button"
           aria-label={`Open ${name} in a lightbox`}
+          // Give the image a definite height for max-h-full, even in Safari.
           className={cn(
-            "flex max-h-full max-w-full cursor-zoom-in items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+            "flex size-full cursor-zoom-in items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
             // An SVG scales without loss: show a small one larger.
-            svg && "size-full max-h-128 max-w-128"
+            svg && "max-h-128 max-w-128"
           )}
           onClick={() => setLightboxOpen(true)}
         >
