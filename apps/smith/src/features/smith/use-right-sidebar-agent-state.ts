@@ -21,6 +21,7 @@ import {
   rememberRightSidebarChoice,
   resolveSidebarTab,
   sameChoice,
+  visitRightSidebar,
   type RightSidebarChoice,
 } from "@/features/smith/right-sidebar-agent-state"
 import {
@@ -110,7 +111,7 @@ function createMemory(
     setTarget: (next: Target) => {
       target = next
       if (next.isMobile) seen = choiceOfStores(appUiStore, rightSidebarStore)
-      else quietly(() => show(choice()))
+      else quietly(() => show(visitRightSidebar(next.machineId, next.agentId)))
     },
     /** A change that is not the user's; then the agent's tab shows. */
     quietly: (change: () => void) =>

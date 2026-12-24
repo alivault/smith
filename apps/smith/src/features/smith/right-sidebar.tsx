@@ -98,7 +98,6 @@ import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import type { GitCommitDiffMode, GitCommitDiffResponse } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
-import { forgetRightSidebarTab } from "@/features/smith/right-sidebar-agent-state"
 export { preloadProjectFileEditor } from "@/features/smith/right-sidebar-project-files"
 
 type GitCommitDiffData = Extract<GitCommitDiffResponse, { ok: true }>
@@ -1387,7 +1386,6 @@ export function RightSidebar({
           showFiles={showFilesTab}
           onCloseFiles={() => {
             setFilesTabOpen(false)
-            forgetRightSidebarTab(machineId, "files")
             if (treeShown) setActiveTab("review")
           }}
           onOpenFiles={
@@ -1402,7 +1400,6 @@ export function RightSidebar({
           showIssues={showGithubTab}
           onCloseIssues={() => {
             setGithubTabOpen(false)
-            forgetRightSidebarTab(machineId, "issues")
             if (activeTab === "issues") setActiveTab("review")
           }}
           onOpenIssues={

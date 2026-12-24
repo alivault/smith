@@ -1321,12 +1321,15 @@ function useAppShellAgentWorkspaceView({
     appUiStore,
     rightSidebarStore,
   })
-  // Each folder keeps its own file tabs.
+  // Do not save a new route's tabs under the previous agent's folder.
+  const switchingDesktopAgent =
+    !isMobile && agentId && agentId !== agentState.agentId
   useRememberedFileTabs({
+    agentId: isMobile || agentState.draft ? undefined : agentState.agentId,
     store: rightSidebarStore,
     machineId,
     viewerContextId,
-    cwd: normalizeCwd(agentState.cwd),
+    cwd: switchingDesktopAgent ? "" : normalizeCwd(agentState.cwd),
     restore: restoreRightSidebarQuietly,
   })
 

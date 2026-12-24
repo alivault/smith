@@ -3,9 +3,8 @@
  * selected tab (a tab row item, see tab-row.ts). When the user goes to an
  * agent, the sidebar shows as the user left it there.
  *
- * An agent that the user did not change uses the user's last choice, made
- * with any agent. A draft uses the last choice, and its changes are the last
- * choice, so the agent that it becomes starts the same way.
+ * On its first desktop visit an agent inherits the last choice once. A draft
+ * uses the last choice, so the agent that it becomes starts the same way.
  *
  * The live state stays in the stores of the shell (`gitPanelOpen` and the
  * right sidebar store). This module only keeps the choices:
@@ -113,24 +112,6 @@ export function withAgentChoice(
   return Object.fromEntries(kept)
 }
 
-/** The entries with `FALLBACK_TAB` in place of the tabs that `gone` names. */
-export function withoutTab(
-  entries: RightSidebarAgentEntries,
-  gone: (tab: TabRowItem) => boolean
-): RightSidebarAgentEntries {
-  let changed = false
-  const next: RightSidebarAgentEntries = {}
-  for (const [agentId, entry] of Object.entries(entries)) {
-    if (gone(entry.tab)) {
-      changed = true
-      next[agentId] = { ...entry, tab: FALLBACK_TAB }
-    } else {
-      next[agentId] = entry
-    }
-  }
-  return changed ? next : entries
-}
-
 /**
  * The tab to show for a stored tab. A file tab shows when the file has a
  * tab in the agent's project (file tabs are kept for each project); else
@@ -220,14 +201,19 @@ export function rememberRightSidebarChoice(
   )
 }
 
-/**
- * A tab closed for all agents (the Files or GitHub tab): the agents that
- * chose it show Changes.
- */
-export function forgetRightSidebarTab(machineId: string, tab: TabRowItem) {
+/** Keep the inherited tab even when the user never changes it. Visiting an
+ * agent updates its recency but must not change the default for new agents. */
+export function visitRightSidebar(
+  machineId: string,
+  agentId: string | undefined
+) {
+  const last = readLastRightSidebarChoice()
+  if (!agentId) return last
   const entries = readAgentEntries(machineId)
-  const next = withoutTab(entries, (stored) => stored === tab)
-  if (next !== entries) writeAgentEntries(machineId, next)
-  if (readLastRightSidebarChoice().tab === tab)
-    safeLocalStorageSetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY, FALLBACK_TAB)
+  const choice = choiceOf(entries, last, agentId)
+  writeAgentEntries(
+    machineId,
+    withAgentChoice(entries, agentId, choice, Date.now())
+  )
+  return choice
 }

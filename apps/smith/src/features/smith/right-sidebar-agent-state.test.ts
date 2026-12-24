@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "vite-plus/test"
 
 import {
   choiceOf,
-  forgetRightSidebarTab,
+  visitRightSidebar,
   parseAgentEntries,
   paneOfTab,
   readRightSidebarChoice,
@@ -153,21 +153,15 @@ describe("missing tab", () => {
     expect(paneOfTab("file:a.ts")).toBe("files")
   })
 
-  test("a closed Files or GitHub tab shows Changes for all agents", () => {
-    rememberRightSidebarChoice(LOCAL_MACHINE_ID, "a", {
-      open: true,
-      tab: "issues",
-    })
-    rememberRightSidebarChoice(LOCAL_MACHINE_ID, "b", {
-      open: true,
-      tab: "agent",
-    })
-    forgetRightSidebarTab(LOCAL_MACHINE_ID, "issues")
-    expect(readRightSidebarChoice(LOCAL_MACHINE_ID, "a")).toEqual({
-      open: true,
-      tab: "review",
-    })
-    expect(readRightSidebarChoice(LOCAL_MACHINE_ID, "b").tab).toBe("agent")
+  test("visiting pins the inherited tab even if the user only resizes the sidebar", () => {
+    const first = { open: true, tab: "issues" } as const
+    const next = { open: false, tab: "review" } as const
+    rememberRightSidebarChoice(LOCAL_MACHINE_ID, "a", first)
+    expect(visitRightSidebar(LOCAL_MACHINE_ID, "b")).toEqual(first)
+    rememberRightSidebarChoice(LOCAL_MACHINE_ID, "a", next)
+    expect(visitRightSidebar(LOCAL_MACHINE_ID, "b")).toEqual(first)
+    expect(visitRightSidebar(LOCAL_MACHINE_ID, "c")).toEqual(next)
+    expect(visitRightSidebar("remote", "b")).toEqual(next)
   })
 
   test("bad stored entries are dropped", () => {
