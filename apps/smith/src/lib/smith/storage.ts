@@ -35,6 +35,8 @@ export const RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY =
   "smith-right-sidebar-active-tab"
 export const RIGHT_SIDEBAR_AGENTS_STORAGE_KEY = "smith-right-sidebar-agents"
 export const RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY = "smith-right-sidebar-widths"
+export const RIGHT_SIDEBAR_AGENT_WIDTHS_STORAGE_KEY =
+  "smith-right-sidebar-agent-widths"
 export const RIGHT_SIDEBAR_FILE_TREE_WIDTH_STORAGE_KEY =
   "smith-right-sidebar-file-tree-width"
 export const RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY =

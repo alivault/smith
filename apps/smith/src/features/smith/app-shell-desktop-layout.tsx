@@ -54,8 +54,15 @@ import {
   updateShellLayout,
   useShellLayout,
 } from "@/hooks/use-shell-layout"
+import { useMachineId } from "@/lib/smith/machine-context"
 import {
-  RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY,
+  DESKTOP_MIN_BROWSER_PANEL_WIDTH,
+  DESKTOP_MIN_SIDE_PANEL_WIDTH,
+  defaultDesktopSidePanelWidths,
+  resizeSidebarWidths,
+  visitSidebarWidths,
+} from "@/features/smith/right-sidebar-widths"
+import {
   TERMINAL_PANEL_HEIGHT_STORAGE_KEY,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
@@ -472,115 +479,10 @@ function AppShellDesktopGitPanel({
   )
 }
 
-const DESKTOP_DEFAULT_FILE_VIEW_WIDTH = 520
-const DESKTOP_DEFAULT_GIT_PANEL_WIDTH = 320
-// With an open file, the sidebar starts wide enough for the file and the tree.
-const DESKTOP_DEFAULT_FILE_SIDEBAR_WIDTH =
-  DESKTOP_DEFAULT_FILE_VIEW_WIDTH + DESKTOP_DEFAULT_GIT_PANEL_WIDTH
-// The Browser tab shows a web page, so it starts as wide as open files.
-const DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH =
-  DESKTOP_DEFAULT_FILE_VIEW_WIDTH + DESKTOP_DEFAULT_GIT_PANEL_WIDTH
-const DESKTOP_MIN_SIDE_PANEL_WIDTH = 260
-// The Browser tab can be narrow, so that a page shows its mobile layout.
-const DESKTOP_MIN_BROWSER_PANEL_WIDTH = SHELL_RIGHT_MIN_WIDTH
-// Only a guard against bad stored values: the window limits the width.
-const DESKTOP_MAX_STORED_SIDE_PANEL_WIDTH = 8000
 const DESKTOP_DEFAULT_TERMINAL_PANEL_HEIGHT = 280
 const DESKTOP_MIN_TERMINAL_PANEL_HEIGHT = 160
 const DESKTOP_MIN_TOP_PANEL_HEIGHT = 220
 const DESKTOP_MAX_STORED_TERMINAL_PANEL_HEIGHT = 1200
-
-type DesktopSidePanelWidths = {
-  // The width of the whole right sidebar while it shows an open file. The
-  // user sets it apart from the width without files, but it has the same
-  // minimum: an open file does not force a wider sidebar.
-  fileViewWidth: number
-  gitPanelWidth: number
-  browserPanelWidth: number
-}
-
-function defaultDesktopSidePanelWidths(): DesktopSidePanelWidths {
-  return {
-    fileViewWidth: DESKTOP_DEFAULT_FILE_SIDEBAR_WIDTH,
-    gitPanelWidth: DESKTOP_DEFAULT_GIT_PANEL_WIDTH,
-    browserPanelWidth: DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH,
-  }
-}
-
-function clampStoredDesktopPanelWidth(
-  value: unknown,
-  fallback: number,
-  min = DESKTOP_MIN_SIDE_PANEL_WIDTH
-) {
-  const width = typeof value === "number" ? value : Number(value)
-  if (!Number.isFinite(width)) return fallback
-
-  return Math.round(
-    Math.min(DESKTOP_MAX_STORED_SIDE_PANEL_WIDTH, Math.max(min, width))
-  )
-}
-
-function normalizeDesktopSidePanelWidths(
-  value: unknown
-): DesktopSidePanelWidths {
-  if (!value || typeof value !== "object")
-    return defaultDesktopSidePanelWidths()
-
-  const widths = value as Partial<
-    Record<keyof DesktopSidePanelWidths | "fileSidebarVersion", unknown>
-  >
-  const gitPanelWidth = clampStoredDesktopPanelWidth(
-    widths.gitPanelWidth,
-    DESKTOP_DEFAULT_GIT_PANEL_WIDTH
-  )
-  // Before version 2, fileViewWidth was the file's part only, next to the
-  // git panel's width.
-  const storedFileWidth = clampStoredDesktopPanelWidth(
-    widths.fileViewWidth,
-    DESKTOP_DEFAULT_FILE_VIEW_WIDTH
-  )
-  return {
-    fileViewWidth:
-      widths.fileSidebarVersion === 2
-        ? storedFileWidth
-        : storedFileWidth + gitPanelWidth,
-    gitPanelWidth,
-    browserPanelWidth: clampStoredDesktopPanelWidth(
-      widths.browserPanelWidth,
-      DESKTOP_DEFAULT_BROWSER_PANEL_WIDTH,
-      DESKTOP_MIN_BROWSER_PANEL_WIDTH
-    ),
-  }
-}
-
-function readStoredDesktopSidePanelWidths(): DesktopSidePanelWidths {
-  try {
-    const raw = safeLocalStorageGetItem(RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY)
-    if (!raw) return defaultDesktopSidePanelWidths()
-
-    return normalizeDesktopSidePanelWidths(JSON.parse(raw))
-  } catch {
-    return defaultDesktopSidePanelWidths()
-  }
-}
-
-function storeDesktopSidePanelWidths(widths: DesktopSidePanelWidths) {
-  safeLocalStorageSetItem(
-    RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY,
-    JSON.stringify({ ...widths, fileSidebarVersion: 2 })
-  )
-}
-
-function sameDesktopSidePanelWidths(
-  left: DesktopSidePanelWidths,
-  right: DesktopSidePanelWidths
-) {
-  return (
-    left.fileViewWidth === right.fileViewWidth &&
-    left.gitPanelWidth === right.gitPanelWidth &&
-    left.browserPanelWidth === right.browserPanelWidth
-  )
-}
 
 function clampStoredDesktopTerminalPanelHeight(value: unknown) {
   if (value == null || value === "")
@@ -617,6 +519,7 @@ function clampDesktopPanelSize(value: number, min: number, max: number) {
 }
 
 function AppShellDesktopResizeHandle({
+  agentId,
   label,
   max,
   min,
@@ -625,6 +528,7 @@ function AppShellDesktopResizeHandle({
   onResizeStart,
   size,
 }: {
+  agentId: string | undefined
   label: string
   max: number
   min: number
@@ -633,6 +537,9 @@ function AppShellDesktopResizeHandle({
   onResizeStart?: () => void
   size: number
 }) {
+  // Stop the document drag if the sidebar closes or changes agent mid-drag.
+  const stopDrag = React.useRef<(() => void) | null>(null)
+  React.useLayoutEffect(() => () => stopDrag.current?.(), [agentId])
   const propsRef = useLatestRef({
     max,
     min,
@@ -714,6 +621,7 @@ function AppShellDesktopResizeHandle({
           resizeTo(startSize + startX - moveEvent.clientX)
         }
         const handlePointerUp = () => {
+          stopDrag.current = null
           cleanupGlobalResizeCursor()
           Object.assign(document.body.style, {
             userSelect: previousUserSelect,
@@ -725,6 +633,7 @@ function AppShellDesktopResizeHandle({
           propsRef.current.onResizeEnd?.()
         }
 
+        stopDrag.current = handlePointerUp
         document.addEventListener("pointermove", handlePointerMove)
         document.addEventListener("pointerup", handlePointerUp)
         document.addEventListener("pointercancel", handlePointerUp)
@@ -1003,45 +912,19 @@ function useAppShellTabsControllerView({
   const desktopSideWorkspaceOpen = desktopGitPanelOpen
   const desktopLayoutRef = React.useRef<HTMLDivElement | null>(null)
   const [desktopLayoutHeight, setDesktopLayoutHeight] = React.useState(0)
-  const [desktopSidePanelWidths, setDesktopSidePanelWidthsState] =
-    React.useState<DesktopSidePanelWidths>(() =>
-      defaultDesktopSidePanelWidths()
-    )
-  const desktopSidePanelWidthsLoadedRef = React.useRef(false)
-  const desktopSidePanelWidthsRef = useLatestRef(desktopSidePanelWidths)
-  const desktopFileViewWidth = desktopSidePanelWidths.fileViewWidth
-  const desktopGitPanelWidth = desktopSidePanelWidths.gitPanelWidth
-  const setDesktopSidePanelWidths = (
-    action: React.SetStateAction<DesktopSidePanelWidths>
-  ) => {
-    const current = desktopSidePanelWidthsRef.current
-    const next = applyStoreAction(current, action)
-    if (sameDesktopSidePanelWidths(current, next)) return
-
-    desktopSidePanelWidthsRef.current = next
-    setDesktopSidePanelWidthsState(next)
-    if (desktopSidePanelWidthsLoadedRef.current) {
-      storeDesktopSidePanelWidths(next)
+  const machineId = useMachineId()
+  const [desktopSidePanelWidths, setDesktopSidePanelWidths] = React.useState(
+    defaultDesktopSidePanelWidths
+  )
+  React.useLayoutEffect(() => {
+    if (!isMobile) {
+      setDesktopSidePanelWidths(visitSidebarWidths(machineId, agentPaneAgentId))
     }
-  }
-  const setDesktopFileViewWidth = (action: React.SetStateAction<number>) => {
-    setDesktopSidePanelWidths((current) => ({
-      ...current,
-      fileViewWidth: clampStoredDesktopPanelWidth(
-        applyStoreAction(current.fileViewWidth, action),
-        DESKTOP_DEFAULT_FILE_SIDEBAR_WIDTH
-      ),
-    }))
-  }
-  const setDesktopGitPanelWidth = (action: React.SetStateAction<number>) => {
-    setDesktopSidePanelWidths((current) => ({
-      ...current,
-      gitPanelWidth: clampStoredDesktopPanelWidth(
-        applyStoreAction(current.gitPanelWidth, action),
-        DESKTOP_DEFAULT_GIT_PANEL_WIDTH
-      ),
-    }))
-  }
+  }, [machineId, agentPaneAgentId, isMobile])
+  const {
+    fileViewWidth: desktopFileViewWidth,
+    gitPanelWidth: desktopGitPanelWidth,
+  } = desktopSidePanelWidths
   const [desktopGitPanelMounted, setDesktopGitPanelMounted] =
     React.useState(desktopGitPanelOpen)
   const [desktopTerminalPanelHeight, setDesktopTerminalPanelHeightState] =
@@ -1071,15 +954,9 @@ function useAppShellTabsControllerView({
   }
 
   React.useEffect(() => {
-    const storedWidths = readStoredDesktopSidePanelWidths()
     const storedTerminalPanelHeight = readStoredDesktopTerminalPanelHeight()
-    desktopSidePanelWidthsLoadedRef.current = true
     desktopTerminalPanelHeightLoadedRef.current = true
-    desktopSidePanelWidthsRef.current = storedWidths
     desktopTerminalPanelHeightRef.current = storedTerminalPanelHeight
-    setDesktopSidePanelWidthsState((current) =>
-      sameDesktopSidePanelWidths(current, storedWidths) ? current : storedWidths
-    )
     setDesktopTerminalPanelHeightState((current) =>
       current === storedTerminalPanelHeight
         ? current
@@ -1303,12 +1180,15 @@ function useAppShellTabsControllerView({
   const setDesktopSideWorkspaceWidth = (nextSize: number) => {
     // A sidebar that the user resizes gets priority over the left sidebar.
     focusShellSide("right")
-    if (desktopBrowserRequested || !desktopFileViewOpen) {
-      setDesktopGitPanelWidth(nextSize)
-      return
-    }
-
-    setDesktopFileViewWidth(nextSize)
+    setDesktopSidePanelWidths(
+      resizeSidebarWidths(
+        machineId,
+        agentPaneAgentId,
+        desktopSidePanelWidths,
+        !desktopBrowserRequested && desktopFileViewOpen,
+        nextSize
+      )
+    )
   }
   const setDesktopTerminalHeight = (nextSize: number) => {
     setDesktopTerminalPanelHeight(
@@ -1389,6 +1269,7 @@ function useAppShellTabsControllerView({
                 >
                   {desktopGitPanelOpen ? (
                     <AppShellDesktopResizeHandle
+                      agentId={agentPaneAgentId}
                       label="Resize right sidebar"
                       min={Math.min(
                         desktopBrowserRequested
