@@ -64,6 +64,7 @@ import { smithAgentScopeKey } from "@/features/smith/query-keys"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { openConversationDevLink } from "./conversation-dev-link"
+import { normalizeCwd } from "./right-sidebar-shared"
 import {
   historyGapCount,
   type HistoryLoadKind,
@@ -719,8 +720,15 @@ function AppShellConversationScroller({
     viewport,
   } = useAppShellMessageScroll()
   const machineId = useMachineId()
+  const previewAvailable = useMachineFeature("browser")
   const onLinkClick = (event: React.MouseEvent) => {
-    void openConversationDevLink(event, machineId)
+    void openConversationDevLink(
+      event,
+      machineId,
+      previewAvailable && agentState.agentId
+        ? { agentId: agentState.agentId, cwd: normalizeCwd(agentState.cwd) }
+        : undefined
+    )
   }
   const canLoadHistoryHead = useMachineFeature("conversation-history-after")
   const canLoadFirst =

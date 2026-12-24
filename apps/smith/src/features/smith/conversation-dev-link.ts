@@ -19,7 +19,8 @@ export function conversationDevAddress(href: string) {
 /** Only a click in the transcript can start a forward, never rendering a message. */
 export async function openConversationDevLink(
   event: MouseEvent,
-  machineId: string
+  machineId: string,
+  preview: { agentId: string; cwd: string } | undefined
 ) {
   if (
     !event.isTrusted ||
@@ -27,8 +28,6 @@ export async function openConversationDevLink(
     event.altKey ||
     (event.button !== 0 && event.button !== 1)
   )
-    return
-  if (!isRemoteMachine(machineId) && isLoopbackHost(window.location.hostname))
     return
   const link =
     event.target instanceof Element ? event.target.closest("a[href]") : null
@@ -40,6 +39,27 @@ export async function openConversationDevLink(
     return
   const address = conversationDevAddress(link.getAttribute("href") ?? "")
   if (!address) return
+  if (
+    preview &&
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey
+  ) {
+    event.preventDefault()
+    try {
+      const { showPreview } = await import("./agent/browser-preview")
+      showPreview({ machineId, ...preview, ...address, open: true })
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not open Preview"
+      )
+    }
+    return
+  }
+  // For external opens on this computer, let the browser handle the link.
+  if (!isRemoteMachine(machineId) && isLoopbackHost(window.location.hostname))
+    return
   event.preventDefault()
   // Safari needs the tab opened before the first await. Keep Preview lazy.
   const tab = window.open("", "_blank")
