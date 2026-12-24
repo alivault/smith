@@ -23,7 +23,6 @@ import {
   type TabRowItem,
 } from "@/features/smith/tab-row"
 import {
-  selectRightSidebarHasVisibleFiles,
   selectRightSidebarVisibleFileTabs,
   revealRightSidebarFileInTree,
   setRightSidebarActiveTab,
@@ -56,11 +55,9 @@ import {
 } from "@/hooks/use-shell-layout"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
-  DESKTOP_MIN_BROWSER_PANEL_WIDTH,
-  DESKTOP_MIN_SIDE_PANEL_WIDTH,
-  defaultDesktopSidePanelWidths,
-  resizeSidebarWidths,
-  visitSidebarWidths,
+  DEFAULT_SIDEBAR_WIDTH,
+  resizeSidebarWidth,
+  visitSidebarWidth,
 } from "@/features/smith/right-sidebar-widths"
 import {
   TERMINAL_PANEL_HEIGHT_STORAGE_KEY,
@@ -885,21 +882,9 @@ function useAppShellTabsControllerView({
     currentTab === "terminal"
       ? "min-h-0 flex-1 overflow-hidden pb-(--safe-bottom) md:hidden"
       : "hidden"
-  const rightSidebarHasVisibleFiles = useSelector(
-    rightSidebarStore,
-    selectRightSidebarHasVisibleFiles
-  )
   // The user wants the right sidebar open. It can still be hidden when the
   // window is too narrow (see use-shell-layout.ts).
   const desktopGitPanelRequested = !isMobile && gitPanelOpen
-  const desktopFileViewRequested =
-    desktopGitPanelRequested && rightSidebarHasVisibleFiles
-  const rightSidebarTab = useSelector(
-    rightSidebarStore,
-    (state) => state.activeTab
-  )
-  const desktopBrowserRequested =
-    desktopGitPanelRequested && rightSidebarTab === "browser"
   const rightShown = useShellLayout((layout) => layout.rightShown)
   const desktopSideWorkspaceFittedWidth = useShellLayout(
     (layout) => layout.rightWidth
@@ -908,23 +893,16 @@ function useAppShellTabsControllerView({
     (layout) => layout.rightMaxWidth
   )
   const desktopGitPanelOpen = desktopGitPanelRequested && rightShown
-  const desktopFileViewOpen = desktopFileViewRequested && rightShown
   const desktopSideWorkspaceOpen = desktopGitPanelOpen
   const desktopLayoutRef = React.useRef<HTMLDivElement | null>(null)
   const [desktopLayoutHeight, setDesktopLayoutHeight] = React.useState(0)
   const machineId = useMachineId()
-  const [desktopSidePanelWidths, setDesktopSidePanelWidths] = React.useState(
-    defaultDesktopSidePanelWidths
-  )
+  const [sidebarWidth, setSidebarWidth] = React.useState(DEFAULT_SIDEBAR_WIDTH)
   React.useLayoutEffect(() => {
     if (!isMobile) {
-      setDesktopSidePanelWidths(visitSidebarWidths(machineId, agentPaneAgentId))
+      setSidebarWidth(visitSidebarWidth(machineId, agentPaneAgentId))
     }
   }, [machineId, agentPaneAgentId, isMobile])
-  const {
-    fileViewWidth: desktopFileViewWidth,
-    gitPanelWidth: desktopGitPanelWidth,
-  } = desktopSidePanelWidths
   const [desktopGitPanelMounted, setDesktopGitPanelMounted] =
     React.useState(desktopGitPanelOpen)
   const [desktopTerminalPanelHeight, setDesktopTerminalPanelHeightState] =
@@ -1118,27 +1096,14 @@ function useAppShellTabsControllerView({
     (typeof window === "undefined" ? 800 : window.innerHeight)
   const desktopGitPanelRendered =
     desktopSideWorkspaceOpen || desktopGitPanelMounted || desktopGitPanelOpen
-  // Tell the layout solver what the right sidebar wants. With an open file,
-  // the sidebar has its own width (the file and the tree). The Browser tab
-  // keeps the sidebar's width, so opening it does not resize. Neither sets
-  // a larger minimum: the user can make the sidebar as narrow as without them.
+  // The agent's width stays the same across tabs, including open files.
   React.useLayoutEffect(() => {
     updateShellLayout({
       rightOpen: desktopGitPanelRequested,
-      rightWidth: desktopBrowserRequested
-        ? desktopGitPanelWidth
-        : desktopFileViewRequested
-          ? desktopFileViewWidth
-          : desktopGitPanelWidth,
+      rightWidth: sidebarWidth,
       rightMinWidth: SHELL_RIGHT_MIN_WIDTH,
     })
-  }, [
-    desktopBrowserRequested,
-    desktopFileViewRequested,
-    desktopFileViewWidth,
-    desktopGitPanelRequested,
-    desktopGitPanelWidth,
-  ])
+  }, [desktopGitPanelRequested, sidebarWidth])
   const desktopSideWorkspaceRendered =
     desktopSideWorkspaceOpen || desktopGitPanelMounted
   const desktopSideWorkspaceWidth = desktopSideWorkspaceOpen
@@ -1180,14 +1145,8 @@ function useAppShellTabsControllerView({
   const setDesktopSideWorkspaceWidth = (nextSize: number) => {
     // A sidebar that the user resizes gets priority over the left sidebar.
     focusShellSide("right")
-    setDesktopSidePanelWidths(
-      resizeSidebarWidths(
-        machineId,
-        agentPaneAgentId,
-        desktopSidePanelWidths,
-        !desktopBrowserRequested && desktopFileViewOpen,
-        nextSize
-      )
+    setSidebarWidth(
+      resizeSidebarWidth(machineId, agentPaneAgentId, sidebarWidth, nextSize)
     )
   }
   const setDesktopTerminalHeight = (nextSize: number) => {
@@ -1272,9 +1231,7 @@ function useAppShellTabsControllerView({
                       agentId={agentPaneAgentId}
                       label="Resize right sidebar"
                       min={Math.min(
-                        desktopBrowserRequested
-                          ? DESKTOP_MIN_BROWSER_PANEL_WIDTH
-                          : DESKTOP_MIN_SIDE_PANEL_WIDTH,
+                        SHELL_RIGHT_MIN_WIDTH,
                         desktopSideWorkspaceMaxWidth
                       )}
                       max={desktopSideWorkspaceMaxWidth}

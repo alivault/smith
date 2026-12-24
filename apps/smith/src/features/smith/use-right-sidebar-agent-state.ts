@@ -165,7 +165,8 @@ export function useRightSidebarAgentState({
     memory.setTarget({ agentId, isMobile, machineId })
   }, [agentId, isMobile, machineId, memory])
 
-  React.useEffect(() => {
+  // Record even a file opened immediately after the first layout.
+  React.useLayoutEffect(() => {
     const appUi = appUiStore.subscribe(memory.record)
     const sidebar = rightSidebarStore.subscribe(memory.record)
     return () => {

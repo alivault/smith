@@ -88,12 +88,6 @@ export function selectRightSidebarVisibleFileTabs(
     : state.fileTabs
 }
 
-export function selectRightSidebarHasVisibleFiles(
-  state: AppShellRightSidebarState
-) {
-  return selectRightSidebarVisibleFileTabs(state).length > 0
-}
-
 export function openRightSidebarFile(
   store: SmithStore<AppShellRightSidebarState>,
   path: string,
