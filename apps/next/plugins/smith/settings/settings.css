@@ -1,0 +1,55 @@
+/* The host's own item pages, inside Settings. They bring their column width and
+   headings for a full page; here the dialog already gives them. */
+[data-smith-settings-body] {
+  & :is([data-things-thing-settings], [data-things-workspace-settings]) {
+    max-inline-size: none;
+    margin-inline: 0;
+  }
+  & [data-things-head] {
+    padding: 0 0 0.75rem;
+  }
+  /* Part of the place: there is nothing to manage, so say nothing. */
+  & h3:has(+ [data-things-manage-note="fixed"]),
+  & [data-things-manage-note="fixed"],
+  & h3:has(+ [data-things-manage-note="hide"]),
+  & [data-things-manage-note="hide"],
+  & h3:has(+ [data-things-top-fixed]),
+  & [data-things-top-fixed] {
+    display: none;
+  }
+  & [data-things-share-list] {
+    max-block-size: none;
+    padding: 0;
+    overflow: visible;
+    & > ul {
+      border-block-start: 1px solid var(--smith-border);
+    }
+  }
+  & [data-things-share-actions] h3 {
+    font: 500 0.875rem/1.25rem var(--smith-sans);
+    letter-spacing: normal;
+  }
+  & h3 > button {
+    font: inherit;
+  }
+}
+/* An inherited item is read here and changed where it lives. */
+[data-smith-settings-body] [data-things-thing-settings="above"] {
+  gap: 0.75rem;
+}
+/* A page that is one item keeps its status line, not a second title. */
+[data-smith-settings-inline] [data-things-head] {
+  padding-block-end: 0.5rem;
+  & > [aria-hidden="true"],
+  & > div > :nth-child(-n + 2) {
+    display: none;
+  }
+  &:not(:has(> div > :nth-child(3):not(:empty))) {
+    display: none;
+  }
+}
+/* Group headings in the add, share and picker dialogs. */
+[data-sheet-frame="smith"] :is(h3, h4):not([data-smith-row-heading]) {
+  font: 500 0.875rem/1.25rem var(--smith-sans);
+  letter-spacing: normal;
+}

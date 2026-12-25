@@ -1,0 +1,110 @@
+.view,
+.note {
+  font: 13px/1.5 var(--smith-sans, sans-serif);
+  color: var(--smith-foreground);
+}
+.view {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.view header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--smith-border);
+}
+.note {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--smith-muted-foreground);
+}
+.view canvas {
+  display: block;
+  inline-size: min(100%, 1280px);
+  aspect-ratio: 8/5;
+  margin-inline: auto;
+  block-size: auto;
+  pointer-events: none;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+.tools p {
+  margin: 0 0 4px;
+  flex-basis: 100%;
+}
+.view canvas[data-control="ready"] {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+@media (pointer: coarse) {
+  .view button {
+    min-height: 44px;
+  }
+}
+
+.info {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  padding: 8px 12px;
+  flex-wrap: wrap;
+}
+.info [role="status"] {
+  color: var(--smith-muted-foreground);
+  margin-inline-end: auto;
+  min-width: 0;
+  flex: 1 1 8rem;
+  overflow-wrap: anywhere;
+}
+.time {
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  background: var(--smith-muted);
+  padding: 2px 6px;
+  font-weight: 500;
+}
+.time[data-warning] {
+  color: var(--smith-destructive);
+}
+.stage {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: none;
+  max-width: 100%;
+  background: var(--smith-muted);
+}
+.stage[data-zoom] {
+  flex: 1 0 10rem;
+  min-height: 10rem;
+}
+.stage[data-zoom] canvas {
+  inline-size: 1280px;
+  block-size: 800px;
+  max-width: none;
+}
+.stage:focus-visible {
+  outline: 2px solid var(--smith-primary);
+  outline-offset: -2px;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.group:last-child {
+  margin-inline-start: auto;
+}

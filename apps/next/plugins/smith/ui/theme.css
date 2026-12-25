@@ -1,0 +1,105 @@
+/* Production Smith theme mapping, namespaced for the shared page. */
+@custom-variant dark {
+  &:where([data-color-scheme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(html:not([data-color-scheme]) *) {
+      @slot;
+    }
+  }
+}
+@theme {
+  /* The compact (mobile) layout starts below this width. It is the minimum
+     width of the left sidebar plus the minimum width of the center column.
+     Keep it the same as SHELL_COMPACT_MAX_WIDTH in hooks/use-shell-layout.ts. */
+  --breakpoint-md: 42.5rem;
+}
+
+@theme inline {
+  --font-heading: var(--smith-sans);
+  --font-sans: "Inter Variable", sans-serif;
+  --font-mono:
+    Menlo, ui-monospace, SFMono-Regular, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  --color-sidebar-ring: var(--smith-sidebar-ring);
+  --color-sidebar-border: var(--smith-sidebar-border);
+  --color-sidebar-accent-foreground: var(--smith-sidebar-accent-foreground);
+  --color-sidebar-accent: var(--smith-sidebar-accent);
+  --color-sidebar-primary-foreground: var(--smith-sidebar-primary-foreground);
+  --color-sidebar-primary: var(--smith-sidebar-primary);
+  --color-sidebar-foreground: var(--smith-sidebar-foreground);
+  --color-sidebar: var(--smith-sidebar);
+  --color-chart-5: var(--smith-chart-5);
+  --color-chart-4: var(--smith-chart-4);
+  --color-chart-3: var(--smith-chart-3);
+  --color-chart-2: var(--smith-chart-2);
+  --color-chart-1: var(--smith-chart-1);
+  --color-ring: var(--smith-ring);
+  --color-input: var(--smith-input);
+  --color-border: var(--smith-border);
+  --color-destructive: var(--smith-destructive);
+  --color-danger: var(--smith-danger);
+  --color-success: var(--smith-success);
+  --color-warning: var(--smith-warning);
+  --color-accent-foreground: var(--smith-accent-foreground);
+  --color-accent: var(--smith-accent);
+  --color-muted-foreground: var(--smith-muted-foreground);
+  --color-muted: var(--smith-muted);
+  --color-secondary-foreground: var(--smith-secondary-foreground);
+  --color-secondary: var(--smith-secondary);
+  --color-primary-foreground: var(--smith-primary-foreground);
+  --color-primary: var(--smith-primary);
+  --color-popover-foreground: var(--smith-popover-foreground);
+  --color-popover: var(--smith-popover);
+  --color-card-foreground: var(--smith-card-foreground);
+  --color-card: var(--smith-card);
+  --color-foreground: var(--smith-foreground);
+  --color-background: var(--smith-background);
+  --radius-sm: calc(var(--smith-radius) * 0.6 * var(--smith-corner-scale, 1));
+  --radius-md: calc(var(--smith-radius) * 0.8 * var(--smith-corner-scale, 1));
+  --radius-lg: calc(var(--smith-radius) * var(--smith-corner-scale, 1));
+  --radius-xl: calc(var(--smith-radius) * 1.4 * var(--smith-corner-scale, 1));
+  --radius-2xl: calc(var(--smith-radius) * 1.8 * var(--smith-corner-scale, 1));
+  --radius-3xl: calc(var(--smith-radius) * 2.2 * var(--smith-corner-scale, 1));
+  --radius-4xl: calc(var(--smith-radius) * 2.6 * var(--smith-corner-scale, 1));
+}
+
+@scope ([data-smith-ui]) {
+  /* Just the controls Smith owns. Avoid resetting native pane descendants. */
+  :where(
+    [data-smith-button],
+    [data-smith-reset],
+    [data-slot="input"],
+    [data-slot="textarea"]
+  ) {
+    box-sizing: border-box;
+    font: inherit;
+    color: inherit;
+    border: 0 solid var(--smith-border);
+    margin: 0;
+    background: transparent;
+  }
+  :where([data-smith-button]) {
+    cursor: pointer;
+    padding: 0;
+  }
+  :where(a[data-smith-reset]) {
+    text-decoration: none;
+  }
+  :where(ul[data-smith-reset]) {
+    list-style: none;
+    padding: 0;
+  }
+  :where([data-smith-button]:disabled) {
+    cursor: default;
+  }
+  :where([data-slot="tooltip-content"]) {
+    font-family: var(--smith-sans);
+  }
+  :where(svg.lucide) {
+    display: block;
+    flex-shrink: 0;
+  }
+  @tailwind utilities;
+}

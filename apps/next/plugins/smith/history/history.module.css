@@ -1,0 +1,114 @@
+.pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--smith-foreground);
+  font: 13px/1.5 var(--smith-sans, sans-serif);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--smith-border);
+}
+.list {
+  overflow: auto;
+  flex: 1;
+}
+.commit {
+  border-bottom: 1px solid var(--smith-border);
+}
+.row {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 14px;
+  width: 1px;
+  background: var(--smith-border);
+}
+.row::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 14px;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  background: var(--smith-background);
+  border: 2px solid var(--smith-muted-foreground);
+  border-radius: 50%;
+}
+.row[aria-expanded="true"]::after {
+  border-color: var(--smith-primary);
+}
+.subject {
+  font-weight: 500;
+}
+.meta,
+.hash {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--smith-muted-foreground);
+}
+.pane code,
+.detail pre {
+  font-family: var(--smith-mono, monospace);
+}
+.detail {
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+.hash {
+  padding: 9px 12px;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.body {
+  margin: 0 12px 10px;
+  white-space: pre-wrap;
+}
+.detail pre {
+  margin: 0;
+  padding-block: 8px;
+  overflow: auto;
+  font-size: 12px;
+  background: var(--smith-card);
+  tab-size: 4;
+}
+.detail pre span {
+  display: block;
+  padding-inline: 12px;
+  min-width: 100%;
+  width: max-content;
+  box-sizing: border-box;
+}
+.detail [data-type="file"] {
+  font-weight: 600;
+  background: var(--smith-muted);
+}
+.detail [data-type="hunk"] {
+  color: var(--smith-muted-foreground);
+}
+.detail [data-type="add"] {
+  background: var(--semantic-color-background-fill-secondary-positive);
+}
+.detail [data-type="delete"] {
+  background: var(--semantic-color-background-fill-secondary-negative);
+}
+.note {
+  margin: auto;
+  padding: 24px 12px;
+  color: var(--smith-muted-foreground);
+  text-align: center;
+  font-size: 13px;
+}

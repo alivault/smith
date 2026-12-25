@@ -1,0 +1,25 @@
+{
+  "name": "alivault.smith",
+  "title": "Smith",
+  "description": "Smith workspace with native split panes and session tools.",
+  "version": "0.1.0",
+  "requires": [
+    "pi.coding",
+    "pi.layout",
+    "pi.chrome",
+    "pi.environments",
+    "pi.files",
+    "pi.harness",
+    "pi.sessions",
+    "pi.transcript",
+    "pi.ports",
+    "pi.commands",
+    "pi.prompt",
+    "pi.providers",
+    "pi.search",
+    "pi.sign-in",
+    "pi.vcs",
+    "pi.tools",
+    "pi.terminals"
+  ]
+}

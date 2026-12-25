@@ -1,0 +1,129 @@
+/* One control in the row below the message box. */
+.figures {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-block-size: 1.75rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: calc(var(--smith-radius) * 0.8);
+  background: transparent;
+  color: var(--smith-muted-foreground);
+  font: 400 0.75rem/1rem var(--smith-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.figures:is(:hover, [data-popup-open]) {
+  background: var(--smith-muted);
+}
+.figures:focus-visible {
+  outline: 2px solid var(--smith-ring);
+}
+.figures[aria-busy] {
+  opacity: 0.5;
+}
+.bars {
+  display: none;
+  gap: 0.75rem;
+}
+.rings {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+}
+.value {
+  color: color-mix(in oklab, var(--smith-foreground) 80%, transparent);
+}
+/* Bars with their names where they fit beside the pickers, else rings. */
+@container (inline-size >= 26rem) {
+  .figures[data-smith-figures="1"] {
+    & .bars {
+      display: inline-flex;
+    }
+    & .rings {
+      display: none;
+    }
+  }
+}
+@container (inline-size >= 34rem) {
+  .figures[data-smith-figures="2"] {
+    & .bars {
+      display: inline-flex;
+    }
+    & .rings {
+      display: none;
+    }
+  }
+}
+@container (inline-size >= 42rem) {
+  .figures[data-smith-figures="3"] {
+    & .bars {
+      display: inline-flex;
+    }
+    & .rings {
+      display: none;
+    }
+  }
+}
+@container (inline-size < 42rem) {
+  .figures[data-smith-figures="3"] {
+    padding: 0 0.25rem;
+  }
+}
+@container (inline-size < 34rem) {
+  .figures[data-smith-figures="2"] {
+    padding: 0 0.25rem;
+  }
+}
+@container (inline-size < 26rem) {
+  .figures[data-smith-figures="1"] {
+    padding: 0 0.25rem;
+  }
+}
+@media (pointer: coarse) {
+  .figures {
+    min-block-size: 2.5rem;
+  }
+}
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.track {
+  position: relative;
+  display: block;
+  inline-size: 2.5rem;
+  block-size: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--smith-foreground) 12%, transparent);
+}
+section:is(.detail, .settings) .track {
+  inline-size: 100%;
+}
+.used {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--smith-primary);
+}
+.ahead {
+  background: var(--smith-warning);
+}
+.pace {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 2px;
+  margin-inline-start: -1px;
+  background: color-mix(in oklab, var(--smith-foreground) 60%, transparent);
+}
+.detail {
+  inline-size: 15rem;
+  max-inline-size: 100%;
+}
+/* No subscription here: no heading for nothing. */
+.settings:not(:has(li)) {
+  display: none;
+}

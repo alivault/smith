@@ -1,0 +1,358 @@
+.rail,
+.foot {
+  --rail-inset: 8px;
+  --rail-row-start: 8px;
+  --rail-row-end: 6px;
+  --rail-step: 16px;
+  --rail-group-gap: 6px;
+  --semantic-color-background-fill-ghost-neutral-hover: color-mix(
+    in oklab,
+    var(--smith-sidebar-accent) 50%,
+    transparent
+  );
+  --semantic-color-background-fill-ghost-neutral-active: var(
+    --smith-sidebar-accent
+  );
+  color: var(--smith-sidebar-foreground);
+  background: var(--smith-sidebar);
+  font: 14px/1.4 var(--smith-sans);
+}
+[data-coding-rail-scroll] > div:has(> .rail) {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.rail {
+  padding-inline: var(--rail-inset);
+  min-height: 100%;
+}
+.top {
+  margin: 0 -8px;
+  isolation: isolate;
+  box-sizing: border-box;
+}
+.find > span:empty,
+.top > div > span:empty,
+.section:empty {
+  display: none;
+}
+.find > span,
+.top [data-smith-rail-start] {
+  display: contents;
+}
+/* Keep search visible and on the same icon grid as the project tree. */
+.search {
+  cursor: text;
+}
+.search:hover,
+.search:focus-within {
+  background: var(--smith-sidebar-accent);
+  color: var(--smith-sidebar-accent-foreground);
+}
+.search input {
+  appearance: none;
+  cursor: inherit;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  padding-inline-start: 32px;
+  padding-inline-end: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--smith-sidebar-foreground);
+  font: inherit;
+  border-radius: inherit;
+}
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+.search input::placeholder {
+  color: var(--smith-muted-foreground);
+}
+[data-coding-compact-top] > .collapse[data-coding-rail-collapse] {
+  order: -1;
+}
+.collapse[data-coding-rail-collapse] {
+  cursor: pointer;
+  color: var(--smith-muted-foreground);
+  -webkit-app-region: no-drag;
+}
+[data-coding-compact-top]:has(> .collapse) {
+  margin-block-start: 0 !important;
+}
+[data-coding-sidebar][data-row-free]:has(.rail) [data-coding-compact-top] {
+  padding-top: 0;
+}
+[data-coding-sidebar][data-row-free] > :has(> [data-coding-rail-scroll] .rail) {
+  padding-block-start: 0;
+}
+[data-coding-drawer-kept] .top button {
+  min-inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+}
+@media (pointer: coarse) {
+  .rail .search input {
+    font-size: 1rem;
+  }
+  .rail .filter,
+  .foot [data-smith-button] {
+    min-block-size: 2.5rem;
+    min-inline-size: 2.5rem;
+  }
+}
+
+.top[data-searching] input {
+  padding-inline-end: 32px;
+}
+.rail :is(.fold, .filter),
+.collapse[data-coding-rail-collapse] {
+  background-color: transparent;
+  padding: 0;
+  border: 0;
+  font: inherit;
+}
+.rail .fold {
+  color: inherit;
+}
+.rail .filter[data-filter-active],
+.rail .filter:hover,
+.collapse[data-coding-rail-collapse]:hover {
+  background: var(--smith-sidebar-accent);
+  color: var(--smith-sidebar-accent-foreground);
+}
+.rail .top [data-command-menu-button] {
+  padding: 0 4px;
+  min-width: 32px;
+  height: 32px;
+  width: auto;
+}
+.rail .top [data-command-menu-button] > * {
+  display: none;
+}
+.rail .top [data-command-menu-button]::after {
+  content: var(--command-key);
+  font-size: 10px;
+  border: 1px solid var(--smith-border);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.rail :is(ul, [data-coding-level]) {
+  gap: 0;
+}
+.rail [data-coding-pinned-label] {
+  padding-inline-start: 8px;
+  color: var(--smith-muted-foreground);
+  font: 500 12px/32px var(--smith-sans);
+}
+.rail [data-coding-item-of="place"] > div:has(> [data-coding-row]) {
+  margin-top: 4px;
+}
+.rail [data-coding-item-of="place"] > div:has(> [data-coding-level]) {
+  border-inline-start: 1px solid var(--smith-border);
+  margin-inline-start: 16px;
+}
+.rail [data-coding-level] [data-coding-level] {
+  --rail-step: 0px;
+  margin-inline-start: 3px;
+}
+.rail div:has(> [data-coding-row]) {
+  min-height: 36px;
+  border-radius: calc(var(--smith-radius) * 0.8);
+  column-gap: 8px;
+}
+.rail div:has(> [data-coding-row]) > [data-coding-row] {
+  font: 500 14px/1.45 var(--smith-sans);
+  color: inherit;
+}
+.rail div:has(> [data-coding-row]):has(> [data-coding-fold]) {
+  grid-template-columns: 16px minmax(0, 1fr) fit-content(40%);
+}
+.rail [data-coding-item-of="place"] > div > [data-coding-row] {
+  font-weight: 400;
+}
+.rail [data-coding-fold] svg {
+  width: 16px;
+  height: 16px;
+}
+.rail [data-coding-session-time] {
+  font: 400 11px var(--smith-sans);
+  color: var(--smith-muted-foreground);
+}
+/* Native rows normally swap the time for the status. Keep both, tucking
+   the agent's dot into the left gutter, with the menu over the time. */
+.rail div:has(> [data-coding-row]):has([data-coding-status]) {
+  padding-inline-start: 24px;
+}
+.rail [data-coding-status]:has([data-state]) {
+  position: absolute;
+  /* The host places it in the row's first grid cell, which would make the
+     name's cell, not the row, what it is positioned in. */
+  grid-area: auto;
+  inset-inline-start: 4px;
+  min-inline-size: 16px;
+  pointer-events: none;
+  opacity: 1 !important;
+}
+.rail [data-coding-status] [data-state="idle"] {
+  visibility: hidden;
+}
+.rail [data-coding-status]:has([data-state]) + span {
+  position: static;
+  inline-size: auto;
+  block-size: auto;
+  clip-path: none;
+}
+.rail [data-coding-pinned-item]:has([data-filtered]) {
+  display: none;
+}
+.rail[data-filtering]
+  [data-coding-item-of="place"]:has([data-coding-empty-note]):not(
+    :has([data-coding-item])
+  ) {
+  display: none;
+}
+/* Project actions occupy a separate cell before More. Keep it visible on hover. */
+.rail span:has(> .actions) {
+  overflow: visible;
+  opacity: 1 !important;
+  grid-column: 1;
+}
+.rail span:has(> .actions) + span {
+  grid-column: 2;
+}
+.actions a {
+  vertical-align: middle;
+}
+.rail [data-coding-item]:has(> div > span .machine) {
+  padding-top: 32px;
+}
+.machine {
+  position: absolute;
+  inset-inline: 8px;
+  top: -32px;
+  height: 32px;
+  overflow: hidden;
+}
+/* Let the tree consume unoccupied space so Archive rests by the footer,
+   but still scrolls normally when expanded or on short displays. */
+.rail,
+.rail [data-coding-section="pi.coding.places"],
+.rail [data-coding-section="pi.coding.places"] > .section,
+.rail [data-coding-places],
+.rail [data-coding-places] > [data-coding-level] {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+.section[data-folded] [data-coding-places] > [data-coding-level] > ul {
+  display: none;
+}
+.rail [data-coding-archive] {
+  margin-top: auto;
+  padding-block: 12px 6px;
+  color: var(--smith-muted-foreground);
+}
+.rail [data-coding-archive-fold] {
+  font: 400 14px var(--smith-sans);
+}
+
+.foot {
+  border-top-style: solid;
+}
+.foot[data-coding-rail-foot="drawer"] {
+  padding-bottom: 8px;
+}
+.foot[data-compact] {
+  padding-inline: 8px;
+}
+@media (width < 48rem) {
+  .rail div:has(> [data-coding-row]),
+  .children a {
+    min-height: 42px;
+  }
+}
+.results {
+  margin: 16px 0 10px;
+  font-size: 13px;
+  color: var(--smith-muted-foreground);
+  & h3,
+  & p {
+    margin: 6px 8px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  & a {
+    display: grid;
+    gap: 3px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    color: inherit;
+    text-decoration: none;
+  }
+  & a:hover,
+  & a:focus-visible {
+    background: var(--smith-muted);
+  }
+  & strong {
+    font-weight: 500;
+    color: var(--smith-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* A child highlight starts four pixels beyond the parent status center. */
+.children {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  margin-inline-start: 12px;
+  min-inline-size: 0;
+  & li {
+    position: relative;
+    padding-inline-start: 4px;
+  }
+  & li::before {
+    position: absolute;
+    content: "";
+    inset-inline-start: 0;
+    inset-block: 0;
+    border-inline-start: 1px solid var(--smith-border);
+    pointer-events: none;
+  }
+  & li:last-child::before {
+    inset-block-end: 50%;
+  }
+  & li:last-child::after {
+    position: absolute;
+    content: "";
+    inset-inline-start: 0;
+    inset-block-start: 50%;
+    inline-size: 8px;
+    border-block-start: 1px solid var(--smith-border);
+    pointer-events: none;
+  }
+  & a[aria-current="page"] {
+    background: var(--smith-sidebar-accent);
+  }
+}
+
+.search:has(button) input {
+  padding-inline-end: 2rem;
+}
+/* Keep caret and results readable above the iOS keyboard, without zoom. */
+@media (pointer: coarse) {
+  .search input {
+    font-size: 1rem;
+  }
+}

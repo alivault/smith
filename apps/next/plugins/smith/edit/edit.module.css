@@ -1,0 +1,172 @@
+:global([data-files-file]) {
+  position: relative;
+}
+:global([data-files-file] [data-files-gutter]) {
+  cursor: pointer;
+}
+:global([data-files-file] [data-files-gutter]:hover) {
+  color: var(--semantic-color-text-primary);
+}
+.band {
+  position: absolute;
+  z-index: -1;
+  inset-inline: 0;
+  top: calc(var(--semantic-dimension-space-padding-small) + var(--from) * 1lh);
+  height: calc(var(--lines) * 1lh);
+  background: color-mix(in srgb, var(--smith-primary) 14%, transparent);
+  pointer-events: none;
+}
+/* Over the foot, where a phone's keyboard leaves it in sight. */
+.comment {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--smith-border);
+  padding: 10px 12px 12px;
+  background: var(--semantic-color-background-canvas);
+  font-size: 13px;
+}
+.comment > button {
+  justify-self: end;
+}
+.range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--smith-muted-foreground);
+}
+.range input {
+  width: 4.5rem;
+  border: 1px solid var(--smith-border);
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: transparent;
+  color: var(--smith-foreground);
+  font: inherit;
+}
+.sent {
+  color: var(--smith-muted-foreground);
+  white-space: nowrap;
+}
+.refused {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--smith-destructive);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Over the view and its foot, which stay as they are underneath. */
+.editor {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--semantic-color-background-canvas);
+}
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sheet {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+}
+/* The same type and spaces as the view under it, so nothing moves. */
+.gutter,
+.code,
+.field {
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--semantic-dimension-space-padding-small) 0;
+  font: var(--semantic-typography-code-secondary);
+  tab-size: 2;
+  white-space: pre;
+}
+.gutter {
+  position: sticky;
+  z-index: 1;
+  inset-inline-start: 0;
+  flex: none;
+  padding-inline: var(--semantic-dimension-space-padding-small)
+    var(--semantic-dimension-space-padding-medium);
+  background: var(--semantic-color-background-canvas);
+  color: var(--semantic-color-text-secondary);
+  text-align: end;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cell {
+  position: relative;
+  flex: 1;
+}
+.code {
+  padding-inline-end: var(--semantic-dimension-space-padding-x-large);
+  color: var(--semantic-color-text-primary);
+  pointer-events: none;
+}
+/* The person types here. The colored text behind it is what they see. */
+.field {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  overflow: hidden;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--semantic-color-text-primary);
+}
+.field::selection {
+  background: color-mix(in srgb, var(--smith-primary) 30%, transparent);
+  color: transparent;
+}
+.foot,
+.notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+}
+.foot {
+  border-top: 1px solid var(--smith-border);
+}
+.state {
+  flex: 1;
+  padding-inline-start: 4px;
+  color: var(--smith-muted-foreground);
+  font-size: 12px;
+}
+.notice {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--smith-border);
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.notice > span {
+  flex: 1 1 14rem;
+}
+/* iOS zooms the page into a smaller field and does not zoom back. */
+@media (pointer: coarse) {
+  .gutter,
+  .code,
+  .field {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .range input {
+    padding-block: 8px;
+    font-size: 16px;
+  }
+}

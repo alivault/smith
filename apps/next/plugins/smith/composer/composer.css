@@ -1,0 +1,275 @@
+/* Elanor owns the editing surface, upload chips, prompt scroll area and all
+   send/stop behavior. Only style its public markers, never move its DOM. */
+[data-smith] [data-composer-field] {
+  --smith-composer-action: 2rem;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid var(--smith-border);
+  border-radius: 18px;
+  background: var(--smith-card);
+}
+[data-smith] [data-composer-field]:is(:hover, [data-pressed], :focus-within) {
+  background: var(--smith-card);
+}
+[data-smith] [data-composer-field]:focus-within {
+  border-color: color-mix(
+    in srgb,
+    var(--smith-muted-foreground) 40%,
+    var(--smith-border)
+  );
+}
+[data-smith] [data-composer-field][data-drag-over] {
+  border-color: var(--smith-primary);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--smith-primary) 30%, transparent);
+}
+[data-smith]
+  [data-composer-field]
+  :is([data-composer-send], [data-composer-stop], [data-composer-attach]) {
+  box-sizing: border-box;
+  inline-size: var(--smith-composer-action);
+  block-size: var(--smith-composer-action);
+  border-radius: 0.5rem;
+}
+[data-smith] [data-composer-field] [data-composer-send] {
+  background: var(--smith-primary);
+  color: white;
+}
+[data-smith] [data-composer-field] [data-composer-stop] {
+  background: var(--smith-destructive);
+  color: white;
+}
+/* Production's solid square. */
+[data-smith] [data-composer-field] [data-composer-stop] {
+  & svg {
+    display: none;
+  }
+  &::before {
+    content: "";
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    border-radius: 2px;
+    background: currentColor;
+  }
+}
+[data-smith] [data-composer-attach] {
+  color: var(--smith-muted-foreground);
+  &:is(:hover, :focus-visible) {
+    color: var(--smith-foreground);
+  }
+}
+[data-smith] [data-composer-attach] svg {
+  display: none;
+}
+[data-smith] [data-composer-attach]::before {
+  content: "";
+  display: inline-block;
+  width: 1.125rem;
+  height: 1.125rem;
+  forced-color-adjust: none;
+  background: currentColor;
+  mask: url("../appearance/attach.svg") center/contain no-repeat;
+}
+/* The scroll wrapper defines its own inset tokens. Apply them at the prompt
+   so its placeholder and caret agree, without changing its scroll geometry. */
+[data-smith] [data-composer-field] [data-message] {
+  --composer-indent: 0.25rem;
+  --composer-prompt-padding: 0.375rem;
+}
+/* The text first, then attach and send in a row of their own. */
+[data-smith] [data-composer-field] [data-message] {
+  line-height: 1.5rem;
+}
+/* One row on a wide screen while the draft is short (field.tsx). */
+[data-smith] [data-composer-field][data-smith-row] {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  &:has([data-composer-attach]) {
+    padding-inline-start: calc(var(--smith-composer-action) + 1rem);
+    & [data-message] {
+      --composer-indent: 0px;
+    }
+  }
+  & [data-message] {
+    padding-block: calc((var(--smith-composer-action) - 1lh) / 2);
+  }
+  & > :has([data-message]) {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+  & > :has([data-composer-send], [data-composer-stop]) {
+    flex: none;
+  }
+  & [data-composer-attach] {
+    position: absolute;
+    inset-inline-start: 0.5rem;
+    inset-block-end: 0.5rem;
+  }
+}
+@media (pointer: coarse) {
+  [data-smith] [data-composer-field] {
+    --smith-composer-action: 2.25rem;
+  }
+  /* The buttons look like production's, with room to hit around them. */
+  [data-smith]
+    [data-composer-field]
+    :is([data-composer-send], [data-composer-stop], [data-composer-attach]) {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -0.25rem;
+    }
+  }
+  [data-smith] [data-composer-field] [data-message],
+  [data-smith] [data-providers-models] input {
+    font-size: max(1rem, 16px);
+  }
+}
+/* The start screen contributes its own controls after the model picker.
+   Allow either footer to wrap without overriding keyboard-up visibility. */
+[data-smith] [data-composer-footer] {
+  --semantic-typography-ui-secondary: 500 0.75rem/1.125rem var(--smith-sans);
+  --semantic-typography-ui-tertiary: 400 0.75rem/1rem var(--smith-sans);
+  color: var(--smith-muted-foreground);
+  align-items: center;
+  margin-inline: 0;
+  padding-inline: 0.25rem;
+  gap: 0.125rem;
+}
+/* The start screen adds its own choices, which may need a second row. */
+[data-smith] [data-composer-footer]:has([data-smith-start-options]) {
+  flex-wrap: wrap;
+}
+[data-smith] [data-composer-footer] [data-providers-model-trigger] {
+  max-inline-size: min(10rem, 100%);
+  /* The list has the provider. */
+  & > span > span + span {
+    display: none;
+  }
+}
+/* Roam's compact picker has no arrow. Only mark interactive choices;
+   ::after is the native expanded hit target. */
+[data-smith] [data-composer-footer] button[data-providers-picker="pick"] {
+  gap: 0.375rem;
+  min-block-size: 1.5rem;
+  &::before {
+    content: "";
+    order: 1;
+    flex: none;
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
+    margin: 0 0.125rem 0.1875rem;
+    border-inline-end: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    transform: rotate(45deg);
+  }
+}
+[data-smith] [data-composer-footer] [data-providers-picker="read"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-smith]
+  [data-composer-footer]
+  :is(
+    button[data-providers-picker],
+    button[data-sessions-location],
+    button[data-figure]
+  ) {
+  color: var(--smith-muted-foreground);
+  border-radius: 0.5rem;
+}
+[data-smith]
+  [data-composer-footer]
+  :is(
+    button[data-providers-picker],
+    button[data-sessions-location],
+    button[data-figure]
+  ):is(:hover, [data-popup-open]) {
+  color: var(--smith-foreground);
+  background: var(--smith-muted);
+}
+[data-smith] [data-smith-composer-footer] [data-error-line] {
+  order: 1;
+  flex: 0 1 100%;
+  white-space: normal;
+}
+/* On a phone the folder is a tap away in the menu. Keep the row calm. */
+@container (inline-size < 30rem) {
+  [data-smith] [data-smith-composer-footer] button[data-sessions-location] {
+    display: none;
+  }
+}
+
+/* If project options move below the model, align each end with the field.
+   Keep the selected profile and Worktree together at 320px, including the
+   selected check. Only the profile name can truncate; native options stay full. */
+@container (15rem <= inline-size <= 26rem) {
+  [data-smith] [data-composer-footer]:has([data-smith-start-options]) {
+    padding-inline: 0;
+    & [data-smith-start-options] {
+      flex-basis: 100%;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    & [data-smith-start-options] > label {
+      justify-self: start;
+    }
+    & [data-smith-start-options] > [role="status"] {
+      grid-column: 1 / -1;
+    }
+  }
+}
+@media (pointer: coarse) {
+  [data-smith] [data-smith-start-options] :is(label, button),
+  [data-smith] [data-composer-footer] button[data-providers-picker="pick"],
+  [data-smith] [data-providers-model],
+  [data-smith] [data-providers-level] {
+    min-block-size: 2.5rem;
+  }
+  [data-smith]
+    [data-composer-footer]
+    button[data-providers-picker="pick"]::after {
+    inset-block: 0;
+  }
+}
+
+/* What / and @ offer: production's list above the message box. */
+[data-smith] [data-suggestions] {
+  border: 0;
+  border-radius: var(--smith-radius);
+  padding: 0.25rem;
+  background: var(--smith-popover);
+  color: var(--smith-popover-foreground);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--smith-foreground) 10%, transparent),
+    0 10px 15px -3px rgb(0 0 0 / 10%),
+    0 4px 6px -4px rgb(0 0 0 / 10%);
+  font: 400 0.875rem/1.25rem var(--smith-sans);
+  & [role="option"] {
+    min-block-size: 2.25rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: calc(var(--smith-radius) * 0.8);
+    font: 500 0.875rem/1.25rem var(--smith-sans);
+    &[data-highlighted] {
+      background: var(--smith-accent);
+    }
+  }
+  & [role="group"] > [aria-hidden]:first-child {
+    padding: 0.375rem 0.5rem;
+    font: 500 0.75rem/1rem var(--smith-sans);
+    color: var(--smith-muted-foreground);
+  }
+  & svg {
+    color: var(--smith-muted-foreground);
+  }
+}
+@media (pointer: coarse) {
+  [data-smith] [data-suggestions] [role="option"] {
+    min-block-size: 2.75rem;
+  }
+}

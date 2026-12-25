@@ -1,0 +1,267 @@
+/* Elanor Message.Root places its bubble first, before any footer/actions. */
+[data-smith] [data-transcript-user] > :first-child {
+  max-inline-size: 37rem;
+}
+
+[data-smith] [data-transcript-user="own"] > :first-child {
+  background: var(--smith-primary);
+  color: white;
+  --semantic-color-text-primary: white;
+  --semantic-color-text-secondary: rgb(255 255 255 / 85%);
+  --semantic-color-text-link: white;
+}
+
+[data-smith] [data-transcript-user="own"] > :first-child::after {
+  content: "";
+  position: absolute;
+  inset-block-end: -0.5rem;
+  background: inherit;
+  pointer-events: none;
+}
+
+[data-smith] [data-transcript-user="own"] time {
+  color: rgb(255 255 255 / 85%);
+}
+
+[data-smith] [data-transcript-markdown] :not(pre) > code:not(pre *) {
+  background: var(--smith-muted);
+  color: #f19232;
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.25rem;
+  font: 600 0.8125rem/1.25rem var(--smith-mono);
+}
+
+/* Smith's conversation palette, local to the transcript and the native
+   steps pane. Keep Elanor responsible for scroll, disclosure and selection. */
+[data-smith] :is([data-transcript], [data-transcript-steps]) {
+  --smith-prose: light-dark(#364153, #d1d5dc);
+  --smith-strong: light-dark(#101828, #fff);
+  --smith-reasoning: color-mix(in srgb, var(--smith-warning) 45%, transparent);
+}
+
+/* The ticker's viewport rolls in steps of exactly one item. Don't resize
+   it, the track or the hit area. Leave ::before to its native focus ring. */
+[data-smith]
+  :is(
+    [data-transcript-activity],
+    [data-transcript-step-row],
+    [data-transcript-thought-row]
+  ) {
+  color: var(--smith-muted-foreground);
+  font: 400 0.875rem/1.25rem var(--smith-sans);
+  gap: 0.5rem;
+  --semantic-font-weight-ui-selected: 500;
+  --semantic-color-icon-secondary: var(--smith-muted-foreground);
+  --semantic-color-text-negative: var(--smith-destructive);
+  --semantic-color-background-fill-ghost-neutral-hover: transparent;
+  --semantic-color-background-fill-ghost-neutral-active: var(--smith-muted);
+
+  &:is(:hover, :focus-visible, [aria-expanded="true"]) {
+    color: var(--smith-foreground);
+  }
+  & > [aria-hidden="true"]:last-child {
+    font: 400 0.8125rem/1.25rem var(--smith-sans);
+    font-variant-numeric: tabular-nums;
+    gap: 0.25rem;
+  }
+  & > [aria-hidden="true"]:last-child > svg {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+}
+
+/* Only the completed summary gets a check, never a failed run, a live run
+   or an individual tool the reader scrolled back to. */
+[data-smith]
+  [data-transcript-activity][data-value="done"]:not([data-active]):not(
+    :has([data-semantic="negative"])
+  )::after {
+  content: "";
+  order: -1;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  background: currentColor;
+  clip-path: path(
+    evenodd,
+    "M8 0.75a7.25 7.25 0 1 0 0 14.5a7.25 7.25 0 1 0 0 -14.5M8 2.1a5.9 5.9 0 1 0 0 11.8a5.9 5.9 0 1 0 0 -11.8M4.4 8l1-1 1.8 1.8 3.5-3.5 1 1-4.5 4.5Z"
+  );
+}
+[data-smith] [data-transcript-working] {
+  margin-inline-end: 0;
+  color: var(--smith-primary);
+}
+[data-smith] [data-transcript-working] [data-working] {
+  box-sizing: border-box;
+  inline-size: 1rem;
+  block-size: 1rem;
+  background: none;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-block-start-color: currentColor;
+  border-inline-end-color: currentColor;
+  border-radius: 50%;
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-smith] [data-transcript-working] [data-working] {
+    animation: smith-working 900ms linear infinite;
+  }
+}
+@keyframes smith-working {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Ticker detail, expanded transcript reasoning, and the same step opened
+   in a separate pane. Put the rail on the text, not the animated panel. */
+[data-smith] [data-transcript-thought],
+[data-smith] :has(> [data-transcript-thought-row]) + [data-open] > p,
+[data-smith] [data-transcript-step="thought"] > [data-open] p {
+  color: var(--smith-prose);
+  font: 400 0.875rem/1.5rem var(--smith-sans);
+  overflow-wrap: anywhere;
+  border-inline-start: 2px solid var(--smith-reasoning);
+  padding-inline-start: 1rem;
+}
+[data-smith] [data-transcript-thought] {
+  margin-inline-start: 0.4375rem;
+}
+[data-smith] [data-transcript-answer="note"] {
+  border-inline-start: 2px solid var(--smith-reasoning);
+  padding-inline-start: 1rem;
+}
+
+/* Timeline: a fine neutral connector, compact summaries and quieter detail.
+   Keep the native icons, current status and durations available at all sizes. */
+[data-smith] [data-transcript-step] {
+  --timeline-title-font: 500 0.875rem/1.25rem var(--smith-sans);
+  --timeline-description-font: 400 0.75rem/1.125rem var(--smith-sans);
+  --timeline-icon: 1rem;
+  --semantic-color-icon-secondary: var(--smith-muted-foreground);
+  --semantic-color-icon-primary: var(--smith-primary);
+  --semantic-color-icon-negative: var(--smith-destructive);
+  --semantic-color-text-negative: var(--smith-destructive);
+  color: var(--smith-muted-foreground);
+  &::before {
+    inline-size: 1px;
+    background: var(--smith-border);
+  }
+  & :is(button:hover, button:focus-visible, button[data-panel-open]) {
+    color: var(--smith-foreground);
+  }
+}
+[data-smith] [data-transcript-step][data-status="failed"],
+[data-smith] [data-transcript-step-row][data-status="error"],
+[data-smith] [data-step-failure] {
+  color: var(--smith-destructive);
+}
+[data-smith] :is([data-step-note], [data-step-time]) {
+  font: 400 0.75rem/1.125rem var(--smith-sans);
+  font-variant-numeric: tabular-nums;
+}
+[data-smith] [data-step-code] {
+  --semantic-typography-code-secondary: 400 0.75rem/1.25rem var(--smith-mono);
+  --semantic-dimension-radius-small: 0.5rem;
+  border: 1px solid var(--smith-border);
+  border-radius: 0.5rem;
+}
+[data-smith] [data-step-error] [data-step-code] {
+  border-color: color-mix(in srgb, var(--smith-destructive) 35%, transparent);
+}
+
+/* Production's prose-sm scale and rhythm. Keep code highlighting, table
+   scrolling, file references, mention chips and copy controls native. */
+[data-smith] [data-transcript-markdown] {
+  --semantic-color-text-primary: var(--smith-prose);
+  --semantic-dimension-space-flow-small: 0.5rem;
+  --semantic-typography-code-secondary: 400 0.8125rem/1.25rem var(--smith-mono);
+  color: var(--smith-prose);
+  font: 400 0.875rem/1.5rem var(--smith-sans);
+  & :is(p, li, blockquote) {
+    font: inherit;
+    line-height: 1.5rem;
+  }
+  & :is(h1, h2, h3, h4, h5, h6, strong) {
+    color: var(--smith-strong);
+    font-weight: 600;
+  }
+  & :is(h1, h2, h3, h4, h5, h6) {
+    line-height: 1.4;
+    letter-spacing: -0.015em;
+  }
+  & h1 {
+    font-size: 1.875rem;
+  }
+  & h2 {
+    font-size: 1.25rem;
+  }
+  & h3 {
+    font-size: 1.125rem;
+  }
+  & :is(h4, h5, h6) {
+    font-size: 0.875rem;
+  }
+  & li::marker {
+    color: var(--smith-muted-foreground);
+  }
+  & blockquote {
+    border-inline-start: 0.25rem solid var(--smith-border);
+    padding-inline-start: 1rem;
+  }
+  & :is(th, td) {
+    border-color: var(--smith-border);
+  }
+  & :not(pre) > code:not(pre *) {
+    color: var(--smith-inline-code-foreground);
+    font-size: 0.92em;
+    line-height: inherit;
+  }
+}
+
+/* Keep the native timestamp's reserved space and pending indicator. The
+   tail follows the 22px corner of Smith's PromptMessageCard. */
+[data-smith] [data-transcript-user] > :first-child {
+  font: 400 0.875rem/1.5rem var(--smith-sans);
+  padding: 0.625rem 1.25rem;
+  border-radius: 22px;
+}
+[data-smith] [data-transcript-user="own"] {
+  margin-inline-end: 0.5rem;
+  & > :first-child::after {
+    inset-inline-end: 0;
+    width: 24px;
+    height: 18px;
+    clip-path: path(
+      "M0 0H20.4C18.6 2.9 16.2 5.3 13.9 7C12.6 8 12.3 9.3 12.4 10.6C12.5 12.6 13.6 14 14.6 15.6C15.4 16.9 14.6 17.6 13.2 17.2L0 9.8Z"
+    );
+  }
+  & [data-transcript-quoted] {
+    color: inherit;
+    background: rgb(255 255 255 / 14%);
+  }
+  & [data-transcript-actions] {
+    margin-inline-end: 1.25rem;
+    gap: 0.25rem;
+  }
+}
+@container (inline-size >= 40rem) {
+  [data-smith] [data-transcript-user="own"][data-align="end"] {
+    grid-template-columns: minmax(0, 1fr) auto fit-content(80%);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-smith]
+    [data-transcript-user="own"]:not(:hover, :focus-within, [data-pending])
+    [data-transcript-actions]:has([data-transcript-action="edit"]) {
+    opacity: 0;
+  }
+}
+/* The button that jumps to a message stands at this side of a phone. Leave its
+   room beside the buttons of a message that is still waiting. */
+@media (width < 48rem) {
+  [data-smith]
+    [data-transcript-actions]:has([data-transcript-action="cancel"]) {
+    margin-inline-end: 2.5rem;
+  }
+}

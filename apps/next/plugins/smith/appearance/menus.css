@@ -1,0 +1,181 @@
+/* Native popups portal outside the Smith pane. Use Roam's markers and Base
+   UI's popup roles/states, not generated Elanor classes. Leave menu positioning,
+   focus, scroll viewports, command routing and the phone keyboard to Roam. */
+[data-smith]
+  :is(
+    [data-command-menu],
+    [data-sheet-frame],
+    [data-things-row-sheet],
+    [data-things-confirm],
+    [data-pick-sheet],
+    [role="menu"][data-side]
+  ) {
+  --semantic-color-background-surface: var(--smith-popover);
+  --semantic-color-background-canvas: var(--smith-popover);
+  --semantic-color-text-primary: var(--smith-popover-foreground);
+  --semantic-color-icon-secondary: var(--smith-muted-foreground);
+  --semantic-color-text-negative: var(--smith-destructive);
+  --semantic-color-background-fill-ghost-neutral-active: var(--smith-press);
+  --semantic-color-background-fill-ghost-neutral-hover: var(--smith-hover);
+  font: 400 0.875rem/1.25rem var(--smith-sans);
+  background-color: var(--smith-popover);
+  color: var(--smith-popover-foreground);
+}
+
+/* Smith DialogContent and CommandDialog: a quiet one-pixel ring. The
+   backdrop is a sibling of the popup or of its Modal.Viewport. */
+[data-smith]
+  [data-variant]:has(
+    ~ [data-command-menu],
+    ~ *
+      > :is(
+        [data-command-menu],
+        [data-sheet-frame],
+        [data-things-row-sheet],
+        [data-things-confirm],
+        [data-pick-sheet]
+      )
+  ) {
+  background-color: rgb(0 0 0 / 50%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (width >= 48rem) {
+  [data-smith]
+    :is(
+      [data-command-menu],
+      [data-sheet-frame="modal"],
+      [data-me="modal"],
+      [data-things-row-sheet],
+      [data-things-confirm],
+      [data-pick-sheet]
+    ) {
+    border-color: color-mix(in oklab, var(--smith-foreground) 10%, transparent);
+    border-radius: calc(var(--smith-radius) * 1.4);
+    box-shadow: none;
+  }
+  [data-smith] [data-sheet-frame="modal"] {
+    /* The sheet body offsets its inline padding by the same gutter. */
+    --sheet-gutter: 1rem;
+    padding: var(--sheet-gutter);
+    gap: 1rem;
+  }
+}
+
+/* The command menu's own row grid sets these in its module. Its look is in
+   elanor/controls.css. Leave the end of a row free for Change keys. */
+[data-smith] [data-command-menu] {
+  & [data-command-row] {
+    font: 400 0.875rem/1.25rem var(--smith-sans);
+    gap: 0.625rem;
+    &[data-highlighted] {
+      background: var(--smith-accent);
+    }
+  }
+  & [data-command-row] > [aria-hidden="true"] {
+    inline-size: 1rem;
+    block-size: 1rem;
+    color: var(--smith-muted-foreground);
+  }
+  & [data-command-group] > div:first-child {
+    padding: 0.375rem 0.5rem;
+    font: 500 0.75rem/1rem var(--smith-sans);
+    color: var(--smith-muted-foreground);
+  }
+  & [data-command-group] {
+    gap: 0;
+  }
+  & [data-command-hint] {
+    color: var(--smith-muted-foreground);
+    font: 400 0.75rem/1rem var(--smith-sans);
+  }
+  & [data-command-chip] {
+    border-color: var(--smith-border);
+    border-radius: calc(var(--smith-radius) * 0.6);
+    background: var(--smith-secondary);
+    font: 500 0.75rem/1rem var(--smith-sans);
+  }
+}
+
+[data-smith] :is([data-command-handle], [data-things-drawer-handle]) {
+  background: var(--smith-border);
+  border-radius: 999px;
+}
+
+[data-smith]
+  :is([data-command-menu], [data-keys-editor], [role="menu"][data-side])
+  [data-key-step]
+  > kbd {
+  font: 500 0.75rem/1rem var(--smith-sans);
+  color: var(--smith-muted-foreground);
+  background: var(--smith-muted);
+  border: 1px solid var(--smith-border);
+  border-radius: calc(var(--smith-radius) * 0.6);
+  box-shadow: none;
+  padding: 0.0625rem 0.25rem;
+}
+
+[data-smith]
+  :is([data-sheet-frame], [data-things-confirm], [data-things-row-sheet])
+  :is(h2, [role="heading"]) {
+  font: 500 1rem/1.375rem var(--smith-sans);
+  letter-spacing: normal;
+}
+[data-smith]
+  :is([data-sheet-close], [data-command-close], [data-command-more]) {
+  border-radius: var(--smith-radius);
+  color: var(--smith-muted-foreground);
+}
+
+/* Settings open as pages, inspector details and sheets. Keep native row
+   grids, separators, rename controls, disclosure and mobile hit targets. */
+[data-smith]
+  :is(
+    [data-things-settings],
+    [data-things-workspace-settings],
+    [data-things-thing-settings],
+    [data-coding-session-settings],
+    [data-sheet-frame],
+    [data-things-row-sheet]
+  ) {
+  --semantic-color-background-fill-ghost-neutral-hover: var(--smith-hover);
+  --semantic-color-background-fill-ghost-neutral-active: var(--smith-press);
+  --semantic-color-icon-secondary: var(--smith-muted-foreground);
+  --semantic-color-text-negative: var(--smith-destructive);
+  --semantic-font-weight-ui-selected: 500;
+  & [data-things-head] {
+    gap: 0.75rem;
+    padding-block: 0.75rem;
+    color: var(--smith-foreground);
+  }
+  & [data-things-head] > [aria-hidden="true"] {
+    background-color: var(--smith-muted);
+    color: var(--smith-muted-foreground);
+    border-radius: var(--smith-radius);
+  }
+  & :is([data-things-name], [data-things-rename]) {
+    font: 500 1rem/1.375rem var(--smith-sans);
+    letter-spacing: normal;
+  }
+  &
+    li
+    > :is(
+      [data-things-row],
+      [data-things-kind-item],
+      [data-things-kind-group],
+      [data-things-interface-group],
+      [data-iconless],
+      [data-tone]
+    ) {
+    border-radius: calc(var(--smith-radius) * 0.8);
+    font: 400 0.875rem/1.25rem var(--smith-sans);
+  }
+  & li > [data-current] {
+    background-color: var(--smith-sidebar-accent);
+    font-weight: 500;
+  }
+  & [data-tone="danger"] {
+    color: var(--smith-destructive);
+  }
+}

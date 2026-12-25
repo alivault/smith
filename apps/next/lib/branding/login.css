@@ -1,0 +1,73 @@
+/* The signed-out shell renders before Smith's page plugin is available. */
+html .pi-roam-signed-out {
+  background: light-dark(#fff, #0a0a0a);
+  color: light-dark(#171717, #f5f5f5);
+  padding-inline: max(1.5rem, env(safe-area-inset-left, 0px))
+    max(1.5rem, env(safe-area-inset-right, 0px));
+}
+.pi-roam-signed-out main {
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding-block: max(2rem, env(safe-area-inset-top, 0px))
+    max(2rem, env(safe-area-inset-bottom, 0px));
+}
+.pi-roam-signed-out main > * {
+  max-width: 25rem;
+  margin: auto;
+  padding: 0;
+}
+.pi-roam-signed-out h1 {
+  color: inherit;
+  font:
+    600 1.625rem/1.2 system-ui,
+    sans-serif;
+  letter-spacing: -0.04em;
+  margin-bottom: 0.5rem;
+}
+.pi-roam-signed-out h1::before {
+  content: "";
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 1.5rem;
+  background-color: currentColor;
+  mask: url("/icons/favicon.svg") center / contain no-repeat;
+}
+.pi-roam-signed-out p {
+  color: light-dark(#525252, #bbb);
+  font:
+    400 0.9375rem/1.6 system-ui,
+    sans-serif;
+}
+.pi-roam-signed-out p + p {
+  margin-top: 0.75rem;
+  border-top: 1px solid light-dark(#e9e9e9, #303030);
+  padding-top: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.pi-roam-signed-out .smith-login-method {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  margin-block-start: 0.5rem;
+  font-size: 0.8125rem;
+}
+.pi-roam-signed-out .smith-login-method:first-of-type {
+  margin-block-start: 1rem;
+}
+.pi-roam-signed-out .smith-login-method code {
+  font:
+    500 0.8125rem/1.5 ui-monospace,
+    monospace;
+  user-select: all;
+  cursor: text;
+  white-space: nowrap;
+  color: light-dark(#171717, #eee);
+  background: light-dark(#f5f5f5, #242424);
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
+}

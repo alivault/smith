@@ -1,0 +1,151 @@
+.notice {
+  position: fixed;
+  z-index: calc(var(--semantic-number-layer-overlay) - 1);
+  /* Center over the conversation rather than the right pane's controls. */
+  inset-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  margin-inline: auto;
+  box-sizing: border-box;
+  inset-block-start: calc(
+    var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) +
+      var(--notice-top, 56px)
+  );
+  inline-size: min(
+    320px,
+    100% - 24px - env(safe-area-inset-left, 0px) -
+      env(safe-area-inset-right, 0px)
+  );
+  font: 400 14px/1.4 var(--smith-sans);
+  display: flex;
+  align-items: center;
+  background: var(--smith-popover);
+  color: var(--smith-popover-foreground);
+  border: 1px solid var(--smith-border);
+  border-radius: calc(var(--smith-radius) * 1.4);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
+}
+.notice .open {
+  flex: 1;
+  justify-content: start;
+  text-align: start;
+  min-inline-size: 0;
+  height: auto;
+  gap: 10px;
+  padding: 6px 10px;
+  margin: 2px;
+}
+.message {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.message > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Native panes can drop their tabs below the title bar at split widths. */
+@media (width >= 48rem) {
+  body:has([data-coding-area] [data-title-row="down"]) .notice {
+    --notice-top: 96px;
+  }
+}
+@media (width < 48rem) {
+  .notice {
+    --notice-top: 108px;
+  }
+}
+@media (height < 32rem) {
+  .notice .open {
+    padding-block: 4px;
+  }
+  .message {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+}
+/* Preserve native command keyboard traversal and disabled states. The hint
+   can be a permission error, so give it a full line rather than truncating. */
+[data-command-menu] [data-command-group] .options {
+  min-inline-size: 0;
+  & [data-command-row] {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 1px 10px;
+    padding: 8px;
+  }
+  & [data-command-row] > [aria-hidden="true"] {
+    grid-row: 1 / span 2;
+    color: var(--smith-muted-foreground);
+  }
+  & [data-command-label],
+  & [data-command-hint] {
+    grid-column: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (width >= 48rem) {
+  [data-command-menu] [data-command-group] .options [data-command-row] {
+    grid-template-columns: 16px minmax(0, 1fr) minmax(0, 42%);
+    padding-block: 10px;
+    & > [aria-hidden="true"] {
+      grid-row: 1;
+    }
+    & [data-command-hint] {
+      grid-column: 3;
+      text-align: end;
+    }
+  }
+}
+
+/* Briefly use the phone title slot for the notice, never the tab strip or
+   first row of the active pane. The drawer and account stay tappable. */
+@supports (position-anchor: --smith-phone-title) {
+  [data-standalone-phone-bar]
+    [data-title-bar-slot="title"]:has([data-coding-title]) {
+    anchor-name: --smith-phone-title;
+  }
+  body:has([data-standalone-phone-bar] [data-coding-title]) .notice {
+    position-anchor: --smith-phone-title;
+    inset: auto;
+    top: anchor(center);
+    left: anchor(left);
+    translate: 0 -50%;
+    margin: 0;
+    inline-size: anchor-size(width);
+    min-block-size: 44px;
+    border-radius: 10px;
+    background: var(--smith-muted);
+    box-shadow: none;
+    & .turns {
+      display: none;
+    }
+    & .open {
+      gap: 6px;
+      padding: 2px 4px;
+      margin: 0;
+      min-height: 42px;
+    }
+    & .message {
+      display: grid;
+      gap: 0;
+    }
+    & .message > span {
+      font-size: 12px;
+      line-height: 16px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & button:not(.open) {
+      min-inline-size: 2.25rem;
+      min-height: 42px;
+      margin: 0;
+      padding-inline: 4px;
+    }
+  }
+  body:has([data-smith-turn-notice])
+    [data-standalone-phone-bar]
+    [data-title-bar-title]:has([data-coding-title]) {
+    opacity: 0;
+  }
+}

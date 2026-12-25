@@ -1,0 +1,40 @@
+.reference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-inline-size: 0;
+}
+.reference p {
+  margin: 4px 12px;
+  color: var(--semantic-color-text-secondary);
+  font: var(--semantic-typography-ui-secondary);
+}
+/* Keep multi-step and numbered bindings readable in the native drawer. */
+.reference [data-command-row] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 45%);
+  height: auto;
+  min-height: 36px;
+  padding-block: 6px;
+}
+.reference [data-command-label],
+.reference [data-command-hint] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+.reference [data-command-hint] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+@media (width < 48rem) {
+  .reference [data-command-row] {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 3px;
+    min-height: 48px;
+  }
+  .reference [data-command-hint] {
+    grid-column: 2;
+    text-align: start;
+  }
+}

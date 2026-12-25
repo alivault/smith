@@ -1,0 +1,228 @@
+/* Smith's look for the controls in index.tsx. In a layer, so a screen's own
+   layout for its button always wins, whichever stylesheet loads first. The
+   declarations are the shadcn utilities ui/button.tsx and friends use. */
+@layer smith-controls {
+  [data-smith-control] {
+    font-family: var(--smith-sans);
+    margin: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-smith-control="button"],
+  [data-smith-control="icon-button"] {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-transparent text-sm font-medium whitespace-nowrap no-underline transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50;
+    &:is(:disabled, [data-disabled]) {
+      @apply pointer-events-none cursor-default opacity-50;
+    }
+    & svg {
+      @apply pointer-events-none size-4 shrink-0;
+    }
+    &[data-hierarchy="primary"] {
+      @apply bg-primary text-primary-foreground hover:bg-primary/90;
+    }
+    &[data-hierarchy="secondary"] {
+      @apply border-border bg-background text-foreground hover:bg-muted dark:border-input dark:bg-input/30 dark:hover:bg-input/50;
+    }
+    &[data-hierarchy="tertiary"] {
+      @apply text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted/50;
+      &:is([aria-pressed="true"], [data-popup-open]) {
+        @apply bg-muted text-foreground;
+      }
+    }
+    &[data-semantic="negative"] {
+      @apply bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30;
+      &[data-hierarchy="tertiary"] {
+        @apply bg-transparent hover:bg-destructive/10;
+      }
+    }
+    &[data-semantic="information"][data-hierarchy="tertiary"] {
+      @apply text-primary;
+    }
+  }
+  [data-smith-control="button"] {
+    @apply h-8 px-2.5 pointer-coarse:min-h-10;
+    & > span[aria-hidden="true"] {
+      display: contents;
+    }
+  }
+  [data-smith-control="icon-button"] {
+    @apply relative size-8 shrink-0 p-0;
+    &[data-density="compact"] {
+      @apply size-7;
+    }
+  }
+  [data-smith-control="input"],
+  [data-smith-control="textarea"] {
+    @apply w-full min-w-0 rounded-lg border border-input bg-transparent text-base text-foreground transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30;
+  }
+  [data-smith-control="input"] {
+    @apply h-8 px-2.5 py-1 pointer-coarse:h-10;
+    &::-webkit-search-cancel-button {
+      display: none;
+    }
+  }
+  [data-smith-control="textarea"] {
+    @apply min-h-16 px-2.5 py-2;
+    &[data-monospace] {
+      font-family: var(--smith-mono);
+      font-size: 0.8125rem;
+    }
+  }
+  [data-smith-control="search"] {
+    @apply relative flex w-full min-w-0 items-center;
+    & > [data-part="icon"] {
+      @apply pointer-events-none absolute start-2.5 flex text-muted-foreground;
+      & svg {
+        @apply size-3.5;
+      }
+    }
+    & > [data-smith-control="input"] {
+      @apply ps-8 pe-8;
+    }
+    & > [data-part="end"] {
+      @apply absolute end-1.5 flex items-center;
+    }
+  }
+  [data-smith-control="switch"] {
+    @apply relative inline-flex h-[18.4px] w-[32px] shrink-0 cursor-pointer items-center rounded-full border border-transparent p-0 transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 data-checked:bg-primary data-unchecked:bg-input dark:data-unchecked:bg-input/80 data-disabled:cursor-not-allowed data-disabled:opacity-50;
+    & > * {
+      @apply pointer-events-none block size-4 rounded-full bg-background transition-transform data-checked:translate-x-[calc(100%-2px)] dark:data-checked:bg-primary-foreground dark:data-unchecked:bg-foreground;
+    }
+  }
+  [data-smith-control="checkbox"] {
+    @apply relative flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-input bg-transparent p-0 transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground data-disabled:cursor-not-allowed data-disabled:opacity-50;
+    & > * {
+      @apply grid place-content-center text-current;
+    }
+    & svg {
+      @apply size-3.5;
+    }
+    & [data-unchecked] svg {
+      visibility: hidden;
+    }
+  }
+  [data-smith-control="trigger"] {
+    @apply flex h-8 w-fit max-w-full min-w-0 cursor-pointer items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent py-0 pr-2 pl-2.5 text-sm text-foreground transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50 pointer-coarse:h-10 data-disabled:cursor-not-allowed data-disabled:opacity-50;
+    & svg {
+      @apply size-4 shrink-0 text-muted-foreground;
+    }
+  }
+  /* In a toolbar: only words and an arrow, as production's model buttons. */
+  [data-smith-control="trigger"][data-variant="ghost"] {
+    @apply h-7 gap-1 border-transparent bg-transparent px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground dark:bg-transparent dark:hover:bg-muted;
+  }
+  [data-smith-control="popup"] {
+    @apply max-h-(--available-height) max-w-[min(24rem,calc(100vw-1rem))] min-w-(--anchor-width) overflow-x-hidden overflow-y-auto rounded-lg border-0 bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none;
+  }
+  [data-smith-control="item"] {
+    @apply relative flex w-full cursor-default items-center gap-1.5 rounded-md py-1.5 pr-8 pl-2 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground pointer-coarse:min-h-10 data-disabled:pointer-events-none data-disabled:opacity-50;
+    & > [data-part="check"] {
+      @apply pointer-events-none absolute right-2 flex size-4 items-center justify-center;
+      & svg {
+        @apply size-4;
+      }
+    }
+  }
+
+  /* DropdownMenu and ContextMenu. The popup is the host's, with our mark. */
+  [data-smith-control="menu"],
+  [data-smith-control="popover"] {
+    @apply rounded-lg border-0 bg-popover text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10;
+  }
+  [data-smith-control="menu"] {
+    @apply min-w-32 p-1;
+  }
+  [data-smith-control="popover"] {
+    @apply p-3;
+  }
+  [data-smith-control="menu-item"] {
+    @apply relative flex min-h-8 w-full min-w-0 cursor-default items-center gap-2 rounded-md bg-transparent px-2 py-1 text-sm text-popover-foreground no-underline outline-hidden select-none data-highlighted:bg-accent data-popup-open:bg-accent pointer-coarse:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-50;
+    touch-action: manipulation;
+    & svg {
+      @apply size-4 shrink-0;
+    }
+    & > [data-part="icon"] {
+      @apply flex size-4 shrink-0 items-center justify-center text-muted-foreground;
+    }
+    & > [data-part="label"] {
+      @apply min-w-0 flex-1 [overflow-wrap:anywhere];
+    }
+    & > [data-part="end"] {
+      @apply ms-auto flex shrink-0 items-center ps-4 text-muted-foreground;
+    }
+  }
+  [data-smith-control="menu-group"] {
+    @apply m-0 p-0;
+  }
+  [data-smith-control="menu-label"] {
+    @apply px-2 py-1.5 text-xs font-medium text-muted-foreground;
+  }
+  [data-smith-control="menu-separator"] {
+    @apply -mx-1 my-1 block h-px border-0 bg-border;
+  }
+  [data-smith-control="tooltip"] {
+    @apply max-w-[min(24rem,calc(100vw-1rem))] rounded-md border-0 bg-secondary px-3 py-1.5 text-xs [overflow-wrap:anywhere] text-secondary-foreground shadow-none outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0;
+  }
+  /* What opens from inside a dialog is above it: a question, a menu, a hint.
+     The host puts these on a lower layer than Smith's dialogs. */
+  [data-base-ui-portal] [data-base-ui-portal] > * {
+    z-index: var(--semantic-number-layer-overlay);
+  }
+  /* CommandDialog. */
+  [data-smith-control="overlay"] {
+    @apply fixed inset-0 bg-black/50 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0;
+    z-index: var(--semantic-number-layer-overlay);
+  }
+  [data-smith-control="command"] {
+    @apply fixed top-[max(1rem,14dvh)] left-1/2 flex max-h-[min(70dvh,36rem)] w-[calc(100vw-2rem)] max-w-2xl -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95;
+    z-index: var(--semantic-number-layer-overlay);
+  }
+  [data-smith-control="command-form"] {
+    @apply m-2 mb-0 flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-input/30 bg-input/30 ps-2.5 pe-1;
+    & [data-part="icon"] {
+      @apply flex size-4 shrink-0 items-center justify-center text-muted-foreground;
+    }
+    & [data-part="field"] {
+      @apply flex min-w-0 flex-1 items-center gap-2;
+    }
+    & svg {
+      @apply size-4 shrink-0;
+    }
+  }
+  [data-smith-control="command-input"] {
+    @apply h-9 w-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-popover-foreground outline-none placeholder:text-muted-foreground md:text-sm;
+  }
+  [data-smith-control="command-results"] {
+    @apply min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain;
+  }
+  [data-smith-control="command-list"] {
+    @apply flex scroll-py-2 flex-col gap-1 p-2 outline-none;
+  }
+  [data-smith-control="command-list"] [data-command-group] {
+    @apply block;
+    & + [data-command-group] {
+      @apply mt-1;
+    }
+    & > div:first-child {
+      @apply px-2 py-1.5 text-xs font-medium text-muted-foreground;
+    }
+  }
+  [data-smith-control="command-item"] {
+    @apply relative flex min-h-9 w-full min-w-0 cursor-default items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-1.5 text-start text-sm text-popover-foreground no-underline outline-hidden select-none data-highlighted:bg-accent pointer-coarse:min-h-12 data-disabled:pointer-events-none data-disabled:opacity-50;
+    & svg {
+      @apply size-4 shrink-0;
+    }
+  }
+  [data-smith-control="command-title"] {
+    @apply min-w-0 truncate font-medium;
+  }
+  [data-smith-control="command-context"] {
+    @apply min-w-0 text-xs text-muted-foreground;
+  }
+  [data-smith-control="command-empty"] {
+    @apply px-4 py-6 text-center text-sm text-muted-foreground;
+  }
+  [data-smith-control="hidden"] {
+    @apply sr-only;
+  }
+}

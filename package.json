@@ -4,6 +4,7 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "scripts": {
+    "next": "node apps/next/bin/smith.mjs",
     "dev": "pnpm --filter @alivault/smith dev",
     "build": "pnpm --filter @alivault/smith build",
     "start": "pnpm --filter @alivault/smith start",

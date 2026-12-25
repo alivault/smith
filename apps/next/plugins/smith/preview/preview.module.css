@@ -1,0 +1,216 @@
+.browser {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  color: var(--smith-foreground);
+  background: var(--smith-background);
+  font: 13px/1.5 var(--smith-sans);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--smith-border);
+}
+
+.toolbar :is(label, a) {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--smith-muted-foreground);
+  cursor: pointer;
+}
+
+.toolbar a[aria-disabled="true"] {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.toolbar :is(label, a):hover {
+  background: var(--smith-sidebar-accent);
+}
+.toolbar :is(label, a):focus-within {
+  outline: 1px solid var(--smith-primary);
+}
+.toolbar svg {
+  width: 16px;
+  height: 16px;
+}
+
+.toolbar select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.toolbar form {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+}
+.error {
+  padding: 6px 12px;
+  background: color-mix(in srgb, #d65a4a 12%, transparent);
+}
+
+.empty,
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--smith-muted) 30%, transparent);
+}
+.empty {
+  flex-direction: column;
+  overflow: auto;
+  justify-content: safe center;
+  padding: 16px;
+  gap: 8px;
+  color: var(--smith-muted-foreground);
+  text-align: center;
+}
+.empty svg {
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+.empty p {
+  max-width: 260px;
+  margin: 0 0 10px;
+}
+.stage {
+  position: relative;
+  overflow: hidden;
+  contain: size;
+}
+.stage iframe {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: white;
+}
+/* A flex child of a min-height pane need not have a definite percentage
+   height. Anchor Fit to the stage, not the iframe's 150px fallback. */
+.stage:not([data-fixed]) iframe {
+  position: absolute;
+  inset: 0;
+}
+.stage[data-fixed] {
+  padding: 12px;
+}
+.stage[data-fixed] iframe {
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 1px var(--smith-border),
+    0 3px 8px #0002;
+}
+.loading {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--smith-border);
+  border-top-color: var(--smith-foreground);
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+  pointer-events: none;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading {
+    animation: none;
+  }
+}
+@media (pointer: coarse) {
+  .toolbar :is(label, a) {
+    width: 36px;
+    height: 36px;
+  }
+  .toolbar input {
+    height: 36px;
+    font-size: 16px;
+  }
+}
+@container (max-width: 345px) {
+  .toolbar {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .toolbar form {
+    order: -1;
+    flex: 0 0 100%;
+    margin: 0;
+  }
+}
+.source,
+.notice {
+  border-bottom: 1px solid var(--smith-border);
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--smith-muted-foreground);
+  overflow-wrap: anywhere;
+}
+.source,
+.source label,
+.notice div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.source label {
+  min-width: 0;
+  margin-right: auto;
+}
+.source a {
+  color: inherit;
+  text-decoration: underline;
+}
+.source select {
+  font: inherit;
+  background: var(--smith-card);
+  color: var(--smith-foreground);
+  border: 1px solid var(--smith-border);
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  max-width: 100%;
+}
+.source select {
+  text-overflow: ellipsis;
+  max-width: min(180px, 60cqw);
+}
+.notice {
+  background: var(--smith-muted);
+  color: var(--smith-foreground);
+}
+.notice div {
+  justify-content: flex-end;
+  margin-top: 6px;
+}

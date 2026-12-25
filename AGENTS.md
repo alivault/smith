@@ -4,6 +4,7 @@
 
 - This is a pnpm monorepo.
   - `apps/smith`: the Smith app (`@alivault/smith`). Web client in `apps/smith/src`, server in `apps/smith/server` (`@smith/server`).
+  - `apps/next`: Smith Next (`@alivault/smith-next`), the successor on Pi Roam. It has its own rules: read `apps/next/AGENTS.md` and `apps/next/ROADMAP.md` before you work there. The rules below are for `apps/smith`. `pnpm check` at the root does not check it.
   - `apps/website`: the static website for smith.aliabbas.net. Plain HTML and CSS in `apps/website/site`. No build step. `apps/website/worker.js` only answers range requests for `/videos/*`, because static assets do not, and Safari needs them to play video.
 - Take the website and README screenshots and the demo videos again with `pnpm media` (`apps/smith/scripts/media/capture.mjs`; its header lists the options). It runs a real agent in its own Smith and data folder, and records one dark and one light video of the same run. The website shows the video and the screenshots that match the system color scheme. Look at the files in the output folder, then copy them in with `pnpm media --install-only`. The README uses the website screenshots by URL (`https://smith.aliabbas.net/screenshots/...`), so deploy the website to update the README too. Then run `pnpm og-image` to make the link preview image (`apps/website/site/og.png`) from the new dark screenshot.
 - Deploy the website with `pnpm website:deploy` (runs `pnpm dlx wrangler@4 deploy`, so wrangler is not a project dependency).

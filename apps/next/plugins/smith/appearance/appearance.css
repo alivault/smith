@@ -1,0 +1,287 @@
+/* Latin subset from @fontsource-variable/inter 5.2.8 (see Inter-LICENSE.txt).
+   The installed plugin lives outside the checkout, so ship the font with it. */
+@font-face {
+  font-family: "Inter Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./inter-latin-wght-normal.woff2") format("woff2");
+}
+
+/* Smith default.css. Roam sets color-scheme on the document for both explicit
+   choices and System; follow it rather than keeping another theme preference. */
+html:root[data-smith] {
+  /* Lucide fills its box, where the host's icons had a margin of their own. */
+  --semantic-dimension-size-icon: 1rem;
+  --smith-background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --smith-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
+  --smith-card: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+  --smith-card-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
+  --smith-popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+  --smith-popover-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
+  --smith-primary: #077afd;
+  --smith-primary-foreground: #ffffff;
+  --smith-secondary: light-dark(
+    oklch(0.967 0.001 286.375),
+    oklch(0.274 0.006 286.033)
+  );
+  --smith-secondary-foreground: light-dark(
+    oklch(0.21 0.006 285.885),
+    oklch(0.985 0 0)
+  );
+  --smith-muted: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
+  --smith-muted-foreground: light-dark(oklch(0.556 0 0), oklch(0.708 0 0));
+  --smith-accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
+  --smith-accent-foreground: light-dark(oklch(0.205 0 0), oklch(0.985 0 0));
+  --smith-success: light-dark(#22c55e, #16a34a);
+  --smith-warning: #f59e0b;
+  --smith-danger: light-dark(#ef4444, #dc2626);
+  --smith-inline-code-foreground: #f19232;
+  --smith-destructive: light-dark(
+    oklch(0.577 0.245 27.325),
+    oklch(0.704 0.191 22.216)
+  );
+  --smith-border: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
+  --smith-input: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 15%));
+  --smith-ring: light-dark(oklch(0.708 0 0), oklch(0.556 0 0));
+  --smith-chart-1: oklch(0.87 0 0);
+  --smith-chart-2: oklch(0.556 0 0);
+  --smith-chart-3: oklch(0.439 0 0);
+  --smith-chart-4: oklch(0.371 0 0);
+  --smith-chart-5: oklch(0.269 0 0);
+  /* Translucent: the host stretches these fills over a row's own words. */
+  --smith-hover: color-mix(in srgb, var(--smith-foreground) 5%, transparent);
+  --smith-press: color-mix(in srgb, var(--smith-foreground) 9%, transparent);
+  --smith-radius: 0.625rem;
+  --smith-sidebar: var(--smith-background);
+  --smith-sidebar-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
+  --smith-sidebar-primary: #077afd;
+  --smith-sidebar-primary-foreground: #ffffff;
+  --smith-sidebar-accent: light-dark(oklch(0.94 0 0), oklch(0.269 0 0));
+  --smith-sidebar-accent-foreground: light-dark(
+    oklch(0.205 0 0),
+    oklch(0.985 0 0)
+  );
+  --smith-sidebar-border: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
+  --smith-sidebar-ring: light-dark(oklch(0.708 0 0), oklch(0.556 0 0));
+  --smith-sans: "Inter Variable", Inter, system-ui, sans-serif;
+  --smith-mono:
+    Menlo, ui-monospace, SFMono-Regular, Monaco, Consolas, "Liberation Mono",
+    monospace;
+
+  --semantic-font-family-ui: var(--smith-sans);
+  --semantic-font-family-prose: var(--smith-sans);
+  --semantic-font-family-code: var(--smith-mono);
+  --semantic-typography-ui-primary-font-size: 0.875rem;
+  --semantic-typography-ui-primary-line-height: 1.428571;
+  --semantic-typography-ui-label-font-size: 0.875rem;
+  --semantic-typography-prose-primary-font-size: 0.875rem;
+  --semantic-typography-prose-primary-line-height: 1.714286;
+  --semantic-typography-code-primary-font-size: 0.8125rem;
+  --semantic-typography-code-secondary-font-size: 0.8125rem;
+  --semantic-dimension-radius-small: 0.375rem;
+  --semantic-dimension-radius-medium: 0.5rem;
+  --semantic-dimension-radius-large: 0.875rem;
+  --semantic-color-background-canvas: var(--smith-background);
+  --semantic-color-background-surface: var(--smith-card);
+  --semantic-color-background-fill-primary: var(--smith-primary);
+  --semantic-color-background-fill-primary-hover: #066ee4;
+  --semantic-color-background-fill-primary-active: #0662ca;
+  --semantic-color-background-fill-selected: var(--smith-primary);
+  --semantic-color-background-fill-secondary: var(--smith-muted);
+  --semantic-color-background-fill-secondary-hover: var(--smith-sidebar-accent);
+  --semantic-color-background-fill-ghost-neutral-hover: var(--smith-hover);
+  --semantic-color-border-secondary: var(--smith-border);
+  --semantic-color-border-edge: var(--smith-border);
+  --semantic-color-focus-ring: var(--smith-primary);
+  --semantic-color-focus-halo: rgb(7 122 253 / 30%);
+  --semantic-color-text-primary: var(--smith-foreground);
+  --semantic-color-text-secondary: var(--smith-muted-foreground);
+  --semantic-color-text-on-secondary-fill: var(--smith-foreground);
+  --semantic-color-text-link: light-dark(#0667d5, #59a5ff);
+  --semantic-color-icon-information: var(--smith-primary);
+}
+
+/* Keep the native start form (including its choice of place and model).
+   The start screen reserves a 52px square above its heading. */
+[data-smith] [data-coding-start-composer] > :has(> [data-coding-start-places]) {
+  & > svg:first-child {
+    display: none;
+  }
+  &::before {
+    content: "";
+    inline-size: 52px;
+    block-size: 52px;
+    background: var(--smith-foreground);
+    mask: url("./smith.svg") center / contain no-repeat;
+  }
+  & > h2 {
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Keep the controls at the foot of the list, alongside each other rather
+   than over several lines of the answer. The native latest button stays
+   mounted but takes no space while hidden. The dock reserves its own row. */
+[data-smith] [data-transcript-scroller] ~ div:has(> [data-transcript-to-end]) {
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 0.25rem;
+  padding-inline-end: 0.875rem;
+  padding-block-end: var(--transcript-dock-overlap, 0px);
+}
+[data-smith] [data-transcript-to-end]:not([data-shown]) {
+  position: absolute;
+}
+[data-smith] [data-smith-jumps] {
+  order: -1;
+  display: flex;
+  gap: 0.25rem;
+}
+[data-smith] [data-transcript-scroller] > [data-selectable] {
+  padding-block-end: calc(var(--transcript-dock-overlap, 0px) + 0.375rem);
+}
+[data-smith] [data-transcript-to-end] button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--smith-foreground);
+  background: var(--smith-muted);
+  border: 1px solid var(--smith-border);
+  border-radius: 50%;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+}
+[data-smith] [data-transcript-to-end] button:hover {
+  background: var(--smith-sidebar-accent);
+}
+/* Keep the native mobile bar, use both lines for the agent and its place.
+   The runtime can still hide the subtitle when space is tight. */
+[data-smith]
+  [data-standalone-phone-bar]
+  [data-title-bar-title]:has([data-coding-title="session"]):has(
+    [data-title-bar-subtitle]
+  ) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  row-gap: 0;
+  & > :has([data-coding-title="session"]) {
+    grid-row: 1;
+    grid-column: 2;
+    block-size: 1.125rem;
+    order: 0;
+    align-items: center;
+  }
+  & > :has([data-coding-title="session"])::before {
+    display: none;
+  }
+  & [data-title-bar-subtitle] {
+    grid-row: 2;
+    grid-column: 2;
+    max-inline-size: 100%;
+    font: 400 0.75rem/1rem var(--smith-sans);
+  }
+  & [data-coding-title-mark] {
+    grid-row: 1/-1;
+    grid-column: 1;
+  }
+}
+
+/* Keep Roam's native request/answer lifecycle. Only compact Smith questions,
+   never permission prompts or other plugins' approval surfaces. */
+[data-smith] [data-reveal-border]:has([data-smith-question]) {
+  border-radius: var(--smith-radius);
+  border-color: var(--smith-border);
+  padding: 0.875rem 1rem;
+  gap: 0.5rem;
+  & h3 {
+    font: 600 0.9375rem/1.375rem var(--smith-sans);
+    letter-spacing: -0.01em;
+  }
+  & [data-request-settled] {
+    font: 400 0.75rem/1rem var(--smith-sans);
+    color: var(--smith-muted-foreground);
+  }
+}
+
+/* The built-in first-login prompt is an EmptyState with a page-size heading.
+   On Smith's start page the heading is already above it. Let this prompt be
+   a quiet, full-width callout with the existing provider permission checks. */
+[data-smith] [data-coding-start-composer] [data-sessions-first-login] {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: none;
+  margin: 0;
+  min-block-size: 0;
+  border: 1px solid var(--smith-border);
+  border-radius: 1rem;
+  background-color: var(--smith-background);
+  padding: 0.75rem 1rem;
+  container-type: inline-size;
+  & > :first-child {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    max-inline-size: none;
+    inline-size: 100%;
+    padding: 0;
+    gap: 0.75rem;
+  }
+  & :is(h3, p) {
+    color: var(--smith-foreground);
+    margin: 0;
+    padding: 0;
+    font: 500 0.875rem/1.5 var(--smith-sans);
+    letter-spacing: normal;
+  }
+  & [data-sessions-sign-in] {
+    font: 500 0.875rem/1.25rem var(--smith-sans);
+    min-block-size: 2.125rem;
+    padding: 0.375rem 0.75rem;
+    border: 0;
+    border-radius: calc(var(--smith-radius)*0.9);
+    color: var(--smith-primary-foreground);
+    background: var(--smith-primary);
+    white-space: nowrap;
+  }
+  & [data-sessions-sign-in]:hover {
+    background: var(--semantic-color-background-fill-primary-hover);
+  }
+}
+@container (width < 34rem) {
+  [data-smith]
+    [data-coding-start-composer]
+    [data-sessions-first-login]
+    > :first-child {
+    flex-direction: column;
+    text-align: center;
+    align-items: center;
+  }
+  [data-smith] [data-sessions-sign-in] {
+    min-block-size: 2.5rem;
+  }
+}
+[data-smith] [data-coding-start-login]:has([data-sessions-first-login]) {
+  padding: 0;
+  border: none;
+}
+/* On the smallest phones the button's folder says enough, so that the way back
+   stays beside it instead of on a line of its own. */
+@media (width < 23rem) {
+  [data-smith] [data-coding-start-change-folder] {
+    justify-content: flex-start;
+    max-inline-size: 2rem;
+    overflow: hidden;
+    color: transparent;
+    white-space: nowrap;
+  }
+  [data-smith] [data-coding-start-change-folder] svg {
+    flex: none;
+    color: var(--smith-muted-foreground);
+  }
+}
