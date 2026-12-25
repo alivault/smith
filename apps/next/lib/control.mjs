@@ -315,7 +315,13 @@ export async function control(cli, request) {
   }
   if (answer.hits) {
     for (const hit of answer.hits)
-      console.log(hit.session, hit.entry, hit.role, JSON.stringify(hit.snippet))
+      console.log(
+        hit.session,
+        hit.entry,
+        hit.role,
+        ...(hit.archived ? ["[archived]"] : []),
+        JSON.stringify(hit.snippet)
+      )
     return
   }
   for (const row of answer.sessions ?? answer.projects ?? answer.machines) {

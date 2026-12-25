@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
-import { chromium } from "playwright-core"
+import { chromium, webkit } from "playwright-core"
 import { answer, call, result, said, smithData } from "./smith-fixture.mjs"
 import { endTerminals } from "./terminals.mjs"
 
@@ -126,9 +126,16 @@ test("projects and agents of Smith", { timeout: 120000 }, async () => {
     const { hits } = JSON.parse(run("agent", "search", "tall", "--json"))
     assert.equal(hits[0]?.session, agent.id)
 
-    browser = await chromium.launch(
-      process.env.CHROMIUM_BIN ? {} : { channel: "chrome" }
-    )
+    const archived = JSON.parse(
+      run("agent", "search", "pomegranate", "--json")
+    ).hits
+    assert.equal(archived[0]?.archived, true, JSON.stringify(archived))
+    browser =
+      process.env.SMITH_TEST_ENGINE === "webkit"
+        ? await webkit.launch()
+        : await chromium.launch(
+            process.env.CHROMIUM_BIN ? {} : { channel: "chrome" }
+          )
     const page = await browser.newPage({
       viewport: { width: 1380, height: 860 },
     })
@@ -162,6 +169,26 @@ test("projects and agents of Smith", { timeout: 120000 }, async () => {
       1
     )
 
+    await page.getByRole("searchbox").fill("pomegranate")
+    const match = page
+      .getByRole("article")
+      .filter({ hasText: "Which pomegranate color?" })
+    await match.getByText("Archived", { exact: true }).waitFor()
+    assert.equal(list().length, 1)
+    if (shots)
+      await page.screenshot({
+        path: join(shots, "archive-search.png"),
+        clip: { x: 0, y: 532, width: 304, height: 328 },
+      })
+    await match.getByRole("button", { name: "Restore and open" }).click()
+    await page.getByText("Red.", { exact: true }).waitFor()
+    assert.equal(list().length, 2)
+    assert.equal(
+      JSON.parse(run("agent", "search", "pomegranate", "--json")).hits[0]
+        .archived,
+      undefined
+    )
+    assert.deepEqual(errors, [])
     const none = spawnSync(
       process.execPath,
       [cli, "import", "--from", root, "--dir", dir],

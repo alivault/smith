@@ -1,3 +1,4 @@
+import { patchSearch } from "./search-patch.mjs"
 import { patchTerminals } from "./terminal-patch.mjs"
 import { controls, patchSettings } from "./settings-patch.mjs"
 import { createHash } from "node:crypto"
@@ -49,6 +50,7 @@ export function runtime(request) {
   for (const file of [
     "./runtime.mjs",
     "./conversation-patch.mjs",
+    "./search-patch.mjs",
     "./terminal-patch.mjs",
     "./settings-patch.mjs",
     "./push-worker.js",
@@ -138,6 +140,7 @@ function patchRuntime(root, smithControls) {
   }
   brand(root, patch)
   patchConversations(patch)
+  patchSearch(patch)
   patchTerminals(patch)
   patchSettings(patch)
   const controlsFile = "dist/src/web/smith-controls.js"

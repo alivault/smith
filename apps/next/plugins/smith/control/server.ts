@@ -214,6 +214,9 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>) {
                       messageAt,
                       snippet,
                       title: place.title,
+                      ...(String(place.placement.kind) === "archived"
+                        ? { archived: true }
+                        : {}),
                     })
                   ),
                 }

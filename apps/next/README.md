@@ -116,7 +116,7 @@ Choose **Edit on a new branch** under one of your own plain-text messages or ope
 - **What comes along:** messages with their dates and pictures, steps and their results, summaries, todos, model and thinking level, folder (or its worktree), and the archive. A model that is not offered here becomes the usual one.
 - **What stays:** jobs, timers, watches, queued messages, credentials, settings, and the conversations of finished subagents (their reports are in the conversation of the agent that started them). Agents of other machines stay there.
 - It can run again. Agents that are here already are left alone. An agent that you removed here comes over again.
-- Search finds an archived agent's messages after you restore it.
+- The owner can search archived messages without restoring the agent. Choose **Restore and open** in the sidebar to continue.
 
 For the browser, run `pnpm next legacy attach /absolute/path/to/snapshot.sqlite` and choose **Legacy archive → Browse**. Only the signed-in owner can browse the configured snapshot. It remains on disk; the server sends selected text to the browser. **Continue in composer** lets you preview one historical user entry and insert it as an unsent quote into the current empty composer. Review the text before sending. This does not restore the old run, replay tools or copy attachments. `pnpm next legacy detach` blocks further requests. Clear the view to remove already loaded text.
 
@@ -184,6 +184,7 @@ pnpm --filter @alivault/smith-next smoke
 
 `lib/runtime.mjs` checks the exact runtime version, stages a copy under `.smith-runtime` inside the data directory and links its resolved dependencies. No shared package files are edited. The cache key includes the installation, dependencies, patch sources and assets. Each expected upstream anchor must match exactly once. Run `restart`, not `apply`, after a patch change. A restart runs apart from the command that asked for it, so an agent can restart the server it runs in. `lib/good.mjs` keeps the version that last started in `.smith-good`, and a restart goes back to it when the new one does not start. `node --test test/restart.mjs` checks both. Stop and status do not require patching. Old copies can be removed when the server is stopped.
 
+- `lib/search-patch.mjs` includes archived messages in both passes of search for the owner, subject to `ArchivedPlace`. Remove once Roam supports archived results.
 - `lib/conversation-patch.mjs` stops waiting when a browser never answers a step back in the page's history. Everything after it waited too: a new tab could not be chosen, and the sidebar closed by itself. `node --test test/phone.mjs` checks it by touch.
 - `lib/conversation-patch.mjs` also gives the context meter two slots, for the compaction mark and its line.
 - `lib/settings-patch.mjs` shares more of the page's Base UI with plugins (Dialog, Drawer, Select, Switch, Checkbox, Menu, AlertDialog), which upstream asks for as a base change rather than a bundled copy; lets a token draw the personal settings frame; and routes built-in controls and rows through Smith's. Remove each part once Roam offers it. It also groups the command menu and gives inherited settings one card.

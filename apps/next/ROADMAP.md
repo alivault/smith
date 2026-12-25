@@ -25,11 +25,10 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 
 ## Next
 
-1. Search finds messages of archived agents. Roam leaves them out until they are restored (`SessionSearch` checks access to a live place). The index has their text already.
-2. Projects in the owner's own order. Roam sorts them by name. Smith's order is in its `sidebar.json`, so the import could bring it too.
-3. The rest of pull requests: reviewers, labels, auto-merge, and removing a merged branch.
-4. Share a browser tab from the phone and from other machines. Now only on the device that Smith Next runs on.
-5. Forward the ports of dev servers on other machines without a command.
+1. Projects in the owner's own order. Roam sorts them by name. Smith's order is in its `sidebar.json`, so the import could bring it too.
+2. The rest of pull requests: reviewers, labels, auto-merge, and removing a merged branch.
+3. Share a browser tab from the phone and from other machines. Now only on the device that Smith Next runs on.
+4. Forward the ports of dev servers on other machines without a command.
 
 ## Known gaps
 
