@@ -1474,10 +1474,17 @@ function useGitCommitRowView({
     })
   }
 
+  const copyMessage = () => {
+    const data = queryClient.getQueryData<GitCommitBodyData>(
+      smithQueryKeys.gitCommitBody(viewerContextId, cwd, parsed.fullHash)
+    )
+    return copyGitCommitValue(data?.message.trim() || title)
+  }
+
   const copyCommitMessageInline = () => {
     if (!title) return
 
-    void copyGitCommitValue(title).then((copied) => {
+    void copyMessage().then((copied) => {
       if (!copied) return
       dispatchRow({ type: "set-message-copied", copied: true })
       if (typeof messageCopiedResetRef.current === "number") {
@@ -1624,7 +1631,7 @@ function useGitCommitRowView({
       void copyGitCommitValue(parsed.fullHash)
     },
     onCopyMessage: () => {
-      void copyGitCommitValue(title)
+      void copyMessage()
     },
     onCreateBranch: () => {
       dispatchRow({
@@ -1825,8 +1832,11 @@ function useGitCommitRowView({
                 ) : null}
               </div>
             ) : null}
-            <div className="max-w-full break-words whitespace-normal text-foreground">
-              {title || "No commit message"}
+            <GitCommitMessage
+              viewerContextId={viewerContextId}
+              cwd={cwd}
+              parsed={parsed}
+            >
               {title ? (
                 <TitleTooltip
                   title={messageCopied ? "Copied" : "Copy commit message"}
@@ -1850,7 +1860,7 @@ function useGitCommitRowView({
                   </button>
                 </TitleTooltip>
               ) : null}
-            </div>
+            </GitCommitMessage>
             {parsed.fullHash ? (
               <GitCommitLineTotals
                 viewerContextId={viewerContextId}
@@ -2042,43 +2052,15 @@ function GitCommitHoverCardBody({
   line: string
   unpushed: boolean
 }) {
-  const machineId = useMachineId()
-  const bodyAvailable = useMachineFeature("git-commit-body")
   const parsed = parseGitCommitGraphLine(line)
   const shortHash = parsed.hash || parsed.fullHash.slice(0, 7)
   const [hashCopied, setHashCopied] = React.useState(false)
-  const bodyQuery = useQuery({
-    queryKey: smithQueryKeys.gitCommitBody(
-      viewerContextId,
-      cwd,
-      parsed.fullHash
-    ),
-    queryFn: () =>
-      fetchJson<GitCommitBodyData>(
-        buildRequestUrl(
-          `/api/git-commit-body?cwd=${encodeURIComponent(cwd)}&commit=${encodeURIComponent(
-            parsed.fullHash
-          )}`,
-          { machineId, contextId: viewerContextId }
-        )
-      ),
-    enabled: Boolean(
-      bodyAvailable && viewerContextId && cwd && parsed.fullHash
-    ),
-    // A commit's message does not change.
-    staleTime: Infinity,
-    retry: false,
-  })
   React.useEffect(() => {
     if (!hashCopied) return
     const timer = window.setTimeout(() => setHashCopied(false), 1200)
     return () => window.clearTimeout(timer)
   }, [hashCopied])
 
-  const message = bodyQuery.data?.message.trim() || parsed.subject.trim()
-  const newline = message.indexOf("\n")
-  const title = newline < 0 ? message : message.slice(0, newline).trim()
-  const body = newline < 0 ? "" : message.slice(newline + 1).trim()
   const date = formatGitCommitHoverDate(parsed.fullDate)
   const relative = formatGitCommitDetailTime(parsed.relativeDate)
 
@@ -2122,23 +2104,86 @@ function GitCommitHoverCardBody({
       {unpushed ? (
         <div className="flex items-center gap-1.5 text-muted-foreground">
           <span
-            aria-hidden
             className="size-2 rounded-full"
             style={{ backgroundColor: "var(--warning)" }}
           />
           Not pushed yet
         </div>
       ) : null}
-      <div className="grid min-w-0 gap-1.5 border-t border-border/70 pt-2.5">
-        <div className="text-[13px] leading-5 break-words text-foreground">
-          {title || "No commit message"}
-        </div>
-        {body ? (
-          <div className="max-h-48 overflow-y-auto break-words whitespace-pre-wrap text-muted-foreground">
-            {body}
-          </div>
-        ) : null}
+      <div className="border-t border-border/70 pt-2.5">
+        <GitCommitMessage
+          viewerContextId={viewerContextId}
+          cwd={cwd}
+          parsed={parsed}
+          hover
+        />
       </div>
+    </div>
+  )
+}
+
+function GitCommitMessage({
+  viewerContextId,
+  cwd,
+  parsed,
+  hover,
+  children,
+}: {
+  viewerContextId: string
+  cwd: string
+  parsed: GitCommitGraphParsed
+  hover?: boolean
+  children?: React.ReactNode
+}) {
+  const machineId = useMachineId()
+  const bodyAvailable = useMachineFeature("git-commit-body")
+  const bodyQuery = useQuery({
+    queryKey: smithQueryKeys.gitCommitBody(
+      viewerContextId,
+      cwd,
+      parsed.fullHash
+    ),
+    queryFn: () =>
+      fetchJson<GitCommitBodyData>(
+        buildRequestUrl(
+          `/api/git-commit-body?cwd=${encodeURIComponent(cwd)}&commit=${encodeURIComponent(
+            parsed.fullHash
+          )}`,
+          { machineId, contextId: viewerContextId }
+        )
+      ),
+    enabled: Boolean(
+      bodyAvailable && viewerContextId && cwd && parsed.fullHash
+    ),
+    // A commit's message does not change.
+    staleTime: Infinity,
+    retry: false,
+  })
+  const message = bodyQuery.data?.message.trim() || parsed.subject.trim()
+  const newline = message.indexOf("\n")
+  const title = newline < 0 ? message : message.slice(0, newline).trim()
+  const body = newline < 0 ? "" : message.slice(newline + 1).trim()
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <div
+        className={cn(
+          "break-words text-foreground",
+          hover && "text-[13px] leading-5"
+        )}
+      >
+        {title || "No commit message"}
+        {children}
+      </div>
+      {body ? (
+        <div
+          className={cn(
+            "min-w-0 wrap-anywhere whitespace-pre-wrap text-muted-foreground",
+            hover && "max-h-48 overflow-y-auto"
+          )}
+        >
+          {body}
+        </div>
+      ) : null}
     </div>
   )
 }
