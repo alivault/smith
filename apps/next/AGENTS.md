@@ -19,9 +19,15 @@ Run these in `apps/next`:
 - Real browsers, each with its own server and data folder: `node --test test/browser.mjs`, `test/phone.mjs`, `test/settings.mjs`, `test/import.mjs`, `test/restart.mjs`, `test/own-chrome.mjs`. `SMITH_TEST_ENGINE=webkit` for Safari's engine, `SMITH_NEXT_SCREENSHOTS=/tmp/x` for pictures.
 - Run long tests in the foreground with a timeout. Never test on `~/.smith-next`.
 
-## In a worktree
+## Branch and folder
 
-A new worktree has no packages. Run `pnpm install --frozen-lockfile` at its root first. `pnpm next restart` there loads that worktree's version into port 3143, so load from the main checkout, after the merge.
+Smith Next lives on the `next` branch, in its own checkout beside Smith's. Smith runs from the other checkout, which stays on `main`: do not work there or switch its branch.
+
+- Commit here and push to `origin next`. The repository is public: look for private data in the diff first. That is names of machines and people, addresses, paths, sign-in links and text of real conversations.
+- Never push to `main`, and never push a tag: a version tag releases Smith. Ask the owner before either.
+- To take over changes of Smith: `git fetch origin && git merge origin/main`, then check. Merge, do not rebase: the branch is public.
+- Task agents may use a worktree of `next`. It has no packages: run `pnpm install --frozen-lockfile` at its root, and `pnpm --dir apps/chrome-extension build` for the browser test.
+- `pnpm next restart` loads the version of the folder it runs in. Load from the main checkout of `next`, after the merge.
 
 ## Load a change
 

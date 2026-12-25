@@ -13,11 +13,12 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 - Desktop first, and every screen also works on a phone, by touch.
 - Agents do not read each other's conversations without being asked to.
 - An import from Smith is a copy. The two never sync.
+- Smith Next stays on the `next` branch until the owner makes it the next version of Smith. Then `next` goes into `main`.
 - "It should work" is not enough. Try a change in a real browser, look at the picture, and say what was not tested.
 
 ## Ask the owner first
 
-- Push, publish, release, or open a pull request. The repository is public.
+- Push anywhere but the `next` branch, push a tag, publish, release, or open a pull request. The repository is public.
 - Change Smith's data or settings, move credentials, or sign in to a service.
 - Write to GitHub, Linear or another service for a test. Use a local remote or a fixture.
 - Turn on anything that opens the server beyond the owner's own network.
