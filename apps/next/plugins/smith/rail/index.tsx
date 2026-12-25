@@ -1,3 +1,4 @@
+import { useOrder, useReorder } from "./reorder.tsx"
 import { smithBands } from "../appearance/bands.tsx"
 import { composerFooter } from "../composer/index.tsx"
 import { answerFoot } from "../appearance/answer.tsx"
@@ -148,7 +149,14 @@ function SmithRail({ model }: { model: RailModel }) {
   const query = search.trim().toLocaleLowerCase()
   const filters = useMemo(() => ({ query, status }), [query, status])
   const filtering = !!query || status.size > 0
-  const { groups, headers, projects, readers } = useMachineGroups(model)
+  const order = useOrder()
+  const machines = useMachineGroups(model, order.ranks)
+  const { groups, headers, projects, readers } = machines
+  const reorder = useReorder(machines, order, filtering)
+  const positions = useMemo(
+    () => new Map([...projects].map((id, i) => [id, i + 1])),
+    [projects]
+  )
 
   // Keep Roam's own sections and RailRowView. Its menus alone have access to the
   // reader's Pin/Unpin call; the tree also knows which pins are already visible.
@@ -167,14 +175,22 @@ function SmithRail({ model }: { model: RailModel }) {
       },
       level(held) {
         const level = model.level(held)
-        const places =
-          level.workspace === root && groups.size
-            ? [...level.places].sort(
-                (a, b) =>
-                  (groups.get(a.workspace) ?? 0) -
-                  (groups.get(b.workspace) ?? 0)
-              )
-            : level.places
+        let places = level.places
+        if (level.workspace === root && positions.size) {
+          // Leave non-project rows in their original slots.
+          const sorted = places
+            .filter((row) => positions.has(row.workspace))
+            .sort(
+              (a, b) =>
+                (groups.get(a.workspace) ?? 0) -
+                  (groups.get(b.workspace) ?? 0) ||
+                positions.get(a.workspace)! - positions.get(b.workspace)!
+            )
+          let at = 0
+          places = places.map((row) =>
+            positions.has(row.workspace) ? sorted[at++]! : row
+          )
+        }
         const sessions = filtering
           ? level.sessions.filter((row) => matches(row, filters))
           : level.sessions
@@ -198,7 +214,7 @@ function SmithRail({ model }: { model: RailModel }) {
         return look
       },
     }),
-    [model, root, projects, groups, filtering, filters]
+    [model, root, projects, groups, positions, filtering, filters]
   )
 
   return (
@@ -207,6 +223,7 @@ function SmithRail({ model }: { model: RailModel }) {
         data-smith-ui=""
         aria-label="Smith"
         className={styles.rail}
+        {...reorder.events}
         data-coding-rail={root}
         data-filtering={filtering || undefined}
       >
@@ -302,7 +319,14 @@ function SmithRail({ model }: { model: RailModel }) {
         {readers}
         <SubagentFocus>
           <Filters.Provider value={filters}>
-            <ProjectContext.Provider value={{ model, headers }}>
+            <ProjectContext.Provider
+              value={{
+                model,
+                headers,
+                target: reorder.target,
+                after: reorder.after,
+              }}
+            >
               {sections.map((section) => {
                 if (section.slot !== "body") return null
                 const { part, title, component: Section } = section
@@ -328,6 +352,7 @@ function SmithRail({ model }: { model: RailModel }) {
                             <ChevronDownIcon className="size-4" />
                           )}
                         </button>
+                        {reorder.toggle}
                         <StatusMenu status={status} onChange={setStatus} />
                         <RootActions model={model} />
                       </div>
@@ -359,10 +384,16 @@ function SmithRail({ model }: { model: RailModel }) {
                         ))}
                       </div>
                     )}
+                    {places && reorder.error && (
+                      <p role="alert">{reorder.error}</p>
+                    )}
+                    {places && reorder.list}
                     <div
                       className={styles.section}
                       data-folded={
-                        (places && folded && !filtering) || undefined
+                        (places &&
+                          (!!reorder.list || (folded && !filtering))) ||
+                        undefined
                       }
                     >
                       <Section root={root} model={tree} />
@@ -498,16 +529,23 @@ function RootActions({ model }: { model: RailModel }) {
 
 const ProjectContext = createContext<{
   model: RailModel
+  target: ReturnType<typeof useReorder>["target"]
+  after: boolean
   headers: ReturnType<typeof useMachineGroups>["headers"]
 } | null>(null)
 
 function ProjectActions({ row }: { row: RailRow }) {
-  const { model, headers } = useContext(ProjectContext)!
+  const { model, headers, target, after } = useContext(ProjectContext)!
   const own = model.source.useFacts(row.workspace)
   const href = useLinkHref()
   const machine = headers.get(row.workspace)
   return (
-    <span className={styles.actions}>
+    <span
+      className={styles.actions}
+      data-drop={
+        target === row.workspace ? (after ? "after" : "before") : undefined
+      }
+    >
       {machine && <MachineHead machine={machine} />}
       {own.kind === "ready" &&
         own.value.makes.includes(SessionWorkspace.name) && (

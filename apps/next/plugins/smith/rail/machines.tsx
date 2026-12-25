@@ -21,25 +21,33 @@ const deviceKind = { kind: ThisDevice }
 
 // Keep one live Places tree, including a single Archive and Things list. Only
 // top-level projects are sorted; subprojects stay below their real parent.
-export function useMachineGroups(model: RailModel) {
+export function useMachineGroups(
+  model: RailModel,
+  ranks: Map<WorkspaceId, number>
+) {
   const machines = useMachines(model.root)
   const devices = useThings(model.root, deviceKind)
   const local = devices.kind === "ready" ? devices.rows[0]?.thing : undefined
   const level = model.source.useLevel(model.root, model.rootPath)
   const places =
     level.kind === "ready" ? model.level(level.value).places : undefined
+  const names = new Map(places?.map((row) => [row.workspace, row.name]))
   const projects = useMemo(
     () =>
       new Set(
-        places?.flatMap((row) =>
-          row.kind === "workspace" &&
-          row.workspaceKind === Project.name &&
-          row.presence.kind === "present"
-            ? [row.workspace]
-            : []
-        )
+        places
+          ?.flatMap((row) =>
+            row.kind === "workspace" &&
+            row.workspaceKind === Project.name &&
+            row.presence.kind === "present"
+              ? [row.workspace]
+              : []
+          )
+          .sort(
+            (a, b) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity)
+          )
       ),
-    [places]
+    [places, ranks]
   )
   const [assigned, setAssigned] = useState(new Map<WorkspaceId, MachineId>())
   const report = useCallback((id: WorkspaceId, machine?: MachineId) => {
@@ -75,7 +83,7 @@ export function useMachineGroups(model: RailModel) {
     [...projects].map((id) => (
       <ProjectMachine key={id} id={id} report={report} />
     ))
-  return { groups, headers, projects, readers }
+  return { groups, headers, projects, readers, names }
 }
 
 // A project's folder and machine come from the same defaults as StartComposer.

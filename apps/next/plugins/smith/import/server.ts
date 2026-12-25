@@ -1,3 +1,4 @@
+import { ProjectOrder } from "../rail/order.ts"
 import { createReadStream } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -55,12 +56,14 @@ import { NewItems, Todos } from "../todos/contract.ts"
 
 const id = str<WorkspaceId>({ min: 1, max: 200, pattern: "^[a-zA-Z0-9_-]+$" })
 const Request = union([
+  obj({ action: lit("order"), ids: arr(id, { max: 5000 }) }),
   // Which of these are still there: a removed one may be brought over again.
   obj({ action: lit("present"), workspaces: arr(id, { max: 5000 }) }),
   obj({
     action: lit("project"),
     folder: TypedPath,
     name: str({ min: 1, max: 100 }),
+    lookupOnly: opt(bool()),
     known: arr(id, { max: 1000 }),
   }),
   obj({
@@ -324,6 +327,7 @@ export function serveImport(host: FacetHost<PiRoamPrincipal>) {
         )
           return { workspace, made: false }
       }
+      if (request.lookupOnly) return {}
       const make = withTicks(
         await ctx.get(Workspace, { workspace: PI_WORKSPACE }),
         "make"
@@ -352,6 +356,11 @@ export function serveImport(host: FacetHost<PiRoamPrincipal>) {
           async (ctx): Promise<JsonValue> => {
             if (request.action === "agent") return bring(request, owner, ctx)
             if (request.action === "project") return project(request, ctx)
+            if (request.action === "order") {
+              const order = await ctx.get(ProjectOrder, {})
+              await order.append({ ids: request.ids }, ctx)
+              return {}
+            }
             // Archived ones too. Only what was removed is not among them.
             const found = await things.archivedOf(
               { workspaces: request.workspaces },

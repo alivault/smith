@@ -144,6 +144,7 @@ export async function importSmith(cli, request, log = console.log) {
     let brought = 0
     let kept = 0
     const failed = []
+    const ids = []
     for (const { folder, agents } of chosen) {
       const waiting = agents.filter(({ id }) => !there.has(done.agents[id]))
       const live = waiting.filter((agent) => !agent.archived).length
@@ -155,13 +156,15 @@ export async function importSmith(cli, request, log = console.log) {
             : "")
       )
       // All here, and maybe in the archive with their project.
-      if (request.dry || (agents.length && !waiting.length)) continue
+      if (request.dry) continue
       const { workspace } = await call(cli, request, {
         action: "project",
         folder,
         name: basename(folder).slice(0, 100) || folder,
+        lookupOnly: agents.length > 0 && !waiting.length,
         known: projects.map(({ id }) => id),
       })
+      if (workspace) ids.push(workspace)
       for (const agent of waiting) {
         const stage = randomUUID()
         const path = join(work, stage)
@@ -202,6 +205,7 @@ export async function importSmith(cli, request, log = console.log) {
         }
       }
     }
+    if (ids.length) await call(cli, request, { action: "order", ids })
     if (missing.length) log(`Folder no longer there: ${missing.join(", ")}`)
     if (left)
       log(

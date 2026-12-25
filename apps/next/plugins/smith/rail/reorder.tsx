@@ -1,0 +1,150 @@
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1"
+import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web"
+import { useMemo, useRef, useState, type DragEvent } from "react"
+import { Button } from "../ui/button.tsx"
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronsUpDownIcon,
+  CheckIcon,
+} from "../ui/icons.ts"
+import { TitleTooltip } from "../ui/tooltip.tsx"
+import { ProjectOrder } from "./order.ts"
+import { MachineHead, type useMachineGroups } from "./machines.tsx"
+
+export function useOrder() {
+  const hold = useHeld(ProjectOrder, {}, ["order"])
+  const held = hold.kind === "ready" ? hold.held : undefined
+  const ids = held?.data.order.ids
+  const ranks = useMemo(() => new Map(ids?.map((id, i) => [id, i])), [ids])
+  const action = useAction(held)
+  return {
+    ranks,
+    save: held
+      ? (next: WorkspaceId[]) =>
+          action.run((ctx) => held.plain.save({ ids: next }, ctx))
+      : undefined,
+    action,
+  }
+}
+
+export function useReorder(
+  { groups, headers, projects, names }: ReturnType<typeof useMachineGroups>,
+  { save, action }: ReturnType<typeof useOrder>,
+  filtering: boolean
+) {
+  const [editing, setEditing] = useState(false)
+  const ids = [...projects].sort(
+    (a, b) => (groups.get(a) ?? 0) - (groups.get(b) ?? 0)
+  )
+  const enabled = !!save && !filtering && ids.length > 1
+  const active = enabled && editing
+  function can(from: WorkspaceId, to: WorkspaceId | undefined) {
+    return !!to && from !== to && groups.get(from) === groups.get(to)
+  }
+  function move(from: WorkspaceId, to: WorkspaceId) {
+    if (!enabled || action.pending || !can(from, to)) return
+    const next = ids.filter((id) => id !== from)
+    next.splice(ids.indexOf(to), 0, from)
+    void save?.(next)
+  }
+  // Let Roam continue to supply the mention when dragging out of the rail.
+  const drag = useRef<WorkspaceId | undefined>(undefined)
+  const [target, setTarget] = useState<WorkspaceId>()
+  function row(event: DragEvent) {
+    const id = (event.target as Element).closest<HTMLElement>(
+      "[data-coding-row]"
+    )?.dataset.codingRow as WorkspaceId | undefined
+    return id && projects.has(id) ? id : undefined
+  }
+  function end() {
+    drag.current = undefined
+    setTarget(undefined)
+  }
+  const events = {
+    onDragStart(event: DragEvent) {
+      drag.current = enabled ? row(event) : undefined
+    },
+    onDragOver(event: DragEvent) {
+      const to = row(event)
+      if (!drag.current || !can(drag.current, to)) {
+        setTarget(undefined)
+        return
+      }
+      event.preventDefault()
+      setTarget(to)
+    },
+    onDragLeave() {
+      setTarget(undefined)
+    },
+    onDragEnd: end,
+    onDrop(event: DragEvent) {
+      const to = row(event)
+      if (drag.current && to) {
+        event.preventDefault()
+        move(drag.current, to)
+      }
+      end()
+    },
+  }
+  const title = active ? "Done reordering" : "Reorder projects"
+  const toggle = enabled && (
+    <TitleTooltip title={title}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={title}
+        aria-pressed={active}
+        onClick={() => setEditing(!active)}
+      >
+        {active ? <CheckIcon /> : <ChevronsUpDownIcon />}
+      </Button>
+    </TitleTooltip>
+  )
+  const list = active && (
+    <div role="group" aria-label="Project order">
+      {ids.map((id, i) => {
+        const machine = headers.get(id)
+        const name = names.get(id)
+        return (
+          <div key={id}>
+            {machine && (
+              <div className="relative mt-8">
+                <MachineHead machine={machine} />
+              </div>
+            )}
+            <div className="flex items-center gap-1 py-1 ps-2 text-sm">
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+              {([-1, 1] as const).map((delta) => {
+                const to = ids[i + delta]
+                return (
+                  <Button
+                    key={delta}
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Move ${name} ${delta === 1 ? "down" : "up"}`}
+                    disabled={action.pending || !can(id, to)}
+                    onClick={() => to && move(id, to)}
+                  >
+                    {delta === 1 ? <ArrowDownIcon /> : <ArrowUpIcon />}
+                  </Button>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+  return {
+    events,
+    toggle,
+    list,
+    error: action.error,
+    target,
+    after:
+      !!target &&
+      !!drag.current &&
+      ids.indexOf(target) > ids.indexOf(drag.current),
+  }
+}

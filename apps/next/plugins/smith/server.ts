@@ -1,3 +1,4 @@
+import { serveOrder } from "./rail/server.ts"
 import { serveContext } from "./context/server.ts"
 import { serveLimits } from "./limits/server.ts"
 import { serveResources } from "./resources/server.ts"
@@ -31,6 +32,7 @@ import { smith } from "./plugin.ts"
 export default defineFacet((host, self) => {
   serveQuestions(host, self)
   serveControl(host)
+  serveOrder(host)
   serveImport(host)
   serveContext(host)
   serveLimits(host)

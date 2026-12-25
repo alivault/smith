@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
-import { chromium, webkit } from "playwright-core"
+import { chromium, webkit, devices } from "playwright-core"
 import { answer, call, result, said, smithData } from "./smith-fixture.mjs"
 import { endTerminals } from "./terminals.mjs"
 
@@ -30,7 +30,8 @@ test("projects and agents of Smith", { timeout: 120000 }, async () => {
   const dir = join(root, "data")
   const app = join(root, "gallery")
   const home = join(root, "smith")
-  mkdirSync(app)
+  const folders = [app, join(root, "website"), join(root, "atlas")]
+  folders.forEach((folder) => mkdirSync(folder))
   if (shots) mkdirSync(shots, { recursive: true })
   const run = (...args) =>
     execFileSync(process.execPath, [cli, ...args, "--dir", dir], {
@@ -57,41 +58,37 @@ test("projects and agents of Smith", { timeout: 120000 }, async () => {
   let browser
   try {
     const at = Date.now() - 3 * day
-    smithData(
-      home,
-      [app],
-      [
-        {
-          id: 1,
-          meta: { cwd: app, name: "Fix the header", lastMessageAt: at + 4 },
-          model: { provider: "local", modelId: "none" },
-          todos: [{ id: "1", text: "Check it on a phone", status: "active" }],
-          entries: [
-            { id: 11, ...said("The header\u2028is too tall", at) },
-            {
-              id: 12,
-              ...answer([call("a", "bash", { command: "ls" })], at + 1),
-            },
-            { id: 13, ...result("a", "bash", "header.css", at + 2) },
-            { id: 14, ...answer("The header is lower now.", at + 3) },
-            // Smith was still at work.
-            {
-              id: 15,
-              ...answer([call("b", "bash", { command: "sleep" })], at + 4),
-            },
-          ],
-        },
-        {
-          id: 2,
-          meta: { cwd: app, name: "Old question", archived: true },
-          model: { provider: "nobody", modelId: "gone" },
-          entries: [
-            { id: 21, ...said("Which pomegranate color?", at - day) },
-            { id: 22, ...answer("Red.", at - day) },
-          ],
-        },
-      ]
-    )
+    smithData(home, folders, [
+      {
+        id: 1,
+        meta: { cwd: app, name: "Fix the header", lastMessageAt: at + 4 },
+        model: { provider: "local", modelId: "none" },
+        todos: [{ id: "1", text: "Check it on a phone", status: "active" }],
+        entries: [
+          { id: 11, ...said("The header\u2028is too tall", at) },
+          {
+            id: 12,
+            ...answer([call("a", "bash", { command: "ls" })], at + 1),
+          },
+          { id: 13, ...result("a", "bash", "header.css", at + 2) },
+          { id: 14, ...answer("The header is lower now.", at + 3) },
+          // Smith was still at work.
+          {
+            id: 15,
+            ...answer([call("b", "bash", { command: "sleep" })], at + 4),
+          },
+        ],
+      },
+      {
+        id: 2,
+        meta: { cwd: app, name: "Old question", archived: true },
+        model: { provider: "nobody", modelId: "gone" },
+        entries: [
+          { id: 21, ...said("Which pomegranate color?", at - day) },
+          { id: 22, ...answer("Red.", at - day) },
+        ],
+      },
+    ])
     run("start", "--port", "0")
     const { port } = model.address()
     writeFileSync(
@@ -117,6 +114,7 @@ test("projects and agents of Smith", { timeout: 120000 }, async () => {
     assert.deepEqual(readFileSync(database), before)
     assert.ok(!existsSync(join(dir, "smith-import")))
 
+    run("restart", "--port", "0")
     // Read, with its own date, and the archived one only in the archive.
     const [agent, ...others] = list()
     assert.equal(others.length, 0)
@@ -144,7 +142,29 @@ test("projects and agents of Smith", { timeout: 120000 }, async () => {
     page.on("pageerror", (error) => errors.push(error.message))
     await page.goto(run("login").match(/https?:\/\/\S+/)[0])
     const rail = page.locator("[data-coding-sidebar]")
-    await rail.getByText("gallery", { exact: true }).click()
+    const ordered = async (expected) =>
+      page.waitForFunction((names) => {
+        const rows = [
+          ...document.querySelectorAll(
+            "[data-coding-sidebar] [data-coding-row-name]"
+          ),
+        ]
+          .map((el) => el.textContent.trim())
+          .filter((name) => names.includes(name))
+        return rows.join() === names.join()
+      }, expected)
+    await ordered(["gallery", "website", "atlas"])
+    const project = (name) => rail.getByText(name, { exact: true })
+    await project("atlas").dragTo(project("gallery"))
+    await ordered(["atlas", "gallery", "website"])
+    await page.reload()
+    await ordered(["atlas", "gallery", "website"])
+    if (shots)
+      await page.screenshot({
+        path: join(shots, "ordered.png"),
+        clip: { x: 0, y: 0, width: 304, height: 420 },
+      })
+    await project("gallery").click()
     await rail.getByText("Fix the header", { exact: true }).click()
     await page.getByText("The header is lower now.").waitFor()
     assert.equal(await rail.locator('[data-state="unread"]').count(), 0)
@@ -166,7 +186,7 @@ test("projects and agents of Smith", { timeout: 120000 }, async () => {
     assert.equal(list().length, 1)
     assert.equal(
       JSON.parse(run("project", "list", "--json")).projects.length,
-      1
+      3
     )
 
     await page.getByRole("searchbox").fill("pomegranate")
@@ -189,6 +209,22 @@ test("projects and agents of Smith", { timeout: 120000 }, async () => {
       undefined
     )
     assert.deepEqual(errors, [])
+    await ordered(["atlas", "gallery", "website"])
+    const phone = await browser.newPage({ ...devices["iPhone 15"] })
+    phone.setDefaultTimeout(8000)
+    await phone.goto(run("login").match(/https?:\/\/\S+/)[0])
+    await phone.locator("[data-coding-rail-open]:visible").first().tap()
+    const button = (name) => phone.getByRole("button", { name, exact: true })
+    await button("Reorder projects").tap()
+    await button("Move website up").tap()
+    await ordered(["atlas", "website", "gallery"])
+    if (shots)
+      await phone.screenshot({
+        path: join(shots, "order-phone.png"),
+        scale: "css",
+      })
+    await button("Done reordering").tap()
+    await phone.close()
     const none = spawnSync(
       process.execPath,
       [cli, "import", "--from", root, "--dir", dir],
