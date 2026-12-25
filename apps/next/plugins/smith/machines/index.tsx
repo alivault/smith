@@ -1,3 +1,4 @@
+import { sshForward } from "../preview/forwarding.ts"
 import {
   type FacetSelf,
   idOf,
@@ -224,7 +225,7 @@ function MachineRows({
             Icon={GlobeIcon}
             data={{ "data-smith-forward": "" }}
             label={`Port ${row.port}${row.name ? ` · ${row.name}` : ""}`}
-            description={`${row.public ? "Public" : "Private"} · ${row.opened?.kind === "agent" ? "Opened by agent" : row.opened?.kind === "person" ? "Opened by person" : "External"}`}
+            description={`${sshForward(row) ? "Localhost over SSH" : row.public ? "Public" : "Private"} · ${row.opened?.kind === "agent" ? "Opened by agent" : row.opened?.kind === "person" ? "Opened by person" : "External"}`}
             {...(ports && canClose(live)
               ? {
                   value: "Close…",

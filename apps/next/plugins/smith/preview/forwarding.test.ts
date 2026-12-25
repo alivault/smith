@@ -84,3 +84,21 @@ test("missing and unsafe carrier URLs never trigger a second open or a public fa
     assert.equal(planPreview("5173", smith, "machine", [row]).kind, "error")
   }
 })
+
+test("SSH forwards are only usable beside Smith and never on its cookie host", () => {
+  const row = { port: 5173, forward: "ssh" + "a".repeat(20), url: null }
+  assert.equal(forwardUrl(row, smith), undefined)
+  assert.equal(forwardUrl(row, "http://localhost:5173"), undefined)
+  assert.equal(
+    forwardUrl(
+      row,
+      "http://localhost:3143",
+      new URL("http://localhost:5173//example.org/test?x#y")
+    ),
+    "http://127.0.0.1:5173//example.org/test?x#y"
+  )
+  assert.equal(
+    forwardUrl(row, "http://127.0.0.1:3143"),
+    "http://localhost:5173/"
+  )
+})

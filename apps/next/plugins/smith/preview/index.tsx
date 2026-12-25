@@ -1,3 +1,4 @@
+import { tunnelWords } from "./words.ts"
 import { ToolButton } from "../ui/toolbar.tsx"
 import { Button } from "../ui/button.tsx"
 import { Input } from "../ui/input.tsx"
@@ -59,7 +60,7 @@ function Commands({ open }: SideCommandsProps<undefined>) {
 export function registerPreview(self: FacetSelf) {
   command(self, openPreview)
   return {
-    translations: labels.translations,
+    translations: [...labels.translations, ...tunnelWords.translations],
     part: sidePart({
       token: PreviewPane,
       title: labels.message("browser"),
@@ -146,7 +147,7 @@ function Preview({
   const [source, setSource] = useState<Source>(ports.initial)
   const [history, setHistory] = usePageSlot(visits, `${scope}:${source}`)
   const { urls, index } = history
-  const current = urls[index]
+  const requested = urls[index]
   const [draft, setDraft] = useState<string>()
   const [error, setError] = useState<string>()
   const [confirm, setConfirm] = useState<Extract<Plan, { kind: "confirm" }>>()
@@ -162,7 +163,15 @@ function Preview({
     return [{ row, url, label }]
   })
   const exists = confirm && rows.some((row) => row.port === confirm.port)
-  const active = forwards.find(({ url }) => current?.startsWith(url))
+  const active = forwards.find(({ url }) => requested?.startsWith(url))
+  // A dead tunnel may have been replaced by a different local service.
+  const current =
+    source === "machine" &&
+    ports.ssh &&
+    requested?.startsWith("http:") &&
+    !active
+      ? undefined
+      : requested
 
   function clear() {
     setConfirm(undefined)
@@ -178,6 +187,12 @@ function Preview({
     if (action.pending) return
     clear()
     const plan = planPreview(value, origin, source, rows, unavailable)
+    if (
+      ports.ssh &&
+      source === "machine" &&
+      /^https:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/i.test(value.trim())
+    )
+      return setError("Use an HTTP localhost address for an SSH preview.")
     if (plan.kind === "error") {
       if (plan.reason !== unavailable) setError(plan.reason)
       field.current?.focus()
@@ -379,7 +394,11 @@ function Preview({
           {active && (
             <span title={name}>
               {name}:{active.row.port} ·{" "}
-              {active.row.public ? "Public" : "Private"}
+              {ports.ssh
+                ? "Localhost"
+                : active.row.public
+                  ? "Public"
+                  : "Private"}
             </span>
           )}
           {active && manage && (
@@ -418,8 +437,9 @@ function Preview({
               <strong>
                 {name}:{confirm.port}
               </strong>{" "}
-              privately through Radius? Only the signed-in owner can open it. It
-              stays forwarded until closed.
+              {ports.ssh
+                ? "over SSH to the same port on Smith’s computer? Other local apps can use it until closed or disconnected."
+                : "privately through Radius? Only the signed-in owner can open it. It stays forwarded until closed."}
             </>
           ) : (
             "Only the owner with permission to manage forwards and use this machine can forward a new port."
@@ -443,7 +463,9 @@ function Preview({
                   ? "Forwarding…"
                   : exists
                     ? "Open existing forward"
-                    : "Forward privately and open"}
+                    : ports.ssh
+                      ? "Forward over SSH and open"
+                      : "Forward privately and open"}
               </Button>
             )}
           </div>

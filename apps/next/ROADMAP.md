@@ -25,7 +25,10 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 
 ## Next
 
-1. Forward the ports of dev servers on other machines without a command.
+The original five items have shipped on `next`. The remaining cross-device gap is where SSH forwards end: the Browser pane can now forward to the computer running Smith Next, but not automatically to a different computer running the browser.
+
+1. Verify SSH forwarding with a real development host approved by the owner, including hot reload and disconnects. The browser test currently substitutes the SSH connection.
+2. Bring localhost previews to a browser on another trusted machine without a manual command. Keep them off public interfaces.
 
 ## Known gaps
 

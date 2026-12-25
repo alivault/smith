@@ -10,7 +10,11 @@ export function defaultSource(
   return !machine || machine === device ? "browser" : "machine"
 }
 
-type Link = { port: number; url: string | null }
+type Link = { port: number; url: string | null; forward?: string }
+export const localSmith = (origin: string) =>
+  ["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname)
+export const sshForward = (row: Link) =>
+  row.url === null && /^ssh[a-f0-9]{20}$/.test(row.forward ?? "")
 
 // Only consume the carrier's owner URL. It is an origin, not a user-supplied
 // base for relative URL resolution (a path beginning with // can change hosts).
@@ -19,6 +23,25 @@ export function forwardUrl(
   smithOrigin: string,
   destination?: URL
 ) {
+  if (sshForward(forward) && localSmith(smithOrigin)) {
+    if (
+      !Number.isInteger(forward.port) ||
+      forward.port < 1024 ||
+      forward.port > 65535 ||
+      Number(new URL(smithOrigin).port) === forward.port
+    )
+      return
+    // Cookies ignore ports. Keep the SSH preview off Smith’s hostname.
+    const host =
+      new URL(smithOrigin).hostname === "localhost" ? "127.0.0.1" : "localhost"
+    const local = new URL(`http://${host}:${forward.port}`)
+    if (destination) {
+      local.pathname = destination.pathname
+      local.search = destination.search
+      local.hash = destination.hash
+    }
+    return local.href
+  }
   if (!forward.url || !/^https:\/\//i.test(forward.url)) return
   const safe = previewUrl(forward.url, smithOrigin)
   if (!safe) return

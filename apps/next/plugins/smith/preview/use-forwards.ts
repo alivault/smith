@@ -1,3 +1,4 @@
+import { SshHost } from "@earendil-works/pi-roam/v1/ssh"
 import { idOf } from "@earendil-works/pi-roam/v1"
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments"
 import { ForwardsOn, PortsKind } from "@earendil-works/pi-roam/v1/ports"
@@ -13,7 +14,7 @@ import {
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments"
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions"
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript"
-import { defaultSource } from "./forwarding.ts"
+import { defaultSource, localSmith } from "./forwarding.ts"
 
 export function useForwards({
   session,
@@ -23,6 +24,9 @@ export function useForwards({
   const device = useThings(session, { kind: ThisDevice })
   const machines = useMachines(session)
   const machine = where.kind === "ready" ? where.chosen?.machine : undefined
+  const hosts = useThings(session, { kind: SshHost })
+  const ssh =
+    hosts.kind === "ready" && hosts.rows.some((row) => row.thing === machine)
   const target =
     machines.kind === "ready"
       ? machines.rows.find((item) => item.machine === machine)
@@ -54,18 +58,21 @@ export function useForwards({
     : undefined
   const data = hold.kind === "ready" ? hold.held.data : undefined
   function unavailable() {
+    if (ssh && !localSmith(window.location.origin))
+      return "SSH forwards open on Smith’s computer. Use Smith at localhost there."
     if (!machine) return "Session machine unavailable."
     if (list.kind === "loading" || (params && hold.kind === "loading"))
       return "Checking port forwarding…"
     if (hold.kind === "failed") return hold.error
     if (!data) return "Port forwards are not available to you on this machine."
     if (data.status.kind === "none")
-      return "This machine does not support Roam port forwarding. SSH hosts need a separate tunnel."
+      return "This machine does not support port forwarding."
     if (data.status.kind === "unavailable")
       return text(data.status.problem.message)
   }
   return {
     machine,
+    ssh,
     name: target?.name ?? "Session machine",
     manage,
     settings,
@@ -76,6 +83,8 @@ export function useForwards({
         ? defaultSource(machine, localId)
         : ("machine" as const),
     loading:
-      where.kind === "loading" || (!!machine && device.kind === "loading"),
+      hosts.kind === "loading" ||
+      where.kind === "loading" ||
+      (!!machine && device.kind === "loading"),
   }
 }
