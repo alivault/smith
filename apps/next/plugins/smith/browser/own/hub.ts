@@ -1,3 +1,4 @@
+import { RemoteTabs, stale, type RemoteAction } from "./remote.ts"
 import { randomBytes, randomUUID } from "node:crypto"
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -30,6 +31,7 @@ type Share = {
   /** The one agent it is for, or whichever asks next. */
   target: number | null
   agent?: Ask
+  remote?: boolean
   ticket?: string
   driver?: Socket
   unused?: ReturnType<typeof setTimeout>
@@ -38,6 +40,7 @@ type Connection = {
   socket: Socket
   id?: string
   name: string
+  remote: RemoteTabs
   shares: Map<string, Share>
 }
 const unpaired = 4401
@@ -112,6 +115,7 @@ export class ChromeHub {
     return {
       extensions: this.pairings.list().map((each) => ({
         ...each,
+        remote: all.some((c) => c.id === each.id && c.remote.enabled),
         connected: all.some(({ id }) => id === each.id),
       })),
       shares: all.flatMap(({ shares }) =>
@@ -121,11 +125,32 @@ export class ChromeHub {
           ...(agent ? { agent: agent.title } : {}),
         }))
       ),
-      asking: [...this.#waiting.values()].map(({ title, reason }) => ({
-        title,
-        reason,
-      })),
+      asking: [...this.#waiting.values()].map(
+        ({ title, reason, number, at }) => ({
+          number,
+          at,
+          title,
+          reason,
+        })
+      ),
     }
+  }
+  remote(action: RemoteAction, signIn: string, signal?: AbortSignal) {
+    const ask = this.#waiting.get(action.number)
+    if (!ask || ask.at !== action.at) throw new Error(stale)
+    const matches = [...this.#connections].filter(
+      (c) => c.id === action.extension && c.remote.enabled
+    )
+    if (matches.length !== 1)
+      throw new Error("Connect one Chrome with remote sharing enabled.")
+    const chrome = matches[0]!
+    return chrome.remote.send(
+      chrome.socket,
+      action,
+      ask,
+      this.pairings.device(action.extension, signIn),
+      signal
+    )
   }
   get connected() {
     return [...this.#connections].some(({ id }) => id !== undefined)
@@ -169,7 +194,10 @@ export class ChromeHub {
   remove(id: string) {
     const removed = this.pairings.remove(id)
     for (const each of this.#connections)
-      if (each.id === id) each.socket.close(unpaired, "Removed in Smith")
+      if (each.id === id) {
+        each.remote.disable()
+        each.socket.close(unpaired, "Removed in Smith")
+      }
     return removed
   }
   async close() {
@@ -265,7 +293,12 @@ export class ChromeHub {
   }
 
   #chrome(socket: Socket) {
-    const own: Connection = { socket, name: "", shares: new Map() }
+    const own: Connection = {
+      socket,
+      name: "",
+      shares: new Map(),
+      remote: new RemoteTabs(),
+    }
     this.#connections.add(own)
     const silent = setTimeout(() => {
       if (!own.id) socket.close(unpaired, "No token in time")
@@ -280,6 +313,7 @@ export class ChromeHub {
     })
     socket.once("close", () => {
       clearTimeout(silent)
+      own.remote.disable()
       this.#connections.delete(own)
       for (const share of own.shares.values())
         this.#end(share, "Chrome disconnected", false)
@@ -316,6 +350,19 @@ export class ChromeHub {
   #heard(own: Connection, message: Record<string, any>) {
     const share = own.shares.get(message.shareId)
     switch (message.type) {
+      case "remote-tabs-status":
+        if (message.enabled === true) own.remote.enabled = true
+        else {
+          own.remote.disable()
+          for (const item of own.shares.values())
+            if (item.remote) this.#end(item, "Remote tab sharing stopped")
+        }
+        return
+      case "remote-tabs-result":
+        return own.remote.result(
+          message,
+          (ask) => this.#waiting.get(ask.number) === ask
+        )
       case "ping":
         return this.#send(own, { type: "pong" })
       case "share": {
@@ -330,10 +377,24 @@ export class ChromeHub {
           target: target ? Number(target.conversationId) : null,
         }
         own.shares.set(name, made)
+        if (message.remoteId !== undefined || target?.at !== undefined) {
+          const ask =
+            made.target === null ? undefined : this.#waiting.get(made.target)
+          const exact =
+            ask &&
+            target.machineId === "local" &&
+            target.conversationId === ask.number &&
+            target.at === ask.at
+              ? ask
+              : undefined
+          if (!own.remote.claim(message.remoteId, exact) || !exact)
+            return this.#end(made, stale)
+          made.remote = true
+          return this.#bind(made, exact)
+        }
         if (made.target === null) return this.#tell()
         const ask = this.#waiting.get(made.target)
-        // `at` only comes with sharing from a phone, which this hub doesn't do.
-        return ask && target.at === undefined && !message.remoteId
+        return ask && target.machineId === "local"
           ? this.#bind(made, ask)
           : this.#end(made, "This agent does not wait for a tab now")
       }

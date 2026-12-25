@@ -202,3 +202,71 @@ test("a code works once, for ten minutes, for five tries", (t) => {
     assert.throws(() => pairings.pair("WRONG234", ""), /not correct/)
   assert.throws(() => pairings.pair(tried, ""), /expired/)
 })
+
+test("remote sharing requires the same device, live request and one-use reply", async (t) => {
+  const { hub, paired, ask, asked } = await setup(t)
+  const chrome = await paired()
+  const { extensionId } = await chrome.next((m) => m.type === "welcome")
+  chrome.say({ type: "remote-tabs-status", enabled: true })
+  chrome.say({ type: "ping" })
+  await chrome.next((m) => m.type === "pong")
+  const wait = ask()
+  const request = await asked(chrome, "Agent s")
+  const target = {
+    extension: extensionId,
+    number: request.conversationId,
+    at: request.at,
+  }
+  const list = { ...target, action: "list" } as const
+  assert.throws(
+    () => hub.remote({ ...list, at: list.at + 1 }, "phone"),
+    /no longer/
+  )
+  const next = () => chrome.next((m) => m.type === "remote-tabs")
+  const listing = hub.remote(list, "phone")
+  const first = await next()
+  assert.ok(!JSON.stringify(hub.status()).includes("deviceKey"))
+  chrome.say({
+    type: "remote-tabs-result",
+    id: first.id,
+    tabs: [{ id: "tab", title: "Page", origin: "https://example.org/private" }],
+  })
+  await assert.rejects(listing, /invalid tab/)
+  const other = hub.remote(list, "computer")
+  const second = await next()
+  assert.notEqual(first.token, second.token)
+  chrome.say({
+    type: "remote-tabs-result",
+    id: second.id,
+    error: "do not echo",
+  })
+  await assert.rejects(other, /refused the request/)
+  const share = { ...target, action: "share", tabId: "tab" } as const
+  const rejected = hub.remote(share, "phone")
+  const offer = await next()
+  assert.equal(first.token, offer.token)
+  chrome.say({
+    type: "share",
+    tab,
+    shareId: "wrong",
+    target: { ...offer.target, at: request.at + 1 },
+    remoteId: offer.id,
+  })
+  await assert.rejects(rejected, /no longer/)
+  await chrome.next((m) => m.type === "ended" && m.shareId === "wrong")
+  const sent = hub.remote(share, "phone")
+  const good = await next()
+  chrome.say({
+    type: "share",
+    tab,
+    shareId: "right",
+    target: good.target,
+    remoteId: good.id,
+  })
+  await sent
+  const agent = talk((await wait).address)
+  assert.ok(await agent.open)
+  chrome.say({ type: "remote-tabs-status", enabled: false })
+  await agent.closed
+  assert.equal(hub.status().shares.length, 0)
+})

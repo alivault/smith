@@ -20,7 +20,7 @@ import { DatabaseSync } from "node:sqlite"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { chromium } from "playwright-core"
+import { chromium, webkit } from "playwright-core"
 import { endTerminals } from "./terminals.mjs"
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url))
@@ -121,7 +121,7 @@ test(
     const site = createServer(visit).listen(0, "127.0.0.1")
     await Promise.all([once(model, "listening"), once(site, "listening")])
     const siteUrl = `http://127.0.0.1:${site.address().port}/`
-    let browser, theirs
+    let browser, theirs, second
     try {
       run("start", "--port", "0")
       writeFileSync(
@@ -255,6 +255,84 @@ test(
       await popup.getByText("Share this tab with Smith").waitFor()
       assert.ok(!tab.isClosed())
 
+      // A separate owner sign-in on a phone, not the extension browser.
+      await options.click("#toggleRemote")
+      await options.click("#generateCode")
+      await options.waitForFunction(() =>
+        /^\d{8}$/.test(document.querySelector("#remoteCode").textContent)
+      )
+      const remoteCode = await options.locator("#remoteCode").innerText()
+      plan = [
+        { action: "use_my_tab", text: "Check the saved note" },
+        { action: "close" },
+      ]
+      results.length = 0
+      await command("agent", "send", agent, "Check the note in my tab")
+      second =
+        process.env.SMITH_TEST_ENGINE === "webkit"
+          ? await webkit.launch()
+          : browser
+      const phone = await second.newPage({
+        viewport: { width: 390, height: 820 },
+        hasTouch: true,
+        isMobile: true,
+        reducedMotion: "reduce",
+      })
+      phone.setDefaultTimeout(12000)
+      phone.on("pageerror", (e) => errors.push(e.message))
+      const tap = (name) =>
+        phone.getByRole("button", { name, exact: true }).first().tap()
+      await phone.goto(run("login").match(/https?:\/\/\S+/)[0])
+      await phone.locator("[data-coding-rail-open]:visible").first().tap()
+      await tap("Settings")
+      await phone.locator('[data-smith-settings-nav="browser"]').tap()
+      await tap("Share a tab")
+      await tap("Example Chrome")
+      await phone.getByLabel("Remote pairing code").fill(remoteCode)
+      await tap("Pair device")
+      await phone.getByRole("searchbox", { name: "Search tabs" }).waitFor()
+      await capture("remote-tabs", phone)
+      await phone.getByRole("button", { name: /Accounts/ }).tap()
+      await phone.getByRole("button", { name: "Share this tab" }).waitFor()
+      await capture("remote-share", phone)
+      await tap("Share this tab")
+      await tab.waitForFunction(() => document.title === "Accounts")
+      await phone
+        .getByRole("button", { name: "Share this tab" })
+        .waitFor({ state: "hidden" })
+      await command("agent", "wait", agent)
+      assert.match(results[0], /Saved from an agent/)
+      assert.ok(!tab.isClosed())
+      await phone.close()
+      // The same request flow from the other computer’s desktop browser.
+      // Its sign-in must pair separately, even with the same Chrome.
+      plan = [
+        { action: "use_my_tab", text: "Read the account heading" },
+        { action: "close" },
+      ]
+      results.length = 0
+      await command("agent", "send", agent, "Read the heading")
+      await role("button", "Settings").click()
+      await page.locator('[data-smith-settings-nav="browser"]').click()
+      await role("button", "Share a tab").click()
+      await role("button", "Example Chrome").click()
+      const pair = page.getByLabel("Remote pairing code")
+      await pair.waitFor()
+      await options.click("#generateCode")
+      await options.waitForFunction((old) => {
+        const code = document.querySelector("#remoteCode").textContent
+        return code.length === 8 && code !== old
+      }, remoteCode)
+      await pair.fill(await options.locator("#remoteCode").innerText())
+      await role("button", "Pair device").click()
+      await page.getByRole("button", { name: /Accounts/ }).waitFor()
+      await capture("remote-desktop")
+      await page.getByRole("button", { name: /Accounts/ }).click()
+      await role("button", "Share this tab").click()
+      await role("button", "Share this tab").waitFor({ state: "hidden" })
+      await command("agent", "wait", agent)
+      assert.match(results[0], /Signed in as owner/)
+      await role("button", "Close").click()
       // Cookies: only of the site that was chosen.
       await role("button", "Settings").click()
       await page.locator('[data-smith-settings-nav="browser"]').click()
@@ -302,6 +380,7 @@ test(
         each.closeAllConnections()
       }
       await theirs?.close()
+      if (second !== browser) await second?.close()
       await browser?.close()
       try {
         run("stop")

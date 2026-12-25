@@ -78,7 +78,7 @@ export function serveOwnBrowser(host: FacetHost<PiRoamPrincipal>) {
         callerKey: callerKeyOf(callerOfPrincipal(principal)),
       })
       /** Only the person themself, signed in. Sign-ins are at stake here. */
-      function own(ctx: Ctx) {
+      function own(ctx: Ctx<PiRoamPrincipal>) {
         if (
           principal.kind !== "person" ||
           ctx.principal?.kind !== "person" ||
@@ -87,7 +87,11 @@ export function serveOwnBrowser(host: FacetHost<PiRoamPrincipal>) {
           !access.owner.value
         )
           throw forbidden("browser: owner required", { message: denied })
-        return { ...now(), dataDir: runtime.value.dataDir }
+        return {
+          ...now(),
+          signIn: ctx.principal.signIn,
+          dataDir: runtime.value.dataDir,
+        }
       }
       return {
         async status(_, ctx) {
@@ -107,6 +111,16 @@ export function serveOwnBrowser(host: FacetHost<PiRoamPrincipal>) {
                   },
                 }
               : {}),
+          }
+        },
+        async remote(action, ctx) {
+          const { hub, signIn } = own(ctx)
+          try {
+            const tabs = await hub.remote(action, signIn, ctx.abortSignal)
+            own(ctx)
+            return tabs
+          } catch (error) {
+            throw refuse(error)
           }
         },
         async code(_, ctx) {
@@ -199,7 +213,7 @@ export function serveOwnBrowser(host: FacetHost<PiRoamPrincipal>) {
         if (!hub.connected)
           throw refuse(
             new Error(
-              "No Chrome is connected. The owner can connect theirs in Settings → Browser, on this device."
+              "No Chrome is connected. The owner can connect theirs in Settings → Browser."
             )
           )
         const place = await ctx.get(Workspace, { workspace: session })

@@ -3,6 +3,8 @@ import {
   bool,
   int,
   method,
+  lit,
+  union,
   obj,
   opt,
   Server,
@@ -22,8 +24,9 @@ export const messages = smith.messages(
 )
 const id = str({ min: 1, max: 200 })
 const profile = obj({ id: str(), browserName: str(), name: str() })
+const target = { extension: id, number: int({ min: 1 }), at: int({ min: 1 }) }
 export const BrowserSettings = smith.remote("browser-settings", {
-  version: 1,
+  version: 2,
   params: {},
   hostAddress: () => Server(),
   admission: obj({}),
@@ -39,13 +42,28 @@ export const BrowserSettings = smith.remote("browser-settings", {
             since: int(),
             seen: opt(int()),
             connected: bool(),
+            remote: bool(),
           })
         ),
         shares: arr(obj({ id: str(), title: str(), agent: opt(str()) })),
-        asking: arr(obj({ title: str(), reason: str() })),
+        asking: arr(
+          obj({ title: str(), reason: str(), number: int(), at: int() })
+        ),
         /** The cookies agents have, if a person gave them any. */
         cookies: opt(obj({ from: str(), at: int(), sites: arr(str()) })),
       })
+    ),
+    remote: method(
+      union([
+        obj({
+          ...target,
+          action: lit("pair"),
+          code: str({ pattern: "^[0-9]{8}$" }),
+        }),
+        obj({ ...target, action: lit("list") }),
+        obj({ ...target, action: lit("share"), tabId: id }),
+      ]),
+      arr(obj({ id, title: str(), origin: str() }))
     ),
     code: method(
       obj({}),

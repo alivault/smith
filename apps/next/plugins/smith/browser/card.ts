@@ -12,7 +12,7 @@ const words = smith.messages(
       using: "Using the browser",
       used: "Used the browser",
       asking:
-        "Asks for a tab of your Chrome. Open that tab, then choose this agent in Smith’s popup in the toolbar",
+        "Asks for a tab of your Chrome. Open that tab, then choose this agent in Smith’s popup in the toolbar. On another device, choose Settings → Browser → Share a tab",
       asked: "Asked for a tab of your Chrome",
     },
   },

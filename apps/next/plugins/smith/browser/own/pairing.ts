@@ -1,5 +1,6 @@
 import {
   createHash,
+  createHmac,
   randomBytes,
   randomUUID,
   timingSafeEqual,
@@ -18,6 +19,7 @@ type Paired = {
   name: string
   /** sha256 of the token. The token itself is only in the extension. */
   token: string
+  deviceKey?: string
   since: number
   seen?: number
 }
@@ -58,7 +60,7 @@ export class Pairings {
     renameSync(temp, this.#file)
   }
   list() {
-    return this.#paired.map(({ token: _, ...each }) => each)
+    return this.#paired.map(({ token: _, deviceKey: _key, ...each }) => each)
   }
   /** A new code, in place of the one before it. */
   code() {
@@ -109,6 +111,17 @@ export class Pairings {
     found.name = clean(name) || found.name
     this.#write()
     return { id: found.id, name: found.name }
+  }
+  // A different device credential per extension and sign-in. The browser
+  // never holds it. Revoking either side cuts off subsequent requests.
+  device(id: string, signIn: string) {
+    const paired = this.#paired.find((item) => item.id === id)
+    if (!paired || !signIn) throw new Error("Pair Chrome first.")
+    if (!paired.deviceKey) {
+      paired.deviceKey = randomBytes(32).toString("hex")
+      this.#write()
+    }
+    return createHmac("sha256", paired.deviceKey).update(signIn).digest("hex")
   }
   remove(id: string) {
     const left = this.#paired.filter((each) => each.id !== id)

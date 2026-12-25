@@ -2,6 +2,7 @@ import type { EpochMs } from "@earendil-works/pi-roam/v1"
 import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web"
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { Input } from "../../ui/input.tsx"
 import { Button } from "../../ui/button.tsx"
 import { Checkbox } from "../../ui/checkbox.tsx"
 import { footer, Frame } from "../../ui/frame.tsx"
@@ -32,6 +33,7 @@ export function BrowserRows() {
   const api = useApi()
   const { overlap } = useAction(api)
   const change = useAction(api)
+  const [request, setRequest] = useState<Status["asking"][number]>()
   const [status, setStatus] = useState<Status>()
   const [open, setOpen] = useState<"pair" | "cookies">()
   const load = useCallback(async () => {
@@ -108,18 +110,27 @@ export function BrowserRows() {
             }
           />
         ))}
-        {asking.map(({ title, reason }, i) => (
+        {asking.map((ask) => (
           <ValueRow
-            key={i}
-            label={`${title} asks for a tab`}
-            description={`${reason}. Choose it in Smith's popup, in Chrome's toolbar.`}
+            key={ask.at}
+            label={`${ask.title} asks for a tab`}
+            description={ask.reason}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setRequest(ask)}
+              >
+                Share a tab
+              </Button>
+            }
           />
         ))}
         <ValueRow
           label={
             extensions.length ? "Connect another Chrome" : "Connect Chrome"
           }
-          description="With Smith's extension, on the device Smith runs on."
+          description="With Smith’s extension, locally or over a private SSH tunnel."
           control={
             <Button size="sm" variant="outline" onClick={() => setOpen("pair")}>
               Connect…
@@ -176,6 +187,20 @@ export function BrowserRows() {
         />
       </RowList>
       <ErrorLine text={change.error} />
+      {request && (
+        <RemotePicker
+          api={api}
+          request={request}
+          current={asking.some(
+            (ask) => ask.number === request.number && ask.at === request.at
+          )}
+          extensions={extensions}
+          onClose={() => {
+            setRequest(undefined)
+            void load()
+          }}
+        />
+      )}
       {open === "pair" && <Pair api={api} known={extensions} onClose={close} />}
       {open === "cookies" && <Cookies api={api} onClose={close} />}
     </div>
@@ -227,6 +252,11 @@ function Pair({
                   ) : (
                     "Install Smith's extension."
                   )}
+                </li>
+                <li>
+                  On another computer, copy the extension folder there first and
+                  forward the port below to Smith’s computer over SSH. Keep both
+                  ends on localhost.
                 </li>
                 <li>
                   In the extension's options, enter <Copy text={code.address} />{" "}
@@ -425,6 +455,212 @@ function Cookies({ api, onClose }: { api: Held; onClose: () => void }) {
               </Button>
             </footer>
           )}
+        </>
+      )}
+    </Frame>
+  )
+}
+
+type Tab = Awaited<ReturnType<Held["plain"]["remote"]>>[number]
+function RemotePicker({
+  api,
+  request,
+  current,
+  extensions,
+  onClose,
+}: {
+  api: Held
+  request: Status["asking"][number]
+  current: boolean
+  extensions: Status["extensions"]
+  onClose: () => void
+}) {
+  const { run, pending, error } = useAction(api)
+  const [extension, choose] = useState<string>()
+  const [code, type] = useState("")
+  const [tabs, setTabs] = useState<Tab[]>()
+  const [selected, select] = useState<Tab>()
+  const [query, setQuery] = useState("")
+  const available = extensions.filter((item) => item.remote && item.connected)
+  const chrome = available.find((item) => item.id === extension)
+  const target = { number: request.number, at: request.at }
+  const list = async (id: string) => {
+    choose(id)
+    select(undefined)
+    setTabs(undefined)
+    setQuery("")
+    const answer = await run((ctx) =>
+      api.plain.remote({ ...target, extension: id, action: "list" }, ctx)
+    )
+    if (answer.kind === "done")
+      setTabs(answer.value.filter((tab) => tab.origin !== location.origin))
+  }
+  const matched = tabs?.filter((tab) =>
+    `${tab.title} ${tab.origin}`
+      .toLowerCase()
+      .includes(query.trim().toLowerCase())
+  )
+  return (
+    <Frame title="Share a tab" onClose={onClose} busy={pending}>
+      {(close) => (
+        <>
+          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 text-sm [overflow-wrap:anywhere]">
+            <div>
+              <strong>{request.title}</strong>
+              <p className="m-0 text-muted-foreground">{request.reason}</p>
+            </div>
+            {!current ? (
+              <p>This request has ended.</p>
+            ) : !window.isSecureContext ? (
+              <p>Open Smith over HTTPS or localhost to share a tab.</p>
+            ) : !chrome ? (
+              <>
+                <p className="m-0">
+                  {available.length
+                    ? "Choose the Chrome that has your tab."
+                    : "In Chrome, open the Smith extension’s Options and turn on Remote tab sharing."}
+                </p>
+                {available.map((item) => (
+                  <Button
+                    key={item.id}
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => void list(item.id)}
+                  >
+                    {item.name}
+                  </Button>
+                ))}
+              </>
+            ) : selected ? (
+              <>
+                <div className="rounded-lg border p-3">
+                  <strong>{selected.title}</strong>
+                  <div>{selected.origin}</div>
+                </div>
+                <p className="m-0">
+                  This agent can read and control this tab with your sign-ins.
+                  Stop sharing in Chrome or here in Settings.
+                </p>
+              </>
+            ) : (
+              <>
+                <strong>{chrome.name}</strong>
+                {tabs ? (
+                  <>
+                    <Input
+                      type="search"
+                      aria-label="Search tabs"
+                      placeholder="Search tabs"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                    />
+                    <div className="grid gap-1">
+                      {!matched?.length && <span>No matching tabs.</span>}
+                      {matched?.map((tab) => (
+                        <button
+                          type="button"
+                          key={tab.id}
+                          className="grid min-w-0 cursor-pointer gap-1 rounded-lg border bg-transparent p-3 text-start text-foreground hover:bg-muted"
+                          onClick={() => select(tab)}
+                        >
+                          <strong className="truncate">{tab.title}</strong>
+                          <span className="text-xs text-muted-foreground">
+                            {tab.origin}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  !pending && (
+                    <>
+                      <span>
+                        In the Smith extension’s Options, generate a remote
+                        pairing code for this device.
+                      </span>
+                      <Input
+                        aria-label="Remote pairing code"
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={8}
+                        value={code}
+                        onChange={(event) =>
+                          type(event.target.value.replace(/\D/g, ""))
+                        }
+                      />
+                    </>
+                  )
+                )}
+              </>
+            )}
+            <ErrorLine text={error} />
+          </div>
+          <footer className={footer}>
+            <Button
+              disabled={pending}
+              variant="outline"
+              onClick={() => {
+                if (selected) select(undefined)
+                else if (chrome) {
+                  choose(undefined)
+                  type("")
+                  setTabs(undefined)
+                } else close()
+              }}
+            >
+              {chrome ? "Back" : "Cancel"}
+            </Button>
+            {chrome &&
+              current &&
+              (selected ? (
+                <Button
+                  disabled={pending}
+                  onClick={async () => {
+                    const answer = await run((ctx) =>
+                      api.plain.remote(
+                        {
+                          ...target,
+                          extension: chrome.id,
+                          action: "share",
+                          tabId: selected.id,
+                        },
+                        ctx
+                      )
+                    )
+                    if (answer.kind === "done") close()
+                    else select(undefined)
+                  }}
+                >
+                  Share this tab
+                </Button>
+              ) : tabs ? (
+                <Button disabled={pending} onClick={() => void list(chrome.id)}>
+                  Refresh tabs
+                </Button>
+              ) : (
+                <Button
+                  disabled={pending || code.length !== 8}
+                  onClick={async () => {
+                    const answer = await run((ctx) =>
+                      api.plain.remote(
+                        {
+                          ...target,
+                          extension: chrome.id,
+                          action: "pair",
+                          code,
+                        },
+                        ctx
+                      )
+                    )
+                    type("")
+                    if (answer.kind === "done") await list(chrome.id)
+                  }}
+                >
+                  Pair device
+                </Button>
+              ))}
+          </footer>
         </>
       )}
     </Frame>

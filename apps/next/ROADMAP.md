@@ -25,8 +25,7 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 
 ## Next
 
-1. Share a browser tab from the phone and from other machines. Now only on the device that Smith Next runs on.
-2. Forward the ports of dev servers on other machines without a command.
+1. Forward the ports of dev servers on other machines without a command.
 
 ## Known gaps
 
