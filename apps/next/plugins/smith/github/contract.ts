@@ -125,6 +125,16 @@ const pull = obj({
   canWrite: bool(),
   /** May merge without what the repository requires. */
   canForce: bool(),
+  canLabel: bool(),
+  reviewers: arr(str()),
+  labels: arr(str()),
+  suggested: arr(str()),
+  available: arr(str()),
+  auto: opt(method_),
+  canEnable: bool(),
+  canDisable: bool(),
+  repositoryId: str(),
+  removable: bool(),
   title: str(),
   body: str(),
   head: str(),
@@ -167,6 +177,21 @@ const ref = str({ min: 1, max: 250 })
 const line = int({ min: 1, max: 10000000 })
 const words = str({ min: 1, max: pullBodyLimit })
 const pullAct = union([
+  obj({
+    kind: lit("edit"),
+    number: issueNumber,
+    field: oneOf("reviewer", "label"),
+    remove: bool(),
+    value: str({ min: 1, max: 100 }),
+  }),
+  obj({
+    kind: lit("auto"),
+    number: issueNumber,
+    oid,
+    method: method_,
+    enable: bool(),
+  }),
+  obj({ kind: lit("deleteBranch"), number: issueNumber, oid, head: ref }),
   obj({
     kind: lit("create"),
     branch: ref,
@@ -221,7 +246,7 @@ const pullAct = union([
 export type PullAct = Static<typeof pullAct>
 
 export const GitHub = smith.remote("github", {
-  version: 5,
+  version: 6,
   params: { session: SessionId },
   hostAddress: () => Server(),
   admission: obj({}),

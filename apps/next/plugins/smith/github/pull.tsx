@@ -55,7 +55,7 @@ export function standing(pull: Pull): [text: string, tone: string] {
 }
 
 export function PullActions({ repo, number, pull, acts }: Props) {
-  const [open, setOpen] = useState<"merge" | "review">()
+  const [open, setOpen] = useState<"merge" | "review" | ManageKind>()
   const notes = useNotes(pullKey(repo, number), pull.oid)
   const { running, act } = acts
   const busy = !!running
@@ -74,6 +74,56 @@ export function PullActions({ repo, number, pull, acts }: Props) {
       <span className={styles.verdict} data-tone={tone}>
         {text}
       </span>
+      <div className={styles.buttons}>
+        {((live && (pull.canWrite || pull.canUpdate)) ||
+          pull.reviewers.length > 0) && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => setOpen("reviewer")}
+          >
+            Reviewers
+            {pull.reviewers.length ? ` (${pull.reviewers.length})` : ""}…
+          </Button>
+        )}
+        {(pull.canLabel || pull.labels.length > 0) && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => setOpen("label")}
+          >
+            Labels{pull.labels.length ? ` (${pull.labels.length})` : ""}…
+          </Button>
+        )}
+        {live && pull.auto && (
+          <span className="text-xs">Auto-merge: {methodNames[pull.auto]}</span>
+        )}
+        {live &&
+          (pull.auto
+            ? pull.canDisable
+            : pull.canEnable && !pull.draft && pull.methods.length > 0) && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setOpen("auto")}
+            >
+              {pull.auto ? "Disable auto-merge…" : "Enable auto-merge…"}
+            </Button>
+          )}
+        {pull.state === "merged" && pull.removable && pull.canWrite && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => setOpen("deleteBranch")}
+          >
+            Delete branch…
+          </Button>
+        )}
+      </div>
       <div className={styles.buttons}>
         {mergeable && (
           <Button size="sm" disabled={busy} onClick={() => setOpen("merge")}>
@@ -157,6 +207,13 @@ export function PullActions({ repo, number, pull, acts }: Props) {
         </Menu.Root>
       </div>
       <Said said={acts.said} onClear={acts.clear} />
+      {open && open !== "merge" && open !== "review" && (
+        <Manage
+          kind={open}
+          {...{ repo, number, pull, acts }}
+          onClose={() => setOpen(undefined)}
+        />
+      )}
       {open === "merge" && (
         <Merge
           {...{ repo, number, pull, acts }}
@@ -209,6 +266,184 @@ const methodNames: Record<MergeMethod, string> = {
   rebase: "Rebase",
 }
 
+type ManageKind = "reviewer" | "label" | "auto" | "deleteBranch"
+function Manage({
+  repo,
+  number,
+  pull,
+  acts,
+  kind,
+  onClose,
+}: Props & { kind: ManageKind; onClose: () => void }) {
+  const [value, setValue] = useState("")
+  const [method, setMethod] = useState(pull.method)
+  const [error, setError] = useState<string>()
+  const busy = !!acts.running
+  const reviewer = kind === "reviewer"
+  const edit = reviewer || kind === "label"
+  const editable = reviewer
+    ? pull.state === "open" && (pull.canUpdate || pull.canWrite)
+    : pull.canLabel
+  const current = reviewer ? pull.reviewers : pull.labels
+  const suggestions = (reviewer ? pull.suggested : pull.available)
+    .filter(
+      (item) =>
+        !current.includes(item) &&
+        item.toLowerCase().includes(value.trim().toLowerCase())
+    )
+    .slice(0, 12)
+  const submit = reviewer
+    ? "Request review"
+    : kind === "label"
+      ? "Add label"
+      : kind === "auto"
+        ? pull.auto
+          ? "Disable auto-merge"
+          : "Enable auto-merge"
+        : "Delete branch"
+  const title = edit ? (reviewer ? "Requested reviewers" : "Labels") : submit
+  return (
+    <Frame title={`${title} · #${number}`} busy={busy} onClose={onClose}>
+      {(close) => {
+        async function send(action: PullAct) {
+          const why = await acts.act(action, true)
+          if (why) setError(why)
+          else close()
+        }
+        return (
+          <>
+            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 text-sm [overflow-wrap:anywhere]">
+              {edit ? (
+                <>
+                  <div className={styles.buttons}>
+                    {!current.length && (
+                      <span className="text-muted-foreground">
+                        {reviewer ? "No pending requests" : "No labels"}
+                      </span>
+                    )}
+                    {current.map((name) =>
+                      editable ? (
+                        <Button
+                          key={name}
+                          size="sm"
+                          variant="secondary"
+                          className="max-w-full"
+                          aria-label={`Remove ${name}`}
+                          disabled={busy}
+                          onClick={() =>
+                            send({
+                              kind: "edit",
+                              field: kind,
+                              number,
+                              value: name,
+                              remove: true,
+                            })
+                          }
+                        >
+                          <span className="truncate">{name}</span> ×
+                        </Button>
+                      ) : (
+                        <span key={name}>{name}</span>
+                      )
+                    )}
+                  </div>
+                  {editable && (
+                    <>
+                      <Input
+                        value={value}
+                        onChange={(event) => setValue(event.target.value)}
+                        maxLength={100}
+                        aria-label={reviewer ? "Reviewer" : "Label"}
+                        placeholder={
+                          reviewer ? "Login or organization/team" : "Label name"
+                        }
+                      />
+                      {!!suggestions.length && (
+                        <div className={styles.buttons}>
+                          {suggestions.map((name) => (
+                            <Button
+                              key={name}
+                              className="max-w-full"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setValue(name)}
+                            >
+                              <span className="truncate">{name}</span>
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              ) : kind === "auto" ? (
+                <>
+                  <span>
+                    {pull.auto
+                      ? `Stop GitHub from automatically merging into ${pull.base}?`
+                      : `GitHub will merge ${pull.head} into ${pull.base} when all requirements pass, including any later commits.`}
+                  </span>
+                  {!pull.auto && (
+                    <Pick
+                      label="Auto-merge method"
+                      value={method}
+                      options={pull.methods.map(
+                        (m) => [m, methodNames[m]] as const
+                      )}
+                      onPick={setMethod}
+                    />
+                  )}
+                </>
+              ) : (
+                <span>
+                  Delete <strong>{pull.head}</strong> from {repo} on GitHub?
+                  Local branches will stay in place.
+                </span>
+              )}
+              {error && <ErrorLine text={error} />}
+            </div>
+            <footer className={footer}>
+              <Button variant="outline" disabled={busy} onClick={close}>
+                {edit ? "Done" : "Cancel"}
+              </Button>
+              {(!edit || editable) && (
+                <Button
+                  variant={kind === "deleteBranch" ? "destructive" : "default"}
+                  disabled={busy || (edit && !value.trim())}
+                  onClick={() =>
+                    send(
+                      edit
+                        ? {
+                            kind: "edit",
+                            number,
+                            field: kind,
+                            value,
+                            remove: false,
+                          }
+                        : kind === "auto"
+                          ? {
+                              kind,
+                              number,
+                              oid: pull.oid,
+                              method,
+                              enable: !pull.auto,
+                            }
+                          : { kind, number, oid: pull.oid, head: pull.head }
+                    )
+                  }
+                >
+                  {busy && spinner}
+                  {submit}
+                </Button>
+              )}
+            </footer>
+          </>
+        )
+      }}
+    </Frame>
+  )
+}
+
 function Merge({
   number,
   pull,
@@ -229,7 +464,7 @@ function Merge({
   const [error, setError] = useState<string>()
   const busy = !!acts.running
   const blocked = pull.merge === "BLOCKED"
-  const removable = !pull.fork && pull.local === "same"
+  const removable = pull.removable
   return (
     <Frame title={`Merge #${number}`} onClose={onClose} busy={busy}>
       {(close) => (

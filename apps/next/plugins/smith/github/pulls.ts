@@ -113,13 +113,20 @@ const methods = { SQUASH: "squash", MERGE: "merge", REBASE: "rebase" } as const
 const readQuery = `query($owner: String!, $repo: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $repo) {
-    mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+    id mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+    labels(first:100) { nodes { name } }
     viewerDefaultMergeMethod viewerPermission isArchived
     defaultBranchRef { name }
     pullRequest(number: $number) {
       id state isDraft mergeable mergeStateStatus viewerCanMergeAsAdmin
       viewerDidAuthor viewerCanUpdate title body headRefName headRefOid
-      baseRefName isCrossRepository
+      baseRefName isCrossRepository headRef { name target { oid } }
+      autoMergeRequest { mergeMethod } viewerCanEnableAutoMerge viewerCanDisableAutoMerge
+      viewerCanLabel labels(first:100) { nodes { name } }
+      suggestedReviewers { reviewer { login } }
+      reviewRequests(first:100) { nodes { requestedReviewer {
+        ... on User { login } ... on Team { slug organization { login } }
+      } } }
       viewerMergeHeadlineText(mergeType: SQUASH)
       viewerMergeBodyText(mergeType: SQUASH)
       reviewThreads(last: 50) { nodes {
@@ -181,6 +188,48 @@ export function parsePull(data: Record<string, any>): Pull {
       ["ADMIN", "MAINTAIN", "WRITE"].includes(repo.viewerPermission) &&
       repo.isArchived !== true,
     canForce: pr.viewerCanMergeAsAdmin === true,
+    canLabel: pr.viewerCanLabel === true && !repo.isArchived,
+    labels: nodes(pr.labels)
+      .map((item) => text(item.name, 100))
+      .filter(Boolean),
+    available: nodes(repo.labels)
+      .map((item) => text(item.name, 100))
+      .filter(Boolean),
+    reviewers: nodes(pr.reviewRequests)
+      .map((item) => item.requestedReviewer)
+      .map((item) =>
+        item?.slug && item.organization?.login
+          ? `${item.organization.login}/${item.slug}`
+          : text(item?.login, 100)
+      )
+      .filter(Boolean),
+    suggested: (Array.isArray(pr.suggestedReviewers)
+      ? pr.suggestedReviewers
+      : []
+    )
+      .map((item: any) => text(item?.reviewer?.login, 100))
+      .filter(Boolean),
+    ...(pr.autoMergeRequest
+      ? {
+          auto: methods[
+            pr.autoMergeRequest.mergeMethod as keyof typeof methods
+          ],
+        }
+      : {}),
+    canEnable: pr.viewerCanEnableAutoMerge === true && !repo.isArchived,
+    canDisable: pr.viewerCanDisableAutoMerge === true && !repo.isArchived,
+    repositoryId: text(repo.id, 200),
+    removable:
+      !!repo.id &&
+      !!repo.defaultBranchRef?.name &&
+      pr.isCrossRepository === false &&
+      !!pr.headRefName &&
+      pr.headRefName === text(pr.headRefName, 250) &&
+      pr.headRefName !== pr.baseRefName &&
+      pr.headRefName !== repo.defaultBranchRef.name &&
+      pr.headRef?.name === pr.headRefName &&
+      pr.headRef.target?.oid === pr.headRefOid &&
+      /^[0-9a-f]{40}$/.test(pr.headRefOid),
     title: text(pr.title),
     body: text(pr.body, 60_000),
     head: text(pr.headRefName),
@@ -340,6 +389,35 @@ export function reviewMutation(act: Extract<PullAct, { kind: "review" }>) {
   return `mutation { addPullRequestReview(input: {pullRequestId: ${literal(act.id)}, commitOID: ${literal(act.oid)}, event: ${act.event}, body: ${literal(act.body)}, threads: [${threads}]}) { pullRequestReview { id } } }`
 }
 
+// A branch may have received new work since the merge. A REST DELETE by
+// name cannot check that; updateRefs compares the old oid in the same write.
+async function deleteBranch(run: Run, pull: Pull) {
+  const result = await graphql(
+    run,
+    `
+      mutation ($repo: ID!, $ref: GitRefname!, $oid: GitObjectID!) {
+        updateRefs(
+          input: {
+            repositoryId: $repo
+            refUpdates: [
+              {
+                name: $ref
+                beforeOid: $oid
+                afterOid: "0000000000000000000000000000000000000000"
+              }
+            ]
+          }
+        ) {
+          clientMutationId
+        }
+      }
+    `,
+    { repo: pull.repositoryId, ref: `refs/heads/${pull.head}`, oid: pull.oid }
+  )
+  if (!result.updateRefs) refuse(explainGitHub(""))
+  return `Deleted ${pull.head} on GitHub.`
+}
+
 export async function actOnPull(
   run: Run,
   repo: string,
@@ -430,6 +508,103 @@ export async function actOnPull(
       )
       return { text: act.resolved ? "Resolved." : "Open again." }
     }
+    case "edit": {
+      const pull = await readPull(run, repo, act.number)
+      const reviewer = act.field === "reviewer"
+      if (
+        reviewer
+          ? pull.state !== "open" || !(pull.canWrite || pull.canUpdate)
+          : !pull.canLabel
+      )
+        refuse("You can't change that on this pull request.")
+      const value = act.value.trim()
+      if (!value || /[,\p{Cc}\p{Cf}]/u.test(value))
+        refuse("Enter one name without commas.")
+      if (
+        reviewer &&
+        !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)?$/.test(
+          value
+        )
+      )
+        refuse("Use a GitHub login or organization/team.")
+      if (
+        reviewer &&
+        value.includes("/") &&
+        value.split("/")[0]!.toLowerCase() !== repo.split("/")[0]!.toLowerCase()
+      )
+        refuse("Use a team from this repository’s organization.")
+      await hooks.may()
+      const flag = `--${act.remove ? "remove" : "add"}-${act.field}`
+      const answer = await run(
+        [
+          "gh",
+          "pr",
+          "edit",
+          String(act.number),
+          "--repo",
+          `github.com/${repo}`,
+          `${flag}=${value}`,
+        ],
+        60000
+      )
+      if (!answer.ok) refuse(explainGitHub(answer.said))
+      return {
+        text: reviewer
+          ? act.remove
+            ? "Review request removed."
+            : "Review requested."
+          : act.remove
+            ? "Label removed."
+            : "Label added.",
+      }
+    }
+    case "auto": {
+      const pull = await readPull(run, repo, act.number)
+      if (pull.oid !== act.oid)
+        refuse("The pull request has new commits. Look again.")
+      if (
+        pull.state !== "open" ||
+        (act.enable
+          ? !pull.canEnable ||
+            pull.auto ||
+            pull.draft ||
+            !pull.methods.includes(act.method)
+          : !pull.canDisable || !pull.auto)
+      )
+        refuse("Auto-merge is not available now. Refresh the pull request.")
+      await hooks.may()
+      const name = act.enable
+        ? "enablePullRequestAutoMerge"
+        : "disablePullRequestAutoMerge"
+      const result = await graphql(
+        run,
+        act.enable
+          ? `mutation($id:ID!,$oid:GitObjectID!,$method:PullRequestMergeMethod!){enablePullRequestAutoMerge(input:{pullRequestId:$id,expectedHeadOid:$oid,mergeMethod:$method}){pullRequest{id}}}`
+          : `mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{id}}}`,
+        act.enable
+          ? { id: pull.id, oid: pull.oid, method: act.method.toUpperCase() }
+          : { id: pull.id }
+      )
+      if (result[name]?.pullRequest?.id !== pull.id) refuse(explainGitHub(""))
+      return {
+        text: act.enable ? "Auto-merge enabled." : "Auto-merge disabled.",
+      }
+    }
+    case "deleteBranch": {
+      const pull = await readPull(run, repo, act.number)
+      if (
+        pull.state !== "merged" ||
+        !pull.canWrite ||
+        !pull.removable ||
+        pull.head !== act.head ||
+        pull.oid !== act.oid
+      )
+        refuse(
+          "The merged branch is unavailable or has changed. Refresh the pull request."
+        )
+      await hooks.may()
+      return { text: await deleteBranch(run, pull) }
+    }
     case "merge": {
       const pull = await readPull(run, repo, act.number)
       if (pull.state !== "open") refuse("This pull request is not open.")
@@ -461,20 +636,26 @@ export async function actOnPull(
       )
       if (done.merged !== true) refuse(explainGitHub(""))
       const merged = `Merged #${act.number} into ${pull.base}.`
-      if (!act.remove || pull.fork || pull.local !== "same")
-        return { text: merged }
-      const gone = await run([
-        ...gh,
-        "--method",
-        "DELETE",
-        `repos/${repo}/git/refs/heads/${pull.head.split("/").map(encodeURIComponent).join("/")}`,
-      ])
-      // The repository may have deleted it by itself.
-      return {
-        text:
-          gone.ok || /does not exist/i.test(gone.said)
-            ? `${merged} Deleted ${pull.head} on GitHub.`
-            : `${merged} The branch is still there: ${explainGitHub(gone.said)}`,
+      if (!act.remove || !pull.removable) return { text: merged }
+      try {
+        const current = await readPull(run, repo, act.number)
+        if (
+          !current.removable ||
+          current.state !== "merged" ||
+          !current.canWrite ||
+          current.head !== pull.head ||
+          current.oid !== pull.oid ||
+          current.repositoryId !== pull.repositoryId
+        )
+          return {
+            text: `${merged} Check the branch on GitHub before deleting it.`,
+          }
+        await hooks.may()
+        return { text: `${merged} ${await deleteBranch(run, current)}` }
+      } catch {
+        return {
+          text: `${merged} Could not confirm branch deletion. Check GitHub.`,
+        }
       }
     }
     case "draft":

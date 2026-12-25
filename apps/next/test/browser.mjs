@@ -344,7 +344,7 @@ test(
   { timeout: review ? 260000 : 160000 },
   async () => {
     const root = mkdtempSync(join(tmpdir(), "smith-next-ui-"))
-    const github = review && process.env.SMITH_NEXT_GITHUB_FIXTURE === "1"
+    const github = both && process.env.SMITH_NEXT_GITHUB_FIXTURE === "1"
     const cli = github ? githubFixture(root) : defaultCli
     const dir = join(root, "data")
     const project = join(root, "project")

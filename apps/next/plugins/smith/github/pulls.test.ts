@@ -17,6 +17,7 @@ function data(pr: object = {}, repo: object = {}) {
   return {
     viewer: { login: "me" },
     repository: {
+      id: "repo1",
       squashMergeAllowed: true,
       mergeCommitAllowed: false,
       rebaseMergeAllowed: true,
@@ -31,6 +32,8 @@ function data(pr: object = {}, repo: object = {}) {
         mergeStateStatus: "CLEAN",
         title: "One",
         headRefName: "topic",
+        isCrossRepository: false,
+        headRef: { name: "topic", target: { oid } },
         headRefOid: oid,
         baseRefName: "main",
         ...pr,
@@ -52,7 +55,15 @@ function fake(pull = data(), account = "me") {
     if (line.includes(" user --jq")) return ok(`${account}\n`)
     if (line.includes("query=query")) return ok(JSON.stringify({ data: pull }))
     wrote.push(argv)
-    if (line.includes("/merge ")) return ok('{"merged":true}')
+    if (line.includes("/merge ")) {
+      pull.repository.pullRequest.state = "MERGED"
+      return ok('{"merged":true}')
+    }
+    if (line.includes("updateRefs(")) return ok('{"data":{"updateRefs":{}}}')
+    if (line.includes("enablePullRequestAutoMerge("))
+      return ok(
+        '{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"id":"PR_1"}}}}'
+      )
     return ok('{"data":{}}')
   }
   let asked = 0
@@ -121,9 +132,11 @@ test("another account or origin stops everything before it starts", async () => 
   assert.deepEqual(wrote, [])
 })
 test("only the pull request's own branch is deleted", async () => {
-  const own = fake(data({ headRefName: "topic/a b" }))
+  const own = fake()
   await own.act({ ...merge, remove: true })
-  assert.ok(own.wrote[1]!.includes("repos/one/two/git/refs/heads/topic/a%20b"))
+  assert.ok(own.wrote[1]!.includes("ref=refs/heads/topic"))
+  assert.ok(own.wrote[1]!.includes(`oid=${oid}`))
+  assert.match(own.wrote[1]!.join(" "), /beforeOid:\s*\$oid/)
   for (const pull of [
     data({ isCrossRepository: true }),
     data({ headRefName: "main" }),
@@ -256,4 +269,64 @@ test("a job's log reads as it was printed", () => {
   assert.deepEqual(log, { text: "Run\nError: no\tgood", cut: false })
   const long = readableLog("x\n".repeat(900))
   assert.ok(long.cut)
+})
+
+test("merged branch cleanup refuses forks, default, base, changed and unmerged refs", async () => {
+  const remove = {
+    kind: "deleteBranch",
+    number: 4,
+    oid,
+    head: "topic",
+  } as const
+  for (const change of [
+    { isCrossRepository: true },
+    { state: "OPEN" },
+    { baseRefName: "topic" },
+    { headRef: { name: "topic", target: { oid: other } } },
+    { headRef: null },
+    { headRefOid: other },
+  ]) {
+    const test = fake(data({ state: "MERGED", ...change }))
+    await assert.rejects(test.act(remove), /unavailable/)
+    assert.deepEqual(test.wrote, [])
+  }
+  const test = fake(
+    data({ state: "MERGED" }, { defaultBranchRef: { name: "topic" } })
+  )
+  await assert.rejects(test.act(remove), /unavailable/)
+  assert.deepEqual(test.wrote, [])
+})
+test("auto-merge pins the head and checks viewer capability", async () => {
+  const auto = {
+    kind: "auto",
+    number: 4,
+    oid,
+    enable: true,
+    method: "squash",
+  } as const
+  await assert.rejects(fake().act(auto), /not available/)
+  const test = fake(data({ viewerCanEnableAutoMerge: true }))
+  await assert.rejects(test.act({ ...auto, oid: other }), /new commits/)
+  await test.act(auto)
+  assert.equal(test.wrote.length, 1)
+  assert.ok(test.wrote[0]!.includes(`oid=${oid}`))
+  assert.ok(test.wrote[0]!.includes("method=SQUASH"))
+})
+test("reviewers and labels are single literal values in the chosen repository", async () => {
+  const edit = {
+    kind: "edit",
+    number: 4,
+    field: "reviewer",
+    value: "one/web",
+    remove: false,
+  } as const
+  const test = fake(data({ viewerCanLabel: true }))
+  await assert.rejects(test.act({ ...edit, value: "two/web" }), /organization/)
+  await assert.rejects(test.act({ ...edit, value: "a,b" }), /one name/)
+  await test.act(edit)
+  await test.act({ ...edit, field: "label", remove: true, value: "--help" })
+  assert.deepEqual(
+    test.wrote.map((argv) => argv.at(-1)),
+    ["--add-reviewer=one/web", "--remove-label=--help"]
+  )
 })

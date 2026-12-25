@@ -55,6 +55,12 @@ async function response(argv, wrote) {
     return ""
   }
   if (tool !== "gh") throw Error("Unexpected command")
+  if (section === "pr" && action === "edit") {
+    if (argv.includes("--add-reviewer=sam")) wrote.push("requested")
+    else if (argv.includes("--add-label=mobile")) wrote.push("labeled")
+    else throw Error("Unexpected edit")
+    return ""
+  }
   const now = new Date(Date.now() - 300000).toISOString()
   const author = { login: "alex" }
   const issue = {
@@ -148,6 +154,24 @@ async function response(argv, wrote) {
       argv.find((each) => each.startsWith(`${name}=`))?.slice(name.length + 1)
     const query = field("query") ?? ""
     if (query.startsWith("mutation")) {
+      if (
+        query.includes("updateRefs(") &&
+        field("oid") === head &&
+        field("ref") === "refs/heads/fix/gallery-layout"
+      ) {
+        wrote.push("deleted")
+        return '{"data":{"updateRefs":{}}}'
+      }
+      for (const name of [
+        "enablePullRequestAutoMerge",
+        "disablePullRequestAutoMerge",
+      ])
+        if (query.includes(name + "(") && field("id") === "PR_43") {
+          wrote.push(name)
+          return JSON.stringify({
+            data: { [name]: { pullRequest: { id: "PR_43" } } },
+          })
+        }
       if (query.includes("addPullRequestReview("))
         wrote.push(
           query.includes('path: "src/gallery/gallery.css", line: 3') &&
@@ -178,6 +202,10 @@ async function response(argv, wrote) {
         data: {
           viewer: { login: "ali" },
           repository: {
+            id: "repo1",
+            labels: {
+              nodes: [{ name: "mobile" }, { name: "design" }, { name: "bug" }],
+            },
             mergeCommitAllowed: true,
             squashMergeAllowed: true,
             rebaseMergeAllowed: false,
@@ -187,6 +215,28 @@ async function response(argv, wrote) {
             pullRequest: {
               ...pr,
               id: "PR_43",
+              isCrossRepository: false,
+              headRef: did("deleted")
+                ? null
+                : { name: pr.headRefName, target: { oid: head } },
+              viewerCanEnableAutoMerge: true,
+              viewerCanDisableAutoMerge: true,
+              autoMergeRequest:
+                did("enablePullRequestAutoMerge") &&
+                !did("disablePullRequestAutoMerge")
+                  ? { mergeMethod: "SQUASH" }
+                  : null,
+              viewerCanLabel: true,
+              labels: { nodes: did("labeled") ? [{ name: "mobile" }] : [] },
+              reviewRequests: {
+                nodes: did("requested")
+                  ? [{ requestedReviewer: { login: "sam" } }]
+                  : [],
+              },
+              suggestedReviewers: [
+                { reviewer: { login: "sam" } },
+                { reviewer: { login: "casey" } },
+              ],
               state: did("merge") ? "MERGED" : "OPEN",
               mergeable: "MERGEABLE",
               mergeStateStatus: "UNSTABLE",
@@ -360,6 +410,23 @@ export async function githubReview({ page, role, capture, size, show, git }) {
   await capture("pr")
   const status = (text) =>
     page.getByRole("status").getByText(text, { exact: true }).waitFor()
+  await button("Reviewers…").click()
+  await button("sam").click()
+  await capture("pr-reviewers")
+  await button("Request review").click()
+  await button("Reviewers (1)…").waitFor()
+  await button("Labels…").click()
+  await button("mobile").click()
+  await capture("pr-labels")
+  await button("Add label").click()
+  await button("Labels (1)…").waitFor()
+  await button("Enable auto-merge…").click()
+  await button("Enable auto-merge").waitFor()
+  await capture("pr-auto")
+  await button("Enable auto-merge").click()
+  await button("Disable auto-merge…").click()
+  await button("Disable auto-merge").click()
+  await button("Enable auto-merge…").waitFor()
   await button("Rerun failed checks").click()
   await status("Running the failed jobs again.")
   await button("Reply").click()
@@ -418,8 +485,11 @@ export async function githubReview({ page, role, capture, size, show, git }) {
   await status("Running the failed jobs again.")
   await capture("workflow")
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" })
-  const debug = await page.context().newCDPSession(page)
-  await debug.send("Emulation.setTouchEmulationEnabled", {
+  const debug =
+    page.context().browser().browserType().name() === "chromium"
+      ? await page.context().newCDPSession(page)
+      : undefined
+  await debug?.send("Emulation.setTouchEmulationEnabled", {
     enabled: true,
     maxTouchPoints: 5,
   })
@@ -457,9 +527,15 @@ export async function githubReview({ page, role, capture, size, show, git }) {
   await button("Squash and merge").click()
   await page.getByText("Merged into main", { exact: true }).waitFor()
   assert.equal(await button("Merge…").count(), 0)
+  await button("Delete branch…").click()
+  await button("Delete branch").waitFor()
+  await capture("pr-branch-320")
+  await button("Delete branch").click()
+  await status("Deleted fix/gallery-layout on GitHub.")
+  await button("Delete branch…").waitFor({ state: "hidden" })
   await button("Actions").click()
   await item("Verify responsive layouts").click()
   await page.locator("summary:visible").filter({ hasText: "Steps (2)" }).click()
   await capture("workflow-320")
-  await debug.detach()
+  await debug?.detach()
 }
