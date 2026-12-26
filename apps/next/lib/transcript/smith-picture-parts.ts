@@ -65,3 +65,47 @@ export function joined(
   known.set(value, { pictures, text })
   return value
 }
+
+type Mention = {
+  readonly type: string
+  readonly subject: unknown
+  readonly label: string
+  readonly at: number
+  readonly end: number
+  readonly outcome?: string | undefined
+}
+/**
+ * A sent message's words without its attached pictures, and the pictures. One
+ * the agent could not read keeps its place, where it says so.
+ */
+export function saidWithPictures<T extends Mention>(
+  text: string,
+  mentions: readonly T[]
+) {
+  const pictures: T[] = []
+  const kept: T[] = []
+  let said = ""
+  let from = 0
+  for (const mention of mentions) {
+    const { type, subject, label, at, end, outcome } = mention
+    const shown =
+      at >= from &&
+      text.slice(at, end) === `@${label}` &&
+      (outcome === undefined || outcome === "expanded") &&
+      isPicture({ kind: "mention", type, subject, label })
+    if (shown) {
+      pictures.push(mention)
+      said += text.slice(from, at)
+      from = end
+      // The space that was between it and the words before it.
+      if (said.endsWith(" ")) said = said.slice(0, -1)
+      else if (said === "" && text[from] === " ") from++
+    } else {
+      const by = said.length - from
+      kept.push({ ...mention, at: at + by, end: end + by })
+    }
+  }
+  return pictures.length > 0
+    ? { text: said + text.slice(from), mentions: kept, pictures }
+    : { text, mentions, pictures }
+}

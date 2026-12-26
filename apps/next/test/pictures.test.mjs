@@ -3,6 +3,7 @@ import test from "node:test"
 import {
   isPicture,
   joined,
+  saidWithPictures,
   split,
 } from "../lib/transcript/smith-picture-parts.ts"
 
@@ -57,4 +58,36 @@ test("a draft is taken apart and put together", () => {
     pictures: [landed, b],
     text: ["Hello\nmore"],
   })
+})
+
+test("a sent message's words without its pictures", () => {
+  const { type, subject } = landed
+  const mention = (text, label, more = {}) => {
+    const at = text.indexOf(`@${label}`)
+    return { type, subject, label, at, end: at + label.length + 1, ...more }
+  }
+  let text = "Match @lib/a.ts and this @a.png @b.png"
+  const other = mention(text, "lib/a.ts", { subject: { path: "/w/lib/a.ts" } })
+  let said = saidWithPictures(text, [
+    other,
+    mention(text, "a.png"),
+    mention(text, "b.png", { outcome: "expanded" }),
+  ])
+  assert.equal(said.text, "Match @lib/a.ts and this")
+  assert.deepEqual(said.mentions, [other])
+  assert.equal(said.pictures.length, 2)
+  // Before the words, and a mention after it moves along.
+  text = "@a.png What is @lib/a.ts"
+  said = saidWithPictures(text, [
+    mention(text, "a.png"),
+    mention(text, "lib/a.ts", { subject: { path: "/w/lib/a.ts" } }),
+  ])
+  assert.equal(said.text, "What is @lib/a.ts")
+  const [{ at, end }] = said.mentions
+  assert.equal(said.text.slice(at, end), "@lib/a.ts")
+  // One the agent did not get says so in the text.
+  text = "See @a.png"
+  const failed = [mention(text, "a.png", { outcome: "failed" })]
+  assert.equal(saidWithPictures(text, failed).text, text)
+  assert.equal(saidWithPictures(text, failed).mentions, failed)
 })

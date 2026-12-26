@@ -9,10 +9,18 @@ import {
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1"
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments"
 import { plugin } from "@earendil-works/pi-roam/v1/web"
-import { useSyncExternalStore } from "react"
+import { type ReactNode, use, useMemo, useSyncExternalStore } from "react"
 import type { Message, MessageChip } from "./chips.tsx"
+import type { ShownMention } from "./content.ts"
 import type { DraftStore } from "./draft.ts"
-import { isPicture, joined, split } from "./smith-picture-parts.ts"
+import { MentionChipView } from "./mention-chip.tsx"
+import {
+  isPicture,
+  joined,
+  saidWithPictures,
+  split,
+} from "./smith-picture-parts.ts"
+import { TranscriptContext } from "./transcript-context.ts"
 import type { DraftUploads, UploadState } from "./uploads.ts"
 
 type Subject = { readonly machine: MachineId; readonly path: string }
@@ -32,6 +40,32 @@ type Shown = {
   readonly remove: (id: string) => void
 }
 const Pictures = plugin("alivault.smith").component<Shown>("pictures")
+
+type Large = {
+  readonly src: string
+  readonly width: number
+  readonly height: number
+  readonly alt: string
+  readonly filename: string
+  readonly file: string
+}
+const SentPictures = plugin("alivault.smith").component<{
+  readonly workspace: WorkspaceId | SessionId
+  readonly pictures: readonly {
+    readonly key: string
+    readonly name: string
+    readonly subject: Subject
+    readonly file?: File | undefined
+    /** In its place when the picture can't be had. */
+    readonly chip: ReactNode
+  }[]
+  /** Shows them large, from the one that was pressed. */
+  readonly open: (
+    pictures: readonly Large[],
+    index: number,
+    origin: HTMLElement
+  ) => void
+}>("sent-pictures")
 
 // The files of this page by where they were put, so a picture doesn't have to
 // come back from the machine to be shown.
@@ -139,4 +173,46 @@ export function SmithPictures({
       })}
     />
   )
+}
+
+/** A sent message's words and mentions, and its pictures to draw below them. */
+export function useSaid(
+  text: string,
+  mentions: readonly ShownMention[],
+  plain: boolean
+) {
+  // A message outside a conversation (a request's) has no place to load from.
+  const shared = use(TranscriptContext)
+  return useMemo(() => {
+    if (!shared || !plain) return { text, mentions, pictures: null }
+    const said = saidWithPictures(text, mentions)
+    if (said.pictures.length === 0) return { text, mentions, pictures: null }
+    const { session, conversation, pictures: viewer } = shared
+    return {
+      ...said,
+      pictures: (
+        <SentPictures
+          workspace={session}
+          open={(pictures, index, origin) =>
+            viewer.open({ pictures, index }, origin)
+          }
+          pictures={said.pictures.map(({ type, subject, label, at }) => ({
+            key: String(at),
+            name: label,
+            subject: subject as Subject,
+            file: files.get(place(subject)),
+            chip: (
+              <MentionChipView
+                label={label}
+                place="transcript"
+                subject={subject}
+                type={type}
+                where={{ workspace: session, session, conversation }}
+              />
+            ),
+          }))}
+        />
+      ),
+    }
+  }, [shared, text, mentions, plain])
 }

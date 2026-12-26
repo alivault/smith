@@ -31,5 +31,5 @@ function Footer({ pickers, location, figures }: ComposerFooterViewProps) {
 export const composerComponents = [
   componentOf(ComposerFooterView, Footer, { replaces: true }),
   running,
-  pictures,
+  ...pictures,
 ]

@@ -31,6 +31,27 @@ export function patchPictures(patch, add) {
       "const mention: MentionChip = { ...result.mention, id: crypto.randomUUID() };\n\t\t\t\t\tkeepPicture(result.mention, job.file);",
     ],
   ])
+  // A sent message shows them too, below its words.
+  patch(folder + "rows/user-row.tsx", [
+    [
+      'import { TranscriptContext } from "../transcript-context.ts";',
+      'import { useSaid } from "../smith-pictures.tsx";\nimport { TranscriptContext } from "../transcript-context.ts";',
+    ],
+    [
+      '\tconst own = sender.kind === "reader";\n',
+      `\tconst own = sender.kind === "reader";
+	const said = useSaid(props.text, props.mentions ?? NO_MENTIONS, props.body === undefined && props.agentOutput !== true);
+`,
+    ],
+    [
+      "\t\t\t) : (\n\t\t\t\t<Message.Text\n\t\t\t\t\tclassName={styles.saidText}",
+      '\t\t\t) : said.pictures !== null && said.text.trim() === "" ? null : (\n\t\t\t\t<Message.Text\n\t\t\t\t\tclassName={styles.saidText}',
+    ],
+    [
+      "<SaidText mentions={props.mentions ?? NO_MENTIONS} text={props.text} />\n\t\t\t\t</Message.Text>\n\t\t\t)}",
+      "<SaidText mentions={said.mentions} text={said.text} />\n\t\t\t\t</Message.Text>\n\t\t\t)}\n\t\t\t{said.pictures}",
+    ],
+  ])
   patch(folder + "composer.tsx", [
     [
       'import { withChipAt } from "./named-mention.ts";',

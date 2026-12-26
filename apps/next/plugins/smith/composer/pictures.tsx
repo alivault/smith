@@ -7,7 +7,7 @@ import {
   useAction,
   useHeld,
 } from "@earendil-works/pi-roam/v1/web"
-import { useEffect, useEffectEvent, useState } from "react"
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
 import { Button } from "../ui/button.tsx"
 import { CircleAlertIcon, LoaderCircleIcon, XIcon } from "../ui/icons.ts"
 import { cn } from "../ui/utils.ts"
@@ -80,31 +80,37 @@ function Pictures({ workspace, pictures, remove }: Shown) {
   )
 }
 
-/** The person's own file, before and after it is uploaded. */
-function Chosen({ picture, file }: { picture: Picture; file: Blob }) {
+/** An address for bytes. A viewer that shows them can outlive the row. */
+function useAddress(bytes: Blob | undefined) {
   const [src, setSrc] = useState<string>()
   useEffect(() => {
-    const url = URL.createObjectURL(file)
+    if (!bytes) return
+    const url = URL.createObjectURL(bytes)
     setSrc(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
-  return <Image picture={picture} src={src} />
+    return () => void setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }, [bytes])
+  return src
+}
+/** The person's own file, before and after it is uploaded. */
+function Chosen({ picture, file }: { picture: Picture; file: Blob }) {
+  return <Image picture={picture} src={useAddress(file)} />
 }
 
-/** One of a draft from before a reload, or of a message that came back. */
-function Stored({
-  picture,
-  subject: { machine, path },
-  workspace,
-}: {
-  picture: Picture
-  subject: Subject
-  workspace: Shown["workspace"]
-}) {
-  const hold = useHeld(Files, { workspace, machine }, [])
+// What came from a machine, for rows that leave the page and come back.
+const loaded = new Map<string, Blob>()
+/** An uploaded picture's bytes; null when they can't be had. */
+function useStored(
+  workspace: Shown["workspace"],
+  { machine, path }: Subject,
+  file?: Blob
+) {
+  const key = `${machine}:${path}`
+  const [bytes, setBytes] = useState<Blob | null | undefined>(
+    () => file ?? loaded.get(key)
+  )
+  const hold = useHeld(Files, bytes ? undefined : { workspace, machine }, [])
   const held = hold.kind === "ready" ? hold.held : undefined
   const { overlap } = useAction(held)
-  const [bytes, setBytes] = useState<Blob | null>()
   const ask = useEffectEvent(overlap)
   const files = held?.plain
   useEffect(() => {
@@ -115,16 +121,133 @@ function Stored({
       const answer = await fetch(url, { signal: stop.signal })
       return answer.ok ? await answer.blob() : null
     }).then((result) => {
-      if (!stop.signal.aborted)
-        setBytes(result.kind === "done" ? result.value : null)
+      if (stop.signal.aborted) return
+      const found = result.kind === "done" ? result.value : null
+      setBytes(found)
+      if (!found) return
+      loaded.set(key, found)
+      if (loaded.size > 30) loaded.delete(loaded.keys().next().value!)
     })
     return () => stop.abort()
-  }, [files, path])
-  const refused = hold.kind === "failed" || hold.kind === "unavailable"
+  }, [files, path, key])
+  return !bytes && (hold.kind === "failed" || hold.kind === "unavailable")
+    ? null
+    : bytes
+}
+/** One of a draft from before a reload, or of a message that came back. */
+function Stored({
+  picture,
+  subject,
+  workspace,
+}: {
+  picture: Picture
+  subject: Subject
+  workspace: Shown["workspace"]
+}) {
+  const bytes = useStored(workspace, subject)
   return bytes ? (
     <Chosen picture={picture} file={bytes} />
   ) : (
-    <Image picture={picture} missing={refused || bytes === null} />
+    <Image picture={picture} missing={bytes === null} />
+  )
+}
+
+type Large = {
+  readonly src: string
+  readonly width: number
+  readonly height: number
+  readonly alt: string
+  readonly filename: string
+  readonly file: string
+}
+type SentPicture = {
+  readonly key: string
+  readonly name: string
+  readonly subject: Subject
+  readonly file?: File | undefined
+  readonly chip: ReactNode
+}
+type SentShown = {
+  readonly workspace: Shown["workspace"]
+  readonly pictures: readonly SentPicture[]
+  readonly open: (
+    pictures: readonly Large[],
+    index: number,
+    origin: HTMLElement
+  ) => void
+}
+const SentToken = plugin("alivault.smith").component<SentShown>("sent-pictures")
+/** Below the words of a sent message. A press shows them large. */
+function Sent({ workspace, pictures, open }: SentShown) {
+  function show(button: HTMLElement) {
+    // All that are there now, with the sizes they turned out to have.
+    const images = [
+      ...button.parentElement!.querySelectorAll<HTMLImageElement>("img"),
+    ].filter((image) => image.naturalWidth > 0)
+    open(
+      images.map((image) => ({
+        src: image.src,
+        width: image.naturalWidth,
+        height: image.naturalHeight,
+        alt: image.alt,
+        filename: image.alt,
+        file: image.dataset.path!,
+      })),
+      images.findIndex((image) => button.contains(image)),
+      button
+    )
+  }
+  return (
+    <div
+      data-smith-ui=""
+      data-smith-sent-pictures=""
+      className="flex max-w-full flex-wrap gap-3"
+    >
+      {pictures.map((picture) => (
+        <SentOne
+          key={picture.key}
+          picture={picture}
+          workspace={workspace}
+          show={show}
+        />
+      ))}
+    </div>
+  )
+}
+function SentOne({
+  picture: { name, subject, file, chip },
+  workspace,
+  show,
+}: {
+  picture: SentPicture
+  workspace: Shown["workspace"]
+  show: (button: HTMLElement) => void
+}) {
+  const bytes = useStored(workspace, subject, file)
+  const src = useAddress(bytes ?? undefined)
+  const [broken, setBroken] = useState(false)
+  if (bytes === null || broken) return chip
+  return (
+    <button
+      type="button"
+      aria-label={`Open ${name}`}
+      className="block h-28 max-w-full min-w-10 cursor-zoom-in overflow-hidden rounded-lg border border-white/20 bg-white/10 p-0 outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-white/70"
+      onClick={(event) => show(event.currentTarget)}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt={name}
+          data-path={subject.path}
+          draggable={false}
+          decoding="async"
+          onError={() => setBroken(true)}
+          className="block h-full max-w-full object-cover"
+        />
+      ) : (
+        <span className="block h-full w-40" />
+      )}
+    </button>
   )
 }
 
@@ -182,4 +305,7 @@ function Image({
     </>
   )
 }
-export const pictures = componentOf(Token, Pictures)
+export const pictures = [
+  componentOf(Token, Pictures),
+  componentOf(SentToken, Sent),
+]

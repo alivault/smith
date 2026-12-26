@@ -244,7 +244,41 @@ test("attached pictures", { timeout: 170000 }, async () => {
       /Use these two @wide\.png @image\.png/
     )
 
+    // The message shows them too, below its words, and large on a press.
+    const sent = page.locator("[data-smith-sent-pictures]:visible")
+    await until("two sent pictures", () =>
+      sent
+        .locator("img")
+        .evaluateAll(
+          (all) => all.length === 2 && all.every((el) => el.naturalWidth > 0)
+        )
+    )
+    const bubble = page
+      .locator('[data-transcript-user="own"]:visible > :first-child')
+      .last()
+    assert.ok(!/@|Upload/.test(await bubble.innerText()))
+    assert.match(await bubble.innerText(), /^Use these two/)
     await capture("pictures-sent")
+    await sent.getByRole("button", { name: "Open image.png" }).click()
+    const large = page.locator("[data-transcript-viewer]")
+    await large.getByText(/2.*2/).first().waitFor()
+    await until("the pressed one, large", () =>
+      large.evaluate((el) =>
+        [...el.querySelectorAll("img")].some((img) => {
+          const box = img.getBoundingClientRect()
+          return (
+            img.alt === "image.png" &&
+            box.width > 500 &&
+            box.left >= 0 &&
+            box.right <= innerWidth &&
+            getComputedStyle(el).opacity === "1"
+          )
+        })
+      )
+    )
+    await capture("pictures-large")
+    await page.keyboard.press("Escape")
+    await large.waitFor({ state: "detached" })
 
     // Alone, and queued while the agent works. Edit brings it back.
     await attach(tall)
@@ -254,6 +288,8 @@ test("attached pictures", { timeout: 170000 }, async () => {
       .click()
     const queued = page.locator('[data-row-key^="q:"]:visible')
     await queued.waitFor()
+    await sent.nth(1).locator("img").waitFor()
+    await capture("pictures-queued")
     await until("an empty box", async () => (await pictures.count()) === 0)
     await queued.locator('[data-transcript-action="edit"]').click()
     await shown(1)
@@ -304,6 +340,12 @@ test("attached pictures", { timeout: 170000 }, async () => {
     const touch = tools(phone)
     await phone.goto(page.url())
     await touch.field.waitFor()
+    // Another device has it from the machine.
+    await until("the sent picture on the phone", () =>
+      phone
+        .locator("[data-smith-sent-pictures]:visible img")
+        .evaluateAll((all) => all[0]?.naturalWidth > 0)
+    )
     await touch.attach(wide, card, tall)
     await touch.shown(3)
     await touch.field.fill("And on a phone")
