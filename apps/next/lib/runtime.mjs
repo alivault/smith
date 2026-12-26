@@ -1,5 +1,6 @@
 import { patchSSH } from "./ssh-patch.mjs"
 import { patchSearch } from "./search-patch.mjs"
+import { patchQueue } from "./queue-patch.mjs"
 import { patchTerminals } from "./terminal-patch.mjs"
 import { controls, patchSettings } from "./settings-patch.mjs"
 import { createHash } from "node:crypto"
@@ -52,6 +53,7 @@ export function runtime(request) {
     "./runtime.mjs",
     "./conversation-patch.mjs",
     "./search-patch.mjs",
+    "./queue-patch.mjs",
     "./ssh-patch.mjs",
     "./terminal-patch.mjs",
     "./settings-patch.mjs",
@@ -143,6 +145,7 @@ function patchRuntime(root, smithControls) {
   brand(root, patch)
   patchConversations(patch)
   patchSearch(patch)
+  patchQueue(patch)
   patchSSH(patch)
   patchTerminals(patch)
   patchSettings(patch)

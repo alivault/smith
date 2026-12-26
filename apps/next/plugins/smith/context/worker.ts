@@ -19,12 +19,17 @@ import { smith } from "../plugin.ts"
 import { ContextKind } from "./contract.ts"
 import { type Compaction, FIRST, policyFor } from "./levels.ts"
 
-/** The host's compaction settings: one policy for each model in use. */
+/**
+ * The host's run settings: one compaction policy for each model in use, and a
+ * turn for each follow-up, where Roam puts all that wait into one. Corrections
+ * and the reports of subagents are steers, which still go in together.
+ */
 export function settingsFor(
   value: Compaction,
   windows: Readonly<Record<string, number>>
 ) {
   return {
+    followUpMode: "one-at-a-time" as const,
     compaction: {
       ...policyFor(value, 0),
       modelOverrides: Object.fromEntries(

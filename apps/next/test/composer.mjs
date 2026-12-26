@@ -184,25 +184,37 @@ test("steer, queue, stop and names", { timeout: 150000 }, async () => {
     await capture("composer-written")
     await button("Follow-up").click()
     await until("an empty field", async () => !(await field.innerText()).trim())
+    await field.fill("Then update the notes")
+    await button("Follow-up").click()
+    await until("an empty field", async () => !(await field.innerText()).trim())
     await field.fill("Use minmax for the columns")
     await button("Steer").click()
     await page.getByText("Queued (steer)").waitFor()
-    assert.equal(await page.getByText("Queued (follow-up)").count(), 1)
+    await page.getByText("Then write the tests").waitFor()
+    await page.getByText("Queued (follow-up)").first().waitFor()
     await capture("composer-queued")
     turns[0].end()
-    // Roam sends both at once after an answer without tools.
-    await until("the queued turn", () => turns.length === 2)
-    for (const text of ["Use minmax for the columns", "Then write the tests"])
-      assert.ok(turns[1].body.includes(text), text)
+    // The steer goes first, then each follow-up in a turn of its own.
+    const texts = [
+      "Use minmax for the columns",
+      "Then write the tests",
+      "Then update the notes",
+    ]
+    for (const turn of [1, 2, 3]) {
+      await until(`turn ${turn}`, () => turns.length > turn)
+      for (const [i, text] of texts.entries())
+        assert.equal(turns[turn].body.includes(text), i < turn, text)
+      if (turn < 3) turns[turn].end()
+    }
 
     // Escape stops with something written, and leaves it there.
     await field.fill("Not sent yet")
     await field.press("Escape")
     await shown("Send")
-    assert.equal(turns[1].closed, true)
+    assert.equal(turns[3].closed, true)
     assert.equal((await field.innerText()).trim(), "Not sent yet")
     await button("Send").click()
-    await until("the next turn", () => turns.length === 3)
+    await until("the next turn", () => turns.length === 5)
     await button("Stop").click()
     await shown("Send")
     assert.equal(asked.length, 1)
@@ -222,8 +234,8 @@ test("steer, queue, stop and names", { timeout: 150000 }, async () => {
     await box.press("Enter")
     await new Promise((done) => setTimeout(done, 4500))
     assert.ok(names().includes("Mine"), String(names()))
-    await until("its turn", () => turns.length === 4)
-    turns[3].end()
+    await until("its turn", () => turns.length === 6)
+    turns[5].end()
 
     const phone = await open({
       ...devices["iPhone 15"],
@@ -235,7 +247,7 @@ test("steer, queue, stop and names", { timeout: 150000 }, async () => {
     await touch.field.waitFor()
     await touch.field.fill("Start again")
     await touch.button("Send").tap()
-    await until("the phone's turn", () => turns.length === 5)
+    await until("the phone's turn", () => turns.length === 7)
     await touch.shown("Follow-up", "Steer", "Stop")
     await touch.field.fill("Keep the names readable")
     await phone.waitForFunction(() =>
@@ -262,7 +274,7 @@ test("steer, queue, stop and names", { timeout: 150000 }, async () => {
     const mine = agent("list").sessions.find(({ name }) => name === "Mine")
     run("restart", "--port", "0")
     agent("send", mine.id, "Go on")
-    await until("a turn after the restart", () => turns.length === 6)
+    await until("a turn after the restart", () => turns.length === 8)
     await new Promise((done) => setTimeout(done, 1500))
     assert.equal(asked.length, 2)
     assert.ok(names().includes("Mine"))
