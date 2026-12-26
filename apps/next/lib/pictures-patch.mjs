@@ -48,7 +48,7 @@ export function patchPictures(patch, add) {
     ],
     [
       "<SaidText mentions={props.mentions ?? NO_MENTIONS} text={props.text} />\n\t\t\t\t</Message.Text>\n\t\t\t)}",
-      "<SaidText mentions={said.mentions} text={said.text} />\n\t\t\t\t</Message.Text>\n\t\t\t)}\n\t\t\t{said.pictures}",
+      "<SaidText mentions={said.mentions} text={said.text} />\n\t\t\t\t</Message.Text>\n\t\t\t)}\n\t\t\t{props.edit === undefined ? said.pictures : null}",
     ],
   ])
   patch(folder + "composer.tsx", [

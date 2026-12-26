@@ -1,6 +1,8 @@
 import {
   BACKGROUND_CONTEXT,
   type Context,
+  type Ctx,
+  type EpochMs,
   type FacetHost,
   forbidden,
   invalid,
@@ -16,16 +18,22 @@ import {
 import {
   admitBySessionAccess,
   ConversationBusy,
+  fitImages,
+  imageLimits,
   InboxDoc,
+  WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker"
+import { Expansion } from "@earendil-works/pi-roam/v1/worker/mentions"
 import { SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness"
 import { Queue } from "./contract.ts"
-import { hasNext, isHeld, type Item, reword } from "./edit.ts"
+import { hasNext, isHeld, type Item, reword, said, type Said } from "./edit.ts"
 import { moveItem } from "./order.ts"
 
 // The page asks again every 30 seconds. Then a page that went away does not
 // keep the agent waiting.
 const HOLD_MS = 120_000
+// How long the agent side may take to read the pictures, as at a send.
+const READ_MS = 30_000
 
 export function serveQueue(host: FacetHost<PiRoamPrincipal>) {
   // Ends the holds of pages that went away, one timer for each conversation.
@@ -34,6 +42,7 @@ export function serveQueue(host: FacetHost<PiRoamPrincipal>) {
     Queue,
     ({ conversation }, _principal, _admitted, self) => {
       const harness = self.registry(SessionHarness)
+      const runtime = self.registry(WorkerRuntime)
       const id = conversationId(conversation)
       async function change<T>(
         with_: (items: Item[]) => { result: T; released?: boolean },
@@ -99,6 +108,46 @@ export function serveQueue(host: FacetHost<PiRoamPrincipal>) {
         timer.unref()
         timers.set(conversation, timer)
       }
+      /**
+       * All its mentions read again, as when it is sent: together they have one
+       * limit and one count.
+       */
+      async function read({ text, mentions }: Said, ctx: Ctx): Promise<Said> {
+        const expansion = await ctx.get(Expansion, {})
+        const { mentions: found } = await expansion.expand(
+          {
+            conversation,
+            // A text that starts with "/" would be made a prompt again.
+            text: ` ${text}`,
+            mentions: mentions.map(({ mention }) => mention),
+            deadline: (Date.now() + READ_MS) as EpochMs,
+          },
+          ctx
+        )
+        const { images } = runtime.value
+        return {
+          text,
+          mentions: await Promise.all(
+            found.map(async ({ mention: { outcome, ...mention }, content }) => {
+              const blocks: typeof content = []
+              for (const block of content) {
+                const fitted =
+                  block.type === "image"
+                    ? await fitImages([block], imageLimits(undefined), images)
+                    : undefined
+                if (fitted?.kind !== "fitted") {
+                  blocks.push(block)
+                  continue
+                }
+                blocks.push(...(fitted.content as typeof content))
+                if (fitted.notes.length > 0)
+                  blocks.push({ type: "text", text: fitted.notes.join(" ") })
+              }
+              return { mention, outcome, content: blocks }
+            })
+          ),
+        }
+      }
       // This program can have started again since a hold.
       if (!timers.has(conversation)) later(0)
       return {
@@ -123,16 +172,37 @@ export function serveQueue(host: FacetHost<PiRoamPrincipal>) {
           if (result === "held" && !timers.has(conversation)) later(HOLD_MS)
           return result
         },
-        edit: ({ item, parts }, ctx) =>
-          change((items) => {
+        async edit({ item, parts }, ctx) {
+          const mine = (items: Item[]) => {
             const found = own(items, item, ctx.principal)
-            if (!found || drawnInput(found.entry as never))
-              return { result: "changed" as const }
-            if (parts && !reword(found, parts))
-              throw invalid("args", "queue: a message says something")
+            return found && !drawnInput(found.entry as never)
+              ? found
+              : undefined
+          }
+          const written = (found: Item) => {
+            const now = said(found, parts!)
+            if (!now) throw invalid("args", "queue: a message says something")
+            return now
+          }
+          let next: Said | undefined
+          if (parts?.some((part) => typeof part === "object")) {
+            next = await change((items) => {
+              const found = mine(items)
+              // It keeps waiting while its pictures are read.
+              if (found) found.smithHeld = Date.now() + HOLD_MS
+              return { result: found && written(found) }
+            }, ctx)
+            if (!next) return "changed" as const
+            next = await read(next, ctx)
+          }
+          return change((items) => {
+            const found = mine(items)
+            if (!found) return { result: "changed" as const }
+            if (parts) reword(found, next ?? written(found))
             delete found.smithHeld
             return { result: "edited" as const, released: true }
-          }, ctx),
+          }, ctx)
+        },
       }
     },
     { admit: admitBySessionAccess(Queue) }

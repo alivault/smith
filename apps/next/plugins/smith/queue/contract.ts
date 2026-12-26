@@ -10,6 +10,7 @@ import {
   str,
   union,
 } from "@earendil-works/pi-roam/v1"
+import { MachineId } from "@earendil-works/pi-roam/v1/environments"
 import { ConversationKey } from "@earendil-works/pi-roam/v1/harness"
 import { smith } from "../plugin.ts"
 
@@ -42,13 +43,25 @@ export const Queue = smith.remote("queue", {
     hold: method(obj({ item }), oneOf("held", "changed")),
     /**
      * Gives it other words, in its place, and ends the hold. A number is one of
-     * its mentions, by its place among them. Null leaves it as it was.
+     * its mentions, by its place among them. An object is a picture that was
+     * put on the machine for it. Null leaves it as it was.
      */
     edit: method(
       obj({
         item,
         parts: union([
-          arr(union([str(), int({ min: 0, max: 1000 })]), { max: 2001 }),
+          arr(
+            union([
+              str(),
+              int({ min: 0, max: 1000 }),
+              obj({
+                machine: MachineId,
+                path: str({ min: 1, max: 4096 }),
+                label: str({ min: 1, max: 1000 }),
+              }),
+            ]),
+            { max: 2001 }
+          ),
           nul(),
         ]),
       }),

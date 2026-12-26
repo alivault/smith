@@ -13,7 +13,7 @@ import { CircleAlertIcon, LoaderCircleIcon, XIcon } from "../ui/icons.ts"
 import { cn } from "../ui/utils.ts"
 
 type Subject = { readonly machine: MachineId; readonly path: string }
-type Picture = {
+export type Picture = {
   readonly id: string
   readonly key: string
   readonly name: string
@@ -30,7 +30,7 @@ type Shown = {
 const Token = plugin("alivault.smith").component<Shown>("pictures")
 
 /** One line that scrolls sideways: many pictures don't push the text down. */
-function Pictures({ workspace, pictures, remove }: Shown) {
+export function Pictures({ workspace, pictures, remove }: Shown) {
   return (
     <div
       data-smith-ui=""
@@ -98,6 +98,10 @@ function Chosen({ picture, file }: { picture: Picture; file: Blob }) {
 
 // What came from a machine, for rows that leave the page and come back.
 const loaded = new Map<string, Blob>()
+/** Shows a picture that was just uploaded without asking for it back. */
+export function keepBytes({ machine, path }: Subject, file: Blob) {
+  loaded.set(`${machine}:${path}`, file)
+}
 /** An uploaded picture's bytes; null when they can't be had. */
 function useStored(
   workspace: Shown["workspace"],

@@ -108,7 +108,7 @@ ${from}../smith-turns.ts";
 import { saidWithPictures } from "../smith-picture-parts.ts";
 import { smithEdits, smithReworded } from "../taken-back.ts";
 import { plugin as smithWeb } from "@earendil-works/pi-roam/v1/web";
-type SmithParts = readonly (string | number)[];
+type SmithParts = readonly (string | number | { readonly machine: string; readonly path: string; readonly label: string })[];
 const SmithQueueEdit = smithWeb("alivault.smith").component<{
 	readonly session: ReturnType<typeof useTranscript>["session"];
 	readonly conversation: ReturnType<typeof useTranscript>["conversation"];
@@ -117,7 +117,7 @@ const SmithQueueEdit = smithWeb("alivault.smith").component<{
 	readonly written: string;
 	readonly write: (text: string) => void;
 	readonly mentions: readonly { readonly label: string; readonly index: number }[];
-	readonly pictures: readonly { readonly label: string; readonly index: number }[];
+	readonly pictures: readonly { readonly label: string; readonly index: number; readonly subject: unknown }[];
 	readonly waits: () => boolean;
 	readonly close: () => void;
 	readonly gone: (parts: SmithParts | undefined) => void;
@@ -164,7 +164,9 @@ const SmithGrip = smithWeb("alivault.smith").component<object>("queue-grip");`,
 				close();
 				smithReworded.set(item, parts?.flatMap((part) => {
 					if (typeof part === "string") return [part];
-					const mention = mentions[part]!;
+					const mention = typeof part === "object"
+						? { type: "pi.files.file" as SentMention["type"], subject: { machine: part.machine, path: part.path }, label: part.label }
+						: mentions[part]!;
 					return saidValue(\`@\${mention.label}\`, [{ ...mention, at: 0, end: mention.label.length + 1 } as SentMention]);
 				}));
 				// A Stop gives it back by itself, with these words.
