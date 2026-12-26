@@ -80,7 +80,7 @@ export function Bar({ window, now }: { window: Window; now: number }) {
   )
 }
 
-export const legend =
+const legend =
   "The line shows how much of the time has passed. Yellow means you are using it faster than that."
 
 export const PageLink = ({ href }: { href: string }) => (
@@ -105,7 +105,15 @@ export function Windows({
   return windows.map((each) => {
     const left = resetsIn(each.at, now)
     return (
-      <div key={each.label} className="flex min-w-0 flex-col gap-1">
+      <div
+        key={each.label}
+        className="flex min-w-0 flex-col gap-1"
+        title={
+          passed(each, now) === undefined
+            ? undefined
+            : `The line: ${round(passed(each, now)!)} of the time has passed`
+        }
+      >
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate">{each.label}</span>
           <span className="text-xs text-muted-foreground tabular-nums">

@@ -148,7 +148,10 @@ function Settings({
   )
 }
 
-/** Where agents at a place compact with a model of this window, once known. */
+/**
+ * Where agents at a place compact with a model of this window, once known. Null
+ * when they do not.
+ */
 export function useLevels(
   workspace: WorkspaceId,
   size: number | null | undefined
@@ -163,7 +166,9 @@ export function useLevels(
   const hold = useThing(ContextKind, workspace, thing, read)
   if (!size || list.kind !== "ready") return
   if (thing && hold.kind !== "ready") return
-  return levels(hold.kind === "ready" ? hold.held.data.values : FIRST, size)
+  return (
+    levels(hold.kind === "ready" ? hold.held.data.values : FIRST, size) ?? null
+  )
 }
 
 export function registerContext(self: FacetSelf) {

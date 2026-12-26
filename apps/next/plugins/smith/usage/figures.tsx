@@ -10,8 +10,10 @@ import {
 import type { ReactNode } from "react"
 import { useLevels } from "../context/index.tsx"
 import { formatTokens } from "../context/levels.ts"
+import { openPlaceSettings } from "../settings/open.ts"
+import { ChevronRightIcon } from "../ui/icons.ts"
 import { cn } from "../ui/utils.ts"
-import { legend, PageLink, round, useUsage, Windows } from "./index.tsx"
+import { PageLink, round, useUsage, Windows } from "./index.tsx"
 import styles from "./usage.module.css"
 import { passed, shownWindows, usedNow } from "./windows.ts"
 
@@ -150,11 +152,25 @@ function Figures({
                   {share === undefined ? "–" : round(share)}
                 </Line>
                 <Track {...meters[0]!} />
-                {level && (
-                  <span className="text-xs text-muted-foreground">
-                    Compacts at {formatTokens(level.at)}
-                  </span>
-                )}
+                <button
+                  type="button"
+                  className={styles.link}
+                  data-smith-compaction-link=""
+                  onClick={() => {
+                    popup.onOpenChange(false)
+                    openPlaceSettings({
+                      workspace: session,
+                      view: { category: "defaults" },
+                    })
+                  }}
+                >
+                  {level
+                    ? `Compacts at ${formatTokens(level.at)}`
+                    : level === null
+                      ? "Doesn't compact by itself"
+                      : "Compaction"}
+                  <ChevronRightIcon aria-hidden="true" className="size-3.5" />
+                </button>
               </div>
               {answer && <Windows windows={answer.windows} now={now} />}
               <hr className="m-0 h-px w-full border-0 bg-border" />
@@ -173,16 +189,7 @@ function Figures({
                   {round((last.cacheRead / prompt) * 100)}
                 </Line>
               )}
-              {answer?.page ? (
-                <p className="m-0 text-xs leading-4 text-muted-foreground">
-                  {answer.name} doesn't tell apps how much of your subscription
-                  is used with this sign-in. <PageLink href={answer.page} />
-                </p>
-              ) : answer?.windows.length ? (
-                <p className="m-0 text-xs leading-4 text-muted-foreground">
-                  {legend}
-                </p>
-              ) : null}
+              {answer?.page && <PageLink href={answer.page} />}
             </section>
           </Popover.Popup>
         </Popover.Positioner>
