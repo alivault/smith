@@ -194,6 +194,12 @@ const SmithGrip = smithWeb("alivault.smith").component<object>("queue-grip");`,
       "icon: <EditIcon />,\n\t\t\tdisabled: taking,\n\t\t\tonPress: () => void takeBack(),",
       "icon: <EditIcon />,\n\t\t\tdisabled: taking,\n\t\t\tonPress: () => {\n\t\t\t\tsmithEdits.set(editKey, said.text);\n\t\t\t\tsetEditing(true);\n\t\t\t},",
     ],
+    // Edit is in the queue itself, so removing a message only removes it.
+    [
+      '\t\telse if (props.takeBack === "edit-cancel")\n\t\t\tdraft.takenBack(saidValue(message.text, message.mentions ?? NO_MENTIONS));\n',
+      "",
+    ],
+    ['label: t("cancelQueued"),', 'label: "Remove from queue",'],
     [
       "return <UserMessage {...message} actions={actions} />;",
       `return (
