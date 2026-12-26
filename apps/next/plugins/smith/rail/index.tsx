@@ -804,7 +804,7 @@ function SmithFoot({ model }: { model: RailFootModel }) {
         <RailToggle frame={frame} />
         {inbox && <RailInbox frame={frame} inbox={inbox} />}
         {settings && (
-          <TitleTooltip title="Settings" side={compact ? "right" : "top"}>
+          <TitleTooltip title="Settings" side="right" openWhen={() => compact}>
             <Button
               className={cn(
                 iconStyle,
