@@ -71,21 +71,81 @@
 .search input::placeholder {
   color: var(--smith-muted-foreground);
 }
-[data-coding-compact-top] > .collapse[data-coding-rail-collapse] {
-  order: -1;
-}
 .collapse[data-coding-rail-collapse] {
   cursor: pointer;
   color: var(--smith-muted-foreground);
   -webkit-app-region: no-drag;
 }
-[data-coding-compact-top]:has(> .collapse) {
-  margin-block-start: 0 !important;
+/* The compact rail: a head as high as the panes' tabs, then the same rows as the
+   expanded rail, at the same places, as buttons. Roam's band has its own height
+   and fill. */
+[data-smith]
+  [data-coding-app]
+  [data-coding-sidebar][data-collapsed]:has(.foot) {
+  padding-block-start: 0;
+  background: var(--smith-sidebar);
+  border-image: none;
+  border-color: var(--smith-border);
 }
-[data-coding-sidebar][data-row-free]:has(.rail) [data-coding-compact-top] {
-  padding-top: 0;
+[data-smith]
+  [data-coding-app]
+  [data-coding-sidebar][data-collapsed]
+  [data-coding-compact-top]:has(> .collapse) {
+  --head: var(--titlebar-area-height, 3rem);
+  position: relative;
+  gap: 4px;
+  margin-block-start: 0;
+  padding: 0 8px;
+  & > button {
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: var(--smith-radius);
+    color: var(--smith-muted-foreground);
+    &:hover {
+      color: var(--smith-sidebar-accent-foreground);
+    }
+    &::before {
+      border-radius: inherit;
+    }
+  }
+  & > .collapse {
+    order: -1;
+    margin-block: calc((var(--head) - 32px) / 2)
+      calc((var(--head) - 32px) / 2 + 2px);
+  }
+  /* The icon of New agent everywhere else. */
+  & > [data-coding-new] {
+    & svg {
+      display: none;
+    }
+    &::after {
+      content: "";
+      inline-size: 16px;
+      block-size: 16px;
+      forced-color-adjust: none;
+      background: currentColor;
+      mask: url("../appearance/new-agent.svg") center / contain no-repeat;
+    }
+  }
 }
-[data-coding-sidebar][data-row-free] > :has(> [data-coding-rail-scroll] .rail) {
+[data-smith]
+  [data-coding-app]
+  [data-coding-sidebar][data-collapsed][data-row-free]:has(.foot)
+  > [data-coding-title-row] {
+  margin-block-end: 0;
+}
+/* The line below the tabs goes on over it. */
+[data-coding-app]:has([data-title-row="up"])
+  [data-coding-sidebar][data-row-free]
+  [data-coding-compact-top]:has(> .collapse)::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(var(--head) - 1px);
+  border-block-end: 1px solid var(--smith-border);
+  pointer-events: none;
+}
+[data-coding-sidebar][data-row-free] > :has([data-coding-rail-scroll] .rail) {
   padding-block-start: 0;
 }
 [data-coding-drawer-kept] .top button {
@@ -227,7 +287,7 @@
     & [data-coding-status] {
       opacity: 1 !important;
     }
-    /* Under New agent in the header. */
+    /* Under Add project in the header. */
     & .actions a {
       margin-inline-end: -6px;
     }

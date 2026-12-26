@@ -277,6 +277,7 @@ function SmithRail({ model }: { model: RailModel }) {
             </a>
             <span data-smith-rail-start="" />
           </div>
+          <NewAgent model={model} />
           <div className={cn(styles.find, "flex items-center gap-1")}>
             <TitleTooltip
               title="Search agents"
@@ -289,7 +290,7 @@ function SmithRail({ model }: { model: RailModel }) {
               <div
                 className={cn(
                   styles.search,
-                  "relative flex h-8 min-w-0 flex-1 items-center rounded-lg text-muted-foreground"
+                  "relative flex h-9 min-w-0 flex-1 items-center rounded-lg text-muted-foreground"
                 )}
               >
                 <SearchIcon
@@ -505,9 +506,32 @@ function StatusMenu({
   )
 }
 
+/** A row above the search. The compact rail has Roam's own button for it. */
+function NewAgent({ model }: { model: RailModel }) {
+  const href = useLinkHref()
+  const root = model.source.useFacts(model.root)
+  if (
+    root.kind !== "ready" ||
+    !root.value.makes.includes(SessionWorkspace.name)
+  )
+    return null
+  return (
+    <a
+      className={cn(
+        iconStyle,
+        "mt-1 flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground no-underline focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:h-10"
+      )}
+      data-coding-new=""
+      href={href(homePath(["~new", model.root], CodingApp))}
+    >
+      <SquarePenIcon className="size-4 shrink-0" />
+      New agent
+    </a>
+  )
+}
+
 function RootActions({ model }: { model: RailModel }) {
   const [adding, setAdding] = useState(false)
-  const href = useLinkHref()
   const root = model.source.useFacts(model.root)
   if (root.kind !== "ready" || !model.offersAny(root.value)) return null
   const { makes } = root.value
@@ -525,18 +549,6 @@ function RootActions({ model }: { model: RailModel }) {
           >
             <FolderPlusIcon />
           </Button>
-        </TitleTooltip>
-      )}
-      {makes.includes(SessionWorkspace.name) && (
-        <TitleTooltip title="New agent">
-          <a
-            className={iconLink}
-            aria-label="New agent"
-            data-coding-new=""
-            href={href(homePath(["~new", model.root], CodingApp))}
-          >
-            <SquarePenIcon className="size-4" />
-          </a>
         </TitleTooltip>
       )}
       {!project && (
@@ -655,7 +667,7 @@ function AgentStatus({ row }: { row: RailRow }) {
 // including the stored collapse preference, and project it into the first
 // header slot. Roam retains the expanded tree while rendering compact tools.
 /** A place above for a control whose data only the foot has. */
-function useRailSlot(selector: string, frame: RailFootModel["frame"]["kind"]) {
+function useRailSlot(selector: string, frame: string) {
   const anchor = useRef<HTMLSpanElement>(null)
   const [slot, setSlot] = useState<Element | null>(null)
   useLayoutEffect(() => {
@@ -668,7 +680,7 @@ function useRailSlot(selector: string, frame: RailFootModel["frame"]["kind"]) {
   return [anchor, slot] as const
 }
 
-/** Inbox under the search. In the compact rail it stays a button in the foot. */
+/** Inbox under the search, in both forms of the rail. */
 function RailInbox({
   frame,
   inbox,
@@ -677,7 +689,10 @@ function RailInbox({
   inbox: NonNullable<RailFootModel["inbox"]>
 }) {
   const compact = frame.kind === "sidebar" && frame.collapsed
-  const [anchor, slot] = useRailSlot("[data-smith-rail-inbox]", frame.kind)
+  const [anchor, slot] = useRailSlot(
+    compact ? "[data-coding-compact-top]" : "[data-smith-rail-inbox]",
+    compact ? "compact" : frame.kind
+  )
   const button = (
     <Button
       variant="ghost"
@@ -686,7 +701,7 @@ function RailInbox({
         iconStyle,
         "relative",
         !compact &&
-          "h-9 w-full justify-start gap-2 px-2 font-medium pointer-coarse:h-10"
+          "h-9 w-full justify-start gap-2 px-[7px] font-medium pointer-coarse:h-10"
       )}
       aria-label={inbox.label}
       data-coding-inbox-entry=""
@@ -712,13 +727,17 @@ function RailInbox({
   return (
     <>
       <span hidden ref={anchor} />
-      {compact ? (
-        <TitleTooltip title={inbox.label} side="right">
-          {button}
-        </TitleTooltip>
-      ) : (
-        slot && createPortal(button, slot)
-      )}
+      {slot &&
+        createPortal(
+          compact ? (
+            <TitleTooltip title={inbox.label} side="right">
+              {button}
+            </TitleTooltip>
+          ) : (
+            button
+          ),
+          slot
+        )}
     </>
   )
 }
@@ -825,7 +844,7 @@ function SmithFoot({ model }: { model: RailFootModel }) {
             <Button
               className={cn(
                 iconStyle,
-                !compact && "flex-1 justify-start gap-2 px-2"
+                !compact && "flex-1 justify-start gap-2 px-[7px]"
               )}
               size={compact ? "icon" : "default"}
               variant="ghost"
