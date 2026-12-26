@@ -214,9 +214,23 @@ test("jumps in a long conversation", { timeout: 150000 }, async () => {
     await phone.getByText("Closing line 29.").waitFor()
     await touch.shown("first,previous")
     await touch.capture("jumps-phone")
+    // They leave the text alone, until a finger scrolls.
+    const seen = () =>
+      touch.jump("first").evaluate((el) => getComputedStyle(el).opacity)
+    await phone.waitForFunction(() =>
+      [...document.querySelectorAll('[data-smith-jump="first"]')].every(
+        (el) => getComputedStyle(el).opacity === "0"
+      )
+    )
+    await touch.capture("jumps-phone-rest")
+    await phone.getByText("Closing line 29.").dispatchEvent("touchmove")
+    await new Promise((done) => setTimeout(done, 300))
+    assert.equal(await seen(), "1")
     await touch.jump("first").tap()
     await phone.getByText("The very first question").waitFor()
     await touch.shown("next,latest")
+    // Away from the end, the way back to it stays.
+    await new Promise((done) => setTimeout(done, 2500))
     await touch.jump("latest").tap()
     await touch.shown("first,previous")
     assert.deepEqual(errors, [])

@@ -165,6 +165,40 @@ function Jumps({ viewport, end }: { viewport: HTMLElement; end: Element }) {
   const [shown, show] = useState(nothing)
   const [loading, setLoading] = useState<Jump>()
   const seeking = useRef<AbortController>(undefined)
+  const column = useRef<HTMLDivElement>(null)
+  // On a phone they stand over the text, so they leave once the scrolling has
+  // stopped (appearance.css). Text that streams in also scrolls: only a finger
+  // brings them back, and what still moves away from the end keeps them.
+  const wake = useRef<() => void>(undefined)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const stay = () => {
+      clearTimeout(timer)
+      delete column.current?.dataset.resting
+      timer = setTimeout(() => {
+        if (column.current) column.current.dataset.resting = ""
+      }, 2000)
+    }
+    const scrolled = () => {
+      if (
+        column.current?.dataset.resting === undefined &&
+        end.hasAttribute("data-shown")
+      )
+        stay()
+    }
+    wake.current = stay
+    stay()
+    const passive = { passive: true }
+    viewport.addEventListener("touchmove", stay, passive)
+    viewport.addEventListener("wheel", stay, passive)
+    viewport.addEventListener("scroll", scrolled, passive)
+    return () => {
+      clearTimeout(timer)
+      viewport.removeEventListener("touchmove", stay)
+      viewport.removeEventListener("wheel", stay)
+      viewport.removeEventListener("scroll", scrolled)
+    }
+  }, [viewport, end])
   useLayoutEffect(() => {
     let raf = 0,
       dirty = true,
@@ -298,6 +332,7 @@ function Jumps({ viewport, end }: { viewport: HTMLElement; end: Element }) {
     kbd?: string | null
   ) => (
     <JumpButton
+      jump={jump}
       title={title}
       kbd={kbd}
       disabled={!shown[jump]}
@@ -313,6 +348,7 @@ function Jumps({ viewport, end }: { viewport: HTMLElement; end: Element }) {
         // The arrow keys scroll the list after it. Without this, a button
         // that hides under the focus would lose it to the page.
         viewport.focus({ preventScroll: true })
+        wake.current?.()
         void run(jump)
       }}
     >
@@ -321,7 +357,7 @@ function Jumps({ viewport, end }: { viewport: HTMLElement; end: Element }) {
   )
   return (
     <TooltipProvider delay={350}>
-      <div data-smith-jumps="" data-smith-ui="">
+      <div ref={column} data-smith-jumps="" data-smith-ui="">
         {button("first", ArrowUpIcon, "Jump to first message")}
         {button(
           "previous",
@@ -347,6 +383,7 @@ function Jumps({ viewport, end }: { viewport: HTMLElement; end: Element }) {
 }
 
 function JumpButton({
+  jump,
   title,
   kbd,
   label,
@@ -354,6 +391,7 @@ function JumpButton({
   children,
   ...props
 }: Pick<ComponentProps<typeof Button>, "disabled" | "onClick" | "children"> & {
+  jump: Jump
   title: string
   kbd?: string | null | undefined
   label: string
@@ -366,6 +404,7 @@ function JumpButton({
         size="icon"
         type="button"
         className="pointer-events-auto relative rounded-full bg-secondary text-secondary-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-0 dark:bg-secondary dark:hover:bg-accent"
+        data-smith-jump={jump}
         aria-label={label}
         aria-busy={busy || undefined}
         // The focus stays, and so a phone's keyboard. Not at the pointer's
