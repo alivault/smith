@@ -204,17 +204,21 @@
   block-size: auto;
   clip-path: none;
 }
-/* An agent's menu opens with a right click, as in Smith, so the time stays. A
-   key opens it at the place of the button, which is therefore only not seen. */
+/* A row's menu opens with a right click, as in Smith, so what is at its end
+   stays. A key opens it at the place of the button, which is therefore only
+   not seen. Archived rows keep theirs, next to Delete. */
 @media (hover: hover) and (width >= 48rem) {
-  .rail
-    div:has(> [data-coding-row]):has([data-coding-status])
-    [data-coding-status] {
-    & ~ span {
+  .rail div:has(> [data-coding-row]) {
+    & [data-coding-more] {
+      visibility: hidden;
+    }
+    & span:has(+ span > [data-coding-more]),
+    & [data-coding-status] {
       opacity: 1 !important;
     }
-    & + span + span {
-      visibility: hidden;
+    /* Under New agent in the header. */
+    & .actions a {
+      margin-inline-end: -6px;
     }
   }
 }
@@ -227,14 +231,9 @@
   ) {
   display: none;
 }
-/* Project actions occupy a separate cell before More. Keep it visible on hover. */
 .rail span:has(> .actions) {
   overflow: visible;
-  opacity: 1 !important;
-  grid-column: 1;
-}
-.rail span:has(> .actions) + span {
-  grid-column: 2;
+  z-index: 1;
 }
 .actions a {
   vertical-align: middle;
