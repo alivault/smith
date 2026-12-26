@@ -46,7 +46,8 @@ const model = createServer(async (req, res) => {
   const { messages } = JSON.parse(body)
   const { content } = messages.at(-1)
   const text = typeof content === "string" ? content : JSON.stringify(content)
-  const call = (name, input) => ({ name, input })
+  // `ms`: how long the model takes to write it.
+  const call = (name, input, ms = 0) => ({ name, input, ms })
   const answer = await reply(text, { call, messages })
   res.writeHead(200, { "Content-Type": "text/event-stream" })
   const event = (delta, finish_reason = null) =>
@@ -60,21 +61,28 @@ const model = createServer(async (req, res) => {
       })}\n\n`
     )
   if (typeof answer === "string") event({ role: "assistant", content: answer })
-  else
-    event({
-      role: "assistant",
-      tool_calls: [
-        {
-          index: 0,
-          id: `call_${messages.length}`,
-          type: "function",
-          function: {
-            name: answer.name,
-            arguments: JSON.stringify(answer.input),
-          },
-        },
-      ],
-    })
+  else {
+    const input = JSON.stringify(answer.input)
+    const size = answer.ms ? Math.ceil(input.length / 20) : input.length
+    for (let at = 0; at < input.length; at += size) {
+      const written = { arguments: input.slice(at, at + size) }
+      const first = { id: `call_${messages.length}`, type: "function" }
+      event({
+        role: "assistant",
+        tool_calls: [
+          at === 0
+            ? {
+                index: 0,
+                ...first,
+                function: { name: answer.name, ...written },
+              }
+            : { index: 0, function: written },
+        ],
+      })
+      if (answer.ms)
+        await new Promise((done) => setTimeout(done, answer.ms / 20))
+    }
+  }
   event({}, typeof answer === "string" ? "stop" : "tool_calls")
   res.end("data: [DONE]\n\n")
 }).listen(0, "127.0.0.1")

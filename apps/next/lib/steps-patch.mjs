@@ -159,7 +159,7 @@ const smithInput = (entry: Parameters<typeof inputAuthor>[0]) => inputAuthor(ent
   ])
 }
 
-// How long the model thought is kept with its message, as [part, start, end],
+// How long the model thought, or wrote a call, is kept with its message, as [part, start, end],
 // beside the `durationMs` of the whole. Remove once pi-ai times its parts. And
 // text that came as thinking reaches the page as text; remove once pi-ai does
 // that.
@@ -168,8 +168,8 @@ function patchThinking(patch, add) {
     [
       "changes=new PartialChanges,flush=()=>{",
       `changes=new PartialChanges,smithTimes=[],smithTimed=(event2)=>{
-if(event2.type==="thinking_start")smithTimes.push([event2.contentIndex,Date.now()]);
-else if(event2.type==="thinking_end"){let time=smithTimes.find(each2=>each2[0]===event2.contentIndex&&each2.length===2);time&&time.push(Date.now())}
+if(event2.type==="thinking_start"||event2.type==="toolcall_start")smithTimes.push([event2.contentIndex,Date.now()]);
+else if(event2.type==="thinking_end"||event2.type==="toolcall_end"){let time=smithTimes.find(each2=>each2[0]===event2.contentIndex&&each2.length===2);time&&time.push(Date.now())}
 },flush=()=>{`,
     ],
     [
@@ -240,6 +240,63 @@ function patchRunning(patch) {
     [
       "\t/** Live `details()` while its script runs",
       "\t/** Since when it runs, while it does. */\n\treadonly smithStarted?: number;\n\t/** Live `details()` while its script runs",
+    ],
+  ])
+  // Before that the model writes the call, which can take longer than the run.
+  patch(folder + "contract.web.ts", [
+    [
+      "export type CardCall = {",
+      "export type CardCall = {\n\t/** The model still writes it. */\n\treadonly smithWriting?: true;",
+    ],
+  ])
+  patch(folder + "steps-view.tsx", [
+    [
+      "\tconst cards = useRegistry(ToolCards);\n\tconst calls = useMemo(() => {",
+      `\t// The worker keeps when each part began (patchThinking).
+	const since = useLiveSelection("answer", (answer) => {
+		if (answer?.timestamp !== step.at) return undefined;
+		const index = answer.content.findIndex((each) => each.type === "toolCall" && each.id === step.toolCall);
+		return (answer as { thinkingTimes?: readonly (readonly number[])[] }).thinkingTimes?.find(([at]) => at === index)?.[1];
+	});
+	const cards = useRegistry(ToolCards);
+	const calls = useMemo(() => {`,
+    ],
+    [
+      '\t\t\tstatus: "pending",\n\t\t\tsession,\n',
+      '\t\t\tstatus: "pending",\n\t\t\tsmithWriting: true,\n\t\t\tsession,\n',
+    ],
+    [
+      'output: "", images: [], diagnostics: [] };',
+      'output: "", images: [], diagnostics: [], ...(since === undefined ? {} : { smithStarted: since }) };',
+    ],
+    ["[part, session, step.toolCall]", "[part, session, step.toolCall, since]"],
+  ])
+  patch("plugins/tools/coding-words.ts", [
+    [
+      '\tverb: "cardRan" | "cardRunning",',
+      '\tverb: "cardRan" | "cardRunning" | "cardWritingCommand",',
+    ],
+    [
+      '"cardRunning", "cardSearching")',
+      'call.smithWriting ? "cardWritingCommand" : "cardRunning", "cardSearching")',
+    ],
+  ])
+  patch("plugins/tools/messages.ts", [
+    [
+      "\t\tcardRunning:",
+      "\t\tcardWritingCommand: (command: string) => `Writing ${command}`,\n\t\tcardRunning:",
+    ],
+  ])
+  patch(folder + "codemode-card.ts", [
+    [
+      'running: () => ({ kind: "script", verb: messages.message("runningScript") })',
+      'running: (call) => ({ kind: "script", verb: messages.message(call.smithWriting ? "writingScript" : "runningScript") })',
+    ],
+  ])
+  patch(folder + "messages.ts", [
+    [
+      "\t\trunningScript:",
+      '\t\twritingScript: "Writing a script",\n\t\trunningScript:',
     ],
   ])
   patch(folder + "steps-view.tsx", [
