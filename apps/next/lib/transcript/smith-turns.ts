@@ -51,6 +51,13 @@ function idOf(row: AnyRow) {
   const step = row.kind === "activity" ? row.steps.at(-1) : undefined
   return step ? stepOf(step) : row.key
 }
+/** The steps in a row, by what does not change about them. */
+const idsOf = (row: AnyRow) =>
+  row.kind === "activity"
+    ? row.steps.map(stepOf)
+    : row.kind === "step"
+      ? [row.call.toolCall]
+      : []
 /** The last row of a turn. */
 const ends = (row: AnyRow) =>
   (row.kind === "answer" && row.final) ||
@@ -61,20 +68,27 @@ const ends = (row: AnyRow) =>
 /**
  * `rows` with the work of each turn that is over in one row. While the agent
  * works (`busy`) its own turn stays open. `kept` has the rows made before, by
- * key: an unchanged one stays the same object.
+ * key: an unchanged one stays the same object. `open` has the steps of turns
+ * that were open: while the reader is away from the end (`away`) those stay so,
+ * or what they read would fold under them as the turn ends and the next message
+ * of the queue starts.
  */
 export function smithTurns(
   rows: readonly AnyRow[],
   busy: boolean,
   reveal: number | undefined,
   isInput: (entry: EntryRecord) => boolean,
-  kept: Map<string, WorkRowOf>
+  kept: Map<string, WorkRowOf>,
+  open: Set<string>,
+  away: boolean
 ): readonly (AnyRow | WorkRowOf)[] {
   const running = busy ? rows.findLastIndex(ends) + 1 : rows.length
   const shown: (AnyRow | WorkRowOf)[] = []
   let part: AnyRow[] = []
   let before: AnyRow | undefined
   const seen = new Set<string>()
+  const watched = away ? new Set(open) : undefined
+  open.clear()
   function flush(at: number, answer?: AnyRow) {
     const all = part
     part = []
@@ -95,13 +109,16 @@ export function smithTurns(
       // It was over before this run began. The page can hear of a step before it
       // hears that the agent works, so one with an open call does not count.
       (at > running && (!old || old.rows.some(unfinished))) ||
+      (watched?.size &&
+        work.some((row) => idsOf(row).some((id) => watched.has(id)))) ||
       work.some((row) => row.kind === "answer" && row.entry.id === reveal)
     ) {
+      for (const row of work) for (const id of idsOf(row)) open.add(id)
       shown.push(...all)
       return
     }
     const own = work.flatMap(times)
-    const open =
+    const cut =
       before === undefined ||
       before.kind === "gap" ||
       (before.kind === "edge" && before.more)
@@ -109,7 +126,7 @@ export function smithTurns(
       before && "entry" in before && !ends(before)
         ? timeOf(before.entry)
         : undefined
-    const from = open ? undefined : (start ?? Math.min(...own))
+    const from = cut ? undefined : (start ?? Math.min(...own))
     const to =
       answer && "entry" in answer ? timeOf(answer.entry) : Math.max(...own)
     const answeredAt = work.reduce<number | undefined>(

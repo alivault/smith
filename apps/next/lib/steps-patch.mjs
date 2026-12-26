@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 /** Smith's own files in Roam's transcript. */
 export const added = ["smith-turns.ts", "smith-work.tsx"]
 export const scroll = "smith-scroll.ts"
+export const hold = "smith-hold.ts"
 export const narration = "smith-narration.ts"
 const folder = "plugins/transcript/"
 
@@ -94,13 +95,15 @@ const smithInput = (entry: Parameters<typeof inputAuthor>[0]) => inputAuthor(ent
       "const rows = useMemo<readonly AnyRow[]>(() => {",
       `const smithKept = useRef(new Map<string, WorkRowOf>());
 	const smithRuns = useRef<RunKeys>(new Map());
+	const smithOpen = useRef(new Set<string>());
+	const [smithAway, setSmithAway] = useState(false);
 	const rows = useMemo<readonly (AnyRow | WorkRowOf)[]>(() => {`,
     ],
     [
       "return handed.length === 0 ? shown : [...shown, ...handed.map(handedRow)];\n\t}, [committed, index, line, current, tail, handed]);",
-      `const smith = detail === 4 ? shown : steadyRuns(smithTurns(shown, busy, revealEntry, smithInput, smithKept.current), smithRuns.current);
+      `const smith = detail === 4 ? shown : steadyRuns(smithTurns(shown, busy, revealEntry, smithInput, smithKept.current, smithOpen.current, smithAway), smithRuns.current);
 		return handed.length === 0 ? smith : [...smith, ...handed.map(handedRow)];
-	}, [committed, index, line, current, tail, handed, detail, busy, revealEntry]);`,
+	}, [committed, index, line, current, tail, handed, detail, busy, revealEntry, smithAway]);`,
     ],
     [
       "useCallback((row: AnyRow, visit: object | undefined)",
@@ -108,7 +111,7 @@ const smithInput = (entry: Parameters<typeof inputAuthor>[0]) => inputAuthor(ent
     ],
     [
       "anchorOf={scrollAnchor}",
-      "anchorOf={scrollAnchor as (row: AnyRow | WorkRowOf) => string}",
+      "smithAway={setSmithAway}\n\t\t\t\t\tanchorOf={scrollAnchor as (row: AnyRow | WorkRowOf) => string}",
     ],
     [
       "anchorAliasOf={scrollAnchorAlias}",
@@ -121,6 +124,48 @@ const smithInput = (entry: Parameters<typeof inputAuthor>[0]) => inputAuthor(ent
     [
       '.row[data-row-key="edge"] + .row:is([data-row-key^="act:"], [data-row-key^="cmp:"]),\n.row[data-row-key^="gap:"] + .row:is([data-row-key^="act:"], [data-row-key^="cmp:"]) {',
       '.row[data-row-key="edge"] + .row[data-row-key^="cmp:"],\n.row[data-row-key^="gap:"] + .row[data-row-key^="cmp:"] {',
+    ],
+  ])
+  // Rows and steps that come above move nothing in view. Remove once Safari's
+  // scroll anchoring holds on inside a run.
+  add(
+    folder + "list/" + hold,
+    readFileSync(new URL(`./transcript/${hold}`, import.meta.url), "utf8")
+  )
+  patch(folder + "list/plain-list.tsx", [
+    [
+      'import { RowsAbove } from "./rows-above.ts";',
+      `import { RowsAbove } from "./rows-above.ts";\nimport { SmithHold } from "./${hold}";`,
+    ],
+    [
+      "\t/** The row's identity for scroll restoration,",
+      "\t/** Told when the reader leaves the end, and when the list is back at it. */\n\treadonly smithAway: (away: boolean) => void;\n\t/** The row's identity for scroll restoration,",
+    ],
+    [
+      "\t\ts.owner = owner;\n",
+      '\t\ts.owner = owner;\n\t\tif (owner.kind === "end" || owner.kind === "place") latest.current.smithAway(owner.kind === "place");\n',
+    ],
+    [
+      "\t/** The fallback reads the reader's first visible rows (at rest",
+      `\tconst smithReading = useCallback(() => {
+		const s = state.current;
+		if (s.fallback || s.hidden || s.owner.kind !== "place" || scroller.current === null || content.current === null) return undefined;
+		return [scroller.current, content.current] as const;
+	}, []);
+	const smithMoves = useCallback((by: number) => {
+		const element = scroller.current;
+		if (element === null) return;
+		const top = Math.max(startTop(element), Math.min(element.scrollTop + by, endTop(element)));
+		state.current.programmatic = top;
+		state.current.lastTop = top;
+	}, []);
+
+	/** The fallback reads the reader's first visible rows (at rest`,
+    ],
+    [
+      '\t\t\t<div className={styles.fade} aria-hidden="true" />',
+      `\t\t\t<SmithHold rows={rows} start={start} reading={smithReading} moves={smithMoves} />
+			<div className={styles.fade} aria-hidden="true" />`,
     ],
   ])
   // What the reader opens stays under the pointer. At its end the list would
