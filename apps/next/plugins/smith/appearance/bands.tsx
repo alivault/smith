@@ -131,20 +131,16 @@ function Band({
             </span>
           )}
         </div>
-        {active && (
-          <PaneTabMenu
-            tabs={tabs}
-            shown={active}
-            onShow={(pane) => {
-              reveal(pane)
-              actions.show(pane)
-            }}
-            onClose={actions.close}
-          />
-        )}
       </div>
       {active === "transcript" && <ConversationTitle />}
     </>
   )
 }
 export const smithBands = componentOf(PaneTabBar, Band, { replaces: true })
+/**
+ * No ⋯ after the tabs, also on a phone: it only lists the tabs beside it. The
+ * open tab has an ×, and a right click closes several.
+ */
+export const noTabMenu = componentOf(PaneTabMenu, () => null, {
+  replaces: true,
+})

@@ -1,6 +1,6 @@
 import { type AgentMove, MoveAgent } from "./move.tsx"
 import { useOrder, useReorder } from "./reorder.tsx"
-import { smithBands } from "../appearance/bands.tsx"
+import { noTabMenu, smithBands } from "../appearance/bands.tsx"
 import { copyIcon } from "../appearance/copied.tsx"
 import { titleDetails } from "../appearance/title-details.tsx"
 import { phoneTitle } from "../appearance/phone-title.tsx"
@@ -100,6 +100,7 @@ export function registerRail(self: FacetSelf) {
     ...rowComponents,
     startOptions,
     smithBands,
+    noTabMenu,
     answerFoot,
     ...composerComponents,
     ...queueComponents,

@@ -73,13 +73,6 @@
   min-block-size: var(--titlebar-area-height, 3rem);
 }
 
-[data-smith]
-  [data-title-row="up"]
-  [data-pane-tabs][data-top-band]
-  > [data-pane-group-menu] {
-  margin-block-end: 0;
-}
-
 [data-smith] :is([data-pane-tabs], [data-coding-strip]) [role="tablist"],
 [data-smith] [data-coding-strip-views],
 [data-smith] [data-pane-chips] {
@@ -110,7 +103,7 @@
 }
 
 [data-smith] [data-pane-tab] > [role="tab"] svg,
-[data-smith] :is([data-coding-add], [data-pane-group-menu]) svg {
+[data-smith] [data-coding-add] svg {
   inline-size: 1rem;
   block-size: 1rem;
 }
@@ -141,12 +134,7 @@
 }
 
 [data-smith]
-  :is(
-    [data-pane-group-menu],
-    [data-coding-add],
-    [data-pane-close],
-    [data-coding-chip-close]
-  ),
+  :is([data-coding-add], [data-pane-close], [data-coding-chip-close]),
 [data-smith] [data-top-bar="row"] [data-account] {
   color: var(--smith-muted-foreground);
   border-radius: calc(var(--smith-radius) * 0.8);
@@ -180,17 +168,12 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-smith] [data-pane-tabs] :is([data-pane-group-menu], [data-coding-add]) {
+  [data-smith] [data-pane-tabs] [data-coding-add] {
     inline-size: 2rem;
     block-size: 2rem;
   }
   [data-smith]
-    :is(
-      [data-pane-group-menu],
-      [data-coding-add],
-      [data-pane-close],
-      [data-coding-chip-close]
-    ):hover,
+    :is([data-coding-add], [data-pane-close], [data-coding-chip-close]):hover,
   [data-smith] [data-top-bar="row"] [data-account]:hover {
     background: var(--smith-muted);
     color: var(--smith-foreground);
@@ -329,7 +312,7 @@
 
 [data-smith]
   [data-coding-strip]
-  :is([data-coding-add], [data-pane-group-menu], [data-coding-chip-close]) {
+  :is([data-coding-add], [data-coding-chip-close]) {
   min-block-size: 2.75rem;
 }
 
