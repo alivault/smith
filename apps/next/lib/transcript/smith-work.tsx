@@ -24,11 +24,10 @@ import {
 import { AnswerMarkdown } from "./answer-markdown.tsx"
 import { ThoughtWords } from "./call-words.tsx"
 import { answerOf, entryTime } from "./content.ts"
-import { type NestedCall, ToolCards } from "./contract.web.ts"
+import { type NestedCall, ToolCards, WorkingMark } from "./contract.web.ts"
 import { messages } from "./messages.ts"
 import { plainText } from "./quote-text.ts"
 import { RowView } from "./rows/row-view.tsx"
-import { WorkingMarkView } from "./rows/working-mark.tsx"
 import { type CallRef, type RunState, type Step, stepId } from "./rows.ts"
 import { NestedStep } from "./script-detail.tsx"
 import type { WorkRowOf } from "./smith-turns.ts"
@@ -281,7 +280,7 @@ function Working() {
   return (
     <div data-smith-working="" role="status">
       <span data-transcript-working="">
-        <WorkingMarkView working />
+        <WorkingMark working className="text-primary" />
       </span>
       {t("working")}
       <span ref={time} aria-hidden="true" />

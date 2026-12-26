@@ -39,32 +39,6 @@
   --smith-reasoning: color-mix(in srgb, var(--smith-warning) 45%, transparent);
 }
 
-[data-smith] [data-transcript-working] {
-  margin-inline-end: 0;
-  color: var(--smith-primary);
-}
-[data-smith] [data-transcript-working] [data-working] {
-  box-sizing: border-box;
-  inline-size: 1rem;
-  block-size: 1rem;
-  background: none;
-  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-block-start-color: currentColor;
-  border-inline-end-color: currentColor;
-  border-radius: 50%;
-  animation: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  [data-smith] [data-transcript-working] [data-working] {
-    animation: smith-working 900ms linear infinite;
-  }
-}
-@keyframes smith-working {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
 /* Thinking that is open. Put the rail on the text, not the animated panel. */
 [data-smith] [data-smith-thinking] {
   color: var(--smith-prose);

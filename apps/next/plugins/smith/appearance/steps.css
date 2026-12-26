@@ -142,6 +142,9 @@
   min-block-size: 1.25rem;
   color: var(--smith-muted-foreground);
   font: 400 0.875rem/1.25rem var(--smith-sans);
+  & > [data-transcript-working] {
+    display: flex;
+  }
   & > :last-child {
     font-variant-numeric: tabular-nums;
     opacity: 0.75;

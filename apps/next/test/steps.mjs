@@ -147,6 +147,24 @@ test("steps open in place", { timeout: 150000 }, async () => {
     turn = await request(2)
     await line("grid.css").waitFor()
     await page.locator("[data-smith-working]:visible").waitFor()
+    // One spinner, and nothing of Roam's own mark behind it, in both themes.
+    const mark = page.locator("[data-smith-working]:visible [data-working]")
+    await mark.locator("svg").waitFor()
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "no-preference" })
+      assert.deepEqual(
+        await mark.evaluate((el) => [
+          getComputedStyle(el).backgroundImage,
+          getComputedStyle(el).animationName,
+          getComputedStyle(el.querySelector("svg")).animationName,
+        ]),
+        ["none", "none", "smith-spin"]
+      )
+    }
+    await page.emulateMedia({
+      colorScheme: process.env.SMITH_DARK ? "dark" : "light",
+      reducedMotion: "reduce",
+    })
     turn.say("The file is short. Now the check.")
     turn.call("call_bash", "bash", {
       command: "printf 'line %s\\n' $(seq 1 40); exit 3",
