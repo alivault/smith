@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { GripVerticalIcon } from "../ui/icons.ts"
 import { Queue } from "./contract.ts"
 import { placed, type Slot, slotsOf, type Waiting } from "./order.ts"
+import { queueEdit } from "./edit-message.tsx"
 import "./queue.css"
 
 type Shown = {
@@ -87,6 +88,7 @@ function Move({ session, conversation, item, order, failed }: Shown) {
     }
     function press(event: PointerEvent) {
       const target = event.target as Element
+      if (row!.querySelector("[data-smith-queue-edit]")) return
       const byGrip = !!target.closest(grip)
       if (event.button !== 0 || !event.isPrimary || clear.current) return
       // A finger on the message scrolls. The mouse can take all of it.
@@ -251,6 +253,7 @@ function Move({ session, conversation, item, order, failed }: Shown) {
 }
 const Grip = plugin("alivault.smith").component<object>("queue-grip")
 export const queueComponents = [
+  queueEdit,
   componentOf(Token, Move),
   componentOf(Grip, () => <GripVerticalIcon />),
 ]

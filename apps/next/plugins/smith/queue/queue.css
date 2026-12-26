@@ -59,3 +59,37 @@
 :root:has([data-smith-dragged]) * {
   cursor: grabbing !important;
 }
+
+/* A waiting message that is edited in its bubble. */
+[data-transcript-user] > :first-child:has(> [data-smith-queue-edit]) {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+[data-smith-queue-edit] {
+  display: contents;
+  /* Below the pictures, which come after the words. */
+  & > :last-child {
+    order: 1;
+  }
+  & textarea {
+    display: block;
+    inline-size: min(30rem, 68vw);
+    max-inline-size: 100%;
+    max-block-size: 40vh;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    resize: none;
+    field-sizing: content;
+    background: none;
+    color: inherit;
+    caret-color: currentColor;
+    font: inherit;
+    letter-spacing: inherit;
+    @media (pointer: coarse) {
+      font-size: 1rem;
+    }
+  }
+}
