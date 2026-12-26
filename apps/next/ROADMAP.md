@@ -28,12 +28,14 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 The original five items have shipped on `next`. The remaining cross-device gap is where SSH forwards end: the Browser pane can now forward to the computer running Smith Next, but not automatically to a different computer running the browser.
 
 1. Verify SSH forwarding with a real development host approved by the owner, including hot reload and disconnects. The browser test currently substitutes the SSH connection.
-2. Bring localhost previews to a browser on another trusted machine without a manual command. Keep them off public interfaces.
+2. Compare the conversation and the composer with Smith side by side, and fix what is still different.
+3. Bring localhost previews to a browser on another trusted machine without a manual command. Keep them off public interfaces.
 
 ## Known gaps
 
 - Tried only with stand-ins: Linear, web push on a real phone, writes to GitHub, "Write for me", cookies from a real browser, and machines over SSH.
 - Background jobs that outlive a restart work on macOS and Linux only. The Linux sandbox has less testing than the one on macOS.
+- Names for agents are tried only with a scripted model, and the buttons beside the message in chat mode, with several people, not at all.
 - Firefox is not tested.
 - The runtime is pinned to one version of Roam. An update needs a look at every patch: they stop with an error when their place in the code is gone.
 - `test/phone.mjs` reproduces a browser that never answers a step back in the history. That this was the cause on a real iPhone is likely, not proven.

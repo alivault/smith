@@ -46,6 +46,48 @@ import type { StartComposerProps }`,
       ],
     ])
   }
+  // While the agent works, Smith's buttons to steer, queue and stop, all in
+  // view. Roam shows Stop or Send, and the rest in a menu of Send. Escape then
+  // also stops with something written, as the button says. In chat mode, what
+  // is written goes to people, so Send stays, beside Stop.
+  patch("plugins/transcript/composer.tsx", [
+    [
+      "/** The slots a composer takes unless",
+      `import { plugin as smithWeb, useCommandKeys } from "@earendil-works/pi-roam/v1/web";
+const SmithRunning = smithWeb("alivault.smith").component<{
+	readonly disabled: boolean;
+	readonly sendAs?: ((whenBusy: WhenBusy) => void) | undefined;
+	readonly stop: () => void;
+	readonly keys: Record<"steer" | "followUp" | "stop", string | null>;
+}>("running");
+/** The slots a composer takes unless`,
+    ],
+    [
+      "if (stop === undefined || !empty) return;",
+      "if (stop === undefined) return;",
+    ],
+    [
+      "\tconst { empty } = Composer.useStatus();\n\tconst isStop",
+      "\tconst isStop",
+    ],
+    [
+      "\tif (stop !== undefined && empty) {\n",
+      `\tconst smithKeys = { steer: useCommandKeys(Send), followUp: useCommandKeys(Queue), stop: useCommandKeys(Stop) };
+	const smithTouch = useTouch();
+	const keys = smithTouch ? { steer: null, followUp: null, stop: null } : smithKeys;
+	if (stop !== undefined && sendAs !== undefined && other !== "agent")
+		return <SmithRunning disabled={disabled} keys={keys} sendAs={sendAs} stop={stop} />;
+	if (stop !== undefined && sendAs !== undefined)
+		return (
+			<>
+				<SendMenu disabled={disabled} key="send" other={other} sendAs={sendAs} />
+				<SmithRunning disabled keys={keys} stop={stop} />
+			</>
+		);
+	if (stop !== undefined && empty) {
+`,
+    ],
+  ])
   // Three separate figures at the end of the row become one of ours, which also
   // shows where compaction starts and what a subscription still allows. The
   // numbers stay the host's.

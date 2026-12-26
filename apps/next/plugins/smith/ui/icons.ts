@@ -39,6 +39,8 @@ export {
   CircleDotIcon,
   CircleIcon,
   SquareIcon,
+  ListEndIcon,
+  ListStartIcon,
   SquareTerminalIcon,
   AlarmClockIcon,
   ReplyIcon,

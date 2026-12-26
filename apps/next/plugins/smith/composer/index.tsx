@@ -4,6 +4,7 @@ import {
   type ComposerFooterViewProps,
 } from "@earendil-works/pi-roam/v1/web/transcript"
 import { FieldRows } from "./field.tsx"
+import { running } from "./running.tsx"
 import "./composer.css"
 
 // Arrange the live native elements, not copies of their state. Roam still owns
@@ -26,6 +27,7 @@ function Footer({ pickers, location, figures }: ComposerFooterViewProps) {
     </div>
   )
 }
-export const composerFooter = componentOf(ComposerFooterView, Footer, {
-  replaces: true,
-})
+export const composerComponents = [
+  componentOf(ComposerFooterView, Footer, { replaces: true }),
+  running,
+]

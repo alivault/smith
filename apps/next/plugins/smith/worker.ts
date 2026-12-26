@@ -8,6 +8,7 @@ import { BrowserPool } from "./browser/manager.ts"
 import { contribute, untilAborted } from "@earendil-works/pi-roam/v1"
 import { WorkerRuntime } from "@earendil-works/pi-roam/v1/worker"
 import { serveWriterWorker } from "./writing/worker.ts"
+import { serveNames } from "./naming/worker.ts"
 import { smith } from "./plugin.ts"
 import { registerProfiles } from "./profiles/worker.ts"
 import { serveJobs } from "./jobs/worker.ts"
@@ -44,6 +45,7 @@ export default defineFacet((host, self) => {
   )
   serveBranchWorker(host)
   serveWriterWorker(host)
+  serveNames(host)
   serveJobs(host)
   serveCompaction(host)
   serveLimitsWorker(host)

@@ -93,6 +93,13 @@ async function respond(req, res) {
     event({}, "tool_calls")
     res.end("data: [DONE]\n\n")
   }
+  if (cliMessage.includes("You write short agent names")) {
+    // It names nothing, so each agent keeps the words of its message.
+    // test/composer.mjs checks the names.
+    event({ role: "assistant", content: "" })
+    event({}, "stop")
+    return res.end("data: [DONE]\n\n")
+  }
   if (cliMessage.includes("Write one Git commit subject")) {
     const good =
       cliMessage.includes("+Changed content") &&

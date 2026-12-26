@@ -25,7 +25,12 @@
 }
 [data-smith]
   [data-composer-field]
-  :is([data-composer-send], [data-composer-stop], [data-composer-attach]) {
+  :is(
+    [data-composer-send],
+    [data-composer-stop],
+    [data-composer-attach],
+    [data-smith-run-action]
+  ) {
   box-sizing: border-box;
   inline-size: var(--smith-composer-action);
   block-size: var(--smith-composer-action);
@@ -114,7 +119,12 @@
   /* The buttons look like production's, with room to hit around them. */
   [data-smith]
     [data-composer-field]
-    :is([data-composer-send], [data-composer-stop], [data-composer-attach]) {
+    :is(
+      [data-composer-send],
+      [data-composer-stop],
+      [data-composer-attach],
+      [data-smith-run-action]
+    ) {
     position: relative;
     &::after {
       content: "";
