@@ -179,7 +179,7 @@
 @media (hover: hover) and (pointer: fine) {
   [data-smith]
     [data-transcript-user="own"]:not(:hover, :focus-within, [data-pending])
-    [data-transcript-actions]:has([data-transcript-action="edit"]) {
+    [data-transcript-actions]:has([data-transcript-action="copy"]) {
     opacity: 0;
   }
 }

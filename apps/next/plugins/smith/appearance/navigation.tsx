@@ -319,7 +319,15 @@ function Jumps({ viewport, end }: { viewport: HTMLElement; end: Element }) {
   })
   useEffect(() => {
     runs.set(viewport, (jump) => void latestRun.current(jump))
+    // Who sends wants to see it (lib/phone-patch.mjs).
+    const sent = ({ detail }: CustomEventInit<string>) => {
+      const own = viewport.closest<HTMLElement>("[data-smith-conversation]")
+      if (own?.dataset.smithConversation === detail)
+        void latestRun.current("latest")
+    }
+    document.addEventListener("smith:sent", sent as EventListener)
     return () => {
+      document.removeEventListener("smith:sent", sent as EventListener)
       runs.delete(viewport)
       seeking.current?.abort()
     }
