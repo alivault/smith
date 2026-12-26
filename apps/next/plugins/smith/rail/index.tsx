@@ -1,5 +1,6 @@
 import { useOrder, useReorder } from "./reorder.tsx"
 import { smithBands } from "../appearance/bands.tsx"
+import { queueComponents } from "../queue/index.tsx"
 import { composerComponents } from "../composer/index.tsx"
 import { answerFoot } from "../appearance/answer.tsx"
 import { startOptions } from "../start/index.tsx"
@@ -95,6 +96,7 @@ export function registerRail(self: FacetSelf) {
     smithBands,
     answerFoot,
     ...composerComponents,
+    ...queueComponents,
     componentOf(RailView, SmithRail, { replaces: true }),
     componentOf(RailFootView, SmithFoot, { replaces: true }),
   ])

@@ -1,0 +1,39 @@
+/* A waiting message is taken by its grip, or with the mouse anywhere on it. */
+[data-smith] [data-transcript-action="move"] {
+  cursor: grab;
+  touch-action: none;
+}
+@media (pointer: fine) {
+  [data-smith]
+    [data-row-key^="q:"]:has([data-smith-queue-move="ready"])
+    [data-transcript-user]
+    > :first-child {
+    cursor: grab;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+@media (pointer: coarse) {
+  [data-smith] [data-row-key^="q:"] [data-transcript-actions] button {
+    width: 36px;
+    height: 36px;
+  }
+}
+[data-smith-sorting] [data-row-key^="q:"] {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-smith-sorting] [data-row-key^="q:"]:not([data-smith-dragged]) {
+    transition: transform 150ms ease;
+  }
+}
+[data-row-key][data-smith-dragged] {
+  z-index: 1;
+  & [data-transcript-user] > :first-child {
+    box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  }
+}
+:root:has([data-smith-dragged]),
+:root:has([data-smith-dragged]) * {
+  cursor: grabbing !important;
+}

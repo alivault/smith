@@ -39,6 +39,7 @@ export {
   CircleDotIcon,
   CircleIcon,
   SquareIcon,
+  GripVerticalIcon,
   ListEndIcon,
   ListStartIcon,
   SquareTerminalIcon,

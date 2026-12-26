@@ -193,17 +193,101 @@ test("steer, queue, stop and names", { timeout: 150000 }, async () => {
     await page.getByText("Then write the tests").waitFor()
     await page.getByText("Queued (follow-up)").first().waitFor()
     await capture("composer-queued")
+    // Steers are above follow-ups, whenever they came.
+    const waiting = () =>
+      page.locator('[data-row-key^="q:"]:visible').evaluateAll((rows) =>
+        rows.map((row) =>
+          row
+            .querySelector("[data-transcript-user] > :first-child")
+            .innerText.split("\n")[0]
+            .replace(/^(Use|Then) (\w+).*/, "$2")
+        )
+      )
+    const order = async (...want) => {
+      await until(
+        want.join(),
+        async () => (await waiting()).join() === want.join()
+      )
+      // And nothing is left of how it moved.
+      assert.equal(
+        await page.locator('[data-row-key^="q:"][style*="translate"]').count(),
+        0
+      )
+    }
+    await order("minmax", "write", "update")
+    const grip = (text, on = page) =>
+      on
+        .locator('[data-row-key^="q:"]:visible')
+        .filter({ hasText: text })
+        .locator('[data-transcript-action="move"]')
+    await page
+      .locator('[data-smith-queue-move="ready"]')
+      .nth(2)
+      .waitFor({ state: "attached" })
+    const drag = async (from, to, drop = true) => {
+      const start = await from.boundingBox()
+      const end = await to.boundingBox()
+      await page.mouse.move(
+        start.x + start.width / 2,
+        start.y + start.height / 2
+      )
+      await page.mouse.down()
+      await page.mouse.move(start.x, start.y + 10)
+      await page.mouse.move(end.x + 8, end.y + end.height / 2, { steps: 8 })
+      if (drop) await page.mouse.up()
+    }
+    await drag(grip("update the notes"), grip("write the tests"), false)
+    await capture("composer-drag")
+    await page.keyboard.press("Escape")
+    await page.mouse.up()
+    await order("minmax", "write", "update")
+    assert.equal(await button("Stop").isVisible(), true, "Escape only drops it")
+    await drag(grip("update the notes"), grip("write the tests"))
+    await order("minmax", "update", "write")
+    // By the message itself, and to the other kind: above a steer it is one.
+    await drag(
+      page.getByText("Then write the tests"),
+      page.getByText("Use minmax for the columns")
+    )
+    await order("write", "minmax", "update")
+    assert.equal(await page.getByText("Queued (steer)").count(), 1)
+    // By keyboard, back below the other steer and then below the follow-up.
+    await grip("write the tests").focus()
+    await page.keyboard.press("ArrowDown")
+    await order("minmax", "write", "update")
+    await page.keyboard.press("ArrowDown")
+    await order("minmax", "update", "write")
+    await page.keyboard.press("ArrowUp")
+    await order("minmax", "write", "update")
+    // It stays a steer only above one.
+    await grip("write the tests").focus()
+    await page.keyboard.press("ArrowDown")
+    await order("minmax", "update", "write")
+    await capture("composer-order")
+    // The steer starts while it is held: nothing is left behind.
+    await drag(grip("Use minmax"), grip("update the notes"), false)
     turns[0].end()
     // The steer goes first, then each follow-up in a turn of its own.
     const texts = [
       "Use minmax for the columns",
-      "Then write the tests",
       "Then update the notes",
+      "Then write the tests",
     ]
     for (const turn of [1, 2, 3]) {
       await until(`turn ${turn}`, () => turns.length > turn)
       for (const [i, text] of texts.entries())
         assert.equal(turns[turn].body.includes(text), i < turn, text)
+      if (turn === 1) {
+        await order("update", "write")
+        assert.equal(
+          await page
+            .locator("[data-smith-sorting], [data-smith-dragged]")
+            .count(),
+          0
+        )
+        await page.mouse.up()
+        await order("update", "write")
+      }
       if (turn < 3) turns[turn].end()
     }
 
@@ -266,6 +350,42 @@ test("steer, queue, stop and names", { timeout: 150000 }, async () => {
       "an empty field",
       async () => !(await touch.field.innerText()).trim()
     )
+    for (const text of ["Then check the names", "Then check the dates"]) {
+      await touch.field.fill(text)
+      await touch.button("Follow-up").tap()
+      await phone.locator('[data-row-key^="q:"]').getByText(text).waitFor()
+    }
+    const last = grip("check the dates", phone)
+    const target = await last.boundingBox()
+    assert.ok(target.width >= 36 && target.height >= 36, JSON.stringify(target))
+    await phone
+      .locator('[data-smith-queue-move="ready"]')
+      .nth(2)
+      .waitFor({ state: "attached" })
+    // Only Chrome's own protocol can drag a finger.
+    if (engine === chromium) {
+      const finger = await phone.context().newCDPSession(phone)
+      const at = (type, x, y) =>
+        finger.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+        })
+      const x = target.x + target.width / 2
+      const y = target.y + target.height / 2
+      const above = await grip("check the names", phone).boundingBox()
+      const by = target.y - above.y
+      await at("touchStart", x, y)
+      for (let i = 1; i <= 8; i++) await at("touchMove", x, y - (by * i) / 8)
+      await touch.capture("composer-phone-drag")
+      await at("touchEnd")
+      await until(
+        "the order on the phone",
+        async () =>
+          /check the names[^]*check the dates/.test(
+            (await phone.locator('[data-row-key^="q:"]').allInnerTexts()).join()
+          ) === false
+      )
+    }
     await touch.button("Stop").tap()
     await touch.shown("Send")
     assert.deepEqual(errors, [])

@@ -143,3 +143,11 @@ export function smithTurns(
   for (const key of kept.keys()) if (!seen.has(key)) kept.delete(key)
   return shown
 }
+
+/** Waiting messages as the agent takes them: the steers, then the follow-ups. */
+export const steersFirst = <T extends { readonly mode: string }>(
+  waiting: readonly T[]
+): readonly T[] => [
+  ...waiting.filter(({ mode }) => mode !== "followUp"),
+  ...waiting.filter(({ mode }) => mode === "followUp"),
+]
