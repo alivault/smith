@@ -4,6 +4,7 @@ import {
   type ComposerFooterViewProps,
 } from "@earendil-works/pi-roam/v1/web/transcript"
 import { FieldRows } from "./field.tsx"
+import { pictures } from "./pictures.tsx"
 import { running } from "./running.tsx"
 import "./composer.css"
 
@@ -30,4 +31,5 @@ function Footer({ pickers, location, figures }: ComposerFooterViewProps) {
 export const composerComponents = [
   componentOf(ComposerFooterView, Footer, { replaces: true }),
   running,
+  pictures,
 ]

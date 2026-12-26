@@ -13,6 +13,7 @@ export function FieldRows() {
     if (!composer) return
     const media = matchMedia(wide)
     let opened = false
+    let pictures = false
     let field: HTMLElement | null = null
     let prompt: HTMLElement | null = null
     function measure() {
@@ -29,7 +30,9 @@ export function FieldRows() {
         opened = text.includes("\n") || inside > line * 1.5
       }
       // Files and quotes stand in the text, and need the width.
-      const chips = !!prompt.querySelector("[data-chip-id]")
+      const chips =
+        !!prompt.querySelector("[data-chip-id]") ||
+        !!field.querySelector("[data-smith-pictures]")
       field.toggleAttribute(
         "data-smith-row",
         media.matches && !opened && !chips
@@ -43,7 +46,15 @@ export function FieldRows() {
         "[data-composer-field]"
       )
       const text = found?.querySelector<HTMLElement>("[data-message]") ?? null
-      if (found === field && text === prompt) return
+      if (found === field && text === prompt) {
+        // Pictures came or went above the text.
+        const now = !!found?.querySelector("[data-smith-pictures]")
+        if (now !== pictures) {
+          pictures = now
+          measure()
+        }
+        return
+      }
       field = found
       prompt = text
       sizes.disconnect()

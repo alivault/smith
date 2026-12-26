@@ -1,5 +1,6 @@
 import { patchSSH } from "./ssh-patch.mjs"
 import { patchSearch } from "./search-patch.mjs"
+import { patchPictures, pictures } from "./pictures-patch.mjs"
 import { patchQueue } from "./queue-patch.mjs"
 import { added, narration, patchSteps } from "./steps-patch.mjs"
 import { patchTerminals } from "./terminal-patch.mjs"
@@ -56,7 +57,8 @@ export function runtime(request) {
     "./search-patch.mjs",
     "./queue-patch.mjs",
     "./steps-patch.mjs",
-    ...[...added, narration].map((n) => "./transcript/" + n),
+    "./pictures-patch.mjs",
+    ...[...added, narration, ...pictures].map((n) => "./transcript/" + n),
     "./ssh-patch.mjs",
     "./terminal-patch.mjs",
     "./settings-patch.mjs",
@@ -154,6 +156,7 @@ function patchRuntime(root, smithControls) {
   patchSearch(patch)
   patchQueue(patch)
   patchSteps(patch, add)
+  patchPictures(patch, add)
   patchSSH(patch)
   patchTerminals(patch)
   patchSettings(patch)
