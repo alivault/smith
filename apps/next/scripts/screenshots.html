@@ -119,8 +119,10 @@
   }
 </style>
 <header>
-  <button id="older" aria-label="Older change" title="Older (←)">←</button>
-  <button id="newer" aria-label="Newer change" title="Newer (→)">→</button>
+  <button id="older" aria-label="Previous picture" title="Previous (←)">
+    ←
+  </button>
+  <button id="newer" aria-label="Next picture" title="Next (→)">→</button>
   <select id="pick" aria-label="Change"></select>
   <span id="count"></span>
 </header>
@@ -143,8 +145,8 @@
   function draw() {
     const at = index()
     const set = sets[at]?.[1]
-    $("older").disabled = at === 0
-    $("newer").disabled = at >= sets.length - 1
+    $("older").disabled = !beside(-1)
+    $("newer").disabled = !beside(1)
     $("count").textContent = sets.length ? `${at + 1} of ${sets.length}` : ""
     $("pick").replaceChildren(
       ...sets.map(([key, { title, at }]) => {
@@ -178,32 +180,43 @@
     img.alt = caption
     return img
   }
+  // Every picture as [its change, its place there], in the order of the pages.
+  const all = () =>
+    sets.flatMap(([key, { pictures }]) => pictures.map((_, i) => [key, i]))
+  const place = (list) =>
+    list.findIndex(([key, i]) => key === shown && i === picture)
+  // The pictures of a change first, then the change beside it.
+  const beside = (by) => all()[place(all()) + by]
   function go(to) {
-    if (!sets[to]) return
-    shown = sets[to][0]
-    picture = 0
+    if (!to) return
+    ;[shown, picture] = to
     draw()
   }
-  $("older").onclick = () => go(index() - 1)
-  $("newer").onclick = () => go(index() + 1)
-  $("pick").onchange = (event) => go(event.target.selectedIndex)
-  $("stage").onclick = (event) =>
-    event.target.matches("img") &&
-    parent.postMessage(
-      { channel, pictures: sets[index()][1].pictures, index: picture },
-      "*"
-    )
-  // Smith's lightbox (appearance/widget-pictures.tsx) went to another picture.
-  const channel = "smith.pictures"
-  addEventListener("message", ({ source, data }) => {
-    if (source !== parent || data?.channel !== channel) return
-    picture = data.index
-    draw()
-  })
+  $("older").onclick = () => go(beside(-1))
+  $("newer").onclick = () => go(beside(1))
+  $("pick").onchange = (event) => go([event.target.value, 0])
   addEventListener("keydown", (event) => {
     if (event.target.matches("select")) return
-    if (event.key === "ArrowLeft") go(index() - 1)
-    if (event.key === "ArrowRight") go(index() + 1)
+    if (event.key === "ArrowLeft") go(beside(-1))
+    if (event.key === "ArrowRight") go(beside(1))
+  })
+  // Smith's lightbox (appearance/widget-pictures.tsx) goes through all of them
+  // too, and says which one it shows.
+  const channel = "smith.pictures"
+  let sent = []
+  $("stage").onclick = (event) => {
+    if (!event.target.matches("img")) return
+    sent = all()
+    const pictures = sets.flatMap(([, { title, pictures }]) =>
+      pictures.map(({ src, caption }) => ({
+        src,
+        caption: `${title} · ${caption}`,
+      }))
+    )
+    parent.postMessage({ channel, pictures, index: place(sent) }, "*")
+  }
+  addEventListener("message", ({ source, data }) => {
+    if (source === parent && data?.channel === channel) go(sent[data.index])
   })
   let newest
   pi.state.watch((state) => {
