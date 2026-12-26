@@ -138,6 +138,17 @@
   border-radius: 4px;
   padding: 1px 4px;
 }
+/* With a keyboard, its key opens the command menu. */
+@media (hover: hover) and (width >= 48rem) {
+  .rail
+    .top
+    [data-coding-section]:has([data-command-menu-button]):not(
+      :has(button:not([data-command-menu-button]))
+    ),
+  .rail .top [data-command-menu-button] {
+    display: none;
+  }
+}
 .rail :is(ul, [data-coding-level]) {
   gap: 0;
 }
