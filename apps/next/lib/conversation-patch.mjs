@@ -50,6 +50,30 @@ import type { StartComposerProps }`,
   // view. Roam shows Stop or Send, and the rest in a menu of Send. Escape then
   // also stops with something written, as the button says. In chat mode, what
   // is written goes to people, so Send stays, beside Stop.
+  // The sidebar always lists what can be opened: documents, boards, widgets.
+  // Tools and accounts are in Settings, so there is no switch. Remove once Roam
+  // lets a plugin say what its sidebar lists.
+  patch("plugins/coding/rail-switches.ts", [
+    ["\treturn usePageSlot(Switches);", "\treturn CONTENT;"],
+    [
+      "/** The person's switch on this device, and its change. */",
+      '/** Always the content (lib/conversation-patch.mjs). */\nconst CONTENT: readonly [RailSwitches, (switches: RailSwitches) => void] = [{ things: "content" }, () => {}];\n\n/** The person\'s switch on this device, and its change. */',
+    ],
+    [
+      "/** The person's switch on this device. */\nconst Switches",
+      "export const Switches",
+    ],
+    ['import { usePageSlot } from "@earendil-works/pi-roam/v1/web";\n', ""],
+  ])
+  patch("plugins/coding/pane-commands.tsx", [
+    ["\tcommand(self, HideThings);\n", ""],
+    ["\tcommand(self, ShowContent);\n", ""],
+    ["\tcommand(self, ShowAllThings);\n", ""],
+  ])
+  patch("plugins/coding/coding-app.tsx", [
+    ['import { RailThingsCommands } from "./pane-commands.tsx";\n', ""],
+    ["<RailThingsCommands show={showThings} shown={thingsShown} />", ""],
+  ])
   // Times of day as in Smith: "2:05 PM". Remove once Roam lets a person choose.
   const clock = [
     'hour: "2-digit", minute: "2-digit", hourCycle: "h23"',

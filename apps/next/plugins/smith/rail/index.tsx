@@ -72,7 +72,6 @@ import {
   FolderIcon,
   FolderPlusIcon,
   InboxIcon,
-  LayersIcon,
   ListFilterIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -783,14 +782,8 @@ function RailToggle({ frame }: { frame: RailFootModel["frame"] }) {
 }
 
 function SmithFoot({ model }: { model: RailFootModel }) {
-  const { frame, inbox, settings, things } = model
+  const { frame, inbox, settings } = model
   const compact = frame.kind === "sidebar" && frame.collapsed
-  const turn = { none: "content", content: "all", all: "none" } as const
-  const label = {
-    none: "Show content",
-    content: "Show documents and tools",
-    all: "Hide documents and tools",
-  }[things.shown]
   const pi = useWorkspace(PI_WORKSPACE, ["info"])
   const root = pi.kind === "ready" ? pi.held.data.info.workspace : undefined
   const openGlobalSettings = () => {
@@ -823,20 +816,6 @@ function SmithFoot({ model }: { model: RailFootModel }) {
             >
               <SettingsIcon />
               {!compact && "Settings"}
-            </Button>
-          </TitleTooltip>
-        )}
-        {!compact && (
-          <TitleTooltip title={label}>
-            <Button
-              className={cn(iconStyle, "ms-auto")}
-              size="icon"
-              variant="ghost"
-              aria-label={label}
-              data-coding-things-switch={things.shown}
-              onClick={() => things.show(turn[things.shown])}
-            >
-              <LayersIcon />
             </Button>
           </TitleTooltip>
         )}

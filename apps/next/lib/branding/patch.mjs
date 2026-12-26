@@ -117,8 +117,6 @@ export function brand(root, patch) {
     ['chat: "Chat"', 'chat: "Conversation"'],
     ['\tmake: "Make"', '\tmake: "Create"'],
     ['"New thing…"', '"New document or tool…"'],
-    ['"Hide things"', '"Hide documents and tools"'],
-    ['"Show all things"', '"Show documents and tools"'],
   ])
   patch("plugins/transcript/messages.ts", [
     ['"Message Pi…"', '"Ask anything…"'],
