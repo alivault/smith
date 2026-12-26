@@ -89,14 +89,6 @@
     border-radius: 8px;
     cursor: zoom-in;
   }
-  #stage.large {
-    display: block;
-  }
-  #stage.large img {
-    max-width: none;
-    max-height: none;
-    cursor: zoom-out;
-  }
   p {
     margin: 0;
     text-align: center;
@@ -164,7 +156,6 @@
     )
     const now = set?.pictures[picture]
     $("caption").textContent = set ? now.caption : "No pictures yet"
-    $("stage").className = ""
     $("stage").replaceChildren(...(now ? [image(now)] : []))
     const several = set?.pictures.length > 1 ? set.pictures : []
     $("thumbs").replaceChildren(
@@ -197,7 +188,18 @@
   $("newer").onclick = () => go(index() + 1)
   $("pick").onchange = (event) => go(event.target.selectedIndex)
   $("stage").onclick = (event) =>
-    event.target.matches("img") && $("stage").classList.toggle("large")
+    event.target.matches("img") &&
+    parent.postMessage(
+      { channel, pictures: sets[index()][1].pictures, index: picture },
+      "*"
+    )
+  // Smith's lightbox (appearance/widget-pictures.tsx) went to another picture.
+  const channel = "smith.pictures"
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.channel !== channel) return
+    picture = data.index
+    draw()
+  })
   addEventListener("keydown", (event) => {
     if (event.target.matches("select")) return
     if (event.key === "ArrowLeft") go(index() - 1)

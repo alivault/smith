@@ -4,6 +4,7 @@ import { JumpKeys, Navigation, registerJumps } from "./navigation.tsx"
 import { useLayoutEffect, useState } from "react"
 import { useFormatKeys } from "../composer/keys.ts"
 import { TitleTips } from "../ui/title-tips.tsx"
+import { WidgetPictures } from "./widget-pictures.tsx"
 import "./appearance.css"
 import "./menus.css"
 import "./transcript.css"
@@ -56,6 +57,7 @@ function Appearance() {
   return (
     <>
       <TitleTips />
+      <WidgetPictures />
       {ends.length > 0 && <JumpKeys />}
       {ends.map(({ key, end }) => (
         <Navigation key={key} end={end} />

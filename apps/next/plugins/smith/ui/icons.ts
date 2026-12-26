@@ -1,5 +1,7 @@
 // Only named imports: tree-shake Lucide in the managed copy. React stays host-owned.
 export {
+  DownloadIcon,
+  MaximizeIcon,
   CloudDownloadIcon,
   ChevronsDownUpIcon,
   TagIcon,
