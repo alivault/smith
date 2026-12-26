@@ -44,11 +44,12 @@ const unfinished = (row: AnyRow) =>
     ? !row.call.result
     : row.kind === "activity" &&
       row.steps.some((step) => step.kind === "call" && !step.call.result)
+const stepOf = (step: Extract<AnyRow, { kind: "activity" }>["steps"][number]) =>
+  step.kind === "call" ? step.call.toolCall : `t:${timeOf(step.entry)}`
 /** What the row is known by when rows above it change. */
 function idOf(row: AnyRow) {
   const step = row.kind === "activity" ? row.steps.at(-1) : undefined
-  if (!step) return row.key
-  return step.kind === "call" ? step.call.toolCall : `t:${timeOf(step.entry)}`
+  return step ? stepOf(step) : row.key
 }
 /** The last row of a turn. */
 const ends = (row: AnyRow) =>
@@ -149,6 +150,50 @@ export function smithTurns(
   flush(rows.length)
   for (const key of kept.keys()) if (!seen.has(key)) kept.delete(key)
   return shown
+}
+
+/** The keys of the runs that are drawn, by their steps. */
+export type RunKeys = Map<string, string>
+type Run = Extract<AnyRow, { kind: "activity" }>
+const renamed = new WeakMap<Run, Run>()
+/**
+ * Keeps the key of a run while steps come before and after those it had. Roam
+ * names a run by the row before it, so an earlier page gave it another name. It
+ * was drawn anew then, and what the reader looked at in it was gone: the scroll
+ * jumped far up. In Roam a run is one line, here it can be many screens high.
+ */
+export function steadyRuns<T extends AnyRow | WorkRowOf>(
+  rows: readonly T[],
+  keys: RunKeys
+): readonly T[] {
+  const runs = new Map<T, string | undefined>()
+  const used = new Set<string>()
+  for (const row of rows) {
+    if (row.kind !== "activity") {
+      used.add(row.key)
+      continue
+    }
+    const step = row.steps.findLast((step) => keys.has(stepOf(step)))
+    const key = step && keys.get(stepOf(step))
+    const own = key !== undefined && !used.has(key) ? key : undefined
+    if (own) used.add(own)
+    runs.set(row, own)
+  }
+  keys.clear()
+  return rows.map((row) => {
+    if (row.kind !== "activity") return row
+    let key = runs.get(row)
+    if (key === undefined) {
+      key = used.has(row.key) ? `act:of:${stepOf(row.steps[0]!)}` : row.key
+      used.add(key)
+    }
+    for (const step of row.steps) keys.set(stepOf(step), key)
+    if (key === row.key) return row
+    // The same object while nothing changed, so it is not drawn again.
+    let now = renamed.get(row)
+    if (now?.key !== key) renamed.set(row, (now = { ...row, key }))
+    return now as T
+  })
 }
 
 /** Waiting messages as the agent takes them: the steers, then the follow-ups. */

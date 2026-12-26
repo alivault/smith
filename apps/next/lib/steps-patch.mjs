@@ -86,18 +86,19 @@ import { NO_STEPS } from "./activity-row.tsx";`,
     [
       'import { SendersContext, useSenders } from "./senders.ts";',
       `import { SendersContext, useSenders } from "./senders.ts";
-import { smithTurns, type WorkRowOf } from "./smith-turns.ts";
+import { type RunKeys, smithTurns, steadyRuns, type WorkRowOf } from "./smith-turns.ts";
 import { inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 const smithInput = (entry: Parameters<typeof inputAuthor>[0]) => inputAuthor(entry) !== undefined;`,
     ],
     [
       "const rows = useMemo<readonly AnyRow[]>(() => {",
       `const smithKept = useRef(new Map<string, WorkRowOf>());
+	const smithRuns = useRef<RunKeys>(new Map());
 	const rows = useMemo<readonly (AnyRow | WorkRowOf)[]>(() => {`,
     ],
     [
       "return handed.length === 0 ? shown : [...shown, ...handed.map(handedRow)];\n\t}, [committed, index, line, current, tail, handed]);",
-      `const smith = detail === 4 ? shown : smithTurns(shown, busy, revealEntry, smithInput, smithKept.current);
+      `const smith = detail === 4 ? shown : steadyRuns(smithTurns(shown, busy, revealEntry, smithInput, smithKept.current), smithRuns.current);
 		return handed.length === 0 ? smith : [...smith, ...handed.map(handedRow)];
 	}, [committed, index, line, current, tail, handed, detail, busy, revealEntry]);`,
     ],
@@ -112,6 +113,14 @@ const smithInput = (entry: Parameters<typeof inputAuthor>[0]) => inputAuthor(ent
     [
       "anchorAliasOf={scrollAnchorAlias}",
       "anchorAliasOf={scrollAnchorAlias as (row: AnyRow | WorkRowOf) => string | undefined}",
+    ],
+  ])
+  // A run keeps its row as earlier pages arrive (steadyRuns), so the browser may
+  // hold on to it, also right after the edge.
+  patch(folder + "list/plain-list.module.css", [
+    [
+      '.row[data-row-key="edge"] + .row:is([data-row-key^="act:"], [data-row-key^="cmp:"]),\n.row[data-row-key^="gap:"] + .row:is([data-row-key^="act:"], [data-row-key^="cmp:"]) {',
+      '.row[data-row-key="edge"] + .row[data-row-key^="cmp:"],\n.row[data-row-key^="gap:"] + .row[data-row-key^="cmp:"] {',
     ],
   ])
   // What the reader opens stays under the pointer. At its end the list would
