@@ -4,7 +4,6 @@ import {
   type Command,
   command,
   FolderOpenIcon,
-  HistoryIcon,
   TerminalIcon,
   useCommand,
 } from "@earendil-works/pi-roam/v1/web"
@@ -12,7 +11,6 @@ import { FilesPane } from "@earendil-works/pi-roam/v1/web/files"
 import { TerminalsPane } from "@earendil-works/pi-roam/v1/web/terminals"
 import { useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript"
 import { ChangesPaneToken } from "@earendil-works/pi-roam/v1/web/vcs"
-import { showHistory } from "./history/shown.ts"
 import { smith } from "./plugin.ts"
 
 // Use Roam's key dispatcher, so users can remap the Smith defaults and a
@@ -28,14 +26,13 @@ const labels = smith.messages(
     en: {
       files: "Open file explorer",
       changes: "Review changes",
-      history: "Show Git history",
       terminal: "Show terminals",
     },
   },
   "panes"
 )
 function shortcut(
-  id: "files" | "changes" | "history" | "terminal",
+  id: "files" | "changes" | "terminal",
   key: string,
   icon: Command["icon"]
 ) {
@@ -48,24 +45,14 @@ function shortcut(
 }
 const files = shortcut("files", "shift+f", FolderOpenIcon)
 const changes = shortcut("changes", "shift+g", CallSplitIcon)
-const history = shortcut("history", "shift+h", HistoryIcon)
 const terminal = shortcut("terminal", "j", TerminalIcon)
 export function registerShortcuts(self: FacetSelf) {
-  for (const binding of [files, changes, history, terminal])
-    command(self, binding)
+  for (const binding of [files, changes, terminal]) command(self, binding)
   return labels.translations
 }
 export function usePaneShortcuts() {
   const side = useSessionSide()
   useCommand(files, side && (() => side.open(FilesPane)))
   useCommand(changes, side && (() => side.open(ChangesPaneToken)))
-  useCommand(
-    history,
-    side &&
-      (() => {
-        showHistory()
-        side.open(ChangesPaneToken)
-      })
-  )
   useCommand(terminal, side && (() => side.open(TerminalsPane)))
 }

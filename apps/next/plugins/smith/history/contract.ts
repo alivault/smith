@@ -20,7 +20,9 @@ import { smith } from "../plugin.ts"
 export const messages = smith.messages(
   {
     en: {
+      title: "History",
       commit: "Commit",
+      open: "Show Git history",
       denied:
         "Git history requires a Smith owner with session access and Use permission on this machine.",
       unavailable:

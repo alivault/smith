@@ -1,32 +1,42 @@
-import { type Context, withAbortSignal } from "@earendil-works/pi-roam/v1"
-import type { Location } from "@earendil-works/pi-roam/v1/harness"
 import {
+  type Context,
+  type FacetSelf,
+  type SessionId,
+  withAbortSignal,
+} from "@earendil-works/pi-roam/v1"
+import {
+  command,
   ContextMenu,
+  HistoryIcon,
+  plugin,
   useAction,
-  useNarrowViewport,
-  usePageSlot,
+  useCommand,
 } from "@earendil-works/pi-roam/v1/web"
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions"
 import {
+  sidePart,
+  type SideCommandsProps,
+  type SidePartProps,
+} from "@earendil-works/pi-roam/v1/web/transcript"
+import {
   type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent,
   useEffect,
   useEffectEvent,
   useMemo,
   useRef,
   useState,
 } from "react"
-import { ChevronRightIcon, LoaderCircleIcon } from "../ui/icons.ts"
+import { smith } from "../plugin.ts"
+import { smithKeys } from "../shortcuts.ts"
+import { LoaderCircleIcon } from "../ui/icons.ts"
 import { PaneSearch } from "../ui/toolbar.tsx"
-import { cn } from "../ui/utils.ts"
-import type { Repo } from "./bar.tsx"
+import { TooltipProvider } from "../ui/tooltip.tsx"
+import { GitBar, gitEvent, type Repo, useWorking } from "./bar.tsx"
 import { CommitActs, CommitDetail, CommitItems } from "./commit.tsx"
-import type { Commit } from "./contract.ts"
+import { type Commit, messages } from "./contract.ts"
 import { type Edge, graph, type GraphRow } from "./graph.ts"
 import styles from "./history.module.css"
-import type { Repository } from "./read.ts"
-import { historyShown, onShowHistory } from "./shown.ts"
+import { type Repository, useRepository } from "./read.ts"
 
 const page = 100
 type Log = {
@@ -38,12 +48,7 @@ type Log = {
 }
 
 /** The commits, read again when the repository changes. */
-function useLog(
-  { api, at }: Repository,
-  generation: number,
-  open: boolean,
-  find: string
-) {
+function useLog({ api, at }: Repository, generation: number, find: string) {
   const [count, setCount] = useState(page)
   const [data, setData] = useState<Log>()
   const [error, setError] = useState<string>()
@@ -65,7 +70,6 @@ function useLog(
     } else if (result.kind === "failed") setError(result.error)
   })
   useEffect(() => {
-    if (!open) return
     const request = new AbortController()
     // A search waits for the next letter.
     const timer = setTimeout(
@@ -77,7 +81,7 @@ function useLog(
       request.abort()
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `data` only sets the wait
-  }, [generation, open, find, count])
+  }, [generation, find, count])
   return {
     data,
     error,
@@ -89,121 +93,76 @@ function useLog(
   }
 }
 
-/** The history below the changes, to fold and to size, as in Smith. */
-export function HistoryPanel({
-  repo,
-  api,
-  at,
-  generation,
-}: Repository & { repo: Repo; at: Location; generation: number }) {
-  const narrow = useNarrowViewport()
-  const [stored, store] = usePageSlot(historyShown)
-  const open = stored.open ?? !narrow
-  const [find, setFind] = useState("")
-  const log = useLog({ api, at }, generation, open, find.trim())
-  const panel = useRef<HTMLElement>(null)
-  const show = useEffectEvent(() => store({ ...stored, open: true }))
-  useEffect(() => onShowHistory(() => show()), [])
-  const waiting = repo.data?.upstream ? repo.data.ahead : 0
+export const HistoryPane =
+  plugin("alivault.smith").sidePart<undefined>("history")
+const openHistory = {
+  id: smith.id("show-history"),
+  keys: smithKeys("shift+h"),
+  title: messages.message("open"),
+  icon: HistoryIcon,
+}
+function Commands({ open }: SideCommandsProps<undefined>) {
+  useCommand(openHistory, () => open())
+  return null
+}
+export function registerHistory(self: FacetSelf) {
+  command(self, openHistory)
+  return {
+    translations: messages.translations,
+    part: sidePart({
+      token: HistoryPane,
+      title: messages.message("title"),
+      icon: HistoryIcon,
+      commands: Commands,
+      component: HistoryView,
+      keepMounted: true,
+    }),
+  }
+}
 
-  function size(height: number) {
-    const room = panel.current?.parentElement?.clientHeight ?? 0
-    const most = Math.max(least, room - 160)
-    store({
-      open: true,
-      height: Math.round(Math.min(most, Math.max(least, height))),
-    })
-  }
-  function drag(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || !panel.current) return
-    event.preventDefault()
-    const from = event.clientY
-    const height = panel.current.offsetHeight
-    const handle = event.currentTarget
-    handle.setPointerCapture(event.pointerId)
-    const move = (next: globalThis.PointerEvent) =>
-      size(height + from - next.clientY)
-    const end = () => {
-      handle.removeEventListener("pointermove", move)
-      handle.removeEventListener("pointerup", end)
-      handle.removeEventListener("pointercancel", end)
-    }
-    handle.addEventListener("pointermove", move)
-    handle.addEventListener("pointerup", end)
-    handle.addEventListener("pointercancel", end)
-  }
-  function step(event: KeyboardEvent) {
-    const by = { ArrowUp: 24, ArrowDown: -24 }[event.key]
-    if (!by || !panel.current) return
-    event.preventDefault()
-    size(panel.current.offsetHeight + by)
-  }
+function HistoryView({ session, conversation }: SidePartProps<undefined>) {
+  const found = useRepository(session, conversation)
+  if ("note" in found) return <p className={styles.note}>{found.note}</p>
+  const { key, api, at } = found
+  return <Commits key={key} api={api} at={at} session={session} />
+}
+
+function Commits({ api, at, session }: Repository & { session: SessionId }) {
+  const repo = useWorking({ session, location: at })
+  const [generation, setGeneration] = useState(0)
+  useEffect(() => {
+    const again = () => setGeneration((count) => count + 1)
+    window.addEventListener(gitEvent, again)
+    return () => window.removeEventListener(gitEvent, again)
+  }, [])
+  const [find, setFind] = useState("")
+  const log = useLog({ api, at }, generation, find.trim())
   return (
-    <section
-      ref={panel}
-      aria-label="History"
-      className={styles.panel}
-      data-smith-history=""
-      data-open={open || undefined}
-      style={open ? { height: stored.height ?? "45%" } : undefined}
-    >
-      {open && (
-        <div
-          role="separator"
-          tabIndex={0}
-          aria-label="Size of the history"
-          aria-orientation="horizontal"
-          className={styles.handle}
-          onPointerDown={drag}
-          onKeyDown={step}
-        />
-      )}
-      <header className={styles.bar}>
-        <button
-          type="button"
-          className={styles.title}
-          aria-expanded={open}
-          onClick={() => store({ ...stored, open: !open })}
-        >
-          <ChevronRightIcon
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-              open && "rotate-90"
-            )}
+    <TooltipProvider delay={350}>
+      <div data-smith-ui="" data-smith-history="" className={styles.pane}>
+        <GitBar repo={repo} />
+        <div className={styles.bar}>
+          <PaneSearch
+            value={find}
+            maxLength={200}
+            onChange={(event) => {
+              setFind(event.currentTarget.value)
+              log.restart()
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !find) return
+              event.stopPropagation()
+              setFind("")
+            }}
+            aria-label="Search commits by message, author, file or hash"
+            placeholder="Search commits"
           />
-          <span>History</span>
-          {waiting > 0 && (
-            <span className={styles.waitingCount}>{waiting} not pushed</span>
-          )}
-        </button>
-        {open && (
-          <div className="flex max-w-56 min-w-0 flex-1 items-center">
-            <PaneSearch
-              value={find}
-              maxLength={200}
-              onChange={(event) => {
-                setFind(event.currentTarget.value)
-                log.restart()
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || !find) return
-                event.stopPropagation()
-                setFind("")
-              }}
-              aria-label="Search commits by message, author, file or hash"
-              placeholder="Search"
-            />
-          </div>
-        )}
-      </header>
-      {open && (
+        </div>
         <List log={log} repo={repo} api={api} at={at} find={find.trim()} />
-      )}
-    </section>
+      </div>
+    </TooltipProvider>
   )
 }
-const least = 140
 
 function List({
   log,
@@ -280,13 +239,17 @@ function List({
                     width={width}
                     local={data.remote && commit.local}
                   />
-                  <span className={styles.subject}>
-                    {commit.subject || "(no subject)"}
-                  </span>
-                  <Refs commit={commit} />
-                  <span className={styles.author}>{commit.author}</span>
-                  <span className={styles.time}>
-                    <TimeAgo at={commit.at} />
+                  <span className={styles.about}>
+                    <span className={styles.first}>
+                      <span className={styles.subject}>
+                        {commit.subject || "(no subject)"}
+                      </span>
+                      <Refs commit={commit} />
+                    </span>
+                    <span className={styles.second}>
+                      <code>{commit.id.slice(0, 7)}</code> · {commit.author} ·{" "}
+                      <TimeAgo at={commit.at} />
+                    </span>
                   </span>
                 </ContextMenu.Trigger>
                 <ContextMenu.Portal>
@@ -299,7 +262,7 @@ function List({
               </ContextMenu.Root>
               {open && (
                 <div className={styles.opened}>
-                  {row && <Lines edges={row.down.map(through)} width={width} />}
+                  {row && <Lines edges={below(row)} width={width} />}
                   <CommitDetail
                     api={api}
                     at={at}
@@ -338,7 +301,14 @@ const colors = [
 ]
 const color = (n: number) => colors[n % colors.length]!
 const x = (lane: number) => lane * gap + 14
-const through = ({ to, color }: Edge): Edge => ({ from: to, to, color })
+/** The lines past an open commit. One that joined another is part of that. */
+const below = ({ down }: GraphRow) =>
+  down
+    .filter(
+      ({ from, to }) =>
+        from === to || !down.some((each) => each.from === to && each.to === to)
+    )
+    .map(({ to, color }): Edge => ({ from: to, to, color }))
 
 /** Lines through a box of any height. */
 function Lines({

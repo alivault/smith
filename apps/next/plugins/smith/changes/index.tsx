@@ -28,8 +28,6 @@ import {
 } from "react"
 import { gitEvent, GitBar, type Repo, useWorking } from "../history/bar.tsx"
 import { Counts } from "../history/commit.tsx"
-import { History } from "../history/contract.ts"
-import { HistoryPanel } from "../history/panel.tsx"
 import { useRead } from "../history/read.ts"
 import { splitDiffs } from "../history/shown.ts"
 import { Button } from "../ui/button.tsx"
@@ -159,7 +157,6 @@ function useChanges(
 function Changes({ session, location, turns }: Where & { turns: number }) {
   const repo = useWorking({ session, location })
   const hold = useHeld(Vcs, { session }, ["comments"])
-  const history = useHeld(History, { session }, [])
   const [changes, setChanges] = useState(0)
   const generation = turns + changes
   const [chosen, choose] = useState<Scope>()
@@ -202,14 +199,6 @@ function Changes({ session, location, turns }: Where & { turns: number }) {
           <div className={styles.scroll}>
             <Note bad={!!error}>{error ?? "Loading changes…"}</Note>
           </div>
-        )}
-        {history.kind === "ready" && (
-          <HistoryPanel
-            repo={repo}
-            api={history.held.plain}
-            at={location}
-            generation={generation}
-          />
         )}
       </div>
     </TooltipProvider>

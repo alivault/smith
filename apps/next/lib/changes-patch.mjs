@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs"
 
-// The Changes pane is Smith's (plugins/smith/changes): the working copy and the
-// history in one, as in Smith. It keeps Roam's diffs, comments and reads, which
-// smith-review.tsx lends it. Remove once Roam gives plugins its diff with
+// The Changes pane is Smith's (plugins/smith/changes). It keeps Roam's diffs,
+// comments and reads, which smith-review.tsx lends it. Remove once Roam gives plugins its diff with
 // comments and a component for the pane.
 export const lentFile = "smith-review.tsx"
 export function patchChanges(patch, add) {

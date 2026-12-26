@@ -605,7 +605,7 @@ function Opened({ api, at, shown }: Repository & { shown: Shown }) {
         </header>
         <div className={styles.list} data-smith-commit-files="">
           {!path && (
-            <div className={styles.about}>
+            <div className={styles.story}>
               {data.body && <p className={styles.body}>{data.body}</p>}
               <Totals data={data} />
             </div>

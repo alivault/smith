@@ -183,7 +183,7 @@ If Chrome itself runs on a different computer, install the same built extension 
 
 **Settings** (the gear, or Ctrl+, on macOS and Alt+, elsewhere) has everything in one dialog. **Machines…** in the command menu opens its Machines page. **Smith keyboard shortcuts** (Cmd+/ or Ctrl+/) shows current bindings, including overrides.
 
-Desktop shortcuts use Control on macOS and Alt elsewhere: S searches agents, J opens Terminals, Shift+F opens Files, Shift+G opens Changes, Shift+H opens the history in Changes, Shift+A opens Agent. Alt+1…9 selects visible sidebar sessions. Cmd+B, or Ctrl+B, shows and hides the sidebar. Native pane commands and the command menu are still available.
+Desktop shortcuts use Control on macOS and Alt elsewhere: S searches agents, J opens Terminals, Shift+F opens Files, Shift+G opens Changes, Shift+H opens History, Shift+A opens Agent. Alt+1…9 selects visible sidebar sessions. Cmd+B, or Ctrl+B, shows and hides the sidebar. Native pane commands and the command menu are still available.
 
 ```sh
 pnpm --filter @alivault/smith-next check
@@ -205,7 +205,7 @@ pnpm --filter @alivault/smith-next try /tmp/steps.mjs
 - `lib/conversation-patch.mjs` takes away the switch for what the sidebar lists. It always lists projects, agents and what can be opened (documents, boards, widgets). Tools and accounts are in Settings. Remove once Roam lets a plugin say what its sidebar lists.
 - `lib/conversation-patch.mjs` gives Roam's Show sidebar and Hide sidebar the key Cmd+B or Ctrl+B. Remove it once a plugin can give another plugin's command a default key.
 - `lib/conversation-patch.mjs` puts the exact time on each “2h” of Roam's, for the full date in the sidebar's tooltip (`rail/time-tip.tsx`). Remove it once Roam shows the date itself.
-- `lib/changes-patch.mjs` puts Smith's Changes pane (`changes/`) in place of the host's: the working copy or the branch as a list of files that open in place, with the history below it (`history/panel.tsx`). Roam still reads the changes and draws the diffs and comments, which `lib/vcs/smith-review.tsx` lends to the plugin; a commit's tab (`history/commit.tsx`) uses the same diff without comments. Each file's head is `changes/file.tsx`. Remove it once Roam gives plugins its diff with comments and a component for the pane.
+- `lib/changes-patch.mjs` puts Smith's Changes pane (`changes/`) in place of the host's: the working copy or the branch as a list of files that open in place. Roam still reads the changes and draws the diffs and comments, which `lib/vcs/smith-review.tsx` lends to the plugin; a commit's tab (`history/commit.tsx`) uses the same diff without comments. Each file's head is `changes/file.tsx`. Remove it once Roam gives plugins its diff with comments and a component for the pane.
 - `lib/conversation-patch.mjs` shows the times of messages, and of results in the command menu, on a 12-hour clock. Roam’s is always 24 hours. Remove once Roam lets a person choose.
 - `lib/conversation-patch.mjs` stops waiting when a browser never answers a step back in the page's history. Everything after it waited too: a new tab could not be chosen, and the sidebar closed by itself.
 - `lib/conversation-patch.mjs` lets the list of a long conversation draw a few steps a frame near its top. In WebKit it drew all of it in one commit and React gave up, which took the transcript away.tsx`, `seek.ts`).
