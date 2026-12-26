@@ -1,3 +1,24 @@
+/* The line above the messages that wait one way. */
+[data-smith-queue-line] {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font: 500 0.75rem/1rem var(--smith-sans);
+  color: var(--smith-muted-foreground);
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    block-size: 1px;
+    background: var(--smith-border);
+  }
+}
+/* Without messages it is only there to drop one below it. */
+:not([data-smith-sorting])
+  > [data-row-key^="qh:"]:has([data-smith-queue-line="empty"]) {
+  display: none;
+}
+
 /* A waiting message is taken by its grip, or with the mouse anywhere on it. */
 [data-smith] [data-transcript-action="move"] {
   cursor: grab;
@@ -19,11 +40,12 @@
     height: 36px;
   }
 }
-[data-smith-sorting] [data-row-key^="q:"] {
+[data-smith-sorting] :is([data-row-key^="q:"], [data-row-key^="qh:"]) {
   position: relative;
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-smith-sorting] [data-row-key^="q:"]:not([data-smith-dragged]) {
+  [data-smith-sorting]
+    :is([data-row-key^="q:"], [data-row-key^="qh:"]):not([data-smith-dragged]) {
     transition: transform 150ms ease;
   }
 }

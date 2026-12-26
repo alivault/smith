@@ -1,26 +1,30 @@
 export type Mode = "steer" | "followUp"
 export type Waiting = { readonly id: number; readonly mode: Mode }
 
+/** What stands in the conversation: each kind's line, then its messages. */
+export type Slot = Mode | Waiting
+export const slotsOf = (rows: readonly Waiting[]): Slot[] => [
+  "steer",
+  ...rows.filter(({ mode }) => mode === "steer"),
+  "followUp",
+  ...rows.filter(({ mode }) => mode === "followUp"),
+]
+
 /**
- * Where message `from` goes when it stands at `to`. Steers are always above
- * follow-ups, so above a steer it is one too, and below a follow-up as well.
- * Between the two it stays what it is.
+ * Where the message at `from` goes when it stands at `to`. The line above it
+ * says how it waits, and nothing goes above the first line.
  */
-export function placed(rows: readonly Waiting[], from: number, to: number) {
-  const moved = rows[from]
-  if (!moved || from === to || to < 0 || to >= rows.length) return
-  const rest = rows.filter((row) => row !== moved)
+export function placed(slots: readonly Slot[], from: number, to: number) {
+  const moved = slots[from]
+  if (typeof moved !== "object" || from === to || to < 1 || to >= slots.length)
+    return
+  const rest = slots.filter((slot) => slot !== moved)
+  const mode: Mode = rest.indexOf("followUp") < to ? "followUp" : "steer"
   const next = rest[to]
-  const mode: Mode =
-    next?.mode === "steer"
-      ? "steer"
-      : rest[to - 1]?.mode === "followUp"
-        ? "followUp"
-        : moved.mode
   return {
     item: moved.id,
     mode,
-    before: next?.mode === mode ? next.id : null,
+    before: typeof next === "object" ? next.id : null,
   }
 }
 

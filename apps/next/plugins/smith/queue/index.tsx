@@ -9,7 +9,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { GripVerticalIcon } from "../ui/icons.ts"
 import { Queue } from "./contract.ts"
-import { placed, type Waiting } from "./order.ts"
+import { placed, type Slot, slotsOf, type Waiting } from "./order.ts"
 import "./queue.css"
 
 type Shown = {
@@ -26,11 +26,17 @@ type Shown = {
 const Token = plugin("alivault.smith").component<Shown>("queue-move")
 const grip = '[data-transcript-action="move"]'
 const rowOf = (item: number) => `[data-row-key="q:${item}"]`
-const read = (order: string): Waiting[] =>
-  order.split(" ").map((each) => {
-    const [id, mode] = each.split(":")
-    return { id: Number(id), mode: mode as Waiting["mode"] }
-  })
+const slotRow = (slot: Slot) =>
+  typeof slot === "object" ? rowOf(slot.id) : `[data-row-key="qh:${slot}"]`
+const at = (slots: readonly Slot[], item: number) =>
+  slots.findIndex((slot) => typeof slot === "object" && slot.id === item)
+const read = (order: string) =>
+  slotsOf(
+    order.split(" ").map((each): Waiting => {
+      const [id, mode] = each.split(":")
+      return { id: Number(id), mode: mode as Waiting["mode"] }
+    })
+  )
 
 function Move({ session, conversation, item, order, failed }: Shown) {
   const hold = useHeld(Queue, { session, conversation }, [])
@@ -57,16 +63,13 @@ function Move({ session, conversation, item, order, failed }: Shown) {
     async function put(to: number) {
       const { order, move, run, failed } = now.current
       const rows = read(order)
-      const from = rows.findIndex(({ id }) => id === item)
-      const args = placed(rows, from, to)
+      const args = placed(rows, at(rows, item), to)
       if (!args || !move) return false
       const result = await run((ctx) => move(args, ctx))
       if (result.kind === "failed") failed(result.error)
       const moved = result.kind === "done" && result.value === "moved"
       if (moved)
-        say(
-          `${args.mode === "steer" ? "Steer" : "Follow-up"}, ${to + 1} of ${rows.length}`
-        )
+        say(args.mode === "steer" ? "Moved, steer" : "Moved, follow-up")
       return moved
     }
     function keys(event: KeyboardEvent) {
@@ -77,7 +80,7 @@ function Move({ session, conversation, item, order, failed }: Shown) {
       event.stopPropagation()
       const rows = read(now.current.order)
       const button = event.target as HTMLElement
-      void put(rows.findIndex(({ id }) => id === item) + step).then(() =>
+      void put(at(rows, item) + step).then(() =>
         // The row moved in the page, which can take the focus from it.
         requestAnimationFrame(() => button.isConnected && button.focus())
       )
@@ -98,16 +101,20 @@ function Move({ session, conversation, item, order, failed }: Shown) {
     }
     function start(event: PointerEvent) {
       const scroller = list!.closest<HTMLElement>("[data-transcript-scroller]")
-      const all = read(now.current.order).flatMap(({ id }) => {
-        const each = list!.querySelector<HTMLElement>(rowOf(id))
+      const slots = read(now.current.order)
+      const all = slots.flatMap((slot) => {
+        const each = list!.querySelector<HTMLElement>(slotRow(slot))
         return each ? [each] : []
       })
       const from = all.indexOf(row!)
-      if (from < 0 || all.length !== read(now.current.order).length) return
-      const boxes = all.map((each) => each.getBoundingClientRect())
-      const own = boxes[from]!
+      if (from < 0 || all.length !== slots.length) return
       const scrolled = () => scroller?.scrollTop ?? 0
       const top = scrolled()
+      const pressed = row!.getBoundingClientRect().top
+      // Read once the line of an empty kind is there to drop a message below.
+      let boxes: DOMRect[] = []
+      let own = row!.getBoundingClientRect()
+      let lift = 0
       let y = event.clientY
       let to = from
       let dragging = false
@@ -116,11 +123,11 @@ function Move({ session, conversation, item, order, failed }: Shown) {
       let timer: ReturnType<typeof setTimeout> | undefined
       const { pointerId } = event
       function draw() {
-        const by = y - event.clientY + scrolled() - top
-        // Never past the other messages that wait.
+        const by = y - event.clientY + lift + scrolled() - top
+        // Below the first line, and not past the last message.
         const offset = Math.min(
           boxes.at(-1)!.bottom - own.bottom,
-          Math.max(boxes[0]!.top - own.top, by)
+          Math.max(boxes[0]!.bottom - own.top, by)
         )
         row!.style.transform = `translateY(${offset}px)`
         const middle = (box: DOMRect) => box.top + box.height / 2
@@ -128,7 +135,7 @@ function Move({ session, conversation, item, order, failed }: Shown) {
         to = from
         for (let i = from + 1; i < all.length; i++)
           if (own.bottom + offset > middle(boxes[i]!)) to = i
-        for (let i = from - 1; i >= 0; i--)
+        for (let i = from - 1; i >= 1; i--)
           if (own.top + offset < middle(boxes[i]!)) to = i
         all.forEach((each, i) => {
           if (i === from) return
@@ -156,7 +163,12 @@ function Move({ session, conversation, item, order, failed }: Shown) {
       }
       function begin() {
         dragging = true
+        const before = scrolled()
         list!.dataset.smithSorting = ""
+        boxes = all.map((each) => each.getBoundingClientRect())
+        own = boxes[from]!
+        // The message stays under the pointer when a line came above it.
+        lift = pressed - own.top - (before - top) - (scrolled() - before)
         row!.dataset.smithDragged = ""
         getSelection()?.removeAllRanges()
         frame = requestAnimationFrame(edge)
