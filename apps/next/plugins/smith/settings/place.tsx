@@ -2,6 +2,8 @@ import {
   type KindName,
   type ManagedRow,
   mayMake,
+  Pi,
+  sessionOf,
   type ThingId,
   type WorkspaceId,
 } from "@earendil-works/pi-roam/v1"
@@ -32,6 +34,7 @@ import {
   ThingPages,
 } from "@earendil-works/pi-roam/v1/web/kit"
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions"
+import { SessionLocation } from "@earendil-works/pi-roam/v1/web/sessions"
 import { ThingSettingsPane } from "@earendil-works/pi-roam/v1/web/things"
 import { type ReactNode, useMemo, useState } from "react"
 import { MachinesSettings } from "../machines/index.tsx"
@@ -109,7 +112,7 @@ export function usePlace(workspace: WorkspaceId) {
       rows
         .filter((row) => !hiddenBy.get(row.thing))
         // An agent's page has no use for what new agents start with, and its
-        // own model and folder are in the message box.
+        // own model is in the message box, its folder on General.
         .filter(({ kind }) => !agent || !forAgents.includes(kind))
         .map((row): Item => {
           const group = grouping.groupOf(row.kind)
@@ -559,8 +562,18 @@ function General({
           )}
           {parent && (
             <ValueRow
-              label="Location"
+              label={
+                info.kind === SessionWorkspace.name && parent.kind !== Pi.name
+                  ? "Project"
+                  : "Location"
+              }
               value={names.place(parent.kind, parent.name)}
+            />
+          )}
+          {info.kind === SessionWorkspace.name && (
+            <ValueRow
+              label="Works in"
+              control={<SessionLocation session={sessionOf(workspace)} />}
             />
           )}
         </RowList>

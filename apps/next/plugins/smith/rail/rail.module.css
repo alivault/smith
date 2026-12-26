@@ -402,3 +402,9 @@
 .rail [data-coding-item-of="place"]:has(.actions[data-drop="after"]) {
   box-shadow: inset 0 -2px var(--smith-primary);
 }
+/* An agent dropped here moves to this project. */
+.rail [data-coding-item-of="place"]:has(> div .actions[data-drop="into"]) {
+  border-radius: 8px;
+  background: var(--smith-sidebar-accent);
+  box-shadow: inset 0 0 0 1px var(--smith-primary);
+}

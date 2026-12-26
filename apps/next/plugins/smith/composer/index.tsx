@@ -9,8 +9,9 @@ import { running } from "./running.tsx"
 import "./composer.css"
 
 // Arrange the live native elements, not copies of their state. Roam still owns
-// permissions, picker refs and shortcuts, location errors, meters and popovers.
-function Footer({ pickers, location, figures }: ComposerFooterViewProps) {
+// permissions, picker refs and shortcuts, meters and popovers.
+// Where the agent works is in its settings, and follows a move to a project.
+function Footer({ pickers, figures }: ComposerFooterViewProps) {
   return (
     <div
       data-smith-ui=""
@@ -22,9 +23,6 @@ function Footer({ pickers, location, figures }: ComposerFooterViewProps) {
         {pickers}
       </div>
       {figures}
-      <div className="ms-auto flex min-w-0 items-center empty:hidden">
-        {location}
-      </div>
     </div>
   )
 }

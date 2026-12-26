@@ -1,3 +1,4 @@
+import { type AgentMove, MoveAgent } from "./move.tsx"
 import { useOrder, useReorder } from "./reorder.tsx"
 import { smithBands } from "../appearance/bands.tsx"
 import { copyIcon } from "../appearance/copied.tsx"
@@ -161,7 +162,8 @@ function SmithRail({ model }: { model: RailModel }) {
   const order = useOrder()
   const machines = useMachineGroups(model, order.ranks)
   const { groups, headers, projects, readers } = machines
-  const reorder = useReorder(machines, order, filtering)
+  const [moving, setMoving] = useState<AgentMove>()
+  const reorder = useReorder(machines, order, filtering, setMoving)
   const positions = useMemo(
     () => new Map([...projects].map((id, i) => [id, i + 1])),
     [projects]
@@ -345,6 +347,13 @@ function SmithRail({ model }: { model: RailModel }) {
         </header>
         <div data-smith-rail-inbox="" />
         {readers}
+        {moving && (
+          <MoveAgent
+            key={`${moving.agent} ${moving.to}`}
+            {...moving}
+            onDone={() => setMoving(undefined)}
+          />
+        )}
         <SubagentFocus>
           <Filters.Provider value={filters}>
             <ProjectContext.Provider
@@ -353,6 +362,7 @@ function SmithRail({ model }: { model: RailModel }) {
                 headers,
                 target: reorder.target,
                 after: reorder.after,
+                into: reorder.into,
               }}
             >
               {sections.map((section) => {
@@ -558,12 +568,13 @@ function RootActions({ model }: { model: RailModel }) {
 const ProjectContext = createContext<{
   model: RailModel
   target: ReturnType<typeof useReorder>["target"]
+  into: ReturnType<typeof useReorder>["into"]
   after: boolean
   headers: ReturnType<typeof useMachineGroups>["headers"]
 } | null>(null)
 
 function ProjectActions({ row }: { row: RailRow }) {
-  const { model, headers, target, after } = useContext(ProjectContext)!
+  const { model, headers, target, after, into } = useContext(ProjectContext)!
   const own = model.source.useFacts(row.workspace)
   const href = useLinkHref()
   const machine = headers.get(row.workspace)
@@ -571,7 +582,13 @@ function ProjectActions({ row }: { row: RailRow }) {
     <span
       className={styles.actions}
       data-drop={
-        target === row.workspace ? (after ? "after" : "before") : undefined
+        into === row.workspace
+          ? "into"
+          : target === row.workspace
+            ? after
+              ? "after"
+              : "before"
+            : undefined
       }
     >
       {machine && <MachineHead machine={machine} />}

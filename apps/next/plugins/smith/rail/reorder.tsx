@@ -17,6 +17,7 @@ import {
 import { TitleTooltip } from "../ui/tooltip.tsx"
 import { ProjectOrder } from "./order.ts"
 import { MachineHead, type useMachineGroups } from "./machines.tsx"
+import type { AgentMove } from "./move.tsx"
 
 export function useOrder() {
   const hold = useHeld(ProjectOrder, {}, ["order"])
@@ -37,7 +38,9 @@ export function useOrder() {
 export function useReorder(
   { groups, headers, projects, names }: ReturnType<typeof useMachineGroups>,
   { save, action }: ReturnType<typeof useOrder>,
-  filtering: boolean
+  filtering: boolean,
+  /** An agent was dropped on a project. */
+  moveAgent: (move: AgentMove) => void
 ) {
   const [editing, setEditing] = useState(false)
   const ids = [...projects].sort(
@@ -57,6 +60,42 @@ export function useReorder(
   // Let Roam continue to supply the mention when dragging out of the rail.
   const drag = useRef<WorkspaceId | undefined>(undefined)
   const [target, setTarget] = useState<WorkspaceId>()
+  const agent = useRef<{ id: WorkspaceId; from: WorkspaceId | undefined }>(
+    undefined
+  )
+  const [into, setInto] = useState<WorkspaceId>()
+  /** The project whose row, or an agent in it, is under the pointer. */
+  function projectAt(event: DragEvent) {
+    const own = row(event)
+    if (own) return own
+    let level = (event.target as Element).closest<HTMLElement>(
+      "[data-coding-level]"
+    )
+    while (level) {
+      const id = level.dataset.codingLevel as WorkspaceId
+      if (projects.has(id)) return id
+      level =
+        level.parentElement?.closest<HTMLElement>("[data-coding-level]") ?? null
+    }
+  }
+  function agentAt(event: DragEvent) {
+    const link = (event.target as Element).closest<HTMLElement>(
+      "[data-coding-row]"
+    )
+    const id = link?.dataset.codingRow as WorkspaceId | undefined
+    return id &&
+      link?.closest(
+        "[data-coding-item-of=session], [data-coding-pinned-item]"
+      ) &&
+      !projects.has(id)
+      ? {
+          id,
+          from: link.closest("[data-coding-pinned-item]")
+            ? undefined
+            : projectAt(event),
+        }
+      : undefined
+  }
   function row(event: DragEvent) {
     const id = (event.target as Element).closest<HTMLElement>(
       "[data-coding-row]"
@@ -65,13 +104,23 @@ export function useReorder(
   }
   function end() {
     drag.current = undefined
+    agent.current = undefined
     setTarget(undefined)
+    setInto(undefined)
   }
   const events = {
     onDragStart(event: DragEvent) {
       drag.current = enabled ? row(event) : undefined
+      agent.current = agentAt(event)
     },
     onDragOver(event: DragEvent) {
+      if (agent.current) {
+        const to = projectAt(event)
+        const goes = to !== undefined && to !== agent.current.from
+        if (goes) event.preventDefault()
+        setInto(goes ? to : undefined)
+        return
+      }
       const to = row(event)
       if (!drag.current || !can(drag.current, to)) {
         setTarget(undefined)
@@ -82,6 +131,7 @@ export function useReorder(
     },
     onDragLeave() {
       setTarget(undefined)
+      setInto(undefined)
     },
     onDragEnd: end,
     /** Without a mouse: Option and an arrow key on a project. */
@@ -95,6 +145,15 @@ export function useReorder(
       if (to) move(id, to)
     },
     onDrop(event: DragEvent) {
+      if (agent.current) {
+        const { id, from } = agent.current
+        const to = projectAt(event)
+        if (to && to !== from) {
+          event.preventDefault()
+          moveAgent({ agent: id, to })
+        }
+        return end()
+      }
       const to = row(event)
       if (drag.current && to) {
         event.preventDefault()
@@ -160,6 +219,7 @@ export function useReorder(
     list,
     error: action.error,
     target,
+    into,
     after:
       !!target &&
       !!drag.current &&
