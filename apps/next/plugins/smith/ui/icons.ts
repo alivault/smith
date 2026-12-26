@@ -73,6 +73,8 @@ export {
   CheckIcon,
   ArrowBigUpIcon,
   ArrowDownIcon,
+  ArrowDownToLineIcon,
+  ArrowUpToLineIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowUpIcon,

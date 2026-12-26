@@ -322,6 +322,32 @@ function LevelText({ level }: { readonly level: ThinkingLevel }) {
   const sender = "const sender = senderOf(author, senders);"
   const footer =
     "footer={entry.kind === ChatEntry.kind ? labels.chat : undefined}"
+  // Near the top the list draws rows until the reader's row has moved away from
+  // it. WebKit moves that row only after the commit, so a long history was drawn
+  // in one commit, past React's limit of nested updates, and the transcript was
+  // gone. A few steps a frame, then the list looks again. Remove once upstream
+  // bounds it. `test/jumps.mjs` checks it in WebKit.
+  patch("plugins/transcript/list/plain-list.tsx", [
+    [
+      "} else if (above) {\n\t\t\t\tdrawFrom(s.from - STEP_ROWS);",
+      `} else if (above) {
+				const drawn = (smithDrawn.current ??= { steps: 0, frame: 0 });
+				if (drawn.frame === 0)
+					drawn.frame = requestAnimationFrame(() => {
+						drawn.frame = 0;
+						const full = drawn.steps > 8;
+						drawn.steps = 0;
+						if (full && scroller.current !== null) again.current?.();
+					});
+				if (++drawn.steps > 8) return;
+				drawFrom(s.from - STEP_ROWS);`,
+    ],
+    [
+      "const again = useRef<() => void>(undefined);",
+      `const again = useRef<() => void>(undefined);
+	const smithDrawn = useRef<{ steps: number; frame: number }>(undefined);`,
+    ],
+  ])
   patch("plugins/transcript/rows/user-row.tsx", [
     [
       "import { SenderLine }",

@@ -1595,16 +1595,7 @@ test(
       if (review) {
         await size(320, 690)
         await capture("conversation-320")
-        const last = page
-          .locator("[data-transcript-markdown]:visible li")
-          .last()
-        const jump = role("button", "Jump to your previous message")
-        await jump.waitFor()
-        const row = await last.boundingBox()
-        assert.ok(
-          (await jump.boundingBox()).y >= row.y + row.height - 2,
-          "Message jumps must not cover the last line of a reply"
-        )
+        await role("button", "Jump to your previous message").waitFor()
         const debug = await page.context().newCDPSession(page)
         await debug.send("Emulation.setTouchEmulationEnabled", {
           enabled: true,
@@ -1937,10 +1928,7 @@ test(
       )
       await role("button", "Jump to your previous message").click()
       await role("button", "Jump to your next message").click()
-      await page
-        .locator("[data-transcript-to-end][data-shown] button")
-        .first()
-        .click()
+      await role("button", "Jump to latest message").click()
       const job = await command(
         "start",
         project,

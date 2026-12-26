@@ -25,7 +25,7 @@ import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript"
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1"
 
 export default defineFacet((_host, self) => {
-  registerAppearance(self)
+  const jumps = registerAppearance(self)
   registerBranchDraft(self)
   registerFileRemarks(self)
   registerBrowserCard(self)
@@ -56,6 +56,7 @@ export default defineFacet((_host, self) => {
     ...registerMachines(self),
     ...registerShortcuts(self),
     ...rail,
+    ...jumps,
     ...notices,
     ...browserWords,
     ...panes.flatMap((pane) => pane.translations),

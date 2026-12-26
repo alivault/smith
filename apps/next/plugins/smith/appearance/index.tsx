@@ -1,6 +1,6 @@
 import type { FacetSelf } from "@earendil-works/pi-roam/v1"
 import { pageHold } from "@earendil-works/pi-roam/v1/web"
-import { Navigation } from "./navigation.tsx"
+import { JumpKeys, Navigation, registerJumps } from "./navigation.tsx"
 import { useLayoutEffect, useState } from "react"
 import "./appearance.css"
 import "./menus.css"
@@ -51,6 +51,7 @@ function Appearance() {
   }, [])
   return (
     <>
+      {ends.length > 0 && <JumpKeys />}
       {ends.map(({ key, end }) => (
         <Navigation key={key} end={end} />
       ))}
@@ -60,4 +61,5 @@ function Appearance() {
 
 export function registerAppearance(self: FacetSelf) {
   pageHold(self, Appearance)
+  return registerJumps(self)
 }

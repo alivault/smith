@@ -16,7 +16,7 @@ Run these in `apps/next`:
 
 - Format: `pnpm exec vp fmt -c ../smith/vite.config.ts lib bin plugins/smith test README.md`
 - Types and unit tests: `pnpm check`
-- Real browsers, each with its own server and data folder: `node --test test/browser.mjs`, `test/phone.mjs`, `test/settings.mjs`, `test/import.mjs`, `test/restart.mjs`, `test/own-chrome.mjs`. `SMITH_TEST_ENGINE=webkit` for Safari's engine, `SMITH_NEXT_SCREENSHOTS=/tmp/x` for pictures.
+- Real browsers, each with its own server and data folder: `node --test test/browser.mjs`, `test/phone.mjs`, `test/jumps.mjs`, `test/settings.mjs`, `test/import.mjs`, `test/restart.mjs`, `test/own-chrome.mjs`. `SMITH_TEST_ENGINE=webkit` for Safari's engine, `SMITH_NEXT_SCREENSHOTS=/tmp/x` for pictures.
 - Run long tests in the foreground with a timeout. Never test on `~/.smith-next`.
 
 ## Branch and folder
