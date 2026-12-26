@@ -191,3 +191,11 @@
     margin-inline-end: 2.5rem;
   }
 }
+
+/* No fades at the edges of code and tables. Elanor draws them as masks that six
+   scroll-driven animations move in each block, overflowing or not, and Safari
+   then resolves the style of every block again for each frame of the page. */
+[data-smith] [class*="native-scroll-module_viewport"][data-fade] {
+  animation: none;
+  mask: none;
+}
