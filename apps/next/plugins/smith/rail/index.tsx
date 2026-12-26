@@ -15,6 +15,7 @@ import {
   type FacetSelf,
   PI_WORKSPACE,
   sessionOf,
+  type WorkspaceId,
 } from "@earendil-works/pi-roam/v1"
 import { usageComponents } from "../usage/figures.tsx"
 import { fileEdit } from "../edit/index.tsx"
@@ -50,6 +51,7 @@ import {
 import { markOf } from "@earendil-works/pi-roam/v1/web/sessions"
 import {
   createContext,
+  type MouseEvent,
   useCallback,
   useContext,
   useMemo,
@@ -225,9 +227,28 @@ function SmithRail({ model }: { model: RailModel }) {
     [model, root, projects, groups, positions, filtering, filters]
   )
 
+  // A project's name opens and closes it, as its icon does. With a key held it
+  // is still a link, for a new tab.
+  function press(event: MouseEvent) {
+    const link = (event.target as Element).closest<HTMLElement>(
+      "a[data-coding-row]"
+    )
+    const id = link?.dataset.codingRow
+    if (!id || !projects.has(id as WorkspaceId)) return
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    event.stopPropagation()
+    // While filtering, every project is open.
+    if (!filtering)
+      event.currentTarget
+        .querySelector<HTMLElement>(`[data-coding-fold="${id}"]`)
+        ?.click()
+  }
+
   return (
     <TooltipProvider delay={350}>
       <nav
+        onClickCapture={press}
         data-smith-ui=""
         aria-label="Smith"
         className={styles.rail}
