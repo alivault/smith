@@ -14,15 +14,34 @@ import {
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding"
 import type { SessionId } from "@earendil-works/pi-roam/v1"
 import { smith } from "../plugin.ts"
-import { SquarePenIcon } from "../ui/icons.ts"
+import { openFind } from "../find/index.tsx"
+import { SearchIcon, SquarePenIcon } from "../ui/icons.ts"
 
-/** Roam's title. On a phone, a new agent in the same project is beside it. */
+const item =
+  "flex size-9 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+
+/** Roam's title. On a phone, a new agent in the same project
+ * and the search are beside it. */
 function Title({ shows, BuiltIn }: CodingScreenTitleProps) {
   const narrow = useNarrowViewport()
   return (
     <>
       {narrow && shows.kind === "session" && (
-        <NewAgent session={shows.session} />
+        <>
+          <NewAgent session={shows.session} />
+          <TitleBarItem id={smith.id("find-button")}>
+            <span data-smith-ui="" className="contents">
+              <button
+                type="button"
+                aria-label="Search conversation"
+                className={item}
+                onClick={() => openFind(shows.session)}
+              >
+                <SearchIcon className="size-4" />
+              </button>
+            </span>
+          </TitleBarItem>
+        </>
       )}
       <BuiltIn shows={shows} />
     </>
@@ -44,7 +63,7 @@ function NewAgent({ session }: { session: SessionId }) {
         <a
           aria-label="New agent"
           data-smith-new-agent=""
-          className="flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          className={item}
           href={href(homePath(["~new", place.workspace], CodingApp))}
         >
           <SquarePenIcon className="size-4" />

@@ -214,6 +214,46 @@ test("the parts of a phone", { timeout: 120000 }, async () => {
     await shot("phone-parts-sent")
     held.splice(0).forEach((end) => end())
 
+    // Search in the conversation, in any case, and go to a match.
+    await button("Search conversation").tap()
+    const find = page.locator("[data-smith-find]")
+    const field = find.getByRole("searchbox", { name: "Search messages" })
+    await field.fill("nothing like it")
+    await find.getByText("No matches").waitFor()
+    await field.fill("FORTY")
+    await find.getByText("1 match · Newest first").waitFor()
+    await shot("phone-parts-find")
+    await find.locator('[data-smith-find-hit="user"]').tap()
+    await find.waitFor({ state: "hidden" })
+    await page
+      .locator('[data-transcript-user="own"]')
+      .filter({ hasText: "Name forty lines" })
+      .waitFor()
+    await page.waitForFunction(() => {
+      const row = [
+        ...document.querySelectorAll('[data-transcript-user="own"]'),
+      ].find((each) => each.textContent.includes("Name forty lines"))
+      const top = row?.getBoundingClientRect().top
+      return top > 60 && top < innerHeight - 150
+    })
+    await shot("phone-parts-found")
+
+    // The same on a desktop, with the key.
+    const wide = await browser.newPage()
+    wide.setDefaultTimeout(8000)
+    await wide.goto(run("login").match(/https?:\/\/\S+/)[0])
+    await wide.goto(new URL(`/at/w/${sessions[0].id}`, wide.url()).href)
+    await wide.getByText("I wait.").waitFor()
+    await wide.keyboard.press("ControlOrMeta+f")
+    const dialog = wide.locator("[data-smith-find]")
+    await dialog.getByRole("searchbox").fill("line 1")
+    await dialog.locator("mark").first().waitFor()
+    if (shots) await wide.screenshot({ path: join(shots, "find-desktop.png") })
+    await wide.keyboard.press("Enter")
+    await dialog.waitFor({ state: "hidden" })
+    await wide.getByText("Line 1.", { exact: true }).waitFor()
+    await wide.close()
+
     // A new agent, in the same project.
     await page.getByRole("link", { name: "New agent", exact: true }).tap()
     await page.waitForURL(/~new/)

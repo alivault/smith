@@ -28,7 +28,7 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 The original five items have shipped on `next`. The remaining cross-device gap is where SSH forwards end: the Browser pane can now forward to the computer running Smith Next, but not automatically to a different computer running the browser.
 
 1. Verify SSH forwarding with a real development host approved by the owner, including hot reload and disconnects. The browser test currently substitutes the SSH connection.
-2. Compare the conversation and the composer with Smith side by side on a desktop, and fix what is still different. The phone is done, except that it has no search in the conversation.
+2. Compare the conversation and the composer with Smith side by side on a desktop, and fix what is still different. The phone is done. The search in a conversation has no button on a desktop yet, only ⌘F and the command menu.
 3. Bring localhost previews to a browser on another trusted machine without a manual command. Keep them off public interfaces.
 
 ## Known gaps

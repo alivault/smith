@@ -1,3 +1,4 @@
+import { registerFind } from "./find/index.tsx"
 import { registerContext } from "./context/index.tsx"
 import { registerLimits } from "./limits/index.tsx"
 import { registerTimers } from "./timers/index.tsx"
@@ -51,6 +52,7 @@ export default defineFacet((_host, self) => {
     ...registerSettings(self),
     ...registerContext(self),
     ...registerLimits(self),
+    ...registerFind(self),
     ...registerMachines(self),
     ...registerShortcuts(self),
     ...rail,

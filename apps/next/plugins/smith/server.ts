@@ -1,3 +1,4 @@
+import { serveFind } from "./find/server.ts"
 import { serveSSH } from "./preview/server.ts"
 import { serveOrder } from "./rail/server.ts"
 import { serveContext } from "./context/server.ts"
@@ -33,6 +34,7 @@ import { smith } from "./plugin.ts"
 export default defineFacet((host, self) => {
   serveQuestions(host, self)
   serveControl(host)
+  serveFind(host)
   serveSSH(host)
   serveOrder(host)
   serveImport(host)

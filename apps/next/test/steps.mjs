@@ -407,6 +407,21 @@ test("steps open in place", { timeout: 150000 }, async () => {
       await phone.evaluate(() => document.documentElement.scrollWidth),
       phone.viewportSize().width
     )
+    // The output of a step that is folded away is found, and the message it
+    // came after is shown. Also on a narrow phone.
+    await phone.setViewportSize({ width: 320, height: 640 })
+    await phone.getByRole("button", { name: "Search conversation" }).tap()
+    const find = phone.locator("[data-smith-find]")
+    await find.getByRole("searchbox").fill("DISPLAY: grid")
+    await find.locator('[data-smith-find-hit="tool"]').first().tap()
+    await find.waitFor({ state: "hidden" })
+    await phone.waitForURL(/~entry/)
+    await phone.waitForTimeout(500)
+    await capture(phone, "steps-found")
+    assert.equal(
+      await phone.getByText("This message is unavailable.").count(),
+      0
+    )
     assert.deepEqual(errors, [])
   } finally {
     await browser?.close()
