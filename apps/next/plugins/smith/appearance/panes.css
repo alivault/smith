@@ -227,6 +227,21 @@
   font: 600 0.875rem/1.125rem var(--smith-sans);
 }
 
+/* The button for the sidebar has the icon it has on desktop. */
+[data-smith] [data-coding-rail-open] {
+  & svg {
+    display: none;
+  }
+  &::before {
+    content: "";
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+    forced-color-adjust: none;
+    background: currentColor;
+    mask: url("./sidebar.svg") center / contain no-repeat;
+  }
+}
+
 /* The name, and where the agent works below it. */
 [data-smith]
   [data-standalone-phone-bar]
