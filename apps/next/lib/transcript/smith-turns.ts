@@ -38,6 +38,12 @@ const isWork = (row: AnyRow) =>
   (row.kind === "answer" && !row.final) ||
   (row.kind === "marker" && row.marks === "compacted") ||
   row.kind === "failed"
+/** Has a call without a result: it still runs, or it was cut off. */
+const unfinished = (row: AnyRow) =>
+  row.kind === "step"
+    ? !row.call.result
+    : row.kind === "activity" &&
+      row.steps.some((step) => step.kind === "call" && !step.call.result)
 /** What the row is known by when rows above it change. */
 function idOf(row: AnyRow) {
   const step = row.kind === "activity" ? row.steps.at(-1) : undefined
@@ -85,8 +91,9 @@ export function smithTurns(
     const old = kept.get(key)
     if (
       !work.some(isStep) ||
-      // It was over before this run began.
-      (at > running && !old) ||
+      // It was over before this run began. The page can hear of a step before it
+      // hears that the agent works, so one with an open call does not count.
+      (at > running && (!old || old.rows.some(unfinished))) ||
       work.some((row) => row.kind === "answer" && row.entry.id === reveal)
     ) {
       shown.push(...all)
