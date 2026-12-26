@@ -50,6 +50,13 @@ import type { StartComposerProps }`,
   // view. Roam shows Stop or Send, and the rest in a menu of Send. Escape then
   // also stops with something written, as the button says. In chat mode, what
   // is written goes to people, so Send stays, beside Stop.
+  // Times of day as in Smith: "2:05 PM". Remove once Roam lets a person choose.
+  const clock = [
+    'hour: "2-digit", minute: "2-digit", hourCycle: "h23"',
+    'hour: "numeric", minute: "2-digit", hourCycle: "h12"',
+  ]
+  patch("plugins/transcript/messages.ts", [clock])
+  patch("plugins/commands/messages.ts", [clock])
   patch("plugins/transcript/composer.tsx", [
     [
       "/** The slots a composer takes unless",
