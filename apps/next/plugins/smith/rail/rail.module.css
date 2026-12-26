@@ -338,6 +338,28 @@
   padding-block: 12px 6px;
   color: var(--smith-muted-foreground);
 }
+/* The name in the middle of its row, beside its time. The whole row stays its
+   button's (::after). */
+.rail [data-coding-archived-row] [data-coding-restore-line] {
+  block-size: auto;
+  min-block-size: 0;
+}
+.rail [data-coding-archived-at] {
+  font: 400 11px var(--smith-sans);
+}
+/* Load more is a row as the others are, its words where their names start. */
+.rail
+  :is([data-coding-archived], [data-coding-pinned])
+  li:not([data-coding-archived-row], [data-coding-pinned-item])
+  > button:only-of-type {
+  inline-size: 100%;
+  min-block-size: 36px;
+  justify-content: flex-start;
+  padding-inline: 24px 8px;
+  border-radius: calc(var(--smith-radius) * 0.8);
+  color: var(--smith-muted-foreground);
+  font: 500 14px/1.45 var(--smith-sans);
+}
 .rail [data-coding-archive-fold] {
   font: 400 14px var(--smith-sans);
 }
