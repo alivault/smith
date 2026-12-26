@@ -11,6 +11,7 @@ const folder = "plugins/transcript/"
 // draw a run and group the rows of a turn.
 export function patchSteps(patch, add) {
   patchThinking(patch, add)
+  patchRunning(patch)
   for (const name of added)
     add(
       folder + name,
@@ -199,6 +200,98 @@ else if(event2.type==="thinking_end"){let time=smithTimes.find(each2=>each2[0]==
     [
       'import { imageSize } from "./image-size.ts";',
       `import { imageSize } from "./image-size.ts";\nimport { narrated } from "./${narration}";`,
+    ],
+  ])
+}
+
+// A call that runs shows for how long. Durable keeps no start time where the
+// page can read it. Remove once its live state has one and Roam shows it.
+function patchRunning(patch) {
+  const started = "found2.slot.smithStarted??=Date.now()"
+  patch("dist/worker.js", [
+    [
+      'found2.slot.status="running",found2.kind==="nested"',
+      `found2.slot.status="running",${started},found2.kind==="nested"`,
+    ],
+    [
+      '(found2.slot.status="running"),found2?.kind',
+      `(found2.slot.status="running",${started}),found2?.kind`,
+    ],
+  ])
+  const since = (indent) =>
+    `${indent}...((status === "running" || status === "parked") && (slot as { smithStarted?: number } | undefined)?.smithStarted !== undefined ? { smithStarted: (slot as { smithStarted?: number }).smithStarted! } : {}),\n`
+  patch(folder + "cards.ts", [
+    [
+      '\t\t\toutput: slot?.output ?? "",\n',
+      `\t\t\toutput: slot?.output ?? "",\n${since("\t\t\t")}`,
+    ],
+    [
+      '\t\tdepth: slot.callId.split("/").length - 1,\n',
+      `\t\tdepth: slot.callId.split("/").length - 1,\n${since("\t\t")}`,
+    ],
+  ])
+  patch(folder + "contract.web.ts", [
+    [
+      "\t/** Its slot sleeps: a hook's `sleep`, a durable wait. */",
+      "\t/** Since when it runs, while it does. */\n\treadonly smithStarted?: number;\n\t/** Its slot sleeps: a hook's `sleep`, a durable wait. */",
+    ],
+    [
+      "\t/** Live `details()` while its script runs",
+      "\t/** Since when it runs, while it does. */\n\treadonly smithStarted?: number;\n\t/** Live `details()` while its script runs",
+    ],
+  ])
+  patch(folder + "steps-view.tsx", [
+    [
+      "failure === undefined && tool.durationMs === undefined ? undefined",
+      "failure === undefined && tool.durationMs === undefined && tool.smithStarted === undefined ? undefined",
+    ],
+    [
+      "<StepEnd word={failure} negative durationMs",
+      "<StepEnd word={failure} negative since={tool.smithStarted} durationMs",
+    ],
+  ])
+  patch(folder + "script-detail.tsx", [
+    [
+      "word === undefined && call.durationMs === undefined ? undefined",
+      "word === undefined && call.durationMs === undefined && call.smithStarted === undefined ? undefined",
+    ],
+    [
+      "<StepEnd word={word} negative={failure !== undefined} durationMs",
+      "<StepEnd word={word} negative={failure !== undefined} since={call.smithStarted} durationMs",
+    ],
+  ])
+  patch(folder + "call-parts.tsx", [
+    [
+      'import { type ReactNode, use } from "react";',
+      'import { type ReactNode, use, useEffect, useRef } from "react";',
+    ],
+    [
+      "\treadonly durationMs: number | undefined;\n}) {",
+      "\treadonly durationMs: number | undefined;\n\treadonly since: number | undefined;\n}) {",
+    ],
+    [
+      "\t\t\t{durationMs === undefined ? null : (",
+      "\t\t\t{props.since === undefined || durationMs !== undefined ? null : <SmithRunning since={props.since} />}\n\t\t\t{durationMs === undefined ? null : (",
+    ],
+    [
+      "/** A comma screen readers say before",
+      `/** How long a call runs so far, from its first second. Written into the element: no render. */
+function SmithRunning({ since }: { readonly since: number }) {
+	const { t } = useMessages(messages);
+	const element = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		const write = () => {
+			const seconds = Math.floor((Date.now() - since) / 1000);
+			if (element.current !== null) element.current.textContent = seconds < 1 ? "" : t("elapsed", seconds);
+		};
+		write();
+		const timer = setInterval(write, 1000);
+		return () => clearInterval(timer);
+	}, [since, t]);
+	return <span aria-hidden="true" data-step-time="" ref={element} />;
+}
+
+/** A comma screen readers say before`,
     ],
   ])
 }
