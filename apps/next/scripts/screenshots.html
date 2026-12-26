@@ -127,8 +127,8 @@
   }
 </style>
 <header>
-  <button id="newer" aria-label="Newer change" title="Newer (←)">←</button>
-  <button id="older" aria-label="Older change" title="Older (→)">→</button>
+  <button id="older" aria-label="Older change" title="Older (←)">←</button>
+  <button id="newer" aria-label="Newer change" title="Newer (→)">→</button>
   <select id="pick" aria-label="Change"></select>
   <span id="count"></span>
 </header>
@@ -139,7 +139,7 @@
 </main>
 <script>
   const $ = (id) => document.getElementById(id)
-  // Newest first. { title, at, pictures: [{ src, caption }] } by "set:<time>".
+  // Oldest first. { title, at, pictures: [{ src, caption }] } by "set:<time>".
   let sets = []
   let shown
   let picture = 0
@@ -151,8 +151,8 @@
   function draw() {
     const at = index()
     const set = sets[at]?.[1]
-    $("newer").disabled = at === 0
-    $("older").disabled = at >= sets.length - 1
+    $("older").disabled = at === 0
+    $("newer").disabled = at >= sets.length - 1
     $("count").textContent = sets.length ? `${at + 1} of ${sets.length}` : ""
     $("pick").replaceChildren(
       ...sets.map(([key, { title, at }]) => {
@@ -193,8 +193,8 @@
     picture = 0
     draw()
   }
-  $("newer").onclick = () => go(index() - 1)
-  $("older").onclick = () => go(index() + 1)
+  $("older").onclick = () => go(index() - 1)
+  $("newer").onclick = () => go(index() + 1)
   $("pick").onchange = (event) => go(event.target.selectedIndex)
   $("stage").onclick = (event) =>
     event.target.matches("img") && $("stage").classList.toggle("large")
@@ -207,10 +207,11 @@
   pi.state.watch((state) => {
     sets = Object.entries(state)
       .filter(([key]) => key.startsWith("set:"))
-      .sort(([, a], [, b]) => b.at - a.at)
+      .sort(([, a], [, b]) => a.at - b.at)
     // A new change shows at once.
-    if (sets[0]?.[0] !== newest || !state[shown]) {
-      newest = shown = sets[0]?.[0]
+    const last = sets.at(-1)?.[0]
+    if (last !== newest || !state[shown]) {
+      newest = shown = last
       picture = 0
     }
     draw()
