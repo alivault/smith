@@ -14,12 +14,14 @@ import {
   ExternalLinkIcon,
   MessageSquareIcon,
   Undo2Icon,
-  UnfoldVerticalIcon,
 } from "../ui/icons.ts"
 import { FileIcon } from "../ui/file-icon.tsx"
+import { Button } from "../ui/button.tsx"
+import { Checkbox } from "../ui/checkbox.tsx"
 import { ToolButton } from "../ui/toolbar.tsx"
 import { cn } from "../ui/utils.ts"
 import styles from "./changes.module.css"
+import { kinds } from "./tree.tsx"
 
 type Props = {
   file: ChangedFile
@@ -42,15 +44,6 @@ export const Files = createContext<{
   /** Opens or closes every file. */
   all: (open: boolean) => void
 }>({ discard: undefined, all: () => {} })
-
-const kinds = {
-  added: "added",
-  copied: "added",
-  modified: "changed",
-  typechange: "changed",
-  deleted: "deleted",
-  renamed: "renamed",
-} as const
 
 function FileHead({
   file,
@@ -97,40 +90,38 @@ function FileHead({
           )}
           <Counts added={additions} removed={deletions} />
         </button>
-        {(open || viewed) && (
-          <span className={styles.tools}>
-            {open && whole !== undefined && (
-              <ToolButton
-                label={whole ? "Show only the changes" : "Show the whole file"}
-                aria-pressed={whole}
-                disabled={stale}
-                className={styles.tool}
-                onClick={() => onWhole(!whole)}
-              >
-                <UnfoldVerticalIcon />
-              </ToolButton>
-            )}
-            {open && status !== "deleted" && (
-              <ToolButton
-                label="Open file"
-                disabled={stale}
-                className={styles.tool}
-                onClick={openFile}
-              >
-                <ExternalLinkIcon />
-              </ToolButton>
-            )}
-            <ToolButton
-              label={viewed ? "Viewed" : "Mark as viewed"}
-              aria-pressed={viewed}
+        <span className={styles.tools}>
+          {open && whole !== undefined && (
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-pressed={whole}
               disabled={stale}
-              className={cn(styles.tool, viewed && "text-success")}
-              onClick={() => onViewed(!viewed)}
+              className={cn(styles.tool, whole && "bg-muted text-foreground")}
+              onClick={() => onWhole(!whole)}
             >
-              <CheckIcon />
+              All lines
+            </Button>
+          )}
+          {open && status !== "deleted" && (
+            <ToolButton
+              label="Open file"
+              disabled={stale}
+              className={cn(styles.tool, styles.openFile)}
+              onClick={openFile}
+            >
+              <ExternalLinkIcon />
             </ToolButton>
-          </span>
-        )}
+          )}
+          <label className={styles.viewed}>
+            <Checkbox
+              checked={viewed}
+              disabled={stale}
+              onCheckedChange={(on) => onViewed(on)}
+            />
+            Viewed
+          </label>
+        </span>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Positioner>

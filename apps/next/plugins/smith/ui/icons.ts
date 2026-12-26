@@ -2,7 +2,6 @@
 export {
   CloudDownloadIcon,
   ChevronsDownUpIcon,
-  UnfoldVerticalIcon,
   TagIcon,
   UploadIcon,
   EllipsisIcon,

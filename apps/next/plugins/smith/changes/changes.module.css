@@ -47,20 +47,151 @@
     }
   }
 }
-.total {
-  display: flex;
-  gap: 8px;
+.against {
   min-inline-size: 0;
+  overflow: hidden;
+  color: var(--smith-muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-block-size: 0;
+  &[data-wide] {
+    flex-direction: row;
+  }
+}
+.navigator {
+  overflow: auto;
+  overscroll-behavior: contain;
+  [data-wide] > & {
+    flex: none;
+    inline-size: clamp(14rem, 30%, 20rem);
+    border-inline-end: 1px solid var(--smith-border);
+  }
+}
+/* A narrow pane: one row, which opens over a part of the diffs. */
+.folded {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-block-size: 60%;
+  border-block-end: 1px solid var(--smith-border);
+  & > .navigator {
+    border-block-start: 1px solid var(--smith-border);
+  }
+}
+.total,
+.unfold {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-block-size: 2.25rem;
+  padding: 0 12px;
   overflow: hidden;
   font-size: 12px;
   white-space: nowrap;
 }
-.count {
+.unfold {
+  inline-size: 100%;
+  padding-inline-start: 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+  &:hover {
+    background: color-mix(in srgb, var(--smith-muted) 60%, transparent);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--smith-ring);
+    outline-offset: -2px;
+  }
+}
+.done {
+  margin-inline-start: auto;
   color: var(--smith-muted-foreground);
 }
-@container smith-changes (inline-size < 24rem) {
-  .scopes ~ .total > .count {
-    display: none;
+.tree {
+  padding-block: 4px 8px;
+  [data-wide] .total + & {
+    padding-block-start: 0;
+  }
+}
+.tree button,
+.commits > button {
+  display: flex;
+  box-sizing: border-box;
+  inline-size: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  &:is(:hover, [data-popup-open]) {
+    background: color-mix(in srgb, var(--smith-muted) 60%, transparent);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--smith-ring);
+    outline-offset: -2px;
+  }
+}
+.tree button {
+  align-items: center;
+  gap: 8px;
+  min-block-size: 1.75rem;
+  padding: 0 12px 0 10px;
+  &[aria-current] {
+    background: var(--smith-muted);
+  }
+  &[data-viewed] > :nth-child(-n + 2) {
+    opacity: 0.55;
+  }
+}
+/* A commit on two lines, as in History. */
+.commits {
+  padding-block: 4px;
+  border-block-end: 1px solid var(--smith-border);
+  & > button {
+    flex-direction: column;
+    gap: 1px;
+    padding: 5px 12px;
+    font-weight: 500;
+    & > * {
+      max-inline-size: 100%;
+    }
+    &[aria-pressed="true"] {
+      background: var(--smith-muted);
+      box-shadow: inset 2px 0 0 var(--smith-primary);
+    }
+  }
+  & small {
+    overflow: hidden;
+    color: var(--smith-muted-foreground);
+    font-size: 12px;
+    font-weight: 400;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & code {
+    font-family: var(--smith-mono, monospace);
+  }
+  & > .rest {
+    color: var(--smith-muted-foreground);
+    font-weight: 400;
+  }
+  & > p {
+    margin: 0;
+    padding: 5px 12px;
+    color: var(--smith-muted-foreground);
+    font-size: 12px;
   }
 }
 .scroll {
@@ -151,11 +282,29 @@
   display: flex;
   flex: none;
   align-items: center;
+  gap: 2px;
   margin-inline-start: -4px;
-  padding-inline-end: 8px;
+  padding-inline-end: 12px;
 }
 .tool {
   color: var(--smith-muted-foreground);
+}
+.viewed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: 6px;
+  color: var(--smith-muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Right click or a long press has it too. */
+@container smith-changes (inline-size < 26rem) {
+  .openFile {
+    display: none;
+  }
 }
 .more {
   flex: none;
@@ -206,8 +355,17 @@
 @media (pointer: coarse) {
   .toggle,
   .folder,
-  .more {
+  .more,
+  .unfold,
+  .tree button {
     min-block-size: 44px;
+  }
+  .viewed {
+    min-block-size: 44px;
+  }
+  /* There is no Shift there: a long press has it. */
+  .hint {
+    display: none;
   }
   .scopes button {
     block-size: 2.25rem;

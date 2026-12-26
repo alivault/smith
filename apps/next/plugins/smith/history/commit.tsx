@@ -148,7 +148,7 @@ export function Path({ file }: { file: Pick<CommitFile, "path" | "from"> }) {
       <span className="min-w-0 shrink-[99] truncate text-muted-foreground">
         {folder}
       </span>
-      <span className="min-w-0 truncate">{name}</span>
+      <span className="max-w-full shrink-0 truncate">{name}</span>
     </span>
   )
 }
