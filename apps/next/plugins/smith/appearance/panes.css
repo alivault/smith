@@ -459,3 +459,54 @@
   ):not(:has(> [data-html-widgets-errors])) {
   display: none;
 }
+
+/* A conversation that loads: nothing at first, as in Smith, in place of grey
+   bars that look like messages. A slow one gets a spinner. */
+[data-smith]
+  :is(
+    [data-transcript-loading],
+    [data-coding-frame-loading],
+    [data-coding-view-loading]
+  ) {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 60vh;
+  background: none;
+  animation: none;
+  & > * {
+    display: none;
+  }
+  &::before {
+    content: none;
+  }
+  &::after {
+    content: "";
+    position: static;
+    inline-size: 1rem;
+    block-size: 1rem;
+    box-sizing: border-box;
+    border: 2px solid var(--smith-primary);
+    border-block-end-color: transparent;
+    border-radius: 50%;
+    background: none;
+    opacity: 0;
+    transform: none;
+    animation:
+      smith-loading-in 200ms 600ms forwards,
+      smith-loading-turn 1s linear infinite;
+    @media (prefers-reduced-motion: reduce) {
+      animation: smith-loading-in 200ms 600ms forwards;
+    }
+  }
+}
+@keyframes smith-loading-in {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes smith-loading-turn {
+  to {
+    rotate: 1turn;
+  }
+}
