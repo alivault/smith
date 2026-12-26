@@ -22,8 +22,33 @@
   flex: 1 1 0;
 }
 .root {
+  position: relative;
   min-width: 0;
   flex: 0 1 auto;
+}
+/* Where tabs go on past the edge. Above the line below the tabs. */
+.root::before,
+.root::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block: 0 1px;
+  inline-size: 2rem;
+  opacity: 0;
+  transition: opacity 150ms;
+  pointer-events: none;
+}
+.root::before {
+  left: 0;
+  background: linear-gradient(to right, var(--smith-background), transparent);
+}
+.root::after {
+  right: 0;
+  background: linear-gradient(to left, var(--smith-background), transparent);
+}
+.root[data-fade-left]::before,
+.root[data-fade-right]::after {
+  opacity: 1;
 }
 .viewport {
   display: flex;
@@ -40,59 +65,16 @@
   flex-wrap: nowrap;
   border-block-end: 0;
 }
-.rail .left,
-.rail .right {
-  display: none;
-  --app-region: no-drag;
-}
-.rail[data-paged] .root {
-  flex: 1 1 0;
-}
-.rail[data-paged] .viewport {
-  scroll-snap-type: x mandatory;
-}
-.rail[data-paged] .viewport [role="tablist"] {
-  gap: 4px;
-  padding-inline: 0;
-}
-.rail[data-paged] [data-pane-tab] {
-  flex: none;
-  inline-size: var(--smith-slot);
-  max-inline-size: none;
-  scroll-snap-align: start;
-}
-.rail[data-paged="arrows"] :is(.left, .right) {
-  display: inline-flex;
-  flex: 0 0 1.75rem;
-  inline-size: 1.75rem;
-  block-size: 2rem;
-}
-.rail :is(.left, .right)[aria-disabled="true"] {
-  opacity: 0.3;
-  pointer-events: none;
-}
-.rail[data-paged] .insert {
-  margin-inline: -2px;
-}
-.rail:not([data-paged]) .insert {
-  margin-inline: -0.25rem;
-}
-.rail:dir(rtl) .left {
-  order: 2;
-}
-.rail:dir(rtl) .right {
-  order: -1;
-}
 .end {
   display: flex;
   align-items: center;
   flex: none;
   padding-inline: 4px;
-  order: 3;
 }
 .insert {
   flex: none;
   position: relative;
+  margin-inline: -0.25rem;
   inline-size: 0;
   block-size: 1.75rem;
   pointer-events: none;
@@ -105,37 +87,4 @@
   width: 2px;
   background: var(--smith-primary);
   border-radius: 2px;
-}
-
-.rail[data-paged] [data-pane-tab] > [role="tab"] {
-  padding-inline-start: 0.5rem;
-  padding-inline-end: 0.25rem;
-  font-size: 0.8125rem;
-  gap: 0.25rem;
-}
-.rail[data-paged] [data-pane-tab] > [role="tab"] svg {
-  inline-size: 0.875rem;
-  block-size: 0.875rem;
-}
-.rail[data-paged] [data-pane-tab] > [role="tab"] + span:has([data-pane-close]) {
-  margin-inline-end: 0.25rem;
-}
-@media (hover: hover) {
-  .rail[data-paged] [data-pane-tab] [data-pane-close] {
-    inline-size: 1rem;
-    block-size: 1rem;
-  }
-  /* Yield the inactive close button's reserved space to longer names. Keep
-   the dot for an unseen tab and bring the close target back on focus. */
-  .rail[data-paged]
-    [data-pane-tab]:not(:hover, :focus-within)
-    [data-pane-close]:only-child {
-    position: absolute;
-    inset-inline-end: 4px;
-    inset-block-start: 8px;
-  }
-}
-.rail[data-paged="small"] [data-pane-tab] {
-  padding-inline-start: 4px;
-  box-sizing: border-box;
 }
