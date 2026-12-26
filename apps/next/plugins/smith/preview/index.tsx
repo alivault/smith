@@ -3,6 +3,7 @@ import { ToolButton } from "../ui/toolbar.tsx"
 import { Button } from "../ui/button.tsx"
 import { Input } from "../ui/input.tsx"
 import {
+  BotIcon,
   GlobeIcon,
   ExternalLinkIcon,
   HistoryIcon,
@@ -15,6 +16,7 @@ import { type FacetSelf } from "@earendil-works/pi-roam/v1"
 import { useForwards } from "./use-forwards.ts"
 import {
   forwardUrl,
+  localSmith,
   planPreview,
   type Source,
   type Plan,
@@ -35,7 +37,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript"
 import { useLayoutEffect, useRef, useState } from "react"
 import { smith } from "../plugin.ts"
-import { empty, visit, type Visits } from "./navigation.ts"
+import { LiveBrowser } from "./live.tsx"
+import { empty, isLocal, siteUrl, visit, type Visits } from "./navigation.ts"
 import styles from "./preview.module.css"
 
 const web = plugin("alivault.smith")
@@ -51,6 +54,11 @@ const openPreview = {
 }
 // URLs may contain private parameters. Keep them out of disk storage and session links.
 const visits = web.pageSlot<Visits>("preview-history", { initial: empty })
+
+// Which of the two the pane shows. Nothing: the one that has a page.
+const kinds = web.pageSlot<"live" | "page" | undefined>("browser-kind", {
+  initial: undefined,
+})
 
 function Commands({ open }: SideCommandsProps<undefined>) {
   useCommand(openPreview, () => open())
@@ -133,16 +141,26 @@ function Browser(props: SidePartProps<undefined>) {
     ports.machine,
     ports.initial,
   ])
-  return <Preview key={scope} scope={scope} ports={ports} />
+  return (
+    <Preview
+      key={scope}
+      scope={scope}
+      ports={ports}
+      session={props.session}
+      conversation={props.conversation}
+    />
+  )
 }
 
 function Preview({
   ports,
   scope,
+  session,
+  conversation,
 }: {
   ports: ReturnType<typeof useForwards>
   scope: string
-}) {
+} & Pick<SidePartProps<undefined>, "session" | "conversation">) {
   const { machine, name, manage, settings, unavailable, rows } = ports
   const [source, setSource] = useState<Source>(ports.initial)
   const [history, setHistory] = usePageSlot(visits, `${scope}:${source}`)
@@ -153,6 +171,8 @@ function Preview({
   const [confirm, setConfirm] = useState<Extract<Plan, { kind: "confirm" }>>()
   const [reload, setReload] = useState(0)
   const [viewport, setViewport] = useState<Viewport>("Fit")
+  const [kind, setKind] = usePageSlot(kinds, scope)
+  const [first, setFirst] = useState<string>()
   const field = useRef<HTMLInputElement>(null)
   const action = useAction(manage)
   const origin = window.location.origin
@@ -173,6 +193,8 @@ function Preview({
       ? undefined
       : requested
 
+  const live = ports.live && machine && kind !== "page" && (kind || !current)
+
   function clear() {
     setConfirm(undefined)
     setError(undefined)
@@ -183,27 +205,44 @@ function Preview({
     clear()
     setReload((n) => n + 1)
   }
-  function open(value: string) {
-    if (action.pending) return
+  function open(value: string): boolean {
+    if (action.pending) return false
     clear()
+    // Most sites refuse to be shown inside another page, so they open in a
+    // real browser. So does a port when this is another computer or a phone.
+    const site = ports.live && siteUrl(value)
+    if (
+      site &&
+      !forwards.some(({ url }) => site.startsWith(url)) &&
+      (!isLocal(site) || (source === "browser" && !localSmith(origin)))
+    ) {
+      setDraft(undefined)
+      setFirst(site)
+      setKind("live")
+      return true
+    }
     const plan = planPreview(value, origin, source, rows, unavailable)
     if (
       ports.ssh &&
       source === "machine" &&
       /^https:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/i.test(value.trim())
-    )
-      return setError("Use an HTTP localhost address for an SSH preview.")
+    ) {
+      setError("Use an HTTP localhost address for an SSH preview.")
+      return false
+    }
     if (plan.kind === "error") {
       if (plan.reason !== unavailable) setError(plan.reason)
       field.current?.focus()
-      return
+      return false
     }
+    setKind("page")
     if (plan.kind === "visit") show(visit(history, plan.url))
     else {
       setDraft(value)
       setConfirm(plan)
     }
     field.current?.blur()
+    return true
   }
   async function create() {
     if (
@@ -215,7 +254,7 @@ function Preview({
     )
       return
     const { port, destination } = confirm
-    if (exists) return open(destination.href)
+    if (exists) return void open(destination.href)
     if (!manage) return
     // A new native forward defaults to private. Omitting name and public also
     // preserves both if another client just created one on this port.
@@ -255,9 +294,57 @@ function Preview({
     }
   }
 
+  const hint = (
+    <>
+      <GlobeIcon />
+      <p>
+        Enter a port like{" "}
+        <Button
+          variant="outline"
+          size="xs"
+          type="button"
+          disabled={action.pending}
+          onClick={() => open("5173")}
+        >
+          5173
+        </Button>{" "}
+        or the address of a site.
+      </p>
+    </>
+  )
+  if (live)
+    return (
+      <LiveBrowser
+        scope={{ session, conversation, machine }}
+        first={first}
+        onFirst={() => setFirst(undefined)}
+        onOpen={open}
+        onDraft={clear}
+        error={error}
+        back={
+          (current || confirm) && (
+            <ToolButton
+              label="Show the dev server"
+              onClick={() => setKind("page")}
+            >
+              <GlobeIcon />
+            </ToolButton>
+          )
+        }
+        empty={hint}
+      />
+    )
   return (
     <div data-smith-ui="" className={styles.browser} data-smith-preview="">
       <fieldset className={styles.toolbar} disabled={action.pending}>
+        {ports.live && (
+          <ToolButton
+            label="Show the agent’s browser"
+            onClick={() => setKind("live")}
+          >
+            <BotIcon />
+          </ToolButton>
+        )}
         <ToolButton
           label="Back"
           disabled={index <= 0}
@@ -471,24 +558,19 @@ function Preview({
           </div>
         </div>
       )}
+      {current && !active && !isLocal(current) && (
+        <div className={styles.notice}>
+          Many sites refuse to be shown here and stay blank.{" "}
+          <a href={current} target="_blank" rel="noopener noreferrer">
+            Open in a new tab
+          </a>
+        </div>
+      )}
       {current ? (
         <Frame key={`${current}:${reload}`} url={current} viewport={viewport} />
       ) : (
         <div className={styles.empty}>
-          <GlobeIcon />
-          <p>
-            Enter a port like{" "}
-            <Button
-              variant="outline"
-              size="xs"
-              type="button"
-              disabled={action.pending}
-              onClick={() => open("5173")}
-            >
-              5173
-            </Button>{" "}
-            or a URL to preview your app.
-          </p>
+          {hint}
           {forwards.length > 0 && (
             <>
               <strong>{name} · Forwarded ports</strong>

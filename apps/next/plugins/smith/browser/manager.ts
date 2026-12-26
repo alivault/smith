@@ -1,4 +1,4 @@
-import type { Control } from "./view/contract.ts"
+import type { Event, Live } from "./view/contract.ts"
 import { randomUUID } from "node:crypto"
 import { fork, type ChildProcess } from "node:child_process"
 import { isAbsolute } from "node:path"
@@ -6,19 +6,46 @@ import type { SessionId } from "@earendil-works/pi-roam/v1"
 import { childEntry } from "./entry.ts"
 
 type Reply = { text: string; image?: string; error?: boolean }
+type Picture = {
+  seq: number
+  data: string
+  width: number
+  height: number
+  across: number
+  down: number
+}
 type Instance = {
-  generation: string
-  viewing?: boolean
-  lease?: { owner: string; id: string; expires: number }
-  frames: Set<string>
+  state: Live
+  picture?: Picture
   /** A tab of a person's own Chrome, instead of a browser of its own. */
   shared?: boolean
   child: ChildProcess
   busy: boolean
   timer?: ReturnType<typeof setTimeout>
 }
+type Message = Reply & {
+  copied?: string
+  live?: {
+    state?: Live
+    frame?: Omit<Picture, "seq">
+    failed?: string
+  }
+}
+/** Somebody who looks at a conversation's browser, or its place. */
+type Viewers = {
+  version: number
+  waiting: Set<() => void>
+  count: number
+  problem?: string | undefined
+  leave?: ReturnType<typeof setTimeout>
+}
+const idle = 600000
+const empty: Live = { open: false, tabs: [], loading: false }
 export class BrowserPool {
   private readonly instances = new Map<string, Instance>()
+  private readonly viewers = new Map<string, Viewers>()
+  // Never one that a pane saw from an earlier pool.
+  private last = Date.now()
   /** The file with cookies the owner gave agents. It may not exist. */
   cookies = ""
   /** Whose agents these are. */
@@ -31,118 +58,127 @@ export class BrowserPool {
     if (current.child.connected) current.child.disconnect()
     const kill = setTimeout(() => current.child.kill(), 3000)
     kill.unref()
+    this.changed(id)
   }
   shutdown() {
     for (const id of this.instances.keys()) this.close(id)
   }
-  // Independent, tagged IPC so a late frame can never satisfy an agent call.
-  // Viewing cannot create or prolong a browser or cancel a running action.
-  async view(id: string, signal?: AbortSignal) {
-    const row = this.instances.get(id)
-    if (!row || signal?.aborted) return
-    const { generation, child } = row
-    if (row.busy || row.viewing) return { generation }
-    row.viewing = true
-    const frame = randomUUID()
-    try {
-      const image = await new Promise<string | undefined>((resolve) => {
-        const done = (reply: { frame?: string; image?: string }) => {
-          if (reply.frame === frame) finish(reply.image)
-        }
-        const cancel = () => finish()
-        const finish = (image?: string) => {
-          clearTimeout(timeout)
-          child.off("message", done)
-          child.off("disconnect", cancel)
-          signal?.removeEventListener("abort", cancel)
-          resolve(image)
-        }
-        const timeout = setTimeout(cancel, 3000)
-        child.on("message", done)
-        child.once("disconnect", cancel)
-        signal?.addEventListener("abort", cancel, { once: true })
-        try {
-          child.send({ frame })
-        } catch {
-          cancel()
-        }
-      })
-      if (!signal?.aborted && this.instances.get(id) === row)
-        if (image) {
-          if (row.frames.size >= 4)
-            row.frames.delete(row.frames.values().next().value!)
-          row.frames.add(frame)
-          return { generation, image, frame }
-        } else return { generation }
-    } finally {
-      row.viewing = false
+  private viewersOf(id: string) {
+    let found = this.viewers.get(id)
+    if (!found) {
+      found = { version: ++this.last, waiting: new Set(), count: 0 }
+      this.viewers.set(id, found)
     }
+    return found
   }
-  // The two-minute lease is never renewed by polling or implicitly released.
-  // On loss of the UI, discard the browser rather than returning it to a model.
-  async control(
+  private changed(id: string, state = true) {
+    const viewers = this.viewersOf(id)
+    if (state) viewers.version = ++this.last
+    for (const wake of viewers.waiting) wake()
+  }
+  /** Closes the browser when nobody used or watched it for a while. */
+  private rest(id: string, row: Instance) {
+    clearTimeout(row.timer)
+    row.timer = setTimeout(() => {
+      if (this.instances.get(id) !== row) return
+      if (row.busy || this.viewers.get(id)?.count) this.rest(id, row)
+      else this.close(id)
+    }, idle)
+    row.timer.unref()
+  }
+  private watch(id: string, on: boolean) {
+    const row = this.instances.get(id)
+    if (row?.child.connected) row.child.send({ watch: on })
+  }
+  /**
+   * Answers when there is something else than the pane has seen. One call at a
+   * time, so a slow network gets fewer pictures, not a queue of old ones.
+   */
+  async next(
     id: string,
-    input: Control,
-    signIn: string,
+    seen: { version?: number | undefined; picture?: number | undefined },
     signal?: AbortSignal
   ) {
-    signal?.throwIfAborted()
-    const row = this.instances.get(id)
-    const refuse = () =>
-      new Error("Browser control unavailable or view changed")
-    if (
-      !row ||
-      !signIn ||
-      !input.lease ||
-      row.generation !== input.generation ||
-      row.busy
-    )
-      throw refuse()
-    const lease = row.lease
-    if (input.action === "take") {
-      if (lease) throw refuse()
-    } else if (
-      !lease ||
-      lease.owner !== signIn ||
-      lease.id !== input.lease ||
-      lease.expires <= performance.now()
-    )
-      throw refuse()
-    if (input.action === "discard") {
-      this.close(id)
-      return
-    }
-    if (input.action === "release") {
-      row.lease = undefined
-      row.frames.clear()
-      clearTimeout(row.timer)
-      row.timer = setTimeout(() => this.close(id), 600000)
-      row.timer.unref()
-      return
-    }
-    if (row.viewing || !input.frame || !row.frames.has(input.frame))
-      throw refuse()
-    if (input.action === "take") {
-      row.lease = {
-        owner: signIn,
-        id: input.lease,
-        expires: performance.now() + 120000,
+    const viewers = this.viewersOf(id)
+    clearTimeout(viewers.leave)
+    if (!viewers.count++ && !viewers.leave) this.watch(id, true)
+    delete viewers.leave
+    try {
+      const news = () =>
+        viewers.version !== seen.version ||
+        (this.instances.get(id)?.picture?.seq ?? seen.picture) !== seen.picture
+      if (!news())
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timeout)
+            viewers.waiting.delete(done)
+            signal?.removeEventListener("abort", done)
+            resolve()
+          }
+          const timeout = setTimeout(done, 20000)
+          viewers.waiting.add(done)
+          signal?.addEventListener("abort", done, { once: true })
+        })
+      signal?.throwIfAborted()
+      const row = this.instances.get(id)
+      const { problem } = viewers
+      return {
+        version: viewers.version,
+        state: row?.state ?? { ...empty, ...(problem ? { problem } : {}) },
+        ...(row?.picture && row.picture.seq !== seen.picture
+          ? { picture: row.picture }
+          : {}),
       }
-      clearTimeout(row.timer)
-      row.timer = setTimeout(() => this.close(id), 120000)
-      row.timer.unref()
+    } finally {
+      // The next call follows at once if they still look.
+      if (!--viewers.count) {
+        clearTimeout(viewers.leave)
+        viewers.leave = setTimeout(() => {
+          delete viewers.leave
+          this.watch(id, false)
+          if (!this.instances.has(id)) this.viewers.delete(id)
+        }, 3000)
+        viewers.leave.unref()
+      }
     }
-    const { action, x, y, frame } = input
-    const result = await this.dispatch(
-      id,
-      row,
-      { manual: { action, x, y, frame } },
-      signal
-    )
-    if (result.error || this.instances.get(id) !== row) {
-      if (action === "take" && this.instances.get(id) === row) this.close(id)
-      throw refuse()
+  }
+  /** Does what a person did in the pane. An address opens a browser. */
+  act(id: string, events: readonly Event[]) {
+    let row = this.instances.get(id)
+    if (events.some(({ type }) => type === "end")) return this.close(id)
+    if (!row) {
+      if (!events.some(({ type }) => type === "navigate")) return
+      this.viewersOf(id).problem = undefined
+      try {
+        row = this.start(id)
+      } catch (error) {
+        this.viewersOf(id).problem = (error as Error).message
+        return this.changed(id)
+      }
+      row.state = { ...empty, open: true, loading: true }
+      this.changed(id)
     }
+    if (row.shared) return
+    row.child.send({ act: events })
+    this.rest(id, row)
+  }
+  async copy(id: string, cut: boolean) {
+    const child = this.instances.get(id)?.child
+    if (!child?.connected) return ""
+    const copy = randomUUID()
+    return new Promise<string>((resolve) => {
+      const finish = (text = "") => {
+        clearTimeout(timeout)
+        child.off("message", done)
+        resolve(text)
+      }
+      const done = (reply: Message) => {
+        if (reply.copied === copy) finish(reply.text)
+      }
+      const timeout = setTimeout(finish, 3000)
+      child.on("message", done)
+      child.send({ copy, cut })
+    })
   }
   async perform(
     id: string,
@@ -150,10 +186,6 @@ export class BrowserPool {
     signal?: AbortSignal
   ): Promise<Reply> {
     signal?.throwIfAborted()
-    if (this.instances.get(id)?.lease)
-      throw new Error(
-        "A person has browser control. Wait until they release it."
-      )
     if (input.action === "close") {
       this.close(id)
       return { text: "Closed this browser and discarded its site data." }
@@ -176,10 +208,6 @@ export class BrowserPool {
   /** Takes over the tab at `address`, instead of the browser there was. */
   async share(id: string, address: string, signal?: AbortSignal) {
     signal?.throwIfAborted()
-    if (this.instances.get(id)?.lease)
-      throw new Error(
-        "A person has browser control. Wait until they release it."
-      )
     this.close(id)
     const row = this.start(id)
     row.shared = true
@@ -208,10 +236,21 @@ export class BrowserPool {
     const row: Instance = {
       child,
       busy: false,
-      generation: randomUUID(),
-      frames: new Set(),
+      state: empty,
     }
     this.instances.set(id, row)
+    if (this.viewers.get(id)?.count) child.send({ watch: true })
+    this.rest(id, row)
+    child.on("message", ({ live }: Message) => {
+      if (!live || this.instances.get(id) !== row) return
+      if (live.failed) {
+        this.viewersOf(id).problem = live.failed
+        return this.close(id)
+      }
+      if (live.state) row.state = live.state
+      if (live.frame) row.picture = { ...live.frame, seq: ++this.last }
+      this.changed(id, !!live.state)
+    })
     const ended = () => {
       if (this.instances.get(id)?.child === child) this.close(id)
     }
@@ -225,9 +264,7 @@ export class BrowserPool {
     input: object,
     signal?: AbortSignal
   ) {
-    row.frames.clear()
     if (row.busy) throw new Error("Wait for the previous action.")
-    if (!row.lease) clearTimeout(row.timer)
     row.busy = true
     return new Promise<Reply>((resolve, reject) => {
       const finish = () => {
@@ -244,13 +281,10 @@ export class BrowserPool {
         if (this.instances.get(id) === row) this.close(id)
         reject(new Error("Browser disconnected. The last action may have run."))
       }
-      const done = (reply: Reply & { frame?: string }) => {
-        if (reply.frame) return
+      const done = (reply: Message) => {
+        if (reply.live || reply.copied) return
         finish()
-        if (!row.lease) {
-          row.timer = setTimeout(() => this.close(id), 600000)
-          row.timer.unref()
-        }
+        this.rest(id, row)
         resolve(reply)
       }
       const timeout = setTimeout(failed, 35000)

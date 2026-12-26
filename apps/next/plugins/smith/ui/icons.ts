@@ -36,6 +36,7 @@ export {
   ChevronsUpDownIcon,
   GlobeIcon,
   ExternalLinkIcon,
+  AppWindowIcon,
   HistoryIcon,
   MonitorIcon,
   RotateCwIcon,

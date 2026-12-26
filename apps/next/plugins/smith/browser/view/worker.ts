@@ -1,6 +1,5 @@
 import {
   allow,
-  checkValue,
   constant,
   type Context,
   deny,
@@ -16,27 +15,9 @@ import {
   SessionHarness,
   SessionSettings,
 } from "@earendil-works/pi-roam/v1/worker/harness"
-import {
-  BrowserWorker,
-  type Scope,
-  type Frame,
-  maxBytes,
-  uuid,
-  validControl,
-  type Control,
-  WorkerControl,
-} from "./contract.ts"
+import type { BrowserPool } from "../manager.ts"
+import { BrowserWorker, type Scope } from "./contract.ts"
 
-export type BrowserView = (
-  id: string,
-  signal?: AbortSignal
-) => Promise<{ generation: string; image?: string; frame?: string } | undefined>
-export type BrowserControl = (
-  id: string,
-  request: Control,
-  signIn: string,
-  signal?: AbortSignal
-) => Promise<void>
 const changed = () => forbidden("The agent browser is no longer available.")
 
 async function scoped<T>(
@@ -71,46 +52,6 @@ async function scoped<T>(
   check()
   return result
 }
-export async function readFrame(
-  open: OpenHarness,
-  scope: Scope,
-  current: () => boolean,
-  view: BrowserView,
-  generation: string | undefined,
-  ctx: Context
-): Promise<Frame | null> {
-  const shot = await scoped(open, scope, current, ctx, (id) =>
-    view(id, ctx.abortSignal)
-  )
-  if (
-    !shot ||
-    checkValue(uuid, shot.generation) !== undefined ||
-    (shot.frame !== undefined && checkValue(uuid, shot.frame) !== undefined) ||
-    (generation !== undefined && generation !== shot.generation)
-  )
-    return null
-  const { image } = shot
-  if (image === undefined) return { generation: shot.generation }
-  if (typeof image !== "string" || image.length > 4 * Math.ceil(maxBytes / 3))
-    return null
-  const buffer = Buffer.from(image, "base64")
-  if (
-    buffer.length > maxBytes ||
-    buffer.length < 4 ||
-    buffer[0] !== 255 ||
-    buffer[1] !== 216 ||
-    buffer.at(-2) !== 255 ||
-    buffer.at(-1) !== 217 ||
-    buffer.toString("base64") !== image
-  )
-    return null
-  // Copy exactly the image, not the Node buffer's underlying pooled storage.
-  return {
-    generation: shot.generation,
-    ...(shot.frame !== undefined ? { frame: shot.frame } : {}),
-    jpeg: new Uint8Array(buffer),
-  }
-}
 export function inSession(
   scope: Scope,
   session: Scope["session"],
@@ -124,10 +65,11 @@ export function inSession(
     (settings.main === scope.conversation || chosen !== undefined)
   )
 }
+type Asked = Context & { principal?: PiRoamPrincipal | undefined }
+
 export function serveBrowserViewWorker(
   host: FacetHost<PiRoamPrincipal>,
-  view: BrowserView,
-  control: BrowserControl
+  pool: BrowserPool
 ) {
   host.serve(
     BrowserWorker,
@@ -135,49 +77,41 @@ export function serveBrowserViewWorker(
       const harness = self.registry(SessionHarness),
         settings = self.registry(SessionSettings),
         runtime = self.registry(WorkerRuntime)
-      return {
-        async control(input, ctx) {
-          if (
-            ctx.principal?.kind !== "server" ||
-            checkValue(WorkerControl, input) !== undefined ||
-            !validControl(input.request)
-          )
-            throw changed()
-          const open = await until(harness, (v) => v !== undefined, ctx)
-          const known = await until(settings, (v) => v !== undefined, ctx)
-          if (!open || !known?.known) throw changed()
-          const current = () =>
-            settings.value === known &&
+      async function here<T>(ctx: Asked, call: (id: string) => Promise<T>) {
+        if (ctx.principal?.kind !== "server") throw changed()
+        const open = await until(harness, (v) => v !== undefined, ctx)
+        await until(settings, (v) => v !== undefined, ctx)
+        if (!open) throw changed()
+        return scoped(
+          open,
+          scope,
+          () =>
             harness.value === open &&
-            known.main === scope.conversation &&
-            inSession(scope, runtime.value.session, known)
-          try {
-            await scoped(open, scope, current, ctx, (id) =>
-              control(id, input.request, input.signIn, ctx.abortSignal)
+            inSession(scope, runtime.value.session, settings.value),
+          ctx,
+          call
+        )
+      }
+      return {
+        next: (seen, ctx) =>
+          here(ctx, async (id) => {
+            const { picture, ...news } = await pool.next(
+              id,
+              seen,
+              ctx.abortSignal
             )
+            if (!picture) return news
+            const { data, ...rest } = picture
+            // A copy: the wire may not get the memory Node shares.
+            const jpeg = new Uint8Array(Buffer.from(data, "base64"))
+            return { ...news, picture: { ...rest, jpeg } }
+          }),
+        act: ({ events }, ctx) =>
+          here(ctx, async (id) => {
+            pool.act(id, events)
             return null
-          } catch {
-            // Never retry a possibly-applied input or forward child diagnostics.
-            throw changed()
-          }
-        },
-        async capture({ generation }, ctx) {
-          const open = await until(harness, (v) => v !== undefined, ctx)
-          const known = await until(settings, (v) => v !== undefined, ctx)
-          if (!open || !inSession(scope, runtime.value.session, known))
-            throw changed()
-          return readFrame(
-            open,
-            scope,
-            () =>
-              settings.value === known &&
-              harness.value === open &&
-              runtime.value.session === scope.session,
-            view,
-            generation,
-            ctx
-          )
-        },
+          }),
+        copy: ({ cut }, ctx) => here(ctx, (id) => pool.copy(id, cut)),
       }
     },
     {

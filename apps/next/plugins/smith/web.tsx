@@ -4,7 +4,6 @@ import { registerLimits } from "./limits/index.tsx"
 import { registerTimers } from "./timers/index.tsx"
 import { registerMachines } from "./machines/index.tsx"
 import { registerHelp } from "./help/index.tsx"
-import { registerBrowserView } from "./browser/view/index.tsx"
 import { registerArchive } from "./archive/index.tsx"
 import { registerJobs } from "./jobs/index.tsx"
 import { registerBranches } from "./branches/index.tsx"
@@ -36,7 +35,6 @@ export default defineFacet((_host, self) => {
     registerTimers(self),
     registerArchive(self),
     registerPreview(self),
-    registerBrowserView(self),
     registerGitHub(self),
     registerBranches(self),
     registerTodos(self),

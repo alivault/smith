@@ -35,6 +35,31 @@ export function previewUrl(
   }
 }
 
+/** What Chrome itself can open: any site, and this device's own ports. */
+export function siteUrl(input: string) {
+  const value = input.trim()
+  if (!value || /[\s\\]/.test(value)) return
+  const address = /^:?\d+(?:[/?#]|$)/.test(value)
+    ? `http://localhost:${value.replace(/^:/, "")}`
+    : /^https?:\/\//i.test(value)
+      ? value
+      : /^(?:localhost|\d+(?:\.\d+){3}|\[[\da-f:]+\])(?::|[/?#]|$)/i.test(value)
+        ? `http://${value}`
+        : /^[^/?#:@]+\.[^/?#:@]+(?::\d+)?(?:[/?#]|$)/.test(value)
+          ? `https://${value}`
+          : ""
+  if (!URL.canParse(address)) return
+  const { username, password, port, href } = new URL(address)
+  return username || password || port === "0" ? undefined : href
+}
+export const isLocal = (url: string) => {
+  const { hostname } = new URL(url)
+  return (
+    /^(?:localhost\.?|\[::1\]|0\.0\.0\.0)$/.test(hostname) ||
+    /^127(?:\.\d+){3}$/.test(hostname)
+  )
+}
+
 // Cross-origin frames don't expose internal link clicks. Track explicit visits independently
 // rather than navigating the parent window's (and therefore the session's) history.
 export type Visits = { urls: readonly string[]; index: number }

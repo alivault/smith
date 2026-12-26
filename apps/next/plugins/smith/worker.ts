@@ -40,11 +40,7 @@ export default defineFacet((host, self) => {
       }
     })
   })
-  serveBrowserViewWorker(
-    host,
-    (id, signal) => pool.view(id, signal),
-    (id, request, signIn, signal) => pool.control(id, request, signIn, signal)
-  )
+  serveBrowserViewWorker(host, pool)
   serveBranchWorker(host)
   servePromptWorker(host)
   serveWriterWorker(host)

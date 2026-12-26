@@ -2,7 +2,19 @@ import { openBrowser, takeTab } from "./agent-browser.mjs"
 // Private child_process IPC, no TCP listener. On loss of the worker close
 // Chromium (also covers a killed worker halfway through browser startup).
 let closing = false,
-  session
+  session,
+  watching = false
+/** What the Browser pane shows. */
+function post(live) {
+  if (process.connected && !closing) process.send({ live })
+}
+function begin(made) {
+  session = made
+  void made.then((browser) => browser.live(post, watching)).catch(() => {})
+  return made
+}
+const open = () =>
+  session ?? begin(openBrowser(process.env.SMITH_BROWSER_COOKIES))
 async function close() {
   if (closing) return
   closing = true
@@ -15,28 +27,39 @@ async function close() {
 process.on("disconnect", close)
 process.on("message", async (input) => {
   if (closing) return
-  if (input.manual) {
+  if (input.watch !== undefined) {
+    watching = input.watch
+    void session
+      ?.then((browser) => browser.live(post, watching))
+      .catch(() => {})
+    return
+  }
+  if (input.act) {
     try {
-      if (!session) throw new Error()
-      await (await session).manual(input.manual)
-      if (process.connected) process.send({ text: "Done" })
+      // Only an address opens a browser.
+      if (!session && !input.act.some(({ type }) => type === "navigate")) return
+      ;(await open()).act(input.act)
     } catch {
-      if (process.connected)
-        process.send({ error: true, text: "Could not confirm browser input." })
+      post({
+        failed:
+          "Chrome did not start. Is Google Chrome installed on this device?",
+      })
+      await close()
     }
     return
   }
-  if (input.frame) {
-    const image = await session
-      ?.then((browser) => browser.frame(input.frame))
-      .catch(() => undefined)
-    if (process.connected) process.send({ frame: input.frame, image })
+  if (input.copy) {
+    const text = await session
+      ?.then((browser) => browser.copy(input.cut))
+      .catch(() => "")
+    if (process.connected) process.send({ copied: input.copy, text })
     return
   }
   if (input.tab) {
     try {
-      session = takeTab(input.tab)
-      const reply = await (await session).perform({ action: "snapshot" })
+      const reply = await (
+        await begin(takeTab(input.tab))
+      ).perform({ action: "snapshot" })
       if (process.connected) process.send(reply)
     } catch {
       if (process.connected)
@@ -48,8 +71,7 @@ process.on("message", async (input) => {
     return
   }
   try {
-    session ??= openBrowser(process.env.SMITH_BROWSER_COOKIES)
-    const reply = await (await session).perform(input.agent)
+    const reply = await (await open()).perform(input.agent)
     if (process.connected) process.send(reply)
   } catch {
     if (process.connected)

@@ -72,6 +72,12 @@ export function useForwards({
   }
   return {
     machine,
+    // Where Smith's own Chrome runs.
+    live:
+      me?.kind === "person" &&
+      me.owner &&
+      target?.access === "use" &&
+      machine === localId,
     ssh,
     name: target?.name ?? "Session machine",
     manage,
@@ -85,6 +91,7 @@ export function useForwards({
     loading:
       hosts.kind === "loading" ||
       where.kind === "loading" ||
+      machines.kind === "loading" ||
       (!!machine && device.kind === "loading"),
   }
 }
