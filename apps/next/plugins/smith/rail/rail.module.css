@@ -204,6 +204,20 @@
   block-size: auto;
   clip-path: none;
 }
+/* An agent's menu opens with a right click, as in Smith, so the time stays. A
+   key opens it at the place of the button, which is therefore only not seen. */
+@media (hover: hover) and (width >= 48rem) {
+  .rail
+    div:has(> [data-coding-row]):has([data-coding-status])
+    [data-coding-status] {
+    & ~ span {
+      opacity: 1 !important;
+    }
+    & + span + span {
+      visibility: hidden;
+    }
+  }
+}
 .rail [data-coding-pinned-item]:has([data-filtered]) {
   display: none;
 }
