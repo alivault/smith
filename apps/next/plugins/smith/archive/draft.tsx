@@ -1,5 +1,5 @@
 import { Composer } from "@earendil-works/elanor-react"
-import type { FacetSelf, Reference } from "@earendil-works/pi-roam/v1"
+import type { Reference } from "@earendil-works/pi-roam/v1"
 import {
   useAction,
   useHost,
@@ -8,14 +8,12 @@ import {
 } from "@earendil-works/pi-roam/v1/web"
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions"
 import {
-  composerPart,
   type ComposerButtonProps,
   type SidePartProps,
 } from "@earendil-works/pi-roam/v1/web/transcript"
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Button } from "../ui/button.tsx"
 import { AlertCircleIcon, QuoteIcon } from "../ui/icons.ts"
-import { smith } from "../plugin.ts"
 import { Editors, quotation, type Destination } from "./continuation.ts"
 import type { Archive, Messages } from "./contract.ts"
 import styles from "./archive.module.css"
@@ -23,7 +21,7 @@ import styles from "./archive.module.css"
 const editors = new Editors()
 // SessionComposer mounts this footer only while its live conversation grants
 // Send. Never register a new-session field or leave a pending restore behind.
-function Target({ where }: ComposerButtonProps) {
+export function Target({ where }: ComposerButtonProps) {
   const host = useHost()
   const me = useMe()
   const person = me?.kind === "person" && me.owner ? me.person : undefined
@@ -52,13 +50,6 @@ function Target({ where }: ComposerButtonProps) {
     actions,
   ])
   return null
-}
-export function registerTarget(self: FacetSelf) {
-  composerPart(self, {
-    slot: "footer",
-    part: smith.id("legacy-draft-target"),
-    component: Target,
-  })
 }
 export type Place = Pick<SidePartProps<undefined>, "session" | "conversation">
 type Props = Place & {

@@ -1,15 +1,11 @@
 import { Composer } from "@earendil-works/elanor-react"
-import type { FacetSelf, SessionId } from "@earendil-works/pi-roam/v1"
+import type { SessionId } from "@earendil-works/pi-roam/v1"
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness"
 import { plugin, usePageSlot } from "@earendil-works/pi-roam/v1/web"
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions"
-import {
-  composerPart,
-  type ComposerButtonProps,
-} from "@earendil-works/pi-roam/v1/web/transcript"
+import { type ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript"
 import { type RefObject, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
-import { smith } from "../plugin.ts"
 import { Button } from "../ui/button.tsx"
 import { MessageSquarePlusIcon, XIcon } from "../ui/icons.ts"
 import { Textarea } from "../ui/textarea.tsx"
@@ -23,7 +19,9 @@ const waiting = web.pageSlot<readonly Remark[]>("file-remarks", {
   initial: [],
 })
 
-function Insert({ where: { session, conversation } }: ComposerButtonProps) {
+export function Remarks({
+  where: { session, conversation },
+}: ComposerButtonProps) {
   return session && conversation ? (
     <InsertInto session={session} conversation={conversation} />
   ) : null
@@ -60,12 +58,6 @@ function InsertInto({
   }, [remarks, set, composer, where.kind, folder])
   return null
 }
-export const registerFileRemarks = (self: FacetSelf) =>
-  composerPart(self, {
-    slot: "footer",
-    part: smith.id("file-remarks"),
-    component: Insert,
-  })
 
 type Lines = { from: number; to: number }
 /** Comments on lines of the file shown: its line numbers, or the button. */

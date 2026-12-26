@@ -333,6 +333,8 @@ test("steer, queue, stop and names", { timeout: 150000 }, async () => {
     await touch.button("Send").tap()
     await until("the phone's turn", () => turns.length === 7)
     await touch.shown("Follow-up", "Steer", "Stop")
+    // No menu that opens with nothing in it.
+    assert.equal(await phone.locator("[data-composer-more]").count(), 0)
     await touch.field.fill("Keep the names readable")
     await phone.waitForFunction(() =>
       [...document.querySelectorAll('[aria-label="Steer"]')].some(

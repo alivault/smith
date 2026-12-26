@@ -8,8 +8,7 @@ import { registerArchive } from "./archive/index.tsx"
 import { registerJobs } from "./jobs/index.tsx"
 import { registerBranches } from "./branches/index.tsx"
 import { browserWords, registerBrowserCard } from "./browser/card.ts"
-import { registerFileRemarks } from "./edit/comment.tsx"
-import { registerBranchDraft } from "./branches/draft.tsx"
+import { registerDrafts } from "./composer/drafts.tsx"
 import { registerQuestions } from "./questions/web.tsx"
 import { registerTodos } from "./todos/index.tsx"
 import { registerShortcuts } from "./shortcuts.ts"
@@ -26,8 +25,7 @@ import { defineFacet, Translations } from "@earendil-works/pi-roam/v1"
 
 export default defineFacet((_host, self) => {
   const jumps = registerAppearance(self)
-  registerBranchDraft(self)
-  registerFileRemarks(self)
+  registerDrafts(self)
   registerBrowserCard(self)
   const rail = registerRail(self)
   const panes = [

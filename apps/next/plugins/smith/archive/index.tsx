@@ -22,7 +22,7 @@ import {
 } from "../ui/icons.ts"
 import { smith } from "../plugin.ts"
 import { Archive, labels, type Sessions, type Messages } from "./contract.ts"
-import { registerTarget, Thread, type Place } from "./draft.tsx"
+import { Thread, type Place } from "./draft.tsx"
 import styles from "./archive.module.css"
 
 export const ArchivePane = plugin(smith.name).sidePart<undefined>(
@@ -39,7 +39,6 @@ function Commands({ open }: SideCommandsProps<undefined>) {
 }
 export function registerArchive(self: FacetSelf) {
   command(self, browse)
-  registerTarget(self)
   return {
     translations: labels.translations,
     part: sidePart({
