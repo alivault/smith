@@ -9,7 +9,7 @@ import type { WorkspaceId } from "@earendil-works/pi-roam/v1"
 import { Where } from "./title-details.tsx"
 
 /** The agent's name at the top of its conversation, with where it works. A
- * phone has them in its title. */
+ * phone has them in its title. As tall as the Git bar beside it. */
 export function ConversationTitle() {
   const page = usePageView()
   const shown = page.kind === "app" ? page.target?.workspace : undefined
@@ -17,7 +17,7 @@ export function ConversationTitle() {
     <div data-smith-ui="" className="contents">
       <div
         data-smith-conversation-title=""
-        className="flex h-9 shrink-0 items-center gap-2 border-0 border-b border-solid border-border/70 bg-background px-4 text-[13px]"
+        className="flex h-[41px] shrink-0 items-center gap-2 border-0 border-b border-solid border-border bg-background px-4 text-[13px]"
       >
         {shown && <Name key={shown} workspace={shown} />}
       </div>
