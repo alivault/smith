@@ -734,15 +734,15 @@ function RailToggle({ frame }: { frame: RailFootModel["frame"] }) {
       : compact
         ? "Expand sidebar"
         : "Collapse sidebar"
-  const trigger = (
-    <TitleTooltip
-      title={label}
-      side={compact ? "right" : "bottom"}
-      openWhen={(trigger) =>
-        trigger.matches(":hover") && !trigger.matches(":focus-visible")
-      }
-    >
-      {frame.kind === "drawer" ? (
+  const trigger =
+    frame.kind === "drawer" ? (
+      <TitleTooltip
+        title={label}
+        side="bottom"
+        openWhen={(trigger) =>
+          trigger.matches(":hover") && !trigger.matches(":focus-visible")
+        }
+      >
         <Button
           size="icon"
           variant="ghost"
@@ -751,28 +751,28 @@ function RailToggle({ frame }: { frame: RailFootModel["frame"] }) {
         >
           <PanelLeftCloseIcon />
         </Button>
-      ) : (
-        <Sidebar.Trigger
-          ref={ref}
-          data-smith-ui=""
-          className={cn(styles.collapse, iconLink)}
-          aria-pressed={undefined}
-          aria-expanded={!compact}
-          aria-label={label}
-          data-coding-rail-collapse=""
-          onClick={(e) => {
-            restore.current = e.detail === 0
-          }}
-        >
-          {compact ? (
-            <PanelLeftOpenIcon className="size-4" />
-          ) : (
-            <PanelLeftCloseIcon className="size-4" />
-          )}
-        </Sidebar.Trigger>
-      )}
-    </TitleTooltip>
-  )
+      </TitleTooltip>
+    ) : (
+      // It has a tooltip of its own, from its label.
+      <Sidebar.Trigger
+        ref={ref}
+        data-smith-ui=""
+        className={cn(styles.collapse, iconLink)}
+        aria-pressed={undefined}
+        aria-expanded={!compact}
+        aria-label={label}
+        data-coding-rail-collapse=""
+        onClick={(e) => {
+          restore.current = e.detail === 0
+        }}
+      >
+        {compact ? (
+          <PanelLeftOpenIcon className="size-4" />
+        ) : (
+          <PanelLeftCloseIcon className="size-4" />
+        )}
+      </Sidebar.Trigger>
+    )
   return (
     <>
       <span hidden ref={anchor} />
