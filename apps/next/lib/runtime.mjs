@@ -1,6 +1,7 @@
 import { patchSSH } from "./ssh-patch.mjs"
 import { patchSearch } from "./search-patch.mjs"
 import { patchQueue } from "./queue-patch.mjs"
+import { added, patchSteps } from "./steps-patch.mjs"
 import { patchTerminals } from "./terminal-patch.mjs"
 import { controls, patchSettings } from "./settings-patch.mjs"
 import { createHash } from "node:crypto"
@@ -54,6 +55,8 @@ export function runtime(request) {
     "./conversation-patch.mjs",
     "./search-patch.mjs",
     "./queue-patch.mjs",
+    "./steps-patch.mjs",
+    ...added.map((n) => "./transcript/" + n),
     "./ssh-patch.mjs",
     "./terminal-patch.mjs",
     "./settings-patch.mjs",
@@ -142,16 +145,20 @@ function patchRuntime(root, smithControls) {
     writeFileSync(path, source)
     changed.add(file)
   }
+  function add(file, source) {
+    writeFileSync(join(root, file), source, { flag: "wx" })
+    changed.add(file)
+  }
   brand(root, patch)
   patchConversations(patch)
   patchSearch(patch)
   patchQueue(patch)
+  patchSteps(patch, add)
   patchSSH(patch)
   patchTerminals(patch)
   patchSettings(patch)
   const controlsFile = "dist/src/web/smith-controls.js"
-  writeFileSync(join(root, controlsFile), smithControls, { flag: "wx" })
-  changed.add(controlsFile)
+  add(controlsFile, smithControls)
   // Roam owns the root worker. Keep its cache and fetch paths untouched.
   const fetchHook = 'self.addEventListener("fetch", (event) => {'
   const worker = readFileSync(

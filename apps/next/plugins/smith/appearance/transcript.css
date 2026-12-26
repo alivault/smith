@@ -39,54 +39,6 @@
   --smith-reasoning: color-mix(in srgb, var(--smith-warning) 45%, transparent);
 }
 
-/* The ticker's viewport rolls in steps of exactly one item. Don't resize
-   it, the track or the hit area. Leave ::before to its native focus ring. */
-[data-smith]
-  :is(
-    [data-transcript-activity],
-    [data-transcript-step-row],
-    [data-transcript-thought-row]
-  ) {
-  color: var(--smith-muted-foreground);
-  font: 400 0.875rem/1.25rem var(--smith-sans);
-  gap: 0.5rem;
-  --semantic-font-weight-ui-selected: 500;
-  --semantic-color-icon-secondary: var(--smith-muted-foreground);
-  --semantic-color-text-negative: var(--smith-destructive);
-  --semantic-color-background-fill-ghost-neutral-hover: transparent;
-  --semantic-color-background-fill-ghost-neutral-active: var(--smith-muted);
-
-  &:is(:hover, :focus-visible, [aria-expanded="true"]) {
-    color: var(--smith-foreground);
-  }
-  & > [aria-hidden="true"]:last-child {
-    font: 400 0.8125rem/1.25rem var(--smith-sans);
-    font-variant-numeric: tabular-nums;
-    gap: 0.25rem;
-  }
-  & > [aria-hidden="true"]:last-child > svg {
-    inline-size: 1rem;
-    block-size: 1rem;
-  }
-}
-
-/* Only the completed summary gets a check, never a failed run, a live run
-   or an individual tool the reader scrolled back to. */
-[data-smith]
-  [data-transcript-activity][data-value="done"]:not([data-active]):not(
-    :has([data-semantic="negative"])
-  )::after {
-  content: "";
-  order: -1;
-  flex: none;
-  inline-size: 16px;
-  block-size: 16px;
-  background: currentColor;
-  clip-path: path(
-    evenodd,
-    "M8 0.75a7.25 7.25 0 1 0 0 14.5a7.25 7.25 0 1 0 0 -14.5M8 2.1a5.9 5.9 0 1 0 0 11.8a5.9 5.9 0 1 0 0 -11.8M4.4 8l1-1 1.8 1.8 3.5-3.5 1 1-4.5 4.5Z"
-  );
-}
 [data-smith] [data-transcript-working] {
   margin-inline-end: 0;
   color: var(--smith-primary);
@@ -113,25 +65,14 @@
   }
 }
 
-/* Ticker detail, expanded transcript reasoning, and the same step opened
-   in a separate pane. Put the rail on the text, not the animated panel. */
-[data-smith] [data-transcript-thought],
-[data-smith] :has(> [data-transcript-thought-row]) + [data-open] > p,
-[data-smith] [data-transcript-step="thought"] > [data-open] p {
+/* Thinking that is open. Put the rail on the text, not the animated panel. */
+[data-smith] [data-smith-thinking] {
   color: var(--smith-prose);
   font: 400 0.875rem/1.5rem var(--smith-sans);
   overflow-wrap: anywhere;
   border-inline-start: 2px solid var(--smith-reasoning);
   padding-inline-start: 1rem;
 }
-[data-smith] [data-transcript-thought] {
-  margin-inline-start: 0.4375rem;
-}
-[data-smith] [data-transcript-answer="note"] {
-  border-inline-start: 2px solid var(--smith-reasoning);
-  padding-inline-start: 1rem;
-}
-
 /* Timeline: a fine neutral connector, compact summaries and quieter detail.
    Keep the native icons, current status and durations available at all sizes. */
 [data-smith] [data-transcript-step] {
@@ -152,7 +93,6 @@
   }
 }
 [data-smith] [data-transcript-step][data-status="failed"],
-[data-smith] [data-transcript-step-row][data-status="error"],
 [data-smith] [data-step-failure] {
   color: var(--smith-destructive);
 }

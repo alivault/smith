@@ -5,6 +5,7 @@ import { useLayoutEffect, useState } from "react"
 import "./appearance.css"
 import "./menus.css"
 import "./transcript.css"
+import "./steps.css"
 import "./panes.css"
 import "../ui/generated.css"
 

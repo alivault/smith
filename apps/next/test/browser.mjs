@@ -1015,13 +1015,13 @@ test(
         "An agent finished a turn.",
       ])
       if (review) {
-        await page.locator("[data-transcript-activity]").first().click()
-        await page.locator("[data-transcript-steps]:visible").first().waitFor()
+        const worked = page.locator("[data-smith-work-trigger]:visible").first()
+        await worked.click()
+        const step = page.locator("[data-transcript-step]:visible").first()
+        await step.getByRole("button").first().click()
         await capture("steps")
-        await page
-          .locator("[data-pane-tab][data-active] [data-pane-close]")
-          .first()
-          .click({ force: true })
+        await worked.click()
+        await step.waitFor({ state: "detached" })
       }
       const code = "function total(items) {\n  return items.length\n}\n"
       const source = join(project, "total.ts")
