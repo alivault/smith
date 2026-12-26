@@ -19,7 +19,7 @@
   display: none;
 }
 
-/* A waiting message is taken by its grip, or with the mouse anywhere on it. */
+/* A finger takes a waiting message by its grip, the mouse anywhere on it. */
 [data-smith] [data-transcript-action="move"] {
   cursor: grab;
   touch-action: none;
@@ -32,6 +32,26 @@
     cursor: grab;
     -webkit-user-select: none;
     user-select: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  /* Only the keyboard finds it here: its arrow keys move the message. */
+  [data-smith] [data-transcript-action="move"]:not(:focus-visible) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+  [data-smith]
+    [data-row-key^="q:"]
+    [data-transcript-user]:not(:hover, :focus-within)
+    [data-transcript-actions],
+  [data-smith-sorting] [data-row-key^="q:"] [data-transcript-actions] {
+    opacity: 0;
   }
 }
 @media (pointer: coarse) {

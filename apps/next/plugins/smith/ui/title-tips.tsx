@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent } from "./tooltip.tsx"
 
 type Tip = {
   text: string
+  side: "top" | "bottom"
   anchor: ComponentProps<typeof TooltipContent>["anchor"]
 }
 /** From here a tip is at the pointer, not at the middle of a wide row. */
@@ -88,6 +89,8 @@ export function TitleTips() {
         const at = x
         setTip({
           text: over.text,
+          // Not over the message that the buttons are of.
+          side: element.closest("[data-transcript-actions]") ? "bottom" : "top",
           anchor:
             element.offsetWidth > wide
               ? {
@@ -127,6 +130,7 @@ export function TitleTips() {
     <Tooltip open={open && !!tip}>
       <TooltipContent
         anchor={tip?.anchor}
+        side={tip?.side}
         // Also over a dialog.
         positionerClassName="z-(--semantic-number-layer-overlay)"
       >

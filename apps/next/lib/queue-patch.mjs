@@ -61,6 +61,11 @@ export function patchQueue(patch) {
       "{props.body !== undefined ? (",
       "{props.edit !== undefined ? props.edit : props.body !== undefined ? (",
     ],
+    // ui/title-tips.tsx makes it a tooltip.
+    [
+      "aria-label={action.label}\n\t\t\t\t\tdata-transcript-action",
+      'aria-label={action.label}\n\t\t\t\t\ttitle={action.key === "move" ? undefined : action.label}\n\t\t\t\t\tdata-transcript-action',
+    ],
   ])
   // A Stop during an edit gives back what is written, not what was sent.
   patch("plugins/transcript/taken-back.ts", [
