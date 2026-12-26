@@ -20,10 +20,15 @@ function timeAt({ target, clientX: x, clientY: y }: PointerEvent) {
     found = part.matches("[data-smith-at]")
       ? (part as HTMLElement)
       : part.querySelector<HTMLElement>("[data-smith-at]")
-  const box = found?.getBoundingClientRect()
-  return found &&
-    box &&
-    x >= box.left - near &&
+  if (!found) return
+  // An archived row has buttons in the place of its time under the pointer: all
+  // of the row but them says the date.
+  if (found.matches("[data-coding-archived-at]"))
+    return (target as Element).closest("[data-coding-restore-line]")
+      ? found
+      : undefined
+  const box = found.getBoundingClientRect()
+  return x >= box.left - near &&
     x <= box.right + near &&
     y >= box.top - near &&
     y <= box.bottom + near
