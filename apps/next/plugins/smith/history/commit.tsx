@@ -1,5 +1,6 @@
-import { bool, checkValue, lastName } from "@earendil-works/pi-roam/v1"
+import { checkValue, lastName } from "@earendil-works/pi-roam/v1"
 import {
+  Menu,
   plugin,
   type RouteShape,
   usePageSlot,
@@ -10,7 +11,14 @@ import {
   type SidePartProps,
   useSessionSide,
 } from "@earendil-works/pi-roam/v1/web/transcript"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import { Button } from "../ui/button.tsx"
 import { FileIcon } from "../ui/file-icon.tsx"
 import {
@@ -18,14 +26,32 @@ import {
   ChevronRightIcon,
   Columns2Icon,
   CopyIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
   FileDiffIcon,
+  GitBranchIcon,
   LoaderCircleIcon,
+  RotateCcwIcon,
+  Undo2Icon,
 } from "../ui/icons.ts"
+import { footer, Frame } from "../ui/frame.tsx"
+import { Input } from "../ui/input.tsx"
+import { ErrorLine } from "../ui/rows.tsx"
 import { ToolButton } from "../ui/toolbar.tsx"
 import { TitleTooltip, TooltipProvider } from "../ui/tooltip.tsx"
-import { type CommitFile, type Detail, messages, objectId } from "./contract.ts"
+import type { Repo } from "./bar.tsx"
+import {
+  type Act,
+  type Commit,
+  type CommitFile,
+  type Detail,
+  messages,
+  objectId,
+} from "./contract.ts"
 import styles from "./history.module.css"
 import { type Repository, useRead, useRepository } from "./read.ts"
+import { splitDiffs } from "./shown.ts"
+import { branchName } from "./status.ts"
 
 type Shown = { id: string; path?: string }
 const web = plugin("alivault.smith")
@@ -83,7 +109,7 @@ const tones = {
   renamed: "text-sky-500",
 } as const
 
-function Counts({ added, removed }: { added: number; removed: number }) {
+export function Counts({ added, removed }: { added: number; removed: number }) {
   if (!added && !removed) return null
   return (
     <span className="inline-flex shrink-0 gap-2 whitespace-nowrap tabular-nums">
@@ -93,7 +119,7 @@ function Counts({ added, removed }: { added: number; removed: number }) {
   )
 }
 
-function Letter({ kind }: { kind: CommitFile["kind"] }) {
+export function Letter({ kind }: { kind: CommitFile["kind"] }) {
   return (
     <span
       className={`w-[1ch] shrink-0 text-center ${styles.mono} ${tones[kind]}`}
@@ -105,7 +131,7 @@ function Letter({ kind }: { kind: CommitFile["kind"] }) {
   )
 }
 
-function Path({ file }: { file: CommitFile }) {
+export function Path({ file }: { file: Pick<CommitFile, "path" | "from"> }) {
   const name = lastName(file.path)
   const folder = file.path.slice(0, -name.length)
   return (
@@ -127,7 +153,7 @@ function Path({ file }: { file: CommitFile }) {
   )
 }
 
-function Copy({
+export function Copy({
   text,
   label,
   children,
@@ -166,7 +192,7 @@ function Copy({
 const message = ({ subject, body }: Detail) =>
   body ? `${subject}\n\n${body}` : subject
 
-function Waiting({ children }: { children: ReactNode }) {
+export function Waiting({ children }: { children: ReactNode }) {
   return (
     <p className={styles.waiting}>
       <LoaderCircleIcon className="size-3.5 motion-safe:animate-spin" />
@@ -185,9 +211,239 @@ function Failed({ error, again }: { error: string; again: () => void }) {
   )
 }
 
+type Ask = { kind: "branch" | "revert" | "undo"; commit: Commit }
+const Acts = createContext<{ ask: (ask: Ask) => void; web?: string }>({
+  ask: () => {},
+})
+/** What can be done with a commit, for the menus of the rows inside. */
+export function CommitActs({
+  repo,
+  web,
+  children,
+}: {
+  repo: Repo
+  web?: string
+  children: ReactNode
+}) {
+  const [asked, ask] = useState<Ask>()
+  const close = () => ask(undefined)
+  return (
+    <Acts value={{ ask, ...(web ? { web } : {}) }}>
+      {children}
+      {asked?.kind === "branch" && (
+        <NewBranch repo={repo} commit={asked.commit} onClose={close} />
+      )}
+      {asked && asked.kind !== "branch" && (
+        <Confirm
+          repo={repo}
+          commit={asked.commit}
+          kind={asked.kind}
+          onClose={close}
+        />
+      )}
+    </Acts>
+  )
+}
+
+/** The items of a commit's menu, for a right click and for its ⋯. */
+export function CommitItems({
+  commit,
+  newest,
+}: {
+  commit: Commit
+  /** Where the checkout is. */
+  newest: boolean
+}) {
+  const { ask, web } = use(Acts)
+  const side = useSessionSide()
+  const copy = (text: string) =>
+    void navigator.clipboard?.writeText(text).catch(() => undefined)
+  return (
+    <>
+      <Menu.Item
+        icon={<FileDiffIcon />}
+        onClick={() => side?.open(CommitPane, { id: commit.id })}
+      >
+        View diff
+      </Menu.Item>
+      {web && !commit.local && (
+        <Menu.Item
+          icon={<ExternalLinkIcon />}
+          onClick={() =>
+            window.open(`${web}/commit/${commit.id}`, "_blank", "noopener")
+          }
+        >
+          Open on GitHub
+        </Menu.Item>
+      )}
+      <Menu.Separator />
+      <Menu.Item icon={<CopyIcon />} onClick={() => copy(commit.id)}>
+        Copy hash
+      </Menu.Item>
+      <Menu.Item icon={<CopyIcon />} onClick={() => copy(commit.subject)}>
+        Copy title
+      </Menu.Item>
+      <Menu.Separator />
+      <Menu.Item
+        icon={<GitBranchIcon />}
+        onClick={() => ask({ kind: "branch", commit })}
+      >
+        New branch from here…
+      </Menu.Item>
+      <Menu.Item
+        icon={<RotateCcwIcon />}
+        onClick={() => ask({ kind: "revert", commit })}
+      >
+        Revert…
+      </Menu.Item>
+      {newest && commit.local && commit.parents.length > 0 && (
+        <Menu.Item
+          icon={<Undo2Icon />}
+          onClick={() => ask({ kind: "undo", commit })}
+        >
+          Undo commit…
+        </Menu.Item>
+      )}
+    </>
+  )
+}
+
+type Asked = { repo: Repo; commit: Commit; onClose: () => void }
+function Question({
+  repo,
+  title,
+  text,
+  label,
+  act,
+  onClose,
+  children,
+}: Omit<Asked, "commit"> & {
+  title: string
+  text: ReactNode
+  label: string
+  /** None while what is asked for is not complete. */
+  act: Act | undefined
+  children?: ReactNode
+}) {
+  const [error, setError] = useState<string>()
+  const busy = repo.running !== undefined
+  return (
+    <Frame title={title} onClose={onClose} busy={busy}>
+      {(close) => (
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault()
+            if (!act || busy) return
+            const why = await repo.act(act, true)
+            if (why) setError(why)
+            else close()
+          }}
+        >
+          <div className="flex flex-col gap-3 px-4">
+            <p className="m-0 leading-5 [overflow-wrap:anywhere] text-muted-foreground">
+              {text}
+            </p>
+            {children}
+            <ErrorLine {...(error ? { text: error } : {})} />
+          </div>
+          <footer className={footer}>
+            <Button
+              type="button"
+              variant="outline"
+              className="pointer-coarse:h-10"
+              disabled={busy}
+              onClick={close}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              className="pointer-coarse:h-10"
+              autoFocus={!children}
+              disabled={!act || busy}
+            >
+              {busy && (
+                <LoaderCircleIcon className="motion-safe:animate-spin" />
+              )}
+              {label}
+            </Button>
+          </footer>
+        </form>
+      )}
+    </Frame>
+  )
+}
+
+const title = ({ subject, id }: Commit) => subject || short(id)
+
+function NewBranch({ commit, ...rest }: Asked) {
+  const [name, setName] = useState("")
+  const branch = name.trim()
+  return (
+    <Question
+      {...rest}
+      title="New branch"
+      text={<>It starts at “{title(commit)}”, and you switch to it.</>}
+      label="Create branch"
+      act={
+        branchName(branch)
+          ? { kind: "create", branch, from: commit.id }
+          : undefined
+      }
+    >
+      <Input
+        autoFocus
+        aria-label="Name of the branch"
+        placeholder="Name"
+        value={name}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        onChange={(event) => setName(event.currentTarget.value)}
+      />
+    </Question>
+  )
+}
+
+function Confirm({
+  commit,
+  kind,
+  ...rest
+}: Asked & { kind: "revert" | "undo" }) {
+  const { id } = commit
+  return kind === "revert" ? (
+    <Question
+      {...rest}
+      title="Revert commit?"
+      text={<>A new commit takes back what “{title(commit)}” changed.</>}
+      label="Revert"
+      act={{ kind, id }}
+    />
+  ) : (
+    <Question
+      {...rest}
+      title="Undo commit?"
+      text={
+        <>
+          “{title(commit)}” is removed from the branch. Its changes stay in your
+          files, not committed.
+        </>
+      }
+      label="Undo"
+      act={{ kind, id }}
+    />
+  )
+}
+
 const first = 12
 /** What a commit in the list opens to. */
-export function CommitDetail({ api, at, id }: Repository & { id: string }) {
+export function CommitDetail({
+  api,
+  at,
+  commit,
+  newest,
+}: Repository & { commit: Commit; newest: boolean }) {
+  const { id } = commit
   const { data, error, refresh } = useRead((ctx) => api.show({ at, id }, ctx))
   const [all, setAll] = useState(false)
   const side = useSessionSide()
@@ -214,7 +470,32 @@ export function CommitDetail({ api, at, id }: Repository & { id: string }) {
           <Copy text={message(data)} label="Copy commit message">
             Message
           </Copy>
+          <Menu.Root>
+            <Menu.Trigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="text-muted-foreground pointer-coarse:size-9"
+                  aria-label="More actions"
+                />
+              }
+            >
+              <EllipsisIcon />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner align="end" sideOffset={4}>
+                <Menu.Popup data-smith-ui="" className="min-w-48">
+                  <CommitItems commit={commit} newest={newest} />
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
         </div>
+        <p className={styles.meta}>
+          {data.author} · {whole(data.at)} ·{" "}
+          <span className={styles.mono}>{short(id)}</span>
+        </p>
         {data.body && <p className={styles.body}>{data.body}</p>}
         {data.files.length ? (
           <>
@@ -290,14 +571,10 @@ function CommitView({
   )
 }
 
-const split = web.pageSlot<boolean>("commit-split", {
-  initial: false,
-  stored: { version: 1, schema: bool() },
-})
 function Opened({ api, at, shown }: Repository & { shown: Shown }) {
   const { id, path } = shown
   const { data, error, refresh } = useRead((ctx) => api.show({ at, id }, ctx))
-  const [beside, setBeside] = usePageSlot(split)
+  const [beside, setBeside] = usePageSlot(splitDiffs)
   if (error) return <Failed error={error} again={refresh} />
   if (!data) return <Waiting>Loading commit…</Waiting>
   const files = path

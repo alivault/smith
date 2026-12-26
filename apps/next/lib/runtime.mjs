@@ -1,5 +1,6 @@
 import { patchSSH } from "./ssh-patch.mjs"
 import { patchSearch } from "./search-patch.mjs"
+import { lentFile, patchChanges } from "./changes-patch.mjs"
 import { patchPhone } from "./phone-patch.mjs"
 import { patchPictures, pictures } from "./pictures-patch.mjs"
 import { patchQueue } from "./queue-patch.mjs"
@@ -55,6 +56,8 @@ export function runtime(request) {
   for (const file of [
     "./runtime.mjs",
     "./conversation-patch.mjs",
+    "./changes-patch.mjs",
+    `./vcs/${lentFile}`,
     "./search-patch.mjs",
     "./queue-patch.mjs",
     "./steps-patch.mjs",
@@ -157,6 +160,7 @@ function patchRuntime(root, smithControls) {
   }
   brand(root, patch)
   patchConversations(patch)
+  patchChanges(patch, add)
   patchSearch(patch)
   patchQueue(patch)
   patchSteps(patch, add)

@@ -13,7 +13,8 @@ import { registerDrafts } from "./composer/drafts.tsx"
 import { registerQuestions } from "./questions/web.tsx"
 import { registerTodos } from "./todos/index.tsx"
 import { registerShortcuts } from "./shortcuts.ts"
-import { registerHistory } from "./history/index.tsx"
+import { commitPart } from "./history/commit.tsx"
+import { messages as gitWords } from "./history/contract.ts"
 import { registerNotifications } from "./notifications/index.tsx"
 import { registerAgent } from "./agent/index.tsx"
 import { registerGitHub } from "./github/index.tsx"
@@ -29,7 +30,6 @@ export default defineFacet((_host, self) => {
   registerDrafts(self)
   registerBrowserCard(self)
   const rail = registerRail(self)
-  const history = registerHistory(self)
   const panes = [
     registerAgent(self),
     registerJobs(self),
@@ -38,14 +38,10 @@ export default defineFacet((_host, self) => {
     registerPreview(self),
     registerBrowserView(self),
     registerGitHub(self),
-    history,
     registerBranches(self),
     registerTodos(self),
   ]
-  self.contribute(SessionParts, [
-    ...panes.map((pane) => pane.part),
-    history.commit,
-  ])
+  self.contribute(SessionParts, [...panes.map((pane) => pane.part), commitPart])
   const notices = registerNotifications(self)
   self.contribute(Translations, [
     ...registerQuestions(self),
@@ -56,6 +52,7 @@ export default defineFacet((_host, self) => {
     ...registerFind(self),
     ...registerMachines(self),
     ...registerShortcuts(self),
+    ...gitWords.translations,
     ...rail,
     ...jumps,
     ...notices,

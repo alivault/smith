@@ -87,7 +87,7 @@ const said: [RegExp, string][] = [
     "Both sides have new commits. Rebase or merge them in a terminal, or ask the agent to.",
   ],
   [
-    /would be overwritten by (merge|checkout)/i,
+    /would be overwritten by (merge|checkout|revert)/i,
     "Changes here would be overwritten. Commit or discard them first.",
   ],
   [

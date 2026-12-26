@@ -1,0 +1,215 @@
+.pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  container: smith-changes / inline-size;
+  color: var(--smith-foreground);
+  font: 13px/1.5 var(--smith-sans, sans-serif);
+}
+.bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 2.5rem;
+  padding: 0 8px 0 12px;
+  border-block-end: 1px solid var(--smith-border);
+}
+.name {
+  font-weight: 500;
+}
+.scopes {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-inline-start: -6px;
+  & button {
+    block-size: 1.75rem;
+    padding: 0 8px;
+    border: 0;
+    border-radius: calc(var(--smith-radius) * 0.8);
+    background: none;
+    color: var(--smith-muted-foreground);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    &:hover {
+      color: var(--smith-foreground);
+    }
+    &[aria-pressed="true"] {
+      background: var(--smith-muted);
+      color: var(--smith-foreground);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--smith-ring);
+    }
+  }
+}
+.total {
+  display: flex;
+  gap: 8px;
+  min-inline-size: 0;
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.count {
+  color: var(--smith-muted-foreground);
+}
+@container smith-changes (inline-size < 24rem) {
+  .scopes ~ .total > .count {
+    display: none;
+  }
+}
+.scroll {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-block-size: 4rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* Each of Roam's file sections as a row of a list that opens in place. */
+.scroll :global([data-vcs-file]) {
+  flex: none;
+  border: 0;
+  border-block-end: 1px solid var(--smith-border);
+  border-radius: 0;
+}
+.head {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  display: flex;
+  align-items: stretch;
+  background: var(--smith-background);
+  &:is(:hover, [data-popup-open]) {
+    background: color-mix(
+      in srgb,
+      var(--smith-muted) 60%,
+      var(--smith-background)
+    );
+  }
+  &[data-open] {
+    border-block-end: 1px solid var(--smith-border);
+    background: color-mix(
+      in srgb,
+      var(--smith-muted) 60%,
+      var(--smith-background)
+    );
+  }
+  &[data-viewed] > .toggle {
+    opacity: 0.55;
+  }
+}
+.toggle,
+.folder {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 2.25rem;
+  padding: 0 12px 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid var(--smith-ring);
+    outline-offset: -2px;
+  }
+}
+.folder {
+  inline-size: 100%;
+  border-block-end: 1px solid var(--smith-border);
+  &:hover {
+    background: color-mix(in srgb, var(--smith-muted) 60%, transparent);
+  }
+}
+.chevron {
+  flex: none;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  color: var(--smith-muted-foreground);
+  transition: transform 150ms;
+  [aria-expanded="true"] > & {
+    transform: rotate(90deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
+.tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-inline-start: -4px;
+  padding-inline-end: 8px;
+}
+.tool {
+  color: var(--smith-muted-foreground);
+}
+.more {
+  flex: none;
+  min-block-size: 2.25rem;
+  border: 0;
+  background: none;
+  color: var(--smith-muted-foreground);
+  font: inherit;
+  cursor: pointer;
+  &:hover {
+    color: var(--smith-foreground);
+  }
+}
+.note {
+  margin: auto;
+  padding: 24px 12px;
+  color: var(--smith-muted-foreground);
+  font: 13px/1.5 var(--smith-sans, sans-serif);
+  text-align: center;
+}
+.empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto;
+  padding: 16px 12px;
+  color: var(--smith-muted-foreground);
+}
+.drafts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-block-end: 1px solid var(--smith-border);
+  background: color-mix(in srgb, var(--smith-warning) 12%, transparent);
+}
+.elsewhere {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  & h3 {
+    margin: 0;
+    font: inherit;
+    font-weight: 500;
+  }
+}
+@media (pointer: coarse) {
+  .toggle,
+  .folder,
+  .more {
+    min-block-size: 44px;
+  }
+  .scopes button {
+    block-size: 2.25rem;
+  }
+}

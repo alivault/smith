@@ -210,7 +210,7 @@
     [data-coding-view="side:alivault.smith.todos"],
     [data-coding-view="side:alivault.smith.jobs"],
     [data-coding-view="side:alivault.smith.timers"],
-    [data-coding-view="side:alivault.smith.history"],
+    [data-coding-view="side:pi.vcs.changes"],
     [data-coding-view^="side:alivault.smith.commit"],
     [data-coding-view="side:alivault.smith.github"],
     [data-coding-view="side:alivault.smith.branches"],
@@ -457,20 +457,10 @@
   display: none;
 }
 /* The Git bar above says the branch, so this row needs no mark for it. */
-[data-smith] [data-vcs-pane] > header span:has(+ [data-vcs-branch]) {
-  display: none;
-}
-[data-smith] [data-vcs-branch] {
-  font: 400 0.8125rem / 1.25rem var(--font-sans, inherit);
-}
-/* On a phone the view has no space of its own at its sides. */
-@media (width < 48rem) {
-  [data-smith] [data-vcs-pane] > header {
-    padding-inline: 1rem 0.25rem;
-  }
-  [data-smith] [data-vcs-pane] :has(> [data-vcs-scope]) {
-    margin-inline-start: 1rem;
-  }
+/* Where a part of a diff starts is a quiet line between the changes. */
+[data-smith] [data-vcs-hunk] {
+  background: color-mix(in srgb, var(--smith-muted) 55%, transparent);
+  color: var(--smith-muted-foreground);
 }
 
 /* A widget's bar steps through its versions. One version needs none. */

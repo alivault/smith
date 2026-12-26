@@ -189,8 +189,64 @@ export function userGit(env: ExecutionEnv, folder: FolderPath, ctx: Context) {
       case "create":
         if (!branchName(action.branch))
           refuse("Git does not allow that branch name.")
-        await git(root, ["switch", "--create", action.branch], 60_000)
+        await git(
+          root,
+          [
+            "switch",
+            "--create",
+            action.branch,
+            ...(action.from ? [action.from] : []),
+          ],
+          60_000
+        )
         return `Now on the new branch ${action.branch}.`
+      case "revert": {
+        const open = ["rev-parse", "--quiet", "--verify", "REVERT_HEAD"]
+        if ((await run(root, open)).ok)
+          refuse("Another revert is not finished here yet.")
+        const parents = await git(root, [
+          "show",
+          "-s",
+          "--format=%P",
+          action.id,
+        ])
+        const merge = parents.trim().includes(" ")
+        const done = await run(
+          root,
+          [
+            "revert",
+            "--no-edit",
+            ...(merge ? ["--mainline", "1"] : []),
+            action.id,
+          ],
+          120_000
+        )
+        if (!done.ok) {
+          // Leave the files as they were, not half reverted.
+          if (!(await run(root, open)).ok) refuse(explain(done.said))
+          await git(root, ["revert", "--abort"])
+          refuse(
+            "Later commits changed the same lines, so it can't be reverted by itself. Nothing was changed."
+          )
+        }
+        return `Reverted ${action.id.slice(0, 7)} in a new commit.`
+      }
+      case "undo": {
+        const head = (await git(root, ["rev-parse", "HEAD"])).trim()
+        if (head !== action.id) refuse("There is a newer commit now.")
+        const local = await git(root, [
+          "rev-list",
+          "--max-count=1",
+          "HEAD",
+          "--not",
+          "--remotes",
+        ])
+        if (!local.trim()) refuse("It is pushed already. Revert it instead.")
+        if (!(await run(root, ["rev-parse", "--verify", "HEAD^"])).ok)
+          refuse("The first commit can't be undone.")
+        await git(root, ["reset", "--soft", "HEAD^"])
+        return `Undid ${action.id.slice(0, 7)}. Its changes are uncommitted again.`
+      }
       case "discard": {
         const file = (await read(root)).files.find(
           (each) => each.path === action.path

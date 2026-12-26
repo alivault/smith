@@ -7,7 +7,14 @@ import {
 import type { Location } from "@earendil-works/pi-roam/v1/harness"
 import { admitOwner, ownerMachine } from "../machines/owner.ts"
 import { History, messages } from "./contract.ts"
-import { type Ask, parseDetail, parseLog, readGit } from "./git.ts"
+import {
+  type Ask,
+  finds,
+  parseDetail,
+  parseLog,
+  parseWeb,
+  readGit,
+} from "./git.ts"
 import { userGit } from "./user-git.ts"
 
 const denied = messages.message("denied")
@@ -22,7 +29,7 @@ export function serveHistory(host: FacetHost<PiRoamPrincipal>) {
         denied,
         unavailable,
       })
-      async function read(at: Location, ctx: Ctx, ask?: Ask) {
+      async function read(at: Location, ctx: Ctx, ask: Ask) {
         return readGit(await reach(at.machine, ctx), at.folder, ctx, ask)
       }
       async function repo(at: Location, ctx: Ctx) {
@@ -47,7 +54,43 @@ export function serveHistory(host: FacetHost<PiRoamPrincipal>) {
             pending.delete(key)
           }
         },
-        recent: async ({ at }, ctx) => parseLog((await read(at, ctx)).text),
+        log: async ({ at, count, find }, ctx) => {
+          // One more than asked says whether there are more.
+          const asks: Ask[] = find
+            ? finds(find, count + 1)
+            : [{ count: count + 1 }]
+          const hash = find && /^[0-9a-f]{4,64}$/i.test(find)
+          const [local, remote, whole, ...logs] = await Promise.all([
+            read(at, ctx, "local"),
+            read(at, ctx, "remote"),
+            // Its hash alone is too short a word for Git's own search.
+            hash ? read(at, ctx, { count: 5000 }) : undefined,
+            ...asks.map((ask) => read(at, ctx, ask)),
+          ])
+          const found = new Map(
+            [
+              ...(whole
+                ? parseLog(whole.text).filter((each) =>
+                    each.id.startsWith(find!.toLowerCase())
+                  )
+                : []),
+              ...logs.flatMap((each) => parseLog(each.text)),
+            ].map((each) => [each.id, each])
+          )
+          const all = [...found.values()]
+          if (find) all.sort((a, b) => b.at - a.at)
+          const mine = new Set(local.text.split("\n"))
+          const web = parseWeb(remote.text)
+          return {
+            commits: all.slice(0, count).map((each) => ({
+              ...each,
+              local: mine.has(each.id),
+            })),
+            more: all.length > count,
+            remote: remote.text.trim() !== "",
+            ...(web ? { web } : {}),
+          }
+        },
         show: async ({ at, id }, ctx) =>
           parseDetail(await read(at, ctx, { id })),
         patch: ({ at, id, path, from }, ctx) =>

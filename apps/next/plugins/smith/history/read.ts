@@ -14,7 +14,7 @@ import { useEffect, useEffectEvent, useState } from "react"
 import { History } from "./contract.ts"
 
 export type Repository = {
-  api: Pick<Reference<typeof History>, "recent" | "show" | "patch">
+  api: Pick<Reference<typeof History>, "log" | "show" | "patch">
   at: Location
 }
 

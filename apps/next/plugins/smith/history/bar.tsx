@@ -4,12 +4,7 @@ import {
   withAbortSignal,
 } from "@earendil-works/pi-roam/v1"
 import type { Location } from "@earendil-works/pi-roam/v1/harness"
-import {
-  componentOf,
-  plugin,
-  useAction,
-  useHeld,
-} from "@earendil-works/pi-roam/v1/web"
+import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web"
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
 import { BranchPull } from "../github/create-pull.tsx"
 import { Button } from "../ui/button.tsx"
@@ -36,9 +31,6 @@ import { type Act, History, type Working } from "./contract.ts"
 import { branchName, type FileState } from "./status.ts"
 
 type Where = { session: SessionId; location: Location }
-// From lib/conversation-patch.mjs, above the host's changes.
-const Token = plugin("alivault.smith").component<Where>("git-bar")
-
 /** Tells the panes that show this repository to read it again. */
 export const gitEvent = "smith-git-changed"
 export const gitChanged = () => window.dispatchEvent(new Event(gitEvent))
@@ -121,10 +113,9 @@ export function useWorking({ session, location }: Where) {
     clear: () => setSaid(undefined),
   }
 }
-type Repo = ReturnType<typeof useWorking>
+export type Repo = ReturnType<typeof useWorking>
 
-export function GitBar(where: Where) {
-  const repo = useWorking(where)
+export function GitBar({ repo }: { repo: Repo }) {
   const { data, running, said, act } = repo
   const [open, setOpen] = useState<"branch" | "commit" | "force">()
   const [message, setMessage] = useState("")
@@ -206,8 +197,8 @@ export function GitBar(where: Where) {
           )}
           {remote && branch && (
             <BranchPull
-              session={where.session}
-              location={where.location}
+              session={repo.session}
+              location={repo.location}
               mark={`${branch}\n${upstream}\n${ahead}`}
             />
           )}
@@ -652,4 +643,3 @@ function Force({ repo, data, onClose }: Dialog) {
     </Frame>
   )
 }
-export const gitBar = componentOf(Token, GitBar)

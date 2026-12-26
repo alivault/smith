@@ -20,9 +20,7 @@ import { smith } from "../plugin.ts"
 export const messages = smith.messages(
   {
     en: {
-      title: "History",
       commit: "Commit",
-      open: "Open Git history",
       denied:
         "Git history requires a Smith owner with session access and Use permission on this machine.",
       unavailable:
@@ -34,10 +32,22 @@ export const messages = smith.messages(
   "history"
 )
 
-export const limit = 100
 // Only full SHA-1 and SHA-256 object IDs. No flags, paths or revision expressions.
 export const objectId = str({ pattern: "^[a-f0-9]{40}([a-f0-9]{24})?$" })
-const commit = obj({ id: objectId, author: str(), at: EpochMs, subject: str() })
+const ref = obj({
+  name: str(),
+  kind: oneOf("head", "branch", "remote", "tag"),
+})
+const commit = obj({
+  id: objectId,
+  parents: arr(objectId),
+  author: str(),
+  at: EpochMs,
+  subject: str(),
+  refs: arr(ref),
+  /** On no remote yet. */
+  local: bool(),
+})
 export type Commit = Static<typeof commit>
 const path = str({ min: 1, max: 4096 })
 const file = obj({
@@ -94,13 +104,17 @@ const act = union([
     push: opt(bool()),
   }),
   obj({ kind: lit("switch"), branch }),
-  obj({ kind: lit("create"), branch }),
+  /** `from`: the commit it starts at, else where the checkout is. */
+  obj({ kind: lit("create"), branch, from: opt(objectId) }),
+  obj({ kind: lit("revert"), id: objectId }),
+  /** Takes back the newest commit and keeps its changes. */
+  obj({ kind: lit("undo"), id: objectId }),
   obj({ kind: lit("discard"), path, confirmed: lit(true) }),
 ])
 export type Act = Static<typeof act>
 
 export const History = smith.remote("history", {
-  version: 4,
+  version: 5,
   params: { session: SessionId },
   hostAddress: () => Server(),
   admission: obj({}),
@@ -108,7 +122,22 @@ export const History = smith.remote("history", {
   methods: {
     status: method(obj({ at: Location }), working),
     act: method(obj({ at: Location, act }), str()),
-    recent: method(obj({ at: Location }), arr(commit)),
+    log: method(
+      obj({
+        at: Location,
+        count: int({ min: 1, max: 5000 }),
+        /** In the message, the author, a file's path, or a commit's hash. */
+        find: opt(str({ min: 1, max: 200 })),
+      }),
+      obj({
+        commits: arr(commit),
+        more: bool(),
+        /** Without one, no commit waits to be pushed. */
+        remote: bool(),
+        /** The repository's page on GitHub. */
+        web: opt(str()),
+      })
+    ),
     show: method(obj({ at: Location, id: objectId }), detail),
     patch: method(
       obj({ at: Location, id: objectId, path, from: opt(path) }),

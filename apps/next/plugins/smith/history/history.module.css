@@ -7,54 +7,211 @@
   color: var(--smith-foreground);
   font: 13px/1.5 var(--smith-sans, sans-serif);
 }
-.tools {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px 8px;
-  border-bottom: 1px solid var(--smith-border);
-}
 .list {
   overflow: auto;
   flex: 1;
 }
-.commit {
-  border-bottom: 1px solid var(--smith-border);
-}
-.row {
+/* The history below the changes. */
+.panel {
   position: relative;
-  overflow-wrap: anywhere;
-}
-.row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 14px;
-  width: 1px;
-  background: var(--smith-border);
-}
-.row::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  top: 14px;
-  width: 9px;
-  height: 9px;
-  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-block-size: 2.5rem;
+  max-block-size: calc(100% - 7rem);
+  border-block-start: 1px solid var(--smith-border);
   background: var(--smith-background);
-  border: 2px solid var(--smith-muted-foreground);
-  border-radius: 50%;
+  font: 13px/1.5 var(--smith-sans, sans-serif);
 }
-.row[aria-expanded="true"]::after {
-  border-color: var(--smith-primary);
+.handle {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  inset-block-start: -5px;
+  block-size: 9px;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 4px;
+    block-size: 1px;
+    transition: background 120ms;
+  }
+  &:is(:hover, :active, :focus-visible)::after {
+    block-size: 2px;
+    background: var(--smith-ring);
+  }
+}
+.bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 2.5rem;
+  padding-inline-end: 8px;
+}
+.title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  min-inline-size: max-content;
+  padding: 0 8px 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid var(--smith-ring);
+    outline-offset: -2px;
+  }
+}
+.waitingCount {
+  color: var(--smith-warning);
+  font-size: 12px;
+  font-weight: 400;
+}
+.panel .list {
+  overscroll-behavior: contain;
+  transition: opacity 120ms;
+  &[data-stale] {
+    opacity: 0.6;
+  }
+}
+/* A commit on one line: its lines, title, branches, author and age. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: 2rem;
+  padding: 0 12px 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid var(--smith-ring);
+    outline-offset: -2px;
+  }
+  &:is(:hover, [data-popup-open]) {
+    background: color-mix(in srgb, var(--smith-muted) 60%, transparent);
+  }
+}
+.commit[data-open] > .row {
+  background: var(--smith-muted);
 }
 .subject {
-  font-weight: 500;
+  flex: 1 1 0;
+  min-inline-size: 5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.author,
+.time {
+  flex: none;
+  color: var(--smith-muted-foreground);
+  font-size: 12px;
+}
+.author {
+  display: none;
+  max-inline-size: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container smith-changes (inline-size >= 34rem) {
+  .author {
+    display: block;
+  }
+}
+.ref {
+  flex: none;
+  max-inline-size: min(9rem, 25cqi);
+  overflow: hidden;
+  padding: 0 6px;
+  border: 1px solid var(--smith-border);
+  border-radius: 5px;
+  color: var(--smith-muted-foreground);
+  font-size: 11px;
+  line-height: 1.125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  &[data-kind="head"] {
+    border-color: color-mix(in srgb, var(--smith-primary) 45%, transparent);
+    color: var(--smith-foreground);
+  }
+  &[data-kind="tag"] {
+    border-style: dashed;
+  }
+}
+.lanes {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  overflow: hidden;
+}
+.lines {
+  position: absolute;
+  inset: 0 auto 0 0;
+  block-size: 100%;
+  overflow: visible;
+  & path {
+    fill: none;
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+  }
+  &[data-half] {
+    block-size: 50%;
+  }
+  &[data-half="down"] {
+    inset-block-start: 50%;
+  }
+}
+.dot {
+  position: absolute;
+  inset-block-start: 50%;
+  inline-size: 8px;
+  block-size: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--smith-background);
+  transform: translate(-50%, -50%);
+  /* Not on a remote yet: a ring in place of the dot. */
+  &[data-local] {
+    border: 2px solid var(--smith-warning);
+    background: var(--smith-background);
+  }
+}
+.opened {
+  position: relative;
+  border-block-end: 1px solid var(--smith-border);
+  background: color-mix(in srgb, var(--smith-muted) 40%, transparent);
+}
+.opened .waiting {
+  padding-inline-start: calc(var(--graph) + 8px);
+}
+.end {
+  display: flex;
+  justify-content: center;
+  min-block-size: 0.75rem;
+  color: var(--smith-muted-foreground);
 }
 .meta {
   display: block;
-  margin-top: 2px;
+  margin: 0;
   font-size: 12px;
   color: var(--smith-muted-foreground);
 }
@@ -64,27 +221,10 @@
 .mono {
   font-family: var(--smith-mono, monospace);
 }
-/* An open commit: a head in the same grey as what it opens to, at the side of
-   the line that goes on to the next one. */
-.commit[data-open] {
-  position: relative;
-  background: color-mix(in srgb, var(--smith-muted) 50%, transparent);
-}
-.commit[data-open]::before {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  left: 15px;
-  width: 1px;
-  background: var(--smith-border);
-}
-.commit[data-open] > .row {
-  background: none;
-}
 .detail {
   display: grid;
   gap: 8px;
-  padding: 0 12px 12px 28px;
+  padding: 8px 12px 12px calc(var(--graph) + 8px);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -137,9 +277,6 @@
   padding: 8px 12px;
   color: var(--smith-muted-foreground);
   font-size: 12px;
-}
-.commit .waiting {
-  padding: 0 12px 12px 28px;
 }
 
 /* A commit in a tab of its own. */
@@ -206,6 +343,10 @@
   border-block-start: 0;
 }
 @media (pointer: coarse) {
+  .row,
+  .bar {
+    block-size: 44px;
+  }
   .files > button,
   .fileHead {
     min-block-size: 44px;

@@ -11,15 +11,15 @@ import {
   type Commit,
   type CommitFile,
   type Detail,
-  limit,
   messages,
   objectId,
 } from "./contract.ts"
 
 // Read committed objects only. Never invoke a pager, signature verifier, external
 // diff driver or textconv from repository configuration. Do not follow submodules.
-export type Ask = { id: string; paths?: string[] }
-export function historyCommand(ask?: Ask) {
+export type Find = { count: number; by?: string[]; paths?: string[] }
+export type Ask = { id: string; paths?: string[] } | Find | "local" | "remote"
+export function historyCommand(ask: Ask) {
   const git = [
     "git",
     "--no-pager",
@@ -38,17 +38,31 @@ export function historyCommand(ask?: Ask) {
     "--no-ext-diff",
     "--no-textconv",
   ]
-  if (ask === undefined)
+  if (ask === "remote") return [...git, "remote", "-v"]
+  if (ask === "local")
+    return [
+      ...git,
+      "rev-list",
+      "--max-count=5000",
+      "HEAD",
+      "--not",
+      "--remotes",
+    ]
+  if ("count" in ask)
     return [
       ...git,
       "log",
-      ...flags,
+      ...flags.filter((flag) => flag !== "--no-decorate"),
+      "--decorate=full",
       "--no-patch",
+      "--date-order",
       "-z",
-      `-${limit}`,
-      "--format=%H%x00%an%x00%at%x00%s",
+      `-${ask.count}`,
+      "--format=%H%x00%P%x00%an%x00%at%x00%D%x00%s",
+      ...(ask.by ?? []),
       "HEAD",
       "--",
+      ...(ask.paths ?? []),
     ]
   const { id, paths } = ask
   if (checkValue(objectId, id) !== undefined)
@@ -73,12 +87,14 @@ export function historyCommand(ask?: Ask) {
 
 const head = "%s%x00%an%x00%at%x00%P%x00%b%x00"
 const maxChars = 256 * 1024
+const maxLog = 4 * 1024 * 1024
 export async function readGit(
   env: ExecutionEnv,
   cwd: FolderPath,
   ctx: Context,
-  ask?: Ask
+  ask: Ask
 ) {
+  const most = typeof ask === "object" && "id" in ask ? maxChars : maxLog
   let text = ""
   let cut = false
   const run = withCancel(ctx)
@@ -98,9 +114,9 @@ export async function readGit(
       onOutput(chunk, _ctx, info) {
         if (cut || info.stream !== "stdout") return
         text += chunk
-        if (text.length > maxChars) {
+        if (text.length > most) {
           cut = true
-          text = text.slice(0, maxChars)
+          text = text.slice(0, most)
           run.cancel(new Error("history: output bound reached"))
         }
       },
@@ -111,20 +127,25 @@ export async function readGit(
   if (!cut && (!result.ok || result.value.exitCode !== 0)) {
     // Never forward command diagnostics (which may include local paths or credentials).
     throw invalid("args", "history: git failed", {
-      message: messages.message(ask ? "failed" : "unavailable"),
+      message: messages.message(
+        typeof ask === "object" && "id" in ask ? "failed" : "unavailable"
+      ),
     })
   }
   return { text, cut }
 }
 
-export function parseLog(text: string): Commit[] {
+type Logged = Omit<Commit, "local">
+export function parseLog(text: string): Logged[] {
   const fields = text.split("\0")
-  const commits: Commit[] = []
+  const commits: Logged[] = []
   // Include complete records only, even if the last subject hit the output bound.
-  for (let i = 0; i + 4 < fields.length; i += 4) {
-    const id = fields[i]!
-    const at = Number(fields[i + 2]) * 1000
+  for (let i = 0; i + 6 < fields.length + 1; i += 6) {
+    const [id = "", parents = "", author = "", time, refs = "", subject] =
+      fields.slice(i, i + 6)
+    const at = Number(time) * 1000
     if (
+      subject === undefined ||
       checkValue(objectId, id) !== undefined ||
       !Number.isSafeInteger(at) ||
       Math.abs(at) > 8.64e15
@@ -132,12 +153,69 @@ export function parseLog(text: string): Commit[] {
       continue
     commits.push({
       id,
-      author: fields[i + 1]!,
+      parents: parents.split(" ").filter(Boolean),
+      author,
       at: at as EpochMs,
-      subject: fields[i + 3]!,
+      refs: parseRefs(refs),
+      subject,
     })
   }
   return commits
+}
+
+/** `HEAD -> refs/heads/main, tag: refs/tags/v1, refs/remotes/origin/main` */
+export function parseRefs(text: string): Commit["refs"] {
+  const refs: Commit["refs"] = []
+  for (const each of text.split(", ")) {
+    const current = each.startsWith("HEAD -> ")
+    const full = each.replace(/^(HEAD -> |tag: )/, "")
+    const [, kind, name] = /^refs\/(heads|remotes|tags)\/(.+)$/.exec(full) ?? []
+    if (!name || name.endsWith("/HEAD")) continue
+    refs.push({
+      name,
+      kind: current
+        ? "head"
+        : kind === "heads"
+          ? "branch"
+          : kind === "tags"
+            ? "tag"
+            : "remote",
+    })
+  }
+  return refs
+}
+
+/** The page of the first remote on GitHub, from `git remote -v`. */
+export function parseWeb(text: string) {
+  const rows = text.split("\n").map((row) => row.split(/\s+/))
+  const remote = rows.find(([name]) => name === "origin") ?? rows[0]
+  const [, repo] =
+    /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(
+      remote?.[1] ?? ""
+    ) ?? []
+  return repo && `https://github.com/${repo}`
+}
+
+/** The searches that find a text: Git takes all its conditions together. */
+export function finds(find: string, count: number): Find[] {
+  const fixed = ["--fixed-strings", "--regexp-ignore-case"]
+  // Git reads these patterns itself, so a name's own * and ? are literal.
+  const name = find.replace(/[*?[\]\\]/g, "\\$&")
+  return [
+    { count, by: [...fixed, `--grep=${find}`] },
+    { count, by: [...fixed, `--author=${find}`] },
+    ...(/[./]/.test(find) && !/\s/.test(find)
+      ? [
+          {
+            count,
+            paths: [
+              `:(top,icase,glob)**/*${name}*`,
+              `:(top,icase,glob)**/*${name}*/**`,
+            ],
+          },
+        ]
+      : []),
+  ]
 }
 
 const maxFiles = 2000

@@ -22,7 +22,8 @@ import { usageComponents } from "../usage/figures.tsx"
 import { fileEdit } from "../edit/index.tsx"
 import { models } from "../models/index.tsx"
 import { fileIcon } from "../ui/file-icon.tsx"
-import { gitBar } from "../history/bar.tsx"
+import { changesView } from "../changes/index.tsx"
+import { fileHead } from "../changes/file.tsx"
 import { settingsComponents } from "../settings/index.tsx"
 import { openPlaceSettings } from "../settings/open.ts"
 import { rowComponents } from "../ui/host.ts"
@@ -92,7 +93,8 @@ export function registerRail(self: FacetSelf) {
   self.contribute(Components, [
     ...settingsComponents,
     ...usageComponents,
-    gitBar,
+    changesView,
+    fileHead,
     fileEdit,
     fileIcon,
     models,
