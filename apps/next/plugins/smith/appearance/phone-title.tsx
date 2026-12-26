@@ -20,8 +20,8 @@ import { SearchIcon, SquarePenIcon } from "../ui/icons.ts"
 const item =
   "flex size-9 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
 
-/** Roam's title. On a phone, a new agent in the same project
- * and the search are beside it. */
+/** Roam's title. On a phone, a new agent in the same project and the search
+ * are beside it. Elsewhere the conversation has its own title. */
 function Title({ shows, BuiltIn }: CodingScreenTitleProps) {
   const narrow = useNarrowViewport()
   return (
@@ -43,7 +43,7 @@ function Title({ shows, BuiltIn }: CodingScreenTitleProps) {
           </TitleBarItem>
         </>
       )}
-      <BuiltIn shows={shows} />
+      {(narrow || shows.kind !== "session") && <BuiltIn shows={shows} />}
     </>
   )
 }

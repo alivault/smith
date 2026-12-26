@@ -139,36 +139,3 @@
   padding-inline-start: 4px;
   box-sizing: border-box;
 }
-
-[data-coding-session]:has(> .caption) {
-  position: relative;
-}
-.caption {
-  position: absolute;
-  top: 0;
-  display: flex;
-  align-items: center;
-  padding-inline: 1rem;
-  box-sizing: border-box;
-  gap: 0.625rem;
-  overflow: hidden;
-  pointer-events: none;
-  color: var(--smith-foreground);
-  font: 500 0.8125rem/1.25rem var(--smith-sans);
-}
-.caption :is(small, strong) {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.caption small {
-  font: inherit;
-  flex: none;
-  max-width: 35%;
-  color: var(--smith-muted-foreground);
-  padding-inline-end: 0.625rem;
-  border-inline-end: 1px solid var(--smith-border);
-}
-.caption strong {
-  font-weight: 600;
-}

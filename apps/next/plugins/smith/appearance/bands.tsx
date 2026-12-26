@@ -9,7 +9,7 @@ import {
 import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { ArrowLeftIcon, ArrowRightIcon } from "../ui/icons.ts"
 import { ToolButton } from "../ui/toolbar.tsx"
-import { SplitTitle } from "./split-title.tsx"
+import { ConversationTitle } from "./conversation-title.tsx"
 import styles from "./bands.module.css"
 
 // Let the native tabs own dragging, context menus, keyboard selection, close
@@ -115,68 +115,70 @@ function Band({
   }
   const insert = <span data-pane-insert="" className={styles.insert} />
   return (
-    <div
-      {...band}
-      className={styles.band}
-      data-focused={focused ? "" : undefined}
-      data-pane-solo={tabs.length === 1 ? active : undefined}
-    >
-      {tabs.some((tab) => tab.pane === "transcript") && <SplitTitle />}
-      <div ref={host} className={styles.rail} data-smith-band="">
-        <ToolButton
-          label="Scroll tabs left"
-          className={styles.left}
-          aria-disabled={!edges.left}
-          tabIndex={edges.left ? 0 : -1}
-          onClick={() => edges.left && step(-1)}
-        >
-          <ArrowLeftIcon />
-        </ToolButton>
-        <Tabs.Root className={styles.root} value={active ?? null}>
-          <div className={styles.viewport} ref={viewport}>
-            <Tabs.List aria-label="Pane tabs" className={styles.list}>
-              {tabs.map((tab, index) => (
-                <Fragment key={tab.pane}>
-                  {insertBefore === tab.pane ? insert : null}
-                  <PaneTab
-                    tab={tab}
-                    index={index}
-                    tabs={tabs}
-                    actions={actions}
-                  />
-                </Fragment>
-              ))}
-              {insertBefore === null ? insert : null}
-            </Tabs.List>
-          </div>
-        </Tabs.Root>
-        <ToolButton
-          label="Scroll tabs right"
-          className={styles.right}
-          aria-disabled={!edges.right}
-          tabIndex={edges.right ? 0 : -1}
-          onClick={() => edges.right && step(1)}
-        >
-          <ArrowRightIcon />
-        </ToolButton>
-        {hasEnd && (
-          <span data-pane-group-end="" className={styles.end}>
-            {end}
-          </span>
+    <>
+      <div
+        {...band}
+        className={styles.band}
+        data-focused={focused ? "" : undefined}
+        data-pane-solo={tabs.length === 1 ? active : undefined}
+      >
+        <div ref={host} className={styles.rail} data-smith-band="">
+          <ToolButton
+            label="Scroll tabs left"
+            className={styles.left}
+            aria-disabled={!edges.left}
+            tabIndex={edges.left ? 0 : -1}
+            onClick={() => edges.left && step(-1)}
+          >
+            <ArrowLeftIcon />
+          </ToolButton>
+          <Tabs.Root className={styles.root} value={active ?? null}>
+            <div className={styles.viewport} ref={viewport}>
+              <Tabs.List aria-label="Pane tabs" className={styles.list}>
+                {tabs.map((tab, index) => (
+                  <Fragment key={tab.pane}>
+                    {insertBefore === tab.pane ? insert : null}
+                    <PaneTab
+                      tab={tab}
+                      index={index}
+                      tabs={tabs}
+                      actions={actions}
+                    />
+                  </Fragment>
+                ))}
+                {insertBefore === null ? insert : null}
+              </Tabs.List>
+            </div>
+          </Tabs.Root>
+          <ToolButton
+            label="Scroll tabs right"
+            className={styles.right}
+            aria-disabled={!edges.right}
+            tabIndex={edges.right ? 0 : -1}
+            onClick={() => edges.right && step(1)}
+          >
+            <ArrowRightIcon />
+          </ToolButton>
+          {hasEnd && (
+            <span data-pane-group-end="" className={styles.end}>
+              {end}
+            </span>
+          )}
+        </div>
+        {active && (
+          <PaneTabMenu
+            tabs={tabs}
+            shown={active}
+            onShow={(pane) => {
+              reveal(pane)
+              actions.show(pane)
+            }}
+            onClose={actions.close}
+          />
         )}
       </div>
-      {active && (
-        <PaneTabMenu
-          tabs={tabs}
-          shown={active}
-          onShow={(pane) => {
-            reveal(pane)
-            actions.show(pane)
-          }}
-          onClose={actions.close}
-        />
-      )}
-    </div>
+      {active === "transcript" && <ConversationTitle />}
+    </>
   )
 }
 export const smithBands = componentOf(PaneTabBar, Band, { replaces: true })

@@ -20,10 +20,10 @@ const Token = plugin("alivault.smith").component<Props>("title-details")
 
 /** The project, its branch and how many files changed there. */
 function Details(props: Props) {
-  // Only a phone's title has room for it, so nothing else asks Git.
+  // Elsewhere the conversation says it (conversation-title.tsx).
   return useNarrowViewport() ? <Where {...props} /> : props.place
 }
-function Where({ session, place }: Props) {
+export function Where({ session, place }: Props) {
   const main = useMainConversation(session)
   const where = useConversationLocation(
     session,
