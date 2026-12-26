@@ -4,6 +4,7 @@ import { PaneHeader, PaneNotice } from "../agent/pane-parts.tsx"
 import {
   RefreshCwIcon,
   ChevronRightIcon,
+  DiagramFlowVerticalIcon,
   GitBranchIcon,
   CopyIcon,
 } from "../ui/icons.ts"
@@ -61,21 +62,24 @@ export const branchDraft = web.pageSlot<
 const labels = smith.messages(
   {
     en: {
-      title: "Branches",
-      open: "Open conversation branches",
+      title: "Tree",
+      open: "Open conversation tree",
       clone: "Clone this agent…",
     },
   },
   "branches-pane"
 )
 
+function TreeIcon() {
+  return <DiagramFlowVerticalIcon size={16} aria-hidden="true" />
+}
 function BranchIcon() {
   return <GitBranchIcon size={16} aria-hidden="true" />
 }
 const openBranches = {
   id: smith.id("open-branches"),
   title: labels.message("open"),
-  icon: BranchIcon,
+  icon: TreeIcon,
 }
 const cloneAgent = {
   id: smith.id("clone-agent"),
@@ -96,7 +100,7 @@ export function registerBranches(self: FacetSelf) {
       token: BranchesPane,
       route,
       title: labels.message("title"),
-      icon: BranchIcon,
+      icon: TreeIcon,
       commands: Commands,
       component: Pane,
       keepMounted: true,
@@ -217,8 +221,8 @@ function Tree({
     return (
       <PaneNotice loading={hold.kind === "loading"}>
         {hold.kind === "loading"
-          ? "Loading branches…"
-          : "Branches require the owner’s account and permission to configure and message this agent."}
+          ? "Loading the tree…"
+          : "The tree requires the owner’s account and permission to configure and message this agent."}
       </PaneNotice>
     )
 
@@ -327,19 +331,19 @@ function Tree({
     <section
       data-smith-ui=""
       className={styles.pane}
-      aria-label="Conversation branches"
+      aria-label="Conversation tree"
     >
       <PaneHeader>
         <strong className="font-medium text-foreground">
           Conversation tree
         </strong>
-        <TitleTooltip title="Refresh branches">
+        <TitleTooltip title="Refresh tree">
           <Button
             size="icon-sm"
             className="pointer-coarse:size-11"
             variant="ghost"
             disabled={change.pending}
-            aria-label="Refresh branches"
+            aria-label="Refresh tree"
             onClick={() => refresh((n) => n + 1)}
           >
             <RefreshCwIcon aria-hidden="true" />

@@ -2,7 +2,7 @@
 
 Smith uses the Coding app's session router, conversation and pane grid. Search agents in the sidebar, use the filter beside Projects to see working, unread, failed or idle agents, and use the folder button to add a project. The pencil next to a project starts a session in that folder.
 
-From the Conversation tab's **+**, open Files, Changes, Terminals, Agent, Browser, GitHub, History, Jobs, Timers, Branches or Todos. Drag a tab to a pane edge to split, or to the middle to group it. If the tabs don’t fit, use the arrows to scroll without switching views. On a phone, swipe the row beside Conversation or use the tab menu to choose any open view. The Browser previews addresses reachable from your browser, not necessarily from the machine running the session. Never enter credentials in a preview URL.
+From the Conversation tab's **+**, open Files, Changes, Terminals, Agent, Browser, GitHub, History, Jobs, Timers, Tree or Todos. Drag a tab to a pane edge to split, or to the middle to group it. If the tabs don’t fit, use the arrows to scroll without switching views. On a phone, swipe the row beside Conversation or use the tab menu to choose any open view. The Browser previews addresses reachable from your browser, not necessarily from the machine running the session. Never enter credentials in a preview URL.
 
 Open a file and choose **Edit** at its foot to change it. Cmd/Ctrl+S saves; Tab indents (press Escape first to leave the field with Tab). An open file follows what an agent writes. If it changes while you have unsaved changes, Smith asks which to keep. Drafts last until the page is closed. Files over 1 MB, not in UTF-8 or with mixed line endings can't be edited here. Editing needs an owner with Use on the machine.
 
@@ -10,7 +10,7 @@ Choose a line number (Shift for a range), or the comment button, to put a commen
 
 Under a pull request, **Review** sends your verdict and the comments you made on lines of **Files changed** together. **Merge** merges the commit you are looking at; if someone pushed meanwhile, it stops. **…** has Check out here, which needs a folder without changes. The Git bar's **Create PR** pushes first if needed. **Write for me**, there and under Commit, drafts the text with this agent's model from the chosen changes.
 
-**Clone agent**, in Branches, starts a new agent with this whole conversation in the same folder. Only you can see it until you share it.
+**Clone agent**, in Tree, starts a new agent with this whole conversation in the same folder. Only you can see it until you share it.
 
 **Settings → Browser** connects your own Chrome, so that you can share one tab with an agent that asks, and gives agents the cookies of sites you choose. Every agent with a browser can use those, so leave out email, banks and sign-in providers.
 

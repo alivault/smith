@@ -108,7 +108,7 @@ Disabled by default. It does not import credentials, create a public route, or a
 
 ## Edit a message
 
-Choose **Edit on a new branch** under one of your own plain-text messages or open **Branches** from `+`. Confirm to fork just before the message. The native composer gets the text without sending it. If typing has already started, the pane holds a copy instead. Restore the original from the same pane. A switch changes the main conversation for everyone, not their files. Only the owner with Read, Send and Configure may do this. **Fork after message** preserves an existing user message, including images and mentions, or a completed reply without copying it into the composer. Editing messages with attachments or mentions, queued work and running agents is unsupported. Branches are not separate sessions. A concurrent send can still land on its original branch.
+Choose **Edit on a new branch** under one of your own plain-text messages or open **Tree** from `+`. Confirm to fork just before the message. The native composer gets the text without sending it. If typing has already started, the pane holds a copy instead. Restore the original from the same pane. A switch changes the main conversation for everyone, not their files. Only the owner with Read, Send and Configure may do this. **Fork after message** preserves an existing user message, including images and mentions, or a completed reply without copying it into the composer. Editing messages with attachments or mentions, queued work and running agents is unsupported. Branches are not separate sessions. A concurrent send can still land on its original branch.
 
 ## Inspect an older Smith export offline
 

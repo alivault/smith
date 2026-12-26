@@ -5,7 +5,7 @@ import { useEffect } from "react"
 import { branchDraft } from "./index.tsx"
 
 // Insert into the actual session draft, never synthesize a paste or a send.
-// Existing typing wins. In that case the Branches pane retains a manual copy.
+// Existing typing wins. In that case the Tree pane retains a manual copy.
 export function Restore({ where }: ComposerButtonProps) {
   const [draft, setDraft] = usePageSlot(branchDraft, where.session ?? "")
   const composer = Composer.useActions()

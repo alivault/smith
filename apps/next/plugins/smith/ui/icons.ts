@@ -74,6 +74,7 @@ export {
   ScanSearchIcon,
   EyeIcon,
   SlidersHorizontalIcon,
+  DiagramFlowVerticalIcon,
   GitBranchIcon,
   CheckIcon,
   ArrowBigUpIcon,
