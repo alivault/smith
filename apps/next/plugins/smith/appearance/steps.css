@@ -121,6 +121,11 @@
     padding-inline-start: 0;
   }
 }
+/* A block of code scrolls (lib/transcript/smith-scroll.ts). */
+[data-smith] [data-smith-scroll] > :first-child {
+  max-block-size: 24rem;
+  overflow: auto;
+}
 [data-smith] [data-smith-thinking] [data-transcript-markdown] {
   color: var(--smith-muted-foreground);
 }

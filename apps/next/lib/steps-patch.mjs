@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 
 /** Smith's own files in Roam's transcript. */
 export const added = ["smith-turns.ts", "smith-work.tsx"]
+export const scroll = "smith-scroll.ts"
 export const narration = "smith-narration.ts"
 const folder = "plugins/transcript/"
 
@@ -12,6 +13,7 @@ const folder = "plugins/transcript/"
 export function patchSteps(patch, add) {
   patchThinking(patch, add)
   patchRunning(patch)
+  patchBlocks(patch, add)
   for (const name of added)
     add(
       folder + name,
@@ -292,6 +294,90 @@ function SmithRunning({ since }: { readonly since: number }) {
 }
 
 /** A comma screen readers say before`,
+    ],
+  ])
+}
+
+// A block of code scrolls in place of a "Show all 32 lines" button. Remove once
+// Roam's blocks have a height.
+function patchBlocks(patch, add) {
+  const source = readFileSync(
+    new URL(`./transcript/${scroll}`, import.meta.url),
+    "utf8"
+  )
+  const from = `import { useSmithScroll } from "./${scroll}";`
+  const tools = "plugins/tools/"
+  for (const place of [folder, tools]) add(place + scroll, source)
+  patch(tools + "code-block.tsx", [
+    [
+      'import { messages } from "./messages.ts";',
+      `import { messages } from "./messages.ts";\n${from}`,
+    ],
+    [
+      "\t/** Which end of the code a cut keeps. */",
+      "\t/** Its tool is writing it: the newest line stays in view. */\n\treadonly live?: boolean;\n\t/** Which end of the code a cut keeps. */",
+    ],
+    [
+      '\tconst [open, setOpen] = useState(false);\n\tconst shown = SHOWN[keep];\n\tconst cut = lines.length > shown;\n\tconst drawn = useMemo(\n\t\t() => (open || !cut ? lines : keep === "start" ? lines.slice(0, shown) : lines.slice(-shown)),\n\t\t[open, cut, lines, keep, shown],\n\t);\n\tconst drawnCode = useMemo(() => drawn.join("\\n"), [drawn]);\n',
+      '\tconst scroll = useSmithScroll(code, props.live === true);\n\tconst drawn = lines;\n\tconst drawnCode = useMemo(() => lines.join("\\n"), [lines]);\n',
+    ],
+    [
+      'data-tools-code-state={open ? "open" : cut ? "cut" : "whole"}',
+      'data-tools-code-state="whole"\n\t\t\t\tdata-smith-scroll=""\n\t\t\t\tref={scroll}',
+    ],
+    [
+      '\t\t\t{cut ? (\n\t\t\t\t<Button\n\t\t\t\t\tclassName={styles.toggle}\n\t\t\t\t\thierarchy="tertiary"\n\t\t\t\t\tdensity="compact"\n\t\t\t\t\ticonEnd={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}\n\t\t\t\t\taria-expanded={open}\n\t\t\t\t\tonClick={() => setOpen(!open)}\n\t\t\t\t>\n\t\t\t\t\t{open ? t(keep === "end" ? "showLastLines" : "showFirstLines", shown) : t("showAllLines", lines.length)}\n\t\t\t\t</Button>\n\t\t\t) : null}\n',
+      "",
+    ],
+  ])
+  patch(tools + "command-detail.tsx", [
+    ['keep="end"', 'keep="end"\n\t\t\t\tlive={call.status === "running"}'],
+  ])
+  patch(tools + "file-details.tsx", [
+    [
+      '<CodeBlock label={t("content")} keep="start"',
+      '<CodeBlock label={t("content")} live={call.status === "pending" || call.status === "running"} keep="start"',
+    ],
+  ])
+  patch(folder + "step-code.tsx", [
+    [
+      'import { messages } from "./messages.ts";',
+      `import { messages } from "./messages.ts";\n${from}`,
+    ],
+    [
+      "readonly error?: boolean }) {",
+      "readonly error?: boolean; readonly live?: boolean }) {",
+    ],
+    [
+      "<CutCode code={code} />",
+      "<CutCode code={code} live={props.live === true} />",
+    ],
+    [
+      "function CutCode({ code }: { readonly code: StepCode }) {",
+      "function CutCode({ code, live }: { readonly code: StepCode; readonly live: boolean }) {",
+    ],
+    [
+      '\tconst { t } = useMessages(messages);\n\tconst [open, setOpen] = useState(false);\n\tconst lines = useMemo(() => code.code.split("\\n"), [code.code]);\n\tconst cut = lines.length > SHOWN;\n\tconst shown = useMemo(\n\t\t() => (cut && !open ? lines.slice(0, SHOWN).join("\\n") : code.code),\n\t\t[cut, open, lines, code.code],\n\t);\n',
+      "\tconst scroll = useSmithScroll(code.code, live);\n",
+    ],
+    [
+      'data-step-code={open ? "open" : cut ? "cut" : "whole"}',
+      'data-step-code="whole"',
+    ],
+    [
+      "<CodeSnippet className={styles.snippet} data-language={code.language}>",
+      '<CodeSnippet className={styles.snippet} data-language={code.language} data-smith-scroll="" ref={scroll}>',
+    ],
+    ["<CodeText code={shown}", "<CodeText code={code.code}"],
+    [
+      '\t\t\t{cut ? (\n\t\t\t\t<Button\n\t\t\t\t\tclassName={styles.toggle}\n\t\t\t\t\thierarchy="tertiary"\n\t\t\t\t\tdensity="compact"\n\t\t\t\t\ticonEnd={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}\n\t\t\t\t\taria-expanded={open}\n\t\t\t\t\tonClick={() => setOpen(!open)}\n\t\t\t\t>\n\t\t\t\t\t{open ? t("showLess") : t("showMore")}\n\t\t\t\t</Button>\n\t\t\t) : null}\n',
+      "",
+    ],
+  ])
+  patch(folder + "call-parts.tsx", [
+    [
+      '<CodeSection label={failed ? t("error") : t("output")} code={output} error={failed} />',
+      '<CodeSection label={failed ? t("error") : t("output")} code={output} error={failed} live={tool.status === "running"} />',
     ],
   ])
 }

@@ -3,7 +3,7 @@ import { patchSearch } from "./search-patch.mjs"
 import { patchPhone } from "./phone-patch.mjs"
 import { patchPictures, pictures } from "./pictures-patch.mjs"
 import { patchQueue } from "./queue-patch.mjs"
-import { added, narration, patchSteps } from "./steps-patch.mjs"
+import { added, narration, patchSteps, scroll } from "./steps-patch.mjs"
 import { patchTerminals } from "./terminal-patch.mjs"
 import { controls, patchSettings } from "./settings-patch.mjs"
 import { createHash } from "node:crypto"
@@ -60,7 +60,9 @@ export function runtime(request) {
     "./steps-patch.mjs",
     "./pictures-patch.mjs",
     "./phone-patch.mjs",
-    ...[...added, narration, ...pictures].map((n) => "./transcript/" + n),
+    ...[...added, narration, scroll, ...pictures].map(
+      (n) => "./transcript/" + n
+    ),
     "./ssh-patch.mjs",
     "./terminal-patch.mjs",
     "./settings-patch.mjs",
