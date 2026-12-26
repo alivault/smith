@@ -65,6 +65,14 @@ import type { StartComposerProps }`,
     ],
     ['import { usePageSlot } from "@earendil-works/pi-roam/v1/web";\n', ""],
   ])
+  // A time in the sidebar says when it was, for its tooltip
+  // (plugins/smith/rail/time-tip.tsx). Remove once Roam shows the date itself.
+  patch("plugins/sessions/time-ago.ts", [
+    [
+      'createElement("span", props, minutesAgo',
+      'createElement("span", { "data-smith-at": at, ...props } as typeof props, minutesAgo',
+    ],
+  ])
   // Cmd+B or Ctrl+B shows and hides the sidebar. Roam leaves its two commands
   // without a key; only one of them is there at a time. Remove once a plugin can
   // give another plugin's command a default key.

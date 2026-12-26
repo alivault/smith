@@ -204,6 +204,7 @@ pnpm --filter @alivault/smith-next try /tmp/steps.mjs
 - `lib/transcript/smith-hold.ts` keeps the step or message at the top of the view in place while earlier ones load. Safari's scroll anchoring misses that inside a run of steps. Remove once it holds. A turn also stays open while the reader is away from the end (`smith-turns.ts`), and becomes one line when they are back.
 - `lib/conversation-patch.mjs` takes away the switch for what the sidebar lists. It always lists projects, agents and what can be opened (documents, boards, widgets). Tools and accounts are in Settings. Remove once Roam lets a plugin say what its sidebar lists.
 - `lib/conversation-patch.mjs` gives Roam's Show sidebar and Hide sidebar the key Cmd+B or Ctrl+B. Remove it once a plugin can give another plugin's command a default key.
+- `lib/conversation-patch.mjs` puts the exact time on each “2h” of Roam's, for the full date in the sidebar's tooltip (`rail/time-tip.tsx`). Remove it once Roam shows the date itself.
 - `lib/conversation-patch.mjs` lends the diff of the Changes review to a commit's tab (`history/commit.tsx`), without comments. Remove it once Roam gives plugins its diff.
 - `lib/conversation-patch.mjs` shows the times of messages, and of results in the command menu, on a 12-hour clock. Roam’s is always 24 hours. Remove once Roam lets a person choose.
 - `lib/conversation-patch.mjs` stops waiting when a browser never answers a step back in the page's history. Everything after it waited too: a new tab could not be chosen, and the sidebar closed by itself.

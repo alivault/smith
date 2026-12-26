@@ -86,6 +86,7 @@ import { StatusGlyph, statusMarks } from "./status.tsx"
 import { SmithMark } from "./mark.tsx"
 import { MachineHead, useMachineGroups } from "./machines.tsx"
 import styles from "./rail.module.css"
+import { TimeTip } from "./time-tip.tsx"
 
 export function registerRail(self: FacetSelf) {
   self.contribute(Components, [
@@ -347,6 +348,7 @@ function SmithRail({ model }: { model: RailModel }) {
           </div>
         </header>
         <div data-smith-rail-inbox="" />
+        <TimeTip />
         {readers}
         {moving && (
           <MoveAgent
