@@ -136,26 +136,41 @@
     > h3
     > button
     > span:first-child {
-    --smith-shine: light-dark(
-      color-mix(in oklch, currentColor 20%, transparent),
-      var(--smith-foreground)
-    );
-    --smith-spread: calc(3ch + 40px);
-    background: linear-gradient(
+    position: relative;
+    overflow: clip;
+    -webkit-text-fill-color: light-dark(currentColor, var(--smith-foreground));
+    /* Smith's shimmer (shadcn/ui), as a veil that slides over the words. A
+       gradient that moves inside the text is painted again for each frame, and
+       the page's spinners stutter with it. */
+    &::after {
+      --smith-spread: calc(3ch + 40px);
+      --smith-around: light-dark(
+        transparent,
+        color-mix(in srgb, var(--smith-background) 38%, transparent)
+      );
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      left: 0;
+      inline-size: calc(200% + var(--smith-spread) * 2);
+      background: linear-gradient(
         110deg,
-        currentColor calc(50% - var(--smith-spread)),
-        var(--smith-shine) 50%,
-        currentColor calc(50% + var(--smith-spread))
-      )
-      0 0 / calc(200% + var(--smith-spread) * 2) 100% no-repeat text;
-    -webkit-text-fill-color: transparent;
-    animation: smith-running 2s linear infinite;
+        var(--smith-around) calc(50% - var(--smith-spread)),
+        light-dark(
+            color-mix(in srgb, var(--smith-background) 80%, transparent),
+            transparent
+          )
+          50%,
+        var(--smith-around) calc(50% + var(--smith-spread))
+      );
+      pointer-events: none;
+      animation: smith-running 2s linear infinite;
+    }
   }
 }
-/* Smith's shimmer (shadcn/ui). */
 @keyframes smith-running {
   from {
-    background-position: 100% 0;
+    transform: translateX(calc(-50% - var(--smith-spread)));
   }
 }
 [data-smith] [data-smith-working] {
