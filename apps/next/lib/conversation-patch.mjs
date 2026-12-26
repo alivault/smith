@@ -93,6 +93,40 @@ import type { StartComposerProps }`,
     ['import { RailThingsCommands } from "./pane-commands.tsx";\n', ""],
     ["<RailThingsCommands show={showThings} shown={thingsShown} />", ""],
   ])
+  // The tab of a widget, document or board gets the icon it has in the sidebar.
+  // Remove once Roam gives those tabs one.
+  patch("plugins/coding/session-area.tsx", [
+    ["\tuseLocate,\n", "\tuseKindIcon,\n\tuseLocate,\n"],
+    [
+      "\tconst names = useReported<string>();\n",
+      "\tconst names = useReported<string>();\n\tconst smithKinds = useReported<string>();\n\tconst smithIcon = useKindIcon();\n",
+    ],
+    [
+      "\t\t\t\t\t\ticon: entry?.icon,",
+      "\t\t\t\t\t\ticon: entry?.icon ?? (smithKinds.of.has(pane) ? smithIcon(smithKinds.of.get(pane) as never) : undefined),",
+    ],
+    [
+      "[views, grid.unseen, names.of,",
+      "[views, grid.unseen, smithKinds.of, smithIcon, names.of,",
+    ],
+    [
+      "<ThingName key={pane} onName={names.set}",
+      "<ThingName key={pane} onKind={smithKinds.set} onName={names.set}",
+    ],
+    [
+      "\tthing,\n\tonName,\n}: {",
+      "\tthing,\n\tonName,\n\tonKind,\n}: {\n\treadonly onKind: (pane: PaneId, kind: string | undefined) => void;",
+    ],
+    [
+      "\tuseEffect(() => onName(pane, name), [pane, name, onName]);\n\tuseEffect(() => () => onName(pane, undefined), [pane, onName]);\n\treturn null;",
+      `\tuseEffect(() => onName(pane, name), [pane, name, onName]);
+	useEffect(() => () => onName(pane, undefined), [pane, onName]);
+	const kind = located.kind !== "ready" ? undefined : located.placement === "workspace" ? located.path.at(-1)?.kind : located.row.kind;
+	useEffect(() => onKind(pane, kind), [pane, kind, onKind]);
+	useEffect(() => () => onKind(pane, undefined), [pane, onKind]);
+	return null;`,
+    ],
+  ])
   // Times of day as in Smith: "2:05 PM". Remove once Roam lets a person choose.
   const clock = [
     'hour: "2-digit", minute: "2-digit", hourCycle: "h23"',
