@@ -1,4 +1,4 @@
-// What Smith has on a phone and Roam has not. `test/phone-parts.mjs` checks it.
+// What Smith has on a phone and Roam has not.
 export function patchPhone(patch) {
   // Agent and Changes always have their tab, after Conversation, where Roam has
   // them in the "+" list until they are open. Remove once a plugin can keep a

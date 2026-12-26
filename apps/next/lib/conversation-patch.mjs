@@ -368,7 +368,7 @@ function LevelText({ level }: { readonly level: ThinkingLevel }) {
   // it. WebKit moves that row only after the commit, so a long history was drawn
   // in one commit, past React's limit of nested updates, and the transcript was
   // gone. A few steps a frame, then the list looks again. Remove once upstream
-  // bounds it. `test/jumps.mjs` checks it in WebKit.
+  // bounds it.
   patch("plugins/transcript/list/plain-list.tsx", [
     [
       "} else if (above) {\n\t\t\t\tdrawFrom(s.from - STEP_ROWS);",

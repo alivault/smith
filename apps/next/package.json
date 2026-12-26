@@ -8,12 +8,10 @@
   },
   "scripts": {
     "prepack": "node lib/pack-extension.mjs",
-    "check": "pnpm typecheck && node lib/check-plugin.mjs && pnpm test",
+    "check": "node lib/check-plugin.mjs & pnpm typecheck && wait $!",
     "start": "node bin/smith.mjs",
-    "test": "node --test test/*.test.mjs plugins/smith/*/*.test.ts plugins/smith/browser/*/*.test.ts plugins/smith/profiles/custom/*.test.ts",
-    "smoke": "node --test test/browser.mjs",
-    "smoke:settings": "node --test test/settings.mjs",
-    "typecheck": "tsc --noEmit -p plugins/smith"
+    "try": "node scripts/try.mjs",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/smith.tsbuildinfo -p plugins/smith"
   },
   "dependencies": {
     "@earendil-works/pi-roam": "1.11.0",
@@ -56,7 +54,6 @@
     "extension",
     "lib",
     "plugins",
-    "!plugins/**/*.test.ts",
     "NOTICE.md"
   ]
 }

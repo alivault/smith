@@ -10,7 +10,7 @@ import { buildSync } from "esbuild"
 export async function stylesheet(source) {
   const scanner = new Scanner({ sources: [] })
   const files = readdirSync(source, { recursive: true })
-    .filter((file) => /\.(ts|tsx)$/.test(file) && !file.endsWith(".test.ts"))
+    .filter((file) => /\.(ts|tsx)$/.test(file))
     .sort()
   const classes = scanner.scanFiles(
     files.map((file) => ({

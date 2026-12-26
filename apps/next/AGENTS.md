@@ -12,12 +12,13 @@
 
 ## Check
 
-Run these in `apps/next`:
+There is no test suite, and we do not want one: no unit tests, no browser tests in the repository. Try what you changed, once, and move on.
 
-- Format: `pnpm exec vp fmt -c ../smith/vite.config.ts lib bin plugins/smith test README.md`
-- Types and unit tests: `pnpm check`
-- Real browsers, each with its own server and data folder: `node --test test/browser.mjs`, `test/phone.mjs`, `test/jumps.mjs`, `test/settings.mjs`, `test/import.mjs`, `test/restart.mjs`, `test/own-chrome.mjs`. `SMITH_TEST_ENGINE=webkit` for Safari's engine, `SMITH_NEXT_SCREENSHOTS=/tmp/x` for pictures.
-- Run long tests in the foreground with a timeout. Never test on `~/.smith-next`.
+- `pnpm check` in `apps/next` checks types and the plugin in a few seconds. Format only the files you changed: `pnpm exec vp fmt -c ../smith/vite.config.ts <files>`.
+- To see a change in a real browser, write a scratch file in `/tmp` and run `node scripts/try.mjs /tmp/steps.mjs`. It starts its own server and data folder and takes seconds. Look at the picture. Do not commit the scratch file.
+- Try only what the change can break. One browser is enough for most changes. Add `--webkit`, `--phone` or `--dark` when the change is about those.
+- A small change of words or style needs no browser run.
+- Never try things on `~/.smith-next`.
 
 ## Branch and folder
 
@@ -26,7 +27,7 @@ Smith Next lives on the `next` branch, in its own checkout beside Smith's. Smith
 - Commit here and push to `origin next`. The repository is public: look for private data in the diff first. That is names of machines and people, addresses, paths, sign-in links and text of real conversations.
 - Never push to `main`, and never push a tag: a version tag releases Smith. Ask the owner before either.
 - To take over changes of Smith: `git fetch origin && git merge origin/main`, then check. Merge, do not rebase: the branch is public.
-- Task agents may use a worktree of `next`. It has no packages: run `pnpm install --frozen-lockfile` at its root, and `pnpm --dir apps/chrome-extension build` for the browser test.
+- Task agents may use a worktree of `next`. It has no packages: run `pnpm install --frozen-lockfile` at its root.
 - `pnpm next restart` loads the version of the folder it runs in. Load from the main checkout of `next`, after the merge.
 
 ## Load a change

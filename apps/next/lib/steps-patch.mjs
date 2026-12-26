@@ -8,7 +8,7 @@ const folder = "plugins/transcript/"
 // Roam shows a run of steps as one line, and opens it in a pane of its own.
 // Here each step is a line that opens in place, and a turn's work becomes one
 // line when it is over, "Worked for 4m 3s". Remove once upstream lets a plugin
-// draw a run and group the rows of a turn. `test/steps.mjs` checks it.
+// draw a run and group the rows of a turn.
 export function patchSteps(patch, add) {
   patchThinking(patch, add)
   for (const name of added)
@@ -159,7 +159,7 @@ const smithInput = (entry: Parameters<typeof inputAuthor>[0]) => inputAuthor(ent
 // How long the model thought is kept with its message, as [part, start, end],
 // beside the `durationMs` of the whole. Remove once pi-ai times its parts. And
 // text that came as thinking reaches the page as text; remove once pi-ai does
-// that. `test/steps.mjs` checks both.
+// that.
 function patchThinking(patch, add) {
   patch("dist/worker.js", [
     [

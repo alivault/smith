@@ -14,7 +14,7 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 - Agents do not read each other's conversations without being asked to.
 - An import from Smith is a copy. The two never sync.
 - Smith Next stays on the `next` branch until the owner makes it the next version of Smith. Then `next` goes into `main`.
-- "It should work" is not enough. Try a change in a real browser, look at the picture, and say what was not tested.
+- No test suite. It made each change slow. Try what a change can break, once, in a real browser, and say what was not tried.
 
 ## Ask the owner first
 
@@ -27,7 +27,7 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 
 The original five items have shipped on `next`. The remaining cross-device gap is where SSH forwards end: the Browser pane can now forward to the computer running Smith Next, but not automatically to a different computer running the browser.
 
-1. Verify SSH forwarding with a real development host approved by the owner, including hot reload and disconnects. The browser test currently substitutes the SSH connection.
+1. Verify SSH forwarding with a real development host approved by the owner, including hot reload and disconnects.
 2. Compare the conversation and the composer with Smith side by side on a desktop, and fix what is still different. The phone is done. The search in a conversation has no button on a desktop yet, only ⌘F and the command menu.
 3. Bring localhost previews to a browser on another trusted machine without a manual command. Keep them off public interfaces.
 
@@ -38,5 +38,5 @@ The original five items have shipped on `next`. The remaining cross-device gap i
 - Names for agents are tried only with a scripted model, and the buttons beside the message in chat mode, with several people, not at all.
 - Firefox is not tested.
 - The runtime is pinned to one version of Roam. An update needs a look at every patch: they stop with an error when their place in the code is gone.
-- `test/phone.mjs` reproduces a browser that never answers a step back in the history. That this was the cause on a real iPhone is likely, not proven.
+- Smith goes on when a browser never answers a step back in the history. That this was the cause on a real iPhone is likely, not proven.
 - Old copies of the runtime stay in `.smith-runtime` in the data folder, about 50 MB each. Nothing removes them yet.

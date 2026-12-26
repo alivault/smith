@@ -5,7 +5,6 @@ export const pictures = ["smith-picture-parts.ts", "smith-pictures.tsx"]
 // An attached picture stands above the text, with a button that removes it
 // (plugins/smith/composer/pictures.tsx). Roam puts a chip with the file's name
 // into the text. Remove once a plugin can draw the files of a draft.
-// `test/pictures.mjs` checks it.
 export function patchPictures(patch, add) {
   const folder = "plugins/transcript/"
   for (const name of pictures)
