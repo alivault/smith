@@ -1,6 +1,12 @@
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1"
 import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web"
-import { useMemo, useRef, useState, type DragEvent } from "react"
+import {
+  type DragEvent,
+  type KeyboardEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { Button } from "../ui/button.tsx"
 import {
   ArrowDownIcon,
@@ -78,6 +84,16 @@ export function useReorder(
       setTarget(undefined)
     },
     onDragEnd: end,
+    /** Without a mouse: Option and an arrow key on a project. */
+    onKeyDown(event: KeyboardEvent) {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key]
+      const target = event.target as HTMLElement
+      const id = target.dataset.codingRow as WorkspaceId | undefined
+      if (!step || !event.altKey || !id || !projects.has(id)) return
+      event.preventDefault()
+      const to = ids[ids.indexOf(id) + step]
+      if (to) move(id, to)
+    },
     onDrop(event: DragEvent) {
       const to = row(event)
       if (drag.current && to) {
@@ -95,6 +111,8 @@ export function useReorder(
         size="icon"
         aria-label={title}
         aria-pressed={active}
+        // With a mouse, a project is dragged. A finger can't do that.
+        className="[@media(hover:hover)_and_(min-width:48rem)]:hidden"
         onClick={() => setEditing(!active)}
       >
         {active ? <CheckIcon /> : <ChevronsUpDownIcon />}
