@@ -251,7 +251,7 @@ function SmithRail({ model }: { model: RailModel }) {
         <header
           className={cn(
             styles.top,
-            "sticky top-0 z-10 shrink-0 bg-sidebar px-2"
+            "sticky top-0 z-10 shrink-0 border-b border-sidebar-border bg-sidebar px-2 pb-2"
           )}
           data-coding-rail-actions=""
         >
@@ -273,7 +273,7 @@ function SmithRail({ model }: { model: RailModel }) {
           <div
             className={cn(
               styles.search,
-              "relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground pointer-coarse:h-10"
+              "relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm font-medium text-sidebar-foreground pointer-coarse:h-10"
             )}
           >
             <SearchIcon className="size-4 shrink-0" aria-hidden="true" />
@@ -287,8 +287,8 @@ function SmithRail({ model }: { model: RailModel }) {
                 )
             )}
           </div>
+          <div data-smith-rail-inbox="" />
         </header>
-        <div data-smith-rail-inbox="" />
         <TimeTip />
         {readers}
         {moving && (
@@ -459,7 +459,7 @@ function NewAgent({ model }: { model: RailModel }) {
     <a
       className={cn(
         iconStyle,
-        "mt-1 flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground no-underline focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:h-10"
+        "mt-1 flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-medium text-sidebar-foreground no-underline focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:h-10"
       )}
       data-coding-new=""
       href={href(homePath(["~new", model.root], CodingApp))}
@@ -641,7 +641,7 @@ function RailInbox({
         iconStyle,
         "relative",
         !compact &&
-          "h-9 w-full justify-start gap-2 px-[7px] font-medium pointer-coarse:h-10"
+          "h-9 w-full justify-start gap-2 px-[7px] font-medium text-sidebar-foreground pointer-coarse:h-10"
       )}
       aria-label={inbox.label}
       data-coding-inbox-entry=""
@@ -649,7 +649,7 @@ function RailInbox({
       aria-pressed={inbox.pressed}
       onClick={inbox.toggle}
     >
-      <InboxIcon className="text-muted-foreground" />
+      <InboxIcon />
       {!compact && <span className="truncate">{inbox.tip}</span>}
       {inbox.waiting && (
         <i

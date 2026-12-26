@@ -27,7 +27,7 @@
   min-height: 100%;
 }
 .top {
-  margin: 0 -8px;
+  margin: 0 -8px 6px;
   isolation: isolate;
   box-sizing: border-box;
 }
