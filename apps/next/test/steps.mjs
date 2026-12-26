@@ -196,7 +196,15 @@ test("steps open in place", { timeout: 150000 }, async () => {
       colorScheme: process.env.SMITH_DARK ? "dark" : "light",
     })
     const { session, id = session } = JSON.parse(
-      run("agent", "start", app, "Check the grid", "--json")
+      run(
+        "agent",
+        "start",
+        app,
+        "Check the grid",
+        "--model",
+        "smoke/smith-test",
+        "--json"
+      )
     )
     assert.ok(id)
     await page.locator("[data-coding-sidebar]").getByText("Grid work").click()
