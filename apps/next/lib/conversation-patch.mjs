@@ -220,6 +220,36 @@ const SmithGitBar = smithWeb("alivault.smith").component<{ readonly session: Ses
 	}, []);`,
     ],
   ])
+  // A commit in a tab has the review's own diff
+  // (plugins/smith/history/commit.tsx), without comments: its line numbers are
+  // no buttons. Remove once Roam gives plugins its diff.
+  patch("plugins/vcs/diff-lines.tsx", [
+    [
+      "\tif (number === undefined) return <span",
+      `\tif (onSelect === undefined && number !== undefined) return <span className={styles.number}>{number}</span>;
+	if (number === undefined) return <span`,
+    ],
+  ])
+  patch("plugins/vcs/web.tsx", [
+    [
+      'import { CallSplitIcon, CheckRow } from "@earendil-works/pi-roam/v1/web";',
+      `import { CallSplitIcon, CheckRow, codeLanguage, Components, componentOf, plugin as webPlugin } from "@earendil-works/pi-roam/v1/web";
+import { useMemo } from "react";
+import { DiffLines } from "./diff-lines.tsx";
+import { parsePatch } from "./patch.ts";
+type SmithDiffProps = { readonly text: string; readonly path: string; readonly layout: "unified" | "split" };
+const NO_ROWS: ReadonlySet<number> = new Set();
+function SmithDiff({ text, path, layout }: SmithDiffProps) {
+	const parsed = useMemo(() => parsePatch(text), [text]);
+	return <DiffLines language={codeLanguage(path)} layout={layout} onSelect={undefined as never} parsed={parsed} selection={undefined} under={() => null} underRows={NO_ROWS} />;
+}`,
+    ],
+    [
+      "\tentryRenderer(self, ReviewComments, ReviewCommentsBody);",
+      `\tself.contribute(Components, [componentOf(webPlugin("pi.vcs").component<SmithDiffProps>("smith-diff"), SmithDiff)]);
+	entryRenderer(self, ReviewComments, ReviewCommentsBody);`,
+    ],
+  ])
   // The file view only shows. Its foot gets Edit, which draws over the view,
   // and it reads a file again once an agent or an editor wrote it.
   patch("plugins/files/file-pane.tsx", [

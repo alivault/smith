@@ -88,6 +88,8 @@ export {
   CommandIcon,
   OptionIcon,
   CopyIcon,
+  Columns2Icon,
+  FileDiffIcon,
   QuoteIcon,
   PencilIcon,
   PlusIcon,

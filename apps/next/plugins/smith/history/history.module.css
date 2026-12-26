@@ -52,58 +52,164 @@
 .subject {
   font-weight: 500;
 }
-.meta,
-.hash {
+.meta {
   display: block;
   margin-top: 2px;
   font-size: 12px;
   color: var(--smith-muted-foreground);
 }
-.pane code,
-.detail pre {
+.pane code {
   font-family: var(--smith-mono, monospace);
 }
-.detail {
-  user-select: text;
-  -webkit-user-select: text;
-  overflow-wrap: anywhere;
+.mono {
+  font-family: var(--smith-mono, monospace);
 }
-.hash {
-  padding: 9px 12px;
-  user-select: all;
-  -webkit-user-select: all;
+/* An open commit: a head in the same grey as what it opens to, at the side of
+   the line that goes on to the next one. */
+.commit[data-open] {
+  position: relative;
+  background: color-mix(in srgb, var(--smith-muted) 50%, transparent);
+}
+.commit[data-open]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 15px;
+  width: 1px;
+  background: var(--smith-border);
+}
+.commit[data-open] > .row {
+  background: none;
+}
+.detail {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 12px 28px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .body {
-  margin: 0 12px 10px;
-  white-space: pre-wrap;
-}
-.detail pre {
   margin: 0;
-  padding-block: 8px;
-  overflow: auto;
-  font-size: 12px;
-  background: var(--smith-card);
-  tab-size: 4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
 }
-.detail pre span {
-  display: block;
-  padding-inline: 12px;
-  min-width: 100%;
-  width: max-content;
-  box-sizing: border-box;
-}
-.detail [data-type="file"] {
-  font-weight: 600;
-  background: var(--smith-muted);
-}
-.detail [data-type="hunk"] {
+.detail .body {
   color: var(--smith-muted-foreground);
 }
-.detail [data-type="add"] {
-  background: var(--semantic-color-background-fill-secondary-positive);
+.files {
+  overflow: hidden;
+  border: 1px solid var(--smith-border);
+  border-radius: 8px;
+  background: var(--smith-background);
+  & > button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: 30px;
+    padding: 4px 8px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    & + button {
+      border-block-start: 1px solid var(--smith-border);
+    }
+    &:hover {
+      background: var(--smith-muted);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--smith-ring);
+      outline-offset: -2px;
+    }
+  }
 }
-.detail [data-type="delete"] {
-  background: var(--semantic-color-background-fill-secondary-negative);
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--smith-muted-foreground);
+  font-size: 12px;
+}
+.commit .waiting {
+  padding: 0 12px 12px 28px;
+}
+
+/* A commit in a tab of its own. */
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 8px 10px 12px;
+  border-block-end: 1px solid var(--smith-border);
+  & h2 {
+    margin: 0;
+    font: inherit;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  & .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+}
+.about {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+}
+.fileHead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding: 4px 12px 4px 8px;
+  border: 0;
+  border-block: 1px solid var(--smith-border);
+  background: color-mix(
+    in srgb,
+    var(--smith-muted) 60%,
+    var(--smith-background)
+  );
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid var(--smith-ring);
+    outline-offset: -2px;
+  }
+  &[aria-expanded="true"] > :first-child {
+    transform: rotate(90deg);
+  }
+}
+.file + .file > .fileHead {
+  margin-block-start: -1px;
+}
+.file:only-child > .fileHead {
+  border-block-start: 0;
+}
+@media (pointer: coarse) {
+  .files > button,
+  .fileHead {
+    min-block-size: 44px;
+  }
 }
 .note {
   margin: auto;

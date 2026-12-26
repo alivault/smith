@@ -7,7 +7,7 @@ import {
 import type { Location } from "@earendil-works/pi-roam/v1/harness"
 import { admitOwner, ownerMachine } from "../machines/owner.ts"
 import { History, messages } from "./contract.ts"
-import { parseDetail, parseLog, readGit } from "./git.ts"
+import { type Ask, parseDetail, parseLog, readGit } from "./git.ts"
 import { userGit } from "./user-git.ts"
 
 const denied = messages.message("denied")
@@ -22,8 +22,8 @@ export function serveHistory(host: FacetHost<PiRoamPrincipal>) {
         denied,
         unavailable,
       })
-      async function read(at: Location, ctx: Ctx, id?: string) {
-        return readGit(await reach(at.machine, ctx), at.folder, ctx, id)
+      async function read(at: Location, ctx: Ctx, ask?: Ask) {
+        return readGit(await reach(at.machine, ctx), at.folder, ctx, ask)
       }
       async function repo(at: Location, ctx: Ctx) {
         return userGit(await reach(at.machine, ctx), at.folder, ctx)
@@ -48,7 +48,10 @@ export function serveHistory(host: FacetHost<PiRoamPrincipal>) {
           }
         },
         recent: async ({ at }, ctx) => parseLog((await read(at, ctx)).text),
-        show: async ({ at, id }, ctx) => parseDetail(await read(at, ctx, id)),
+        show: async ({ at, id }, ctx) =>
+          parseDetail(await read(at, ctx, { id })),
+        patch: ({ at, id, path, from }, ctx) =>
+          read(at, ctx, { id, paths: from ? [from, path] : [path] }),
       }
     },
     {

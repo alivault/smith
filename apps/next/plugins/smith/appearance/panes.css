@@ -205,6 +205,7 @@
     [data-coding-view="side:alivault.smith.jobs"],
     [data-coding-view="side:alivault.smith.timers"],
     [data-coding-view="side:alivault.smith.history"],
+    [data-coding-view^="side:alivault.smith.commit"],
     [data-coding-view="side:alivault.smith.github"],
     [data-coding-view="side:alivault.smith.branches"],
     [data-coding-view="side:alivault.smith.agent-browser-view"],

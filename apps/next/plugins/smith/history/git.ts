@@ -9,6 +9,7 @@ import {
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/server"
 import {
   type Commit,
+  type CommitFile,
   type Detail,
   limit,
   messages,
@@ -17,7 +18,8 @@ import {
 
 // Read committed objects only. Never invoke a pager, signature verifier, external
 // diff driver or textconv from repository configuration. Do not follow submodules.
-export function historyCommand(id?: string) {
+export type Ask = { id: string; paths?: string[] }
+export function historyCommand(ask?: Ask) {
   const git = [
     "git",
     "--no-pager",
@@ -36,7 +38,7 @@ export function historyCommand(id?: string) {
     "--no-ext-diff",
     "--no-textconv",
   ]
-  if (id === undefined)
+  if (ask === undefined)
     return [
       ...git,
       "log",
@@ -48,6 +50,7 @@ export function historyCommand(id?: string) {
       "HEAD",
       "--",
     ]
+  const { id, paths } = ask
   if (checkValue(objectId, id) !== undefined)
     throw invalid("args", "history: expected a full commit ID")
   return [
@@ -55,29 +58,32 @@ export function historyCommand(id?: string) {
     "show",
     ...flags,
     "--submodule=short",
-    "--no-renames",
+    "--find-renames",
     "--root",
     "--diff-merges=first-parent",
-    "--stat",
-    "--patch",
-    "--format=%b%x00",
+    ...(paths
+      ? ["--patch", "--src-prefix=a/", "--dst-prefix=b/", "--format="]
+      : ["--raw", "--numstat", "-z", `--format=${head}`]),
     `${id}^{commit}`,
     "--",
+    // From the top of the repository, and never a pattern.
+    ...(paths ?? []).map((path) => `:(top,literal)${path}`),
   ]
 }
 
+const head = "%s%x00%an%x00%at%x00%P%x00%b%x00"
 const maxChars = 256 * 1024
 export async function readGit(
   env: ExecutionEnv,
   cwd: FolderPath,
   ctx: Context,
-  id?: string
+  ask?: Ask
 ) {
   let text = ""
   let cut = false
   const run = withCancel(ctx)
   const result = await env.exec(
-    historyCommand(id),
+    historyCommand(ask),
     {
       cwd,
       timeout: 15000,
@@ -105,7 +111,7 @@ export async function readGit(
   if (!cut && (!result.ok || result.value.exitCode !== 0)) {
     // Never forward command diagnostics (which may include local paths or credentials).
     throw invalid("args", "history: git failed", {
-      message: messages.message(id ? "failed" : "unavailable"),
+      message: messages.message(ask ? "failed" : "unavailable"),
     })
   }
   return { text, cut }
@@ -134,6 +140,7 @@ export function parseLog(text: string): Commit[] {
   return commits
 }
 
+const maxFiles = 2000
 export function parseDetail({
   text,
   cut,
@@ -141,14 +148,55 @@ export function parseDetail({
   text: string
   cut: boolean
 }): Detail {
-  const split = text.indexOf("\0")
-  if (split < 0) return { body: text, patch: "", cut }
-  const patch = text.slice(split + 1).replace(/^\s*---\n/, "")
-  // A pathological diff with many short lines would create too many DOM nodes.
-  const lines = patch.split("\n", 3001)
-  return {
-    body: text.slice(0, split).trim(),
-    patch: lines.slice(0, 3000).join("\n"),
-    cut: cut || lines.length > 3000,
+  const [subject = "", author = "", time, parents = "", body = "", ...rest] =
+    text.split("\0")
+  // What follows the last separator is not whole.
+  rest.pop()
+  const files = new Map<string, CommitFile>()
+  for (let i = 0; i < rest.length; i++) {
+    const row = rest[i]!.replace(/^\n+/, "")
+    const raw = /^:.* ([A-Z])\d*$/.exec(row)
+    if (raw) {
+      const moved = raw[1] === "R" || raw[1] === "C"
+      const from = moved ? rest[++i] : undefined
+      const path = rest[++i]
+      if (path)
+        files.set(path, {
+          path,
+          ...(from ? { from } : {}),
+          kind: kinds[raw[1]!] ?? "changed",
+          added: 0,
+          removed: 0,
+          binary: false,
+        })
+      continue
+    }
+    const count = /^(\d+|-)\t(\d+|-)\t([^]*)$/.exec(row)
+    if (!count) continue
+    // A renamed file has its two names after the counts.
+    const path = count[3] || rest[(i += 2)]
+    const file = path && files.get(path)
+    if (!file) continue
+    file.binary = count[1] === "-"
+    file.added = Number(count[1]) || 0
+    file.removed = Number(count[2]) || 0
   }
+  const at = Number(time) * 1000
+  return {
+    subject,
+    body: body.trim(),
+    author,
+    at: (Number.isSafeInteger(at) && Math.abs(at) <= 8.64e15
+      ? at
+      : 0) as EpochMs,
+    parents: parents.split(" ").filter(Boolean),
+    files: [...files.values()].slice(0, maxFiles),
+    cut: cut || files.size > maxFiles,
+  }
+}
+const kinds: Record<string, CommitFile["kind"]> = {
+  A: "added",
+  C: "added",
+  D: "deleted",
+  R: "renamed",
 }

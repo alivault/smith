@@ -2,26 +2,14 @@ import { PaneSearch, ToolButton } from "../ui/toolbar.tsx"
 import { Button } from "../ui/button.tsx"
 import { RefreshCwIcon } from "../ui/icons.ts"
 import { smithKeys } from "../shortcuts.ts"
-import {
-  type Context,
-  type FacetSelf,
-  type Reference,
-  type SessionId,
-  withAbortSignal,
-} from "@earendil-works/pi-roam/v1"
-import type { Location } from "@earendil-works/pi-roam/v1/harness"
+import type { FacetSelf, SessionId } from "@earendil-works/pi-roam/v1"
 import {
   command,
   HistoryIcon,
   plugin,
-  useAction,
   useCommand,
-  useHeld,
 } from "@earendil-works/pi-roam/v1/web"
-import {
-  TimeAgo,
-  useConversationLocation,
-} from "@earendil-works/pi-roam/v1/web/sessions"
+import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions"
 import {
   sidePart,
   type SideCommandsProps,
@@ -30,8 +18,10 @@ import {
 import { useEffect, useEffectEvent, useState } from "react"
 import { smith } from "../plugin.ts"
 import { GitBar, gitChanged, gitEvent } from "./bar.tsx"
-import { History, limit, messages } from "./contract.ts"
+import { CommitDetail, commitPart } from "./commit.tsx"
+import { limit, messages } from "./contract.ts"
 import styles from "./history.module.css"
+import { type Repository, useRead, useRepository } from "./read.ts"
 
 export const HistoryPane =
   plugin("alivault.smith").sidePart<undefined>("history")
@@ -57,70 +47,15 @@ export function registerHistory(self: FacetSelf) {
       component: HistoryView,
       keepMounted: true,
     }),
+    commit: commitPart,
   }
 }
 
 function HistoryView({ session, conversation }: SidePartProps<undefined>) {
-  const where = useConversationLocation(session, conversation)
-  const hold = useHeld(History, { session }, [])
-  if (hold.kind !== "ready" || where.kind !== "ready") {
-    const note =
-      hold.kind === "failed"
-        ? hold.error
-        : where.kind === "failed"
-          ? where.error
-          : hold.kind === "loading" || where.kind === "loading"
-            ? "Loading…"
-            : "Git history is unavailable."
-    return <p className={styles.note}>{note}</p>
-  }
-  const at = where.chosen
-  if (!at) return <p className={styles.note}>No directory selected.</p>
-  return (
-    <Commits
-      key={JSON.stringify([session, where.key, at.machine, at.folder])}
-      api={hold.held.plain}
-      at={at}
-      session={session}
-    />
-  )
-}
-
-type Repository = {
-  api: Pick<Reference<typeof History>, "recent" | "show">
-  at: Location
-}
-
-// Both call sites are keyed by the repository; details are also keyed by commit.
-// Dismissing a row while git is still reading its patch aborts the call.
-function useRead<T>(load: (ctx: Context) => Promise<T>) {
-  const action = useAction()
-  const [generation, setGeneration] = useState(0)
-  const [answer, setAnswer] = useState<{ data?: T; error?: string }>({})
-  const ask = useEffectEvent((signal: AbortSignal) =>
-    action.overlap((ctx) => load(withAbortSignal(signal, ctx)))
-  )
-  useEffect(() => {
-    const request = new AbortController()
-    void ask(request.signal).then((result) => {
-      if (request.signal.aborted) return
-      setAnswer(
-        result.kind === "done"
-          ? { data: result.value }
-          : {
-              error:
-                result.kind === "failed" ? result.error : "Request cancelled.",
-            }
-      )
-    })
-    return () => request.abort()
-  }, [generation])
-  return {
-    ...answer,
-    refresh: () => {
-      setGeneration((n) => n + 1)
-    },
-  }
+  const found = useRepository(session, conversation)
+  if ("note" in found) return <p className={styles.note}>{found.note}</p>
+  const { key, api, at } = found
+  return <Commits key={key} api={api} at={at} session={session} />
 }
 
 function Commits({ api, at, session }: Repository & { session: SessionId }) {
@@ -173,7 +108,11 @@ function Commits({ api, at, session }: Repository & { session: SessionId }) {
           rows.map(({ id, subject, author, at: time }) => {
             const open = expanded === id
             return (
-              <div className={styles.commit} key={id}>
+              <div
+                className={styles.commit}
+                data-open={open || undefined}
+                key={id}
+              >
                 <Button
                   variant="ghost"
                   size="sm"
@@ -202,49 +141,4 @@ function Commits({ api, at, session }: Repository & { session: SessionId }) {
       </div>
     </div>
   )
-}
-
-function CommitDetail({ api, at, id }: Repository & { id: string }) {
-  const { data, error, refresh } = useRead((ctx) => api.show({ at, id }, ctx))
-  if (error)
-    return (
-      <p className={styles.note}>
-        {error}{" "}
-        <Button variant="outline" size="sm" onClick={refresh}>
-          Try again
-        </Button>
-      </p>
-    )
-  if (!data) return <p className={styles.note}>Loading diff…</p>
-  return (
-    <div className={styles.detail}>
-      <code className={styles.hash}>{id}</code>
-      {data.body && <p className={styles.body}>{data.body}</p>}
-      {data.patch.trim() ? (
-        <pre aria-label="Commit diff" tabIndex={0}>
-          {data.patch.split("\n").map((line, index) => (
-            <span key={index} data-type={lineType(line)}>
-              {line}
-              {"\n"}
-            </span>
-          ))}
-        </pre>
-      ) : (
-        !data.cut && <p className={styles.note}>No file changes.</p>
-      )}
-      {data.cut && (
-        <p className={styles.note}>
-          Large commit. Only the beginning is shown.
-        </p>
-      )}
-    </div>
-  )
-}
-
-function lineType(line: string) {
-  if (line.startsWith("diff --git ")) return "file"
-  if (line.startsWith("@@")) return "hunk"
-  if (line.startsWith("+") && !line.startsWith("+++ ")) return "add"
-  if (line.startsWith("-") && !line.startsWith("--- ")) return "delete"
-  return undefined
 }

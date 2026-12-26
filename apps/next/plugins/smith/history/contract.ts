@@ -21,6 +21,7 @@ export const messages = smith.messages(
   {
     en: {
       title: "History",
+      commit: "Commit",
       open: "Open Git history",
       denied:
         "Git history requires a Smith owner with session access and Use permission on this machine.",
@@ -38,7 +39,26 @@ export const limit = 100
 export const objectId = str({ pattern: "^[a-f0-9]{40}([a-f0-9]{24})?$" })
 const commit = obj({ id: objectId, author: str(), at: EpochMs, subject: str() })
 export type Commit = Static<typeof commit>
-const detail = obj({ body: str(), patch: str(), cut: bool() })
+const path = str({ min: 1, max: 4096 })
+const file = obj({
+  path,
+  from: opt(str()),
+  kind: oneOf("added", "changed", "deleted", "renamed"),
+  added: int(),
+  removed: int(),
+  binary: bool(),
+})
+export type CommitFile = Static<typeof file>
+const detail = obj({
+  subject: str(),
+  body: str(),
+  author: str(),
+  at: EpochMs,
+  parents: arr(objectId),
+  files: arr(file),
+  /** Not all files are here. */
+  cut: bool(),
+})
 export type Detail = Static<typeof detail>
 
 const working = obj({
@@ -62,7 +82,6 @@ const working = obj({
   more: bool(),
 })
 export type Working = Static<typeof working>
-const path = str({ min: 1, max: 4096 })
 const branch = str({ min: 1, max: 200 })
 const act = union([
   obj({ kind: lit("fetch") }),
@@ -81,7 +100,7 @@ const act = union([
 export type Act = Static<typeof act>
 
 export const History = smith.remote("history", {
-  version: 3,
+  version: 4,
   params: { session: SessionId },
   hostAddress: () => Server(),
   admission: obj({}),
@@ -91,5 +110,9 @@ export const History = smith.remote("history", {
     act: method(obj({ at: Location, act }), str()),
     recent: method(obj({ at: Location }), arr(commit)),
     show: method(obj({ at: Location, id: objectId }), detail),
+    patch: method(
+      obj({ at: Location, id: objectId, path, from: opt(path) }),
+      obj({ text: str(), cut: bool() })
+    ),
   },
 })

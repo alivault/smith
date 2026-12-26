@@ -29,6 +29,7 @@ export default defineFacet((_host, self) => {
   registerDrafts(self)
   registerBrowserCard(self)
   const rail = registerRail(self)
+  const history = registerHistory(self)
   const panes = [
     registerAgent(self),
     registerJobs(self),
@@ -37,14 +38,14 @@ export default defineFacet((_host, self) => {
     registerPreview(self),
     registerBrowserView(self),
     registerGitHub(self),
-    registerHistory(self),
+    history,
     registerBranches(self),
     registerTodos(self),
   ]
-  self.contribute(
-    SessionParts,
-    panes.map((pane) => pane.part)
-  )
+  self.contribute(SessionParts, [
+    ...panes.map((pane) => pane.part),
+    history.commit,
+  ])
   const notices = registerNotifications(self)
   self.contribute(Translations, [
     ...registerQuestions(self),
