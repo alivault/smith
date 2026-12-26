@@ -251,7 +251,7 @@ function SmithRail({ model }: { model: RailModel }) {
   }
 
   return (
-    <TooltipProvider delay={350}>
+    <TooltipProvider>
       <nav
         onClickCapture={press}
         data-smith-ui=""
@@ -831,7 +831,7 @@ function SmithFoot({ model }: { model: RailFootModel }) {
     if (root) openPlaceSettings({ workspace: root, view: undefined })
   }
   return (
-    <TooltipProvider delay={350}>
+    <TooltipProvider>
       <div
         data-smith-ui=""
         className={cn(

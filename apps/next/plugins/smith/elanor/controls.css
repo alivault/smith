@@ -160,8 +160,14 @@
   [data-smith-control="menu-separator"] {
     @apply -mx-1 my-1 block h-px border-0 bg-border;
   }
+  /* The same as TooltipContent in ui/tooltip.tsx. */
   [data-smith-control="tooltip"] {
-    @apply max-w-[min(24rem,calc(100vw-1rem))] rounded-md border-0 bg-secondary px-3 py-1.5 text-xs [overflow-wrap:anywhere] text-secondary-foreground shadow-none outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0;
+    @apply flex max-h-[min(24rem,calc(100vh-2rem))] max-w-[min(42rem,calc(100vw-2rem))] min-w-0 origin-(--transform-origin) items-center gap-1.5 overflow-x-hidden overflow-y-auto rounded-md border-0 bg-secondary px-3 py-1.5 font-sans text-xs font-normal [overflow-wrap:anywhere] whitespace-pre-wrap text-secondary-foreground shadow-none outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95;
+  }
+  /* Those of Elanor's own parts, such as the sidebar's button. Its styles are in
+     no layer, so only important ones win. */
+  [class*="tooltip-module_popup"] {
+    @apply max-w-[min(42rem,calc(100vw-2rem))]! rounded-md! border-0! bg-secondary! px-[12px]! py-[6px]! font-sans! text-[12px]/[16px]! font-normal! text-secondary-foreground! shadow-none!;
   }
   /* What opens from inside a dialog is above it: a question, a menu, a hint.
      The host puts these on a lower layer than Smith's dialogs. */

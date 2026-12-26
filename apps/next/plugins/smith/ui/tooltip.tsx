@@ -5,9 +5,10 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 
 import { cn } from "./utils.ts"
 import { Kbd } from "./kbd.tsx"
+import { tipDelay } from "./tip-delay.ts"
 
 function TooltipProvider({
-  delay = 0,
+  delay = tipDelay,
   ...props
 }: TooltipPrimitive.Provider.Props) {
   return (
@@ -34,8 +35,18 @@ function Tooltip({
   )
 }
 
-function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+// The delay is here too, for those outside a provider.
+function TooltipTrigger({
+  delay = tipDelay,
+  ...props
+}: TooltipPrimitive.Trigger.Props) {
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      delay={delay}
+      {...props}
+    />
+  )
 }
 
 function TooltipContent({

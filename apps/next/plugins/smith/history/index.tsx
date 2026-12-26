@@ -138,7 +138,7 @@ function Commits({ api, at, session }: Repository & { session: SessionId }) {
   const [find, setFind] = useState("")
   const log = useLog({ api, at }, generation, find.trim())
   return (
-    <TooltipProvider delay={350}>
+    <TooltipProvider>
       <div data-smith-ui="" data-smith-history="" className={styles.pane}>
         <GitBar repo={repo} />
         <div className={styles.bar}>

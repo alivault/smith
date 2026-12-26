@@ -190,7 +190,7 @@ function Changes({ session, location, turns }: Where & { turns: number }) {
   if (found === "none")
     return <Note>This folder is not in a Git repository.</Note>
   return (
-    <TooltipProvider delay={350}>
+    <TooltipProvider>
       <div data-smith-ui="" data-smith-changes="" className={styles.pane}>
         <GitBar repo={repo} />
         {found && review && hold.kind === "ready" ? (

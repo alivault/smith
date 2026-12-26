@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
+import { tipDelay } from "../ui/tip-delay.ts"
 import { Tooltip, TooltipContent } from "../ui/tooltip.tsx"
 
-const delay = 350
 /** Around the time: it is a small target. */
 const near = 4
 
@@ -58,7 +58,7 @@ export function TimeTip() {
         timer = setTimeout(() => {
           show(next)
           setOpen(true)
-        }, delay)
+        }, tipDelay)
     }
     const move = (event: PointerEvent) =>
       to(

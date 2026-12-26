@@ -133,6 +133,8 @@ Smith Next uses Roam’s web compiler, page React instance, shared Base UI primi
 
 `find/` searches one conversation: **Search conversation** in the command menu, ⌘F or Ctrl+F while the conversation has the focus, and a button in a phone’s title. The server reads a page of entries at a time as the person who asks (`scan.ts`), newest first, and answers with short excerpts. It finds messages and tool output, not thinking or tool arguments. Tool output opens at the message it came after, because only messages have an address.
 
+Every tooltip looks like Smith's shadcn one and shows after 150 ms (`ui/tip-delay.ts`). Use `TitleTooltip` (`ui/tooltip.tsx`) for a button. A plain `title`, ours or Roam's, also becomes one: `ui/title-tips.tsx` holds the browser's own back, and shows nothing when the text is there in full already. `elanor/` gives Roam's tooltips the same look.
+
 `appearance/bands.tsx` implements the public desktop `PaneTabBar` slot. It keeps the host’s `Tabs`, `PaneTab`, layout band ref, insertion marks and pointer actions. Only an overflowing strip gets equal-width slots and paging arrows; the phone keeps the host’s pinned conversation, scroll row, close targets and drawer. Changes here need the extended browser run, not just the plugin type check.
 
 Keep `marked-cjk-friendly` at 0.1.3 with `marked` 18.3.0 while using Elanor Markdown 0.3.0. In 0.1.4 its emphasis rule returns `false` to ask Marked for regular non-CJK emphasis, which Elanor’s bounded tokenizer treats as no match. This leaves literal asterisks in Markdown. The UI tests cover the actual resolved parser as well as the installed browser rendering. Review the pins on the next runtime upgrade.

@@ -364,7 +364,7 @@ function Jumps({ viewport, end }: { viewport: HTMLElement; end: Element }) {
     </JumpButton>
   )
   return (
-    <TooltipProvider delay={350}>
+    <TooltipProvider>
       <div ref={column} data-smith-jumps="" data-smith-ui="">
         {button("first", ArrowUpIcon, "Jump to first message")}
         {button(

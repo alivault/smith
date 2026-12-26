@@ -451,7 +451,7 @@ export function CommitDetail({
   if (!data) return <Waiting>Loading commit…</Waiting>
   const files = all ? data.files : data.files.slice(0, first)
   return (
-    <TooltipProvider delay={350}>
+    <TooltipProvider>
       <div className={styles.detail}>
         <div className="flex flex-wrap items-center gap-1">
           <Button
@@ -581,7 +581,7 @@ function Opened({ api, at, shown }: Repository & { shown: Shown }) {
     ? data.files.filter((file) => file.path === path)
     : data.files
   return (
-    <TooltipProvider delay={350}>
+    <TooltipProvider>
       <div data-smith-ui="" className={styles.pane}>
         <header className={styles.head}>
           <div className="min-w-0 flex-1">

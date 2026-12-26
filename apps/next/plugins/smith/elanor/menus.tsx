@@ -4,6 +4,7 @@ import { Autocomplete } from "@base-ui/react/autocomplete"
 import { Dialog } from "@base-ui/react/dialog"
 import { Menu } from "@base-ui/react/menu"
 import { Tooltip } from "@base-ui/react/tooltip"
+import { tipDelay } from "../ui/tip-delay.ts"
 import type * as Elanor from "@earendil-works/elanor-react"
 import type * as Host from "@earendil-works/pi-roam/v1/web"
 import {
@@ -112,7 +113,18 @@ const TooltipPositioner = ({
 const TooltipPopup = (props: Tooltip.Popup.Props) => (
   <Tooltip.Popup {...props} {...control("tooltip")} />
 )
-export const tooltip = { Positioner: TooltipPositioner, Popup: TooltipPopup }
+const TooltipRoot = (props: Tooltip.Root.Props) => (
+  <Tooltip.Root disableHoverablePopup {...props} />
+)
+const TooltipTrigger = (props: Tooltip.Trigger.Props) => (
+  <Tooltip.Trigger delay={tipDelay} {...props} />
+)
+export const tooltip = {
+  Root: TooltipRoot,
+  Trigger: TooltipTrigger,
+  Positioner: TooltipPositioner,
+  Popup: TooltipPopup,
+}
 
 // The command menu. Its field controls the list: the best match is selected as
 // results come in and the arrow keys move from there.

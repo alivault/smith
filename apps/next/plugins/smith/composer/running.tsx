@@ -25,7 +25,7 @@ function Running({ disabled, sendAs, stop, keys }: Shown) {
     if (touch() && at instanceof HTMLElement) at.blur()
   }
   return (
-    <TooltipProvider delay={350}>
+    <TooltipProvider>
       <div
         data-smith-ui=""
         data-smith-running=""
