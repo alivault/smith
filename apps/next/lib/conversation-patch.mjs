@@ -65,7 +65,18 @@ import type { StartComposerProps }`,
     ],
     ['import { usePageSlot } from "@earendil-works/pi-roam/v1/web";\n', ""],
   ])
+  // Cmd+B or Ctrl+B shows and hides the sidebar. Roam leaves its two commands
+  // without a key; only one of them is there at a time. Remove once a plugin can
+  // give another plugin's command a default key.
   patch("plugins/coding/pane-commands.tsx", [
+    [
+      'title: messages.message("showSidebar"),',
+      'title: messages.message("showSidebar"),\n\tkeys: ["mod+b"],',
+    ],
+    [
+      'title: messages.message("hideSidebar"),',
+      'title: messages.message("hideSidebar"),\n\tkeys: ["mod+b"],',
+    ],
     ["\tcommand(self, HideThings);\n", ""],
     ["\tcommand(self, ShowContent);\n", ""],
     ["\tcommand(self, ShowAllThings);\n", ""],

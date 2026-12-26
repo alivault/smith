@@ -183,7 +183,7 @@ If Chrome itself runs on a different computer, install the same built extension 
 
 **Settings** (the gear, or Ctrl+, on macOS and Alt+, elsewhere) has everything in one dialog. **Machines…** in the command menu opens its Machines page. **Smith keyboard shortcuts** (Cmd+/ or Ctrl+/) shows current bindings, including overrides.
 
-Desktop shortcuts use Control on macOS and Alt elsewhere: S searches agents, J opens Terminals, Shift+F opens Files, Shift+G opens Changes, Shift+H opens History, Shift+A opens Agent. Alt+1…9 selects visible sidebar sessions. Native pane commands and the command menu are still available.
+Desktop shortcuts use Control on macOS and Alt elsewhere: S searches agents, J opens Terminals, Shift+F opens Files, Shift+G opens Changes, Shift+H opens History, Shift+A opens Agent. Alt+1…9 selects visible sidebar sessions. Cmd+B, or Ctrl+B, shows and hides the sidebar. Native pane commands and the command menu are still available.
 
 ```sh
 pnpm --filter @alivault/smith-next check
@@ -203,6 +203,7 @@ pnpm --filter @alivault/smith-next try /tmp/steps.mjs
 - `lib/search-patch.mjs` includes archived messages in both passes of search for the owner, subject to `ArchivedPlace`. Remove once Roam supports archived results.
 - `lib/transcript/smith-hold.ts` keeps the step or message at the top of the view in place while earlier ones load. Safari's scroll anchoring misses that inside a run of steps. Remove once it holds. A turn also stays open while the reader is away from the end (`smith-turns.ts`), and becomes one line when they are back.
 - `lib/conversation-patch.mjs` takes away the switch for what the sidebar lists. It always lists projects, agents and what can be opened (documents, boards, widgets). Tools and accounts are in Settings. Remove once Roam lets a plugin say what its sidebar lists.
+- `lib/conversation-patch.mjs` gives Roam's Show sidebar and Hide sidebar the key Cmd+B or Ctrl+B. Remove it once a plugin can give another plugin's command a default key.
 - `lib/conversation-patch.mjs` shows the times of messages, and of results in the command menu, on a 12-hour clock. Roam’s is always 24 hours. Remove once Roam lets a person choose.
 - `lib/conversation-patch.mjs` stops waiting when a browser never answers a step back in the page's history. Everything after it waited too: a new tab could not be chosen, and the sidebar closed by itself.
 - `lib/conversation-patch.mjs` lets the list of a long conversation draw a few steps a frame near its top. In WebKit it drew all of it in one commit and React gave up, which took the transcript away.tsx`, `seek.ts`).

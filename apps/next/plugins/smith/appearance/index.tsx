@@ -2,6 +2,7 @@ import type { FacetSelf } from "@earendil-works/pi-roam/v1"
 import { pageHold } from "@earendil-works/pi-roam/v1/web"
 import { JumpKeys, Navigation, registerJumps } from "./navigation.tsx"
 import { useLayoutEffect, useState } from "react"
+import { useFormatKeys } from "../composer/keys.ts"
 import "./appearance.css"
 import "./menus.css"
 import "./transcript.css"
@@ -50,6 +51,7 @@ function Appearance() {
       root.removeAttribute("data-smith")
     }
   }, [])
+  useFormatKeys()
   return (
     <>
       {ends.length > 0 && <JumpKeys />}
