@@ -806,7 +806,10 @@ function SmithFoot({ model }: { model: RailFootModel }) {
         {settings && (
           <TitleTooltip title="Settings" side={compact ? "right" : "top"}>
             <Button
-              className={cn(iconStyle, !compact && "gap-2 px-2")}
+              className={cn(
+                iconStyle,
+                !compact && "flex-1 justify-start gap-2 px-2"
+              )}
               size={compact ? "icon" : "default"}
               variant="ghost"
               aria-label="Settings"
