@@ -22,11 +22,9 @@ import {
   useSyncExternalStore,
 } from "react"
 import { AnswerMarkdown } from "./answer-markdown.tsx"
-import { ThoughtWords } from "./call-words.tsx"
 import { answerOf, entryTime } from "./content.ts"
 import { type NestedCall, ToolCards, WorkingMark } from "./contract.web.ts"
 import { messages } from "./messages.ts"
-import { plainText } from "./quote-text.ts"
 import { RowView } from "./rows/row-view.tsx"
 import { type CallRef, type RunState, type Step, stepId } from "./rows.ts"
 import { NestedStep } from "./script-detail.tsx"
@@ -83,16 +81,55 @@ function Steps({
   )
 }
 
-/** Thinking, formatted as an answer is. Its first line shows while closed. */
+type Span = readonly [part: number, from: number, to?: number]
+/**
+ * How long a message's thinking took, and since when it goes on. The worker
+ * keeps that with the message (lib/steps-patch.mjs). Older ones have none.
+ */
+function timeOf(message: unknown) {
+  const { content, thinkingTimes } = message as {
+    content: readonly { type: string }[]
+    thinkingTimes?: readonly Span[]
+  }
+  let took = 0
+  let since: number | undefined
+  let known = false
+  for (const [part, from, to] of thinkingTimes ?? []) {
+    // One that turned out to be text is not thinking.
+    if (content[part]?.type !== "thinking") continue
+    known = true
+    if (to === undefined) since = from
+    else took += to - from
+  }
+  return known ? { took, since } : undefined
+}
+
+/** Thinking, formatted as an answer is: one quiet line until it is opened. */
 const Thought = memo(function Thought(props: {
   readonly id: string
   readonly text: string
   readonly streaming: boolean
+  readonly took?: number | undefined
+  readonly since?: number | undefined
+  /** It is always shown: the detail levels that open it at first. */
+  readonly shown?: boolean
 }) {
-  const { id, text, streaming } = props
-  const first = plainText(
-    text.split("\n").find((each) => each.trim() !== "") ?? ""
-  )
+  const { id, text, streaming, took, since, shown = false } = props
+  const { t } = useMessages(messages)
+  const time = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (since === undefined) return
+    const write = () => {
+      if (time.current)
+        time.current.textContent = t(
+          "elapsed",
+          Math.max(0, Math.floor((Date.now() - since + (took ?? 0)) / 1000))
+        )
+    }
+    write()
+    const timer = setInterval(write, 1000)
+    return () => clearInterval(timer)
+  }, [since, took, t])
   return (
     <Timeline.Item
       value={id}
@@ -100,14 +137,22 @@ const Thought = memo(function Thought(props: {
       data-transcript-step="thought"
       status={streaming ? "running" : "done"}
     >
-      <Timeline.Trigger icon={null}>
-        <Timeline.Title>
-          <ThoughtWords streaming={streaming} />
-        </Timeline.Title>
-        {first !== "" && <Timeline.Description>{first}</Timeline.Description>}
+      <Timeline.Trigger
+        icon={null}
+        end={
+          since !== undefined ? (
+            <span key="now" ref={time} data-step-time="" aria-hidden="true" />
+          ) : took !== undefined ? (
+            <span key="took" data-step-time="">
+              {t("stepTime", took)}
+            </span>
+          ) : undefined
+        }
+      >
+        <Timeline.Title>Thinking</Timeline.Title>
       </Timeline.Trigger>
       <Timeline.Panel>
-        <div data-smith-thinking="">
+        <div data-smith-thinking={shown ? "shown" : ""}>
           <AnswerMarkdown text={text.trim()} writing={streaming} />
         </div>
       </Timeline.Panel>
@@ -120,12 +165,16 @@ function StreamingThought({
   readonly step: Extract<StreamingStep, { kind: "thought" }>
 }) {
   const answer = useLiveSlice("answer")
-  const text =
-    answer?.timestamp === step.at
-      ? answerOf(answer as unknown as AssistantMessage).thinking
-      : ""
+  const mine = answer?.timestamp === step.at ? answer : undefined
+  const time = mine && timeOf(mine)
   return (
-    <Thought id={streamingId(step)} text={text} streaming={step.streaming} />
+    <Thought
+      id={streamingId(step)}
+      text={mine ? answerOf(mine as unknown as AssistantMessage).thinking : ""}
+      streaming={step.streaming}
+      took={time?.took}
+      since={step.streaming ? time?.since : undefined}
+    />
   )
 }
 
@@ -181,11 +230,16 @@ export function WorkSteps(props: {
             const id = stepId(step)
             if (step.kind === "call")
               return <CallStep key={id} call={step.call} />
-            const { text, thinking } = answerOf(
-              step.entry.model![0] as AssistantMessage
-            )
+            const message = step.entry.model![0] as AssistantMessage
+            const { text, thinking } = answerOf(message)
             return step.kind === "thought" ? (
-              <Thought key={id} id={id} text={thinking} streaming={false} />
+              <Thought
+                key={id}
+                id={id}
+                text={thinking}
+                streaming={false}
+                took={timeOf(message)?.took}
+              />
             ) : (
               <NoteStep key={id} id={id} text={text} />
             )
@@ -221,11 +275,18 @@ export function WorkThought(props: {
     [shown, answeredAt]
   )
   const id = `t:${entryTime(entry)}`
-  const { thinking } = answerOf(entry.model![0] as AssistantMessage)
+  const message = entry.model![0] as AssistantMessage
+  const { thinking } = answerOf(message)
   return (
     <div ref={root}>
       <Steps ids={[id]} unfolded={open}>
-        <Thought id={id} text={thinking} streaming={false} />
+        <Thought
+          id={id}
+          text={thinking}
+          streaming={false}
+          took={timeOf(message)?.took}
+          shown={open}
+        />
       </Steps>
     </div>
   )

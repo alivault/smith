@@ -44,6 +44,8 @@
   color: var(--smith-prose);
   font: 400 0.875rem/1.5rem var(--smith-sans);
   overflow-wrap: anywhere;
+}
+[data-smith] [data-smith-thinking="shown"] {
   border-inline-start: 2px solid var(--smith-reasoning);
   padding-inline-start: 1rem;
 }

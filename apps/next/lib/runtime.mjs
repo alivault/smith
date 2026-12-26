@@ -1,7 +1,7 @@
 import { patchSSH } from "./ssh-patch.mjs"
 import { patchSearch } from "./search-patch.mjs"
 import { patchQueue } from "./queue-patch.mjs"
-import { added, patchSteps } from "./steps-patch.mjs"
+import { added, narration, patchSteps } from "./steps-patch.mjs"
 import { patchTerminals } from "./terminal-patch.mjs"
 import { controls, patchSettings } from "./settings-patch.mjs"
 import { createHash } from "node:crypto"
@@ -56,7 +56,7 @@ export function runtime(request) {
     "./search-patch.mjs",
     "./queue-patch.mjs",
     "./steps-patch.mjs",
-    ...added.map((n) => "./transcript/" + n),
+    ...[...added, narration].map((n) => "./transcript/" + n),
     "./ssh-patch.mjs",
     "./terminal-patch.mjs",
     "./settings-patch.mjs",

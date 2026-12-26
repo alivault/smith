@@ -111,8 +111,12 @@
     > :nth-child(2) {
     display: none;
   }
-  /* Its line is the amber one of thinking. */
-  & [data-transcript-step="thought"] > h3 + div > div {
+  /* Thinking that is always shown has the amber line. */
+  &
+    [data-transcript-step="thought"]
+    > h3
+    + div
+    > div:has(> [data-smith-thinking="shown"]) {
     border: 0;
     padding-inline-start: 0;
   }
@@ -127,12 +131,26 @@
     > h3
     > button
     > span:first-child {
-    animation: smith-running 1.4s ease-in-out infinite alternate;
+    --smith-shine: light-dark(
+      color-mix(in oklch, currentColor 20%, transparent),
+      var(--smith-foreground)
+    );
+    --smith-spread: calc(3ch + 40px);
+    background: linear-gradient(
+        110deg,
+        currentColor calc(50% - var(--smith-spread)),
+        var(--smith-shine) 50%,
+        currentColor calc(50% + var(--smith-spread))
+      )
+      0 0 / calc(200% + var(--smith-spread) * 2) 100% no-repeat text;
+    -webkit-text-fill-color: transparent;
+    animation: smith-running 2s linear infinite;
   }
 }
+/* Smith's shimmer (shadcn/ui). */
 @keyframes smith-running {
-  to {
-    opacity: 0.5;
+  from {
+    background-position: 100% 0;
   }
 }
 [data-smith] [data-smith-working] {

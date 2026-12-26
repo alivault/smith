@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 
 /** Smith's own files in Roam's transcript. */
 export const added = ["smith-turns.ts", "smith-work.tsx"]
+export const narration = "smith-narration.ts"
 const folder = "plugins/transcript/"
 
 // Roam shows a run of steps as one line, and opens it in a pane of its own.
@@ -9,6 +10,7 @@ const folder = "plugins/transcript/"
 // line when it is over, "Worked for 4m 3s". Remove once upstream lets a plugin
 // draw a run and group the rows of a turn. `test/steps.mjs` checks it.
 export function patchSteps(patch, add) {
+  patchThinking(patch, add)
   for (const name of added)
     add(
       folder + name,
@@ -150,6 +152,53 @@ const smithInput = (entry: Parameters<typeof inputAuthor>[0]) => inputAuthor(ent
     [
       "[observer, settled, own, afterLayout, readerTakes, near]",
       "[observer, settled, own, afterLayout, readerTakes, near, readKept]",
+    ],
+  ])
+}
+
+// How long the model thought is kept with its message, as [part, start, end],
+// beside the `durationMs` of the whole. Remove once pi-ai times its parts. And
+// text that came as thinking reaches the page as text; remove once pi-ai does
+// that. `test/steps.mjs` checks both.
+function patchThinking(patch, add) {
+  patch("dist/worker.js", [
+    [
+      "changes=new PartialChanges,flush=()=>{",
+      `changes=new PartialChanges,smithTimes=[],smithTimed=(event2)=>{
+if(event2.type==="thinking_start")smithTimes.push([event2.contentIndex,Date.now()]);
+else if(event2.type==="thinking_end"){let time=smithTimes.find(each2=>each2[0]===event2.contentIndex&&each2.length===2);time&&time.push(Date.now())}
+},flush=()=>{`,
+    ],
+    [
+      "taken=changes.take(message);try{",
+      "taken=changes.take(message);smithTimes.length>0&&(message.thinkingTimes=smithTimes.map(each2=>[...each2]));try{",
+    ],
+    [
+      "||(changes.observe(event2),pending=event2.partial,",
+      "||(changes.observe(event2),smithTimed(event2),pending=event2.partial,",
+    ],
+    [
+      "return await events.result()}finally{stopped2=!0,",
+      `let smithResult=await events.result();if(smithTimes.length>0){for(let time of smithTimes)time.length===2&&time.push(Date.now());smithResult.thinkingTimes=smithTimes}return smithResult}finally{stopped2=!0,`,
+    ],
+  ])
+  const folder = "plugins/sessions/"
+  add(
+    folder + narration,
+    readFileSync(new URL(`./transcript/${narration}`, import.meta.url), "utf8")
+  )
+  patch(folder + "image-references.ts", [
+    [
+      "\tconst model = emptied === 0 ? entry.model : withoutExpansions(entry.model, emptied);",
+      "\tconst model = narrated(emptied === 0 ? entry.model : withoutExpansions(entry.model, emptied));",
+    ],
+    [
+      "if (!images && emptied === 0 && entry.edits === undefined)",
+      "if (!images && model === entry.model && entry.edits === undefined)",
+    ],
+    [
+      'import { imageSize } from "./image-size.ts";',
+      `import { imageSize } from "./image-size.ts";\nimport { narrated } from "./${narration}";`,
     ],
   ])
 }

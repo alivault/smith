@@ -24,6 +24,66 @@ const cli =
 const shots = process.env.SMITH_NEXT_SCREENSHOTS
 const isWebkit = process.env.SMITH_TEST_ENGINE === "webkit"
 
+const field = (number, bytes) => [number * 8 + 2, bytes.length, ...bytes]
+/** A signature that starts like Anthropic's. */
+const signature = (kind) =>
+  Buffer.from([
+    0x08,
+    0x04,
+    ...field(2, field(1, [0x08, 0x14, ...field(8, [...Buffer.from(kind)])])),
+  ]).toString("base64")
+/** Claude: it thinks, says what it does (as thinking), and runs something. */
+function narrate(res, body) {
+  res.writeHead(200, { "Content-Type": "text/event-stream" })
+  const send = (type, more) =>
+    res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`)
+  const block = (index, content_block, ...deltas) => {
+    send("content_block_start", { index, content_block })
+    for (const delta of deltas) send("content_block_delta", { index, delta })
+    send("content_block_stop", { index })
+  }
+  const think = (index, thinking, kind) =>
+    block(
+      index,
+      { type: "thinking", thinking: "", signature: "" },
+      { type: "thinking_delta", thinking },
+      { type: "signature_delta", signature: signature(kind) }
+    )
+  const usage = { input_tokens: 1, output_tokens: 1 }
+  send("message_start", {
+    message: {
+      id: "m",
+      type: "message",
+      role: "assistant",
+      model: "smith-claude",
+      content: [],
+      usage,
+    },
+  })
+  const over = body.includes('"tool_result"')
+  if (over)
+    block(
+      0,
+      { type: "text", text: "" },
+      { type: "text_delta", text: "All done." }
+    )
+  else {
+    think(0, "A private thought.", "thinking")
+    think(1, "Now I look at the folder.", "narration")
+    block(
+      2,
+      { type: "tool_use", id: "toolu_1", name: "bash", input: {} },
+      { type: "input_json_delta", partial_json: '{"command":"ls"}' }
+    )
+  }
+  send("message_delta", {
+    delta: { stop_reason: over ? "end_turn" : "tool_use" },
+    usage,
+  })
+  send("message_stop", {})
+  res.end()
+}
+
 test("steps open in place", { timeout: 150000 }, async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "smith-next-ui-")))
   const dir = join(root, "data")
@@ -41,6 +101,7 @@ test("steps open in place", { timeout: 150000 }, async () => {
   const model = createServer(async (req, res) => {
     let body = ""
     for await (const chunk of req) body += chunk
+    if (req.url.startsWith("/v1/messages")) return narrate(res, body)
     if (req.url !== "/v1/chat/completions") return res.writeHead(404).end()
     res.writeHead(200, { "Content-Type": "text/event-stream" })
     const event = (delta, finish_reason = null) =>
@@ -86,6 +147,12 @@ test("steps open in place", { timeout: 150000 }, async () => {
             apiKey: "smoke",
             models: [{ id: "smith-test", reasoning: true }],
           },
+          claude: {
+            baseUrl: `http://127.0.0.1:${model.address().port}`,
+            api: "anthropic-messages",
+            apiKey: "smoke",
+            models: [{ id: "smith-claude", reasoning: true }],
+          },
         },
       })
     )
@@ -95,6 +162,13 @@ test("steps open in place", { timeout: 150000 }, async () => {
         await new Promise((done) => setTimeout(done, 100))
       assert.equal(requests.length, n)
       return requests[n - 1]
+    }
+    const until = async (check) => {
+      for (let i = 0; i < 50; i++) {
+        if (await check()) return
+        await new Promise((done) => setTimeout(done, 100))
+      }
+      assert.fail(`Never: ${check}`)
     }
     const engine = isWebkit ? webkit : chromium
     browser = await engine.launch(
@@ -136,6 +210,13 @@ test("steps open in place", { timeout: 150000 }, async () => {
     await line("Thinking").waitFor()
     // Closed until asked for, also while it is written.
     assert.equal(await line("Thinking").getAttribute("aria-expanded"), "false")
+    // One word and how long it takes, which counts up. No part of the text.
+    const words = (row) =>
+      row.evaluate((el) => el.innerText.replace(/\s+/g, " ").trim())
+    await until(async () =>
+      /^Thinking [1-9]s$/.test(await words(line("Thinking")))
+    )
+    await capture(page, "steps-thinking")
     await line("Thinking").click()
     await page.getByText("I read the file first.").waitFor()
     turn.think(" Then I run the check.")
@@ -146,6 +227,8 @@ test("steps open in place", { timeout: 150000 }, async () => {
 
     turn = await request(2)
     await line("grid.css").waitFor()
+    // It keeps its time.
+    assert.match(await words(line("Thinking")), /^Thinking [1-9]\.\ds$/)
     await page.locator("[data-smith-working]:visible").waitFor()
     // One spinner, and nothing of Roam's own mark behind it, in both themes.
     const mark = page.locator("[data-smith-working]:visible [data-working]")
@@ -260,13 +343,40 @@ test("steps open in place", { timeout: 150000 }, async () => {
     // Thinking is open at this level, until the reader closes it.
     await steps.locator("strong").filter({ hasText: "minmax" }).waitFor()
     await capture(page, "steps-every")
-    await line("Thought").click()
+    await line("Thinking").click()
     await steps.locator("strong").waitFor({ state: "detached" })
     await page.keyboard.press("ControlOrMeta+k")
     await page.keyboard.type("Detail level")
     await page.getByRole("option", { name: /^Detail level/ }).click()
     await page.getByRole("option", { name: /^Standard/ }).click()
     await worked.first().waitFor()
+
+    // What the model says between its calls is text, also when it comes as
+    // thinking. Only the thought is a line.
+    const talk = JSON.parse(
+      run(
+        "agent",
+        "start",
+        app,
+        "Look around",
+        "--model",
+        "claude/smith-claude",
+        "--json"
+      )
+    )
+    await page.goto(page.url().replace(session ?? id, talk.session ?? talk.id))
+    await page.getByText("All done.").waitFor()
+    await worked.click()
+    await page
+      .locator("[data-transcript-markdown]:visible")
+      .filter({ hasText: "Now I look at the folder." })
+      .waitFor()
+    assert.match(await words(line("Thinking")), /^Thinking \d+ms$/)
+    await line("Thinking").click()
+    const thought = page.locator("[data-smith-thinking]:visible")
+    assert.equal((await thought.innerText()).trim(), "A private thought.")
+    await capture(page, "steps-narration")
+    await page.goBack()
 
     const phone = await open({
       ...devices["iPhone 15"],
