@@ -62,6 +62,8 @@ export {
   PanelLeftOpenIcon,
   LoaderCircleIcon,
   CircleAlertIcon,
+  InfoIcon,
+  TriangleAlertIcon,
   ServerIcon,
   XIcon,
   BotIcon,

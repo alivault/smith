@@ -19,6 +19,7 @@ export const parts = {
   Menu: "menu",
   Select: "select",
   Switch: "switch",
+  Toast: "toast",
 }
 
 /** Smith's controls for the page's shared Elanor module, as one script. */

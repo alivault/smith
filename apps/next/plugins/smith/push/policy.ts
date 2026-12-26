@@ -1,4 +1,11 @@
-import { ECDH } from "node:crypto"
+import { createHash, ECDH } from "node:crypto"
+import {
+  type Kind,
+  pathOf,
+  sessionOfPath,
+  tagOf,
+  words,
+} from "../notifications/words.ts"
 
 // Match the whole literal URL. No URL normalisation, credentials, arbitrary
 // paths, ports, fragments or query strings reach web-push's legacy URL parser.
@@ -51,10 +58,22 @@ export function current(
 ) {
   return rows.filter((row) => row.person === owner && live.has(row.signIn))
 }
-export function payload(body: string) {
-  if (
-    body === "An agent finished a turn." ||
-    body === "An agent needs your input."
-  )
-    return JSON.stringify({ title: "Smith", body })
+export type Pushed = { message: string; topic: string }
+/** One push: what happened, to which agent, and the way to it. */
+export function payload(
+  kind: Kind,
+  { session, name }: { session: string; name: string }
+): Pushed {
+  const path = pathOf(session)
+  const tag = tagOf(kind === "question" ? "ask" : "turn", session)
+  const text = name.replace(/\s+/g, " ").trim().slice(0, 120)
+  return {
+    message: JSON.stringify({
+      title: `Smith · ${words[kind].title}`,
+      body: text || "Open Smith to see what changed.",
+      ...(sessionOfPath(path) ? { path, tag } : {}),
+    }),
+    // A push that waits for a phone is replaced by a newer one of its agent.
+    topic: createHash("sha256").update(tag).digest("base64url").slice(0, 32),
+  }
 }

@@ -53,7 +53,7 @@ export function NotificationSettings() {
       <RowList>
         <SwitchRow
           label="In-app"
-          description="A short notice when an agent finishes a turn."
+          description="A short notice when an agent you are not looking at finishes or asks something."
           checked={app}
           onChange={setApp}
         />

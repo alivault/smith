@@ -147,7 +147,7 @@ export function PushRow({ onChange }: { onChange: (on: boolean) => void }) {
       return "This subscription is stale. Turn it off to remove it."
     if (blocked) return "Blocked. Allow it in your browser's site settings."
     return state.manager
-      ? "Generic notices, also when Smith is closed."
+      ? "Names the agent and opens it. Also when Smith is closed."
       : "Reload this page to finish setup."
   }
   return (

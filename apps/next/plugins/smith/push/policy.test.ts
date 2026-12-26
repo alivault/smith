@@ -1,3 +1,4 @@
+import { createECDH } from "node:crypto"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { webpush } from "./library.ts"
@@ -84,12 +85,39 @@ test("sign-out and owner change drop bindings; explicit transfer is unique and b
   assert.throws(() => bind(full, first))
   assert.equal(bind(full, full[0]!).length, 32)
 })
-test("generic payloads only", () => {
-  for (const body of [
-    "An agent finished a turn.",
-    "An agent needs your input.",
-  ])
-    assert.deepEqual(JSON.parse(payload(body)!), { title: "Smith", body })
-  assert.equal(payload("An agent finished a turn. Secret"), undefined)
-  assert.equal(payload("x".repeat(5000)), undefined)
+test("a push names the agent, leads to it, and replaces the one before", () => {
+  const session = "01a2b142-073b-7306-8da6-c073e9a324cb"
+  const done = payload("finished", { session, name: " Grid\n work " })
+  assert.deepEqual(JSON.parse(done.message), {
+    title: "Smith · Agent finished",
+    body: "Grid work",
+    path: `/at/w/${session}`,
+    tag: `turn:${session}`,
+  })
+  // What a push service takes as a topic.
+  assert.match(done.topic, /^[\w-]{32}$/)
+  const client = createECDH("prime256v1")
+  client.generateKeys()
+  const request = webpush.generateRequestDetails(
+    {
+      endpoint: google,
+      keys: {
+        p256dh: client.getPublicKey("base64url"),
+        auth: Buffer.alloc(16, 1).toString("base64url"),
+      },
+    },
+    done.message,
+    { TTL: 3600, topic: done.topic }
+  )
+  assert.equal(request.headers.Topic, done.topic)
+  assert.ok(!request.body!.includes("Grid work"), "Not encrypted")
+  const failed = payload("failed", { session, name: "x".repeat(5000) })
+  assert.equal(failed.topic, done.topic)
+  assert.ok(failed.message.length < 400)
+  assert.notEqual(payload("question", { session, name: "" }).topic, done.topic)
+  const lost = JSON.parse(
+    payload("question", { session: "/../x", name: "" }).message
+  )
+  assert.equal(lost.path, undefined)
+  assert.equal(lost.body, "Open Smith to see what changed.")
 })

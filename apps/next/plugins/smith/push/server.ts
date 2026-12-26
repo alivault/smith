@@ -19,7 +19,15 @@ import { testBody, type Phone } from "../notifications/phone.ts"
 import { smith } from "../plugin.ts"
 import { Push } from "./contract.ts"
 import { webpush } from "./library.ts"
-import { bind, current, payload, valid, type Binding } from "./policy.ts"
+import type { Kind } from "../notifications/words.ts"
+import {
+  bind,
+  current,
+  payload,
+  type Pushed,
+  valid,
+  type Binding,
+} from "./policy.ts"
 import { read, save, type Store } from "./store.ts"
 
 // A credential-free sanity check for the launcher-bundled module.
@@ -62,7 +70,7 @@ async function send(
   path: string,
   row: Binding,
   vapid: Store["vapid"],
-  message: string,
+  { message, topic }: Pushed,
   ctx: Context
 ) {
   try {
@@ -73,7 +81,9 @@ async function send(
       { endpoint, keys: { auth, p256dh } },
       message,
       {
-        TTL: 60,
+        // An hour, for a phone that is offline.
+        TTL: 3600,
+        topic,
         timeout: 5000,
         vapidDetails: { ...vapid, subject: "https://smith.aliabbas.net" },
       }
@@ -102,7 +112,7 @@ export function servePush(
   host: FacetHost<PiRoamPrincipal>,
   settings: (dir: string) => Phone
 ) {
-  let publish: ((message: string) => void) | undefined
+  let publish: ((message: Pushed) => void) | undefined
   const file = (dir: string) => join(dir, "smith-push.json")
   host.serve(
     Push,
@@ -151,7 +161,10 @@ export function servePush(
             (r) => r.person === person && r.signIn === signIn
           )
           if (!data || !row) return { accepted: false }
-          const message = JSON.stringify({ title: "Smith", body: testBody })
+          const message = {
+            message: JSON.stringify({ title: "Smith", body: testBody }),
+            topic: "smith-test",
+          }
           return {
             accepted:
               (await send(path, row, data.vapid, message, ctx)) === true,
@@ -209,7 +222,7 @@ export function servePush(
     const changes = self.list("push-sign-ins", signs.people)
     self.onLive(async (ctx) => {
       const path = file(runtime.value.dataDir)
-      async function reconcile(message?: string) {
+      async function reconcile(message?: Pushed) {
         try {
           const data = read(path)
           if (!data?.rows.length) return
@@ -240,8 +253,6 @@ export function servePush(
       }
     })
   })
-  return (body: string) => {
-    const message = payload(body)
-    if (message) publish?.(message)
-  }
+  return (kind: Kind, about: { session: string; name: string }) =>
+    publish?.(payload(kind, about))
 }

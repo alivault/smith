@@ -34,7 +34,12 @@ export class Delivery {
   input(age: number, now = Date.now()) {
     this.activeUntil = Math.max(this.activeUntil, now + recentInputMs - age)
   }
-  shouldSend(key: string, at: number, quiet: boolean, now = Date.now()) {
+  /** Whether the person used Smith at a computer just now. */
+  atComputer(now = Date.now()) {
+    return now < this.activeUntil
+  }
+  /** Whether it is new. A key is told once for each time. */
+  isNew(key: string, at: number, now = Date.now()) {
     if (
       at <= this.since ||
       at < now - 300_000 ||
@@ -44,6 +49,6 @@ export class Delivery {
     this.sent.delete(key)
     this.sent.set(key, at)
     if (this.sent.size > 2048) this.sent.delete(this.sent.keys().next().value!)
-    return !quiet || now >= this.activeUntil
+    return true
   }
 }

@@ -27,7 +27,13 @@ function destination(dir: string) {
     console.warn("Smith: invalid smith-notifications.json; ntfy disabled")
   }
 }
-type Preferences = { silencePhoneAtComputer?: boolean; ntfyEnabled?: boolean }
+const names = [
+  "silencePhoneAtComputer",
+  "ntfyEnabled",
+  "turnDone",
+  "needsInput",
+] as const
+type Preferences = { [K in (typeof names)[number]]?: boolean }
 function preferences(path: string): Preferences {
   const data = file(path)
   if (data === undefined) return {}
@@ -37,8 +43,7 @@ function preferences(path: string): Preferences {
     Array.isArray(data) ||
     Object.entries(data).some(
       ([k, v]) =>
-        !["silencePhoneAtComputer", "ntfyEnabled"].includes(k) ||
-        typeof v !== "boolean"
+        !(names as readonly string[]).includes(k) || typeof v !== "boolean"
     )
   )
     throw new Error("Invalid phone preferences")
@@ -63,6 +68,8 @@ export class Phone {
     return {
       silencePhoneAtComputer:
         this.#prefs.silencePhoneAtComputer ?? this.#target?.quiet ?? true,
+      turnDone: this.#prefs.turnDone ?? true,
+      needsInput: this.#prefs.needsInput ?? true,
       configured: !!this.#target,
       ntfyEnabled: !!this.#target && (this.#prefs.ntfyEnabled ?? true),
     }

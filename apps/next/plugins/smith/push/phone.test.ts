@@ -114,6 +114,8 @@ test("phone RPCs accept switches and confirmed channel only, not destinations or
 test("inspection and quiet preference never opt in or require ntfy or push keys", async (t) => {
   const { dir, api, posts, pushes } = setup(t)
   assert.deepEqual(await api.phone({}, ctx), {
+    turnDone: true,
+    needsInput: true,
     configured: false,
     ntfyEnabled: false,
     silencePhoneAtComputer: true,
@@ -149,6 +151,8 @@ test("each read, write and test rechecks current owner browser, not admission-ti
 test("host topic is private and unchanged; tests bypass quiet time but not a paused channel", async (t) => {
   const { dir, path, api, posts, pushes } = setup(t, true)
   assert.deepEqual(await api.phone({}, ctx), {
+    turnDone: true,
+    needsInput: true,
     configured: true,
     ntfyEnabled: true,
     silencePhoneAtComputer: false,
@@ -159,6 +163,8 @@ test("host topic is private and unchanged; tests bypass quiet time but not a pau
   await api.setPhone({ setting: "ntfyEnabled", value: false }, ctx)
   assert.equal((await api.testPhone(ntfy, ctx)).accepted, false)
   assert.deepEqual(new Phone(dir).status(), {
+    turnDone: true,
+    needsInput: true,
     configured: true,
     ntfyEnabled: false,
     silencePhoneAtComputer: true,

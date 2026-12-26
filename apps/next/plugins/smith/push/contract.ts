@@ -15,17 +15,24 @@ const phone = obj({
   configured: bool(),
   ntfyEnabled: bool(),
   silencePhoneAtComputer: bool(),
+  turnDone: bool(),
+  needsInput: bool(),
 })
 export const TestPhone = obj({
   channel: oneOf("browser", "ntfy"),
   confirmed: lit(true),
 })
 export const SetPhone = obj({
-  setting: oneOf("silencePhoneAtComputer", "ntfyEnabled"),
+  setting: oneOf(
+    "silencePhoneAtComputer",
+    "ntfyEnabled",
+    "turnDone",
+    "needsInput"
+  ),
   value: bool(),
 })
 export const Push = smith.remote("push", {
-  version: 1,
+  version: 2,
   params: {},
   state: {},
   admission: obj({}),

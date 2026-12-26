@@ -601,7 +601,7 @@ test("one Settings dialog", { timeout: 240000 }, async () => {
     assert.equal(await sound.getAttribute("aria-checked"), "true")
     await page.keyboard.press("Escape")
     await dialog.waitFor({ state: "hidden" })
-    const notice = page.locator("[data-smith-turn-notice]")
+    const notice = page.locator("[data-smith-toast]")
     const away = (on) =>
       page.evaluate((on) => {
         document.hasFocus = () => !on
@@ -627,10 +627,6 @@ test("one Settings dialog", { timeout: 240000 }, async () => {
       )
     }
     await page.waitForTimeout(3500)
-    await notice
-      .getByRole("button", { name: "Dismiss notification" })
-      .click({ timeout: 500 })
-      .catch(() => undefined)
     const noted = await page.getByText("Noted.", { exact: true }).count()
     await away(false)
     await short("in front", noted + 1)
@@ -641,7 +637,8 @@ test("one Settings dialog", { timeout: 240000 }, async () => {
     await short("elsewhere", noted + 2)
     await page.waitForFunction(() => window.tones > 0)
     assert.equal(await tones(), 2)
-    await notice.waitFor()
+    // It is the agent that is open, so its conversation says the rest.
+    assert.equal(await notice.count(), 0)
     await away(false)
 
     // A phone starts at the list and goes back to it.

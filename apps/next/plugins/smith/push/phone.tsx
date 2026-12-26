@@ -8,7 +8,10 @@ type Preferences = {
   configured: boolean
   ntfyEnabled: boolean
   silencePhoneAtComputer: boolean
+  turnDone: boolean
+  needsInput: boolean
 }
+type Setting = Exclude<keyof Preferences, "configured">
 type Channel = "browser" | "ntfy"
 
 // Independent of PushManager: quiet hours and configured ntfy are also
@@ -32,7 +35,7 @@ export function PhoneRows({ browser }: { browser: boolean }) {
     }
   }, [held, overlap])
   if (!held || !phone) return null
-  async function toggle(setting: "ntfyEnabled" | "silencePhoneAtComputer") {
+  async function toggle(setting: Setting) {
     if (!held || !phone || pending) return
     setNotice(undefined)
     const result = await run((ctx) =>
@@ -97,11 +100,28 @@ export function PhoneRows({ browser }: { browser: boolean }) {
       <RowList>
         {browser && test("browser", "Test Web Push")}
         <SwitchRow
+          label="When an agent finishes"
+          description={hint(
+            "turnDone",
+            "Also when it stops with an error. Not while its own timer or job brings it back."
+          )}
+          checked={phone.turnDone}
+          disabled={pending}
+          onChange={() => void toggle("turnDone")}
+        />
+        <SwitchRow
+          label="When an agent asks a question"
+          description={hint("needsInput", "It waits until you answer.")}
+          checked={phone.needsInput}
+          disabled={pending}
+          onChange={() => void toggle("needsInput")}
+        />
+        <SwitchRow
           label="ntfy"
           description={hint(
             "ntfyEnabled",
             phone.configured
-              ? "Sends to the topic configured on the server."
+              ? "Sends to the topic configured on the server, without names."
               : "No topic is configured on the server."
           )}
           checked={phone.ntfyEnabled}

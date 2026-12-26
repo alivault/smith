@@ -1,17 +1,16 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { Delivery, config } from "./delivery.ts"
-test("phone delivery ignores history, replays, and desktop input up to ten minutes old", () => {
+test("phone delivery ignores history and replays, and knows the last ten minutes at a desk", () => {
   const d = new Delivery(100)
-  assert.equal(d.shouldSend("a", 99, false, 120), false)
-  assert.equal(d.shouldSend("a", 101, true, 120), true)
-  assert.equal(d.shouldSend("a", 101, true, 121), false)
+  assert.equal(d.isNew("a", 99, 120), false)
+  assert.equal(d.isNew("a", 101, 120), true)
+  assert.equal(d.isNew("a", 101, 121), false)
+  assert.equal(d.isNew("a", 222, 223), true)
+  assert.equal(d.atComputer(223), false)
   d.input(50, 200)
-  assert.equal(d.shouldSend("b", 220, true, 221), false)
-  assert.equal(d.shouldSend("a", 222, false, 223), true)
-  assert.equal(d.shouldSend("b", 220, false, 225), false)
-  assert.equal(d.shouldSend("a", 600149, true, 600149), false)
-  assert.equal(d.shouldSend("a", 600150, true, 600150), true)
+  assert.equal(d.atComputer(600149), true)
+  assert.equal(d.atComputer(600150), false)
 })
 test("ntfy rejects credentials and insecure or ambiguous destinations", () => {
   for (const ntfy of [

@@ -924,8 +924,8 @@ test(
         .first()
         .waitFor()
       await search.blur()
-      const dismiss = role("button", "Dismiss notification")
-      if (await dismiss.first().isVisible()) await dismiss.first().click()
+      const toasts = page.locator("[data-smith-toast]:visible")
+      await toasts.first().waitFor({ state: "detached" })
       await page
         .locator('[data-slot="tooltip-content"]:visible')
         .filter({ hasText: "Collapse sidebar" })
@@ -1851,35 +1851,11 @@ test(
         await role("button", "Fork and edit").waitFor()
       }
       if (review) {
-        const next = page.getByRole("button", { name: /^Next notification,/ })
-        if (await next.isVisible()) {
-          const before = await next.getAttribute("aria-label")
-          await next.press("Enter")
-          assert.notEqual(await next.getAttribute("aria-label"), before)
-          await next.press("Escape")
-        }
         await size(320, 690)
         await role("tab", "Branches").click()
         await role("button", "Fork and edit").waitFor()
-        const alert = role("group", "Turn notifications")
-        if (await alert.isVisible()) {
-          const b = await alert.boundingBox()
-          const tabs = await role("tablist", "Views").boundingBox()
-          assert.ok(
-            b.y + b.height <= tabs.y && b.x >= 40 && b.x + b.width <= 280,
-            "Phone notification covers pane controls: " + JSON.stringify(b)
-          )
-        }
         await capture("branches-320")
         await size(390)
-        if (await alert.isVisible()) {
-          for (
-            let i = 0;
-            i < 3 && (await role("button", "Dismiss notification").isVisible());
-            i++
-          )
-            await role("button", "Dismiss notification").click()
-        }
         const label = role("tab", "Branches").locator("span").first()
         assert.ok(
           await label.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
