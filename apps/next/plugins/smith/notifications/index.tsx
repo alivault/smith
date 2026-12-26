@@ -30,6 +30,7 @@ import { useDeskPresence } from "./desk.ts"
 import { NotificationSessions, Waiting } from "./sessions.ts"
 import { browser, inApp, sound } from "./slots.ts"
 import { chimeOnce, prepareSound } from "./sound.ts"
+import { DocumentTitle } from "./title.tsx"
 import { Turns } from "./turns.ts"
 import { openMessage, sessionOfPath, tagOf, words } from "./words.ts"
 
@@ -57,6 +58,7 @@ function Notifications() {
   useEffect(() => (audible ? prepareSound() : undefined), [audible])
   return (
     <>
+      <DocumentTitle />
       <Toaster />
       <Watch />
     </>
