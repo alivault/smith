@@ -9,7 +9,6 @@ import { composerComponents } from "../composer/index.tsx"
 import { answerFoot } from "../appearance/answer.tsx"
 import { startOptions } from "../start/index.tsx"
 import { SubagentFocus, Subagents } from "./subagents.tsx"
-import { Messages } from "./messages.tsx"
 import { Sidebar } from "@earendil-works/elanor-react"
 import {
   bool,
@@ -35,7 +34,6 @@ import {
   Components,
   componentOf,
   createPortal,
-  useCommandKeys,
   homePath,
   plugin,
   useLinkHref,
@@ -63,7 +61,6 @@ import {
 } from "react"
 import { smith } from "../plugin.ts"
 import { registerShortcuts, useRailShortcuts } from "./shortcuts.ts"
-import { OpenMenu } from "@earendil-works/pi-roam/v1/web/commands"
 import { Button } from "../ui/button.tsx"
 import { TitleTooltip, TooltipProvider } from "../ui/tooltip.tsx"
 import { cn } from "../ui/utils.ts"
@@ -133,7 +130,7 @@ const labels = {
   failed: "Failed",
   idle: "Idle",
 }
-const Filters = createContext({ query: "", status: new Set<Status>() })
+const Filters = createContext(new Set<Status>())
 
 function statusOf(row: RailRow) {
   return row.kind === "workspace" && row.presence.kind === "present"
@@ -141,28 +138,17 @@ function statusOf(row: RailRow) {
     : "idle"
 }
 
-function matches(
-  row: RailRow,
-  { query, status }: React.ContextType<typeof Filters>
-) {
-  return (
-    (!status.size || status.has(statusOf(row))) &&
-    row.name.toLocaleLowerCase().includes(query)
-  )
-}
+const matches = (row: RailRow, status: Set<Status>) =>
+  !status.size || status.has(statusOf(row))
 
 function SmithRail({ model }: { model: RailModel }) {
   const href = useLinkHref()
   const { root, sections } = model
   const text = useMessageText()
-  const { input, key } = useRailShortcuts()
-  const menuKey = useCommandKeys(OpenMenu)
+  const rail = useRailShortcuts()
   const [folded, fold] = usePageSlot(collapsed, root)
-  const [search, setSearch] = useState("")
   const [status, setStatus] = useState(new Set<Status>())
-  const query = search.trim().toLocaleLowerCase()
-  const filters = useMemo(() => ({ query, status }), [query, status])
-  const filtering = !!query || status.size > 0
+  const filtering = status.size > 0
   const order = useOrder()
   const machines = useMachineGroups(model, order.ranks)
   const { groups, headers, projects, readers } = machines
@@ -207,7 +193,7 @@ function SmithRail({ model }: { model: RailModel }) {
           )
         }
         const sessions = filtering
-          ? level.sessions.filter((row) => matches(row, filters))
+          ? level.sessions.filter((row) => matches(row, status))
           : level.sessions
         return { ...level, places, sessions }
       },
@@ -229,7 +215,7 @@ function SmithRail({ model }: { model: RailModel }) {
         return look
       },
     }),
-    [model, root, projects, groups, positions, filtering, filters]
+    [model, root, projects, groups, positions, filtering, status]
   )
 
   // A project's name opens and closes it, as its icon does. With a key held it
@@ -253,6 +239,7 @@ function SmithRail({ model }: { model: RailModel }) {
   return (
     <TooltipProvider>
       <nav
+        ref={rail}
         onClickCapture={press}
         data-smith-ui=""
         aria-label="Smith"
@@ -267,7 +254,6 @@ function SmithRail({ model }: { model: RailModel }) {
             "sticky top-0 z-10 shrink-0 bg-sidebar px-2"
           )}
           data-coding-rail-actions=""
-          data-searching={!!search || undefined}
         >
           <div className="flex h-12 items-center gap-1">
             <a
@@ -282,68 +268,20 @@ function SmithRail({ model }: { model: RailModel }) {
             <span data-smith-rail-start="" />
           </div>
           <NewAgent model={model} />
-          <div className={cn(styles.find, "flex items-center gap-1")}>
-            <TitleTooltip
-              title="Search agents"
-              side="bottom"
-              kbd={key}
-              openWhen={(trigger) =>
-                !search && !trigger.matches(":focus-within")
-              }
-            >
-              <div
-                className={cn(
-                  styles.search,
-                  "relative flex h-9 min-w-0 flex-1 items-center rounded-lg text-muted-foreground"
-                )}
-              >
-                <SearchIcon
-                  className="pointer-events-none absolute start-2 size-4"
-                  aria-hidden="true"
-                />
-
-                <input
-                  ref={input}
-                  type="search"
-                  aria-label="Search agents"
-                  placeholder="Search agents…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      if (!search) e.currentTarget.blur()
-                      setSearch("")
-                    }
-                  }}
-                />
-                {search && (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="absolute end-1"
-                    aria-label="Clear agent search"
-                    onClick={() => {
-                      setSearch("")
-                      input.current?.focus()
-                    }}
-                  >
-                    <XIcon />
-                  </Button>
-                )}
-              </div>
-            </TitleTooltip>
+          {/* Roam's own button, over the row: it closes the drawer first and
+                knows where the focus was. */}
+          <div
+            className={cn(
+              styles.search,
+              "relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground pointer-coarse:h-10"
+            )}
+          >
+            <SearchIcon className="size-4 shrink-0" aria-hidden="true" />
+            <span aria-hidden="true">Search</span>
             {sections.map(
               ({ part, slot, component: Section }) =>
                 slot === "header" && (
-                  <span
-                    key={part}
-                    data-coding-section={part}
-                    style={
-                      {
-                        "--command-key": JSON.stringify(menuKey ?? "⋯"),
-                      } as React.CSSProperties
-                    }
-                  >
+                  <span key={part} data-coding-section={part}>
                     <Section model={model} root={root} />
                   </span>
                 )
@@ -361,7 +299,7 @@ function SmithRail({ model }: { model: RailModel }) {
           />
         )}
         <SubagentFocus>
-          <Filters.Provider value={filters}>
+          <Filters.Provider value={status}>
             <ProjectContext.Provider
               value={{
                 model,
@@ -448,9 +386,6 @@ function SmithRail({ model }: { model: RailModel }) {
             </ProjectContext.Provider>
           </Filters.Provider>
         </SubagentFocus>
-        {query && (
-          <Messages key={query} query={query} clear={() => setSearch("")} />
-        )}
       </nav>
     </TooltipProvider>
   )

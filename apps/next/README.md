@@ -185,7 +185,7 @@ If Chrome itself runs on a different computer, install the same built extension 
 
 **Settings** (the gear, or Ctrl+, on macOS and Alt+, elsewhere) has everything in one dialog. **Machines…** in the command menu opens its Machines page. **Smith keyboard shortcuts** (Cmd+/ or Ctrl+/) shows current bindings, including overrides.
 
-Desktop shortcuts use Control on macOS and Alt elsewhere: S searches agents, J opens Terminals, Shift+F opens Files, Shift+G opens Changes, Shift+H opens History, Shift+A opens Agent. Alt+1…9 selects visible sidebar sessions. Cmd+B, or Ctrl+B, shows and hides the sidebar. Native pane commands and the command menu are still available.
+Desktop shortcuts use Control on macOS and Alt elsewhere: S opens search, J opens Terminals, Shift+F opens Files, Shift+G opens Changes, Shift+H opens History, Shift+A opens Agent. Alt+1…9 selects visible sidebar sessions. Cmd+B, or Ctrl+B, shows and hides the sidebar. Native pane commands and the command menu are still available.
 
 ```sh
 pnpm --filter @alivault/smith-next check

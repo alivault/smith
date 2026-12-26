@@ -1,6 +1,6 @@
 # Smith
 
-Smith uses the Coding app's session router, conversation and pane grid. Search agents in the sidebar, use the filter beside Projects to see working, unread, failed or idle agents, and use the folder button to add a project. The pencil next to a project starts a session in that folder.
+Smith uses the Coding app's session router, conversation and pane grid. Search (⌘K) finds agents, messages and commands. Use the filter beside Projects to see working, unread, failed or idle agents, and use the folder button to add a project. The pencil next to a project starts a session in that folder.
 
 From the Conversation tab's **+**, open Files, Changes, Terminals, Agent, Browser, GitHub, History, Jobs, Timers, Tree or Todos. Drag a tab to a pane edge to split, or to the middle to group it. If the tabs don’t fit, use the arrows to scroll without switching views. On a phone, swipe the row beside Conversation or use the tab menu to choose any open view. The Browser previews addresses reachable from your browser, not necessarily from the machine running the session. Never enter credentials in a preview URL.
 

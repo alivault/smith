@@ -49,14 +49,47 @@ function sessionAccess`,
   ])
   patch("plugins/search/message-results.tsx", [
     [
+      "type QueryPhrases =",
+      `// An archived session opens once it is back: only its owner can find it.
+function SmithArchived({ hit, parent }: { readonly hit: SearchHit; readonly parent: WorkspaceId | undefined }) {
+  const { t } = useMessages(messages);
+  const place = useWorkspace(parent, ["info"]);
+  const held = place.kind === "ready" ? place.held : undefined;
+  const move = held?.can.move;
+  const action = useAction(held);
+  const links = useLinks();
+  return (
+    <CommandItem
+      icon={ChatBubbleIcon}
+      title={\`\${hit.place.title || t("sessionName")} · Archived\`}
+      hint={action.error ?? (move ? \`Restore and open · \${hit.snippet}\` : hit.snippet)}
+      disabled={!move}
+      onPick={() => action.run(async (ctx) => {
+        await move!.archiveWorkspace({ workspace: hit.session, archived: false }, ctx);
+        links.open({ kind: "workspace", workspace: hit.session });
+      })}
+    />
+  );
+}
+
+type QueryPhrases =`,
+    ],
+    [
+      "import { foldName, Pi, QUERY_MAX, wordsOf }",
+      "import { foldName, Pi, QUERY_MAX, type WorkspaceId, wordsOf }",
+    ],
+    [
+      "import { ChatBubbleIcon, useMessages }",
+      "import { ChatBubbleIcon, useAction, useLinks, useMessages, useWorkspace }",
+    ],
+    [
+      "import { CommandResultContent,",
+      "import { CommandItem, CommandResultContent,",
+    ],
+    [
       "const context = path ?",
       `if (hit.place.placement.kind === "archived") return (
-   <SearchDialog.Result disabled data-search-hit="">
-    <Stack gap="xxSmall" align="stretch">
-     <Text>{title} · Archived</Text>
-     <MessageExcerpt snippet={hit.snippet} phrases={phrases} />
-    </Stack>
-   </SearchDialog.Result>
+   <SmithArchived hit={hit} parent={hit.place.placement.parent} />
   );
   const context = path ?`,
     ],
