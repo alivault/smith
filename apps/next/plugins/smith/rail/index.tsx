@@ -1,6 +1,7 @@
 import { useOrder, useReorder } from "./reorder.tsx"
 import { smithBands } from "../appearance/bands.tsx"
 import { copyIcon } from "../appearance/copied.tsx"
+import { titleDetails } from "../appearance/title-details.tsx"
 import { phoneTitle } from "../appearance/phone-title.tsx"
 import { queueComponents } from "../queue/index.tsx"
 import { composerComponents } from "../composer/index.tsx"
@@ -100,6 +101,7 @@ export function registerRail(self: FacetSelf) {
     ...composerComponents,
     ...queueComponents,
     phoneTitle,
+    titleDetails,
     copyIcon,
     componentOf(RailView, SmithRail, { replaces: true }),
     componentOf(RailFootView, SmithFoot, { replaces: true }),

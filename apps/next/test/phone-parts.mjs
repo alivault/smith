@@ -22,7 +22,8 @@ test("the parts of a phone", { timeout: 120000 }, async () => {
   const dir = join(root, "data")
   const project = join(root, "gallery")
   mkdirSync(project)
-  execFileSync("git", ["init", "-q"], { cwd: project })
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: project })
+  writeFileSync(join(project, "grid.css"), ".grid {}\n")
   if (shots) mkdirSync(shots, { recursive: true })
   const held = []
   const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1}.`)
@@ -135,6 +136,16 @@ test("the parts of a phone", { timeout: 120000 }, async () => {
     const { sessions } = JSON.parse(run("agent", "list", "--json"))
     await page.goto(new URL(`/at/w/${sessions[0].id}`, page.url()).href)
     await page.getByText("Line 40.").waitFor()
+
+    // Where the agent works: the project, its branch and what changed.
+    const details = page.locator("[data-title-bar-subtitle]:visible")
+    await details.filter({ hasText: "Project · main · 1 change" }).waitFor()
+    const name = await page
+      .locator("[data-coding-title]:visible")
+      .first()
+      .boundingBox()
+    const below = await details.boundingBox()
+    assert.ok(below.y >= name.y + name.height - 4, "The details are below")
 
     // The tabs are there before they are open, and stay in their places.
     const fixed = ["Conversation", "Agent", "Changes"]

@@ -35,6 +35,21 @@ export function patchPhone(patch) {
       "<StripPicker entries={tabs.entries.filter(({ part }) => !fixed.includes(part))}",
     ],
   ])
+  // The project, branch and changes, below the name
+  // (plugins/smith/appearance/title-details.tsx). Remove once a title can
+  // extend Roam's own.
+  patch("plugins/coding/screen-title.tsx", [
+    [
+      'import { Pi, type SessionId } from "@earendil-works/pi-roam/v1";',
+      `import { Pi, type SessionId } from "@earendil-works/pi-roam/v1";
+import { plugin } from "@earendil-works/pi-roam/v1/web";
+const SmithDetails = plugin("alivault.smith").component<{ readonly session: SessionId; readonly place: string | undefined }>("title-details");`,
+    ],
+    [
+      "icon={<HeaderMark session={session} />}\n\t\t\tsubtitle={shown.place}",
+      "icon={<HeaderMark session={session} />}\n\t\t\tsubtitle={<SmithDetails session={session} place={shown.place} />}",
+    ],
+  ])
   // A send brings the conversation to its end, where the message is, on every
   // screen (plugins/smith/appearance/navigation.tsx). Remove once Roam does.
   patch("plugins/transcript/composer.tsx", [

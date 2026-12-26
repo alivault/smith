@@ -46,7 +46,7 @@ export const gitChanged = () => window.dispatchEvent(new Event(gitEvent))
 const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`
 
 /** The working copy, read again as it changes here or a person comes back. */
-function useWorking({ session, location }: Where) {
+export function useWorking({ session, location }: Where) {
   const hold = useHeld(History, { session }, [])
   const api = hold.kind === "ready" ? hold.held : undefined
   const read = useAction(api)

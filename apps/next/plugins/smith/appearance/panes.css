@@ -227,6 +227,35 @@
   font: 600 0.875rem/1.125rem var(--smith-sans);
 }
 
+/* The name, and where the agent works below it. */
+[data-smith]
+  [data-standalone-phone-bar]
+  [data-title-bar-title]:has([data-coding-title="session"]) {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+
+  > :has([data-coding-title]) {
+    max-inline-size: calc(100% - 1.5rem);
+  }
+
+  > :has([data-coding-title])::before {
+    content: none;
+  }
+
+  > [data-title-bar-subtitle] {
+    display: block;
+    flex: 0 0 100%;
+    order: 2;
+    max-inline-size: 100%;
+    font: 0.75rem/1rem var(--smith-sans);
+  }
+
+  > [data-title-bar-subtitle]:empty {
+    display: none;
+  }
+}
+
 [data-smith] [data-coding-strip] [role="tablist"] {
   box-sizing: border-box;
   padding-inline: 0.5rem 0.25rem;
