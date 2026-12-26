@@ -152,6 +152,29 @@
   border-radius: calc(var(--smith-radius) * 0.8);
 }
 
+/* The room that tabs need to stay in the top row. Less than Roam's 200px, as
+   ours scroll: a lost connection says so there, and would move them all down. */
+[data-smith] [data-title-row] > [aria-hidden="true"]:empty {
+  inline-size: 10rem;
+}
+
+/* What the chrome says at the end is said in full: the tabs beside it scroll.
+   Roam shares half of the row between them, and cuts each. */
+[data-smith] [data-top-bar="row"] > [data-title-bar-slot="end"] {
+  flex: none;
+  max-inline-size: none;
+  & > :is([data-plugins-link], [data-connection], [data-account]) {
+    flex: none;
+  }
+  & > [data-plugins-link] {
+    min-inline-size: max-content;
+  }
+  & > [data-connection]:not(:empty) {
+    padding-inline: 0.25rem;
+    font: 500 0.875rem/1.25rem var(--smith-sans);
+  }
+}
+
 [data-smith] [data-top-bar="row"] [data-account] {
   font: 500 0.875rem/1.25rem var(--smith-sans);
 }
