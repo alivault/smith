@@ -2,15 +2,9 @@ import { ProfileInfo } from "../profiles/contract.ts"
 import { smithKeys, usePaneShortcuts } from "../shortcuts.ts"
 import {
   type FacetSelf,
-  idOf,
   NO_TIME,
   type SessionId,
-  type ThingListRow,
 } from "@earendil-works/pi-roam/v1"
-import {
-  AgentsFilesKind,
-  InstructionsKind,
-} from "@earendil-works/pi-roam/v1/prompt"
 import {
   AgentConversation,
   ConversationChoice,
@@ -19,19 +13,13 @@ import {
 import {
   command,
   type ConversationView,
-  inEffectOf,
   plugin,
   useCommand,
   useAction,
   useHeld,
-  useThing,
-  useThings,
 } from "@earendil-works/pi-roam/v1/web"
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers"
-import {
-  useConversationLocation,
-  useSessionAgent,
-} from "@earendil-works/pi-roam/v1/web/sessions"
+import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions"
 import {
   sidePart,
   type SideCommandsProps,
@@ -40,6 +28,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript"
 import { type ReactNode, useState, useEffect } from "react"
 import { smith } from "../plugin.ts"
+import { PromptBreakdown, promptSummary, usePrompt } from "../prompt/index.tsx"
 import { Button } from "../ui/button.tsx"
 import {
   TitleTooltip,
@@ -52,7 +41,6 @@ import {
   BotIcon,
   ChevronRightIcon,
   CircleAlertIcon,
-  FileTextIcon,
   FolderIcon,
   LoaderCircleIcon,
   type LucideIcon,
@@ -373,6 +361,22 @@ function Access({ session }: { session: SessionId }) {
   )
 }
 
+function useContextSize(
+  session: SessionId,
+  conversation: Props["conversation"]
+) {
+  const choice = useHeld(ConversationChoice, { session, conversation }, [
+    "model",
+  ])
+  const models = useSessionModels(session, "own")
+  const model = choice.kind === "ready" ? choice.held.data.model : null
+  return models.kind === "ready"
+    ? models.rows
+        .find((row) => row.provider === model?.provider)
+        ?.models.find((item) => item.model === model?.model)?.contextWindow
+    : undefined
+}
+
 function Model({ session, conversation }: Props) {
   const choice = useHeld(ConversationChoice, { session, conversation }, [
     "model",
@@ -383,9 +387,7 @@ function Model({ session, conversation }: Props) {
     models.kind === "ready"
       ? models.rows.find((row) => row.provider === model?.provider)
       : undefined
-  const size = provider?.models.find(
-    (item) => item.model === model?.model
-  )?.contextWindow
+  const size = useContextSize(session, conversation)
   return (
     <Section title="Model" summary={model?.model}>
       {model ? (
@@ -515,101 +517,18 @@ function Usage({
 }
 
 function Instructions({ session, conversation }: Props) {
-  const list = useThings(session, { kind: InstructionsKind })
-  const location = useConversationLocation(session, conversation)
-  const rows =
-    list.kind === "ready"
-      ? list.rows.filter((row) => row.available && !row.hidden && row.letIn)
-      : []
+  const { answer, error, unavailable } = usePrompt(session, conversation)
+  const size = useContextSize(session, conversation)
   return (
-    <Section title="Instructions">
-      {location.kind === "ready" && location.chosen && (
-        <Disclosure
-          icon={FolderIcon}
-          title={
-            <span className="flex items-baseline gap-1.5">
-              <span className="shrink-0">Folder</span>
-              <code
-                title={location.chosen.folder}
-                className="min-w-0 truncate font-mono text-xs text-muted-foreground"
-              >
-                {location.chosen.folder.split(/[\\/]/).filter(Boolean).at(-1) ??
-                  location.chosen.folder}
-              </code>
-            </span>
-          }
-        >
-          <code className="block min-w-0 rounded-md bg-muted/50 p-2 font-mono text-xs leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap select-text">
-            {location.chosen.folder}
-          </code>
-        </Disclosure>
-      )}
-      <AgentsFiles session={session} />
-      {list.kind !== "ready" ? (
-        <Note>
-          {list.kind === "loading" ? "Loading…" : "Instructions unavailable"}
-        </Note>
-      ) : rows.length === 0 ? (
-        <Note>No visible workspace instructions</Note>
+    <Section title="Instructions" summary={promptSummary(answer)}>
+      {answer ? (
+        <PromptBreakdown answer={answer} size={size} />
       ) : (
-        rows.map((row) => (
-          <Instruction key={row.thing} session={session} row={row} />
-        ))
+        <Note>
+          {error ??
+            (unavailable ? "Only the owner can read these" : "Loading…")}
+        </Note>
       )}
     </Section>
-  )
-}
-
-function Instruction({
-  session,
-  row,
-}: {
-  session: SessionId
-  row: ThingListRow
-}) {
-  const hold = useThing(
-    InstructionsKind,
-    session,
-    idOf(InstructionsKind, row),
-    ["text"]
-  )
-  return (
-    <Disclosure title={row.name} icon={FileTextIcon}>
-      <pre className="m-0 min-w-0 rounded-md bg-muted/50 p-2 font-mono text-xs leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap select-text [tab-size:4]">
-        {hold.kind === "ready"
-          ? hold.held.data.text || "Empty"
-          : hold.kind === "loading"
-            ? "Loading…"
-            : "Instructions unavailable"}
-      </pre>
-    </Disclosure>
-  )
-}
-
-function AgentsFiles({ session }: { session: SessionId }) {
-  const list = useThings(session, { kind: AgentsFilesKind })
-  const row =
-    list.kind === "ready"
-      ? inEffectOf(list.rows, AgentsFilesKind.name)
-      : undefined
-  const hold = useThing(
-    AgentsFilesKind,
-    session,
-    row ? idOf(AgentsFilesKind, row) : undefined,
-    ["workingFolder", "machineGlobal", "serverGlobal"]
-  )
-  if (!row || hold.kind !== "ready") return null
-  const settings = hold.held.data
-  return (
-    <Disclosure title="AGENTS.md sources" icon={FileTextIcon}>
-      <Facts>
-        <dt>Working folder and parents</dt>
-        <dd>{settings.workingFolder ? "On" : "Off"}</dd>
-        <dt>Machine global</dt>
-        <dd>{settings.machineGlobal ? "On" : "Off"}</dd>
-        <dt>Server global</dt>
-        <dd>{settings.serverGlobal ? "On" : "Off"}</dd>
-      </Facts>
-    </Disclosure>
   )
 }

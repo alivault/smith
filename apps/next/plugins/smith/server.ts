@@ -12,6 +12,7 @@ import { serveArchive } from "./archive/server.ts"
 import { serveJobPane } from "./jobs/server.ts"
 import { serveStart } from "./start/server.ts"
 import { serveNotifications } from "./notifications/server.ts"
+import { servePrompt } from "./prompt/server.ts"
 import { serveBranches } from "./branches/server.ts"
 import { serveImport } from "./import/server.ts"
 import { serveControl } from "./control/server.ts"
@@ -51,6 +52,7 @@ export default defineFacet((host, self) => {
   serveOwnBrowser(host)
   serveNotifications(host)
   serveBranches(host)
+  servePrompt(host)
   serveGitHub(host)
   serveHistory(host)
   serveFileEdits(host)

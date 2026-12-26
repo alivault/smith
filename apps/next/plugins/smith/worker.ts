@@ -13,6 +13,7 @@ import { serveNames } from "./naming/worker.ts"
 import { smith } from "./plugin.ts"
 import { registerProfiles } from "./profiles/worker.ts"
 import { serveJobs } from "./jobs/worker.ts"
+import { servePromptWorker } from "./prompt/worker.ts"
 import { serveBranchWorker } from "./branches/worker.ts"
 import { questionTools } from "./questions/worker.ts"
 import { defineFacet } from "@earendil-works/pi-roam/v1"
@@ -45,6 +46,7 @@ export default defineFacet((host, self) => {
     (id, request, signIn, signal) => pool.control(id, request, signIn, signal)
   )
   serveBranchWorker(host)
+  servePromptWorker(host)
   serveWriterWorker(host)
   serveNames(host)
   serveQueue(host)
