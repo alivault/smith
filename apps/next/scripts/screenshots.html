@@ -1,0 +1,218 @@
+<!doctype html>
+<meta charset="utf-8" />
+<!-- The Screenshots widget: one page for each change. AGENTS.md says how to add
+     one. The pictures are in the widget's state, so it has one version. -->
+<style>
+  :root {
+    color-scheme: light dark;
+    --line: light-dark(#e4e4e7, #2a2a2d);
+    --soft: light-dark(#71717a, #a1a1aa);
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    font: 14px/1.4 system-ui;
+    background: light-dark(#fff, #0a0a0a);
+    color: light-dark(#18181b, #fafafa);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  button,
+  select {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    height: 32px;
+    cursor: pointer;
+  }
+  header button {
+    width: 32px;
+    flex: none;
+  }
+  button:hover:not(:disabled),
+  select:hover {
+    background: light-dark(#f4f4f5, #1f1f22);
+  }
+  button:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid #3b82f6;
+  }
+  select {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    padding: 0 6px;
+  }
+  option {
+    background: light-dark(#fff, #18181b);
+  }
+  #count {
+    color: var(--soft);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+  #stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: auto;
+  }
+  #stage img {
+    max-width: 100%;
+    max-height: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: zoom-in;
+  }
+  #stage.large {
+    display: block;
+  }
+  #stage.large img {
+    max-width: none;
+    max-height: none;
+    cursor: zoom-out;
+  }
+  p {
+    margin: 0;
+    text-align: center;
+    color: var(--soft);
+  }
+  #thumbs {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+  }
+  #thumbs:empty {
+    display: none;
+  }
+  #thumbs button {
+    height: 56px;
+    padding: 2px;
+    border: 2px solid transparent;
+  }
+  #thumbs button[aria-pressed="true"] {
+    border-color: #3b82f6;
+  }
+  #thumbs img {
+    height: 100%;
+    max-width: 100px;
+    object-fit: cover;
+    border-radius: 5px;
+    display: block;
+  }
+</style>
+<header>
+  <button id="newer" aria-label="Newer change" title="Newer (←)">←</button>
+  <button id="older" aria-label="Older change" title="Older (→)">→</button>
+  <select id="pick" aria-label="Change"></select>
+  <span id="count"></span>
+</header>
+<main>
+  <div id="stage"></div>
+  <p id="caption"></p>
+  <div id="thumbs"></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id)
+  // Newest first. { title, at, pictures: [{ src, caption }] } by "set:<time>".
+  let sets = []
+  let shown
+  let picture = 0
+  const index = () =>
+    Math.max(
+      0,
+      sets.findIndex(([key]) => key === shown)
+    )
+  function draw() {
+    const at = index()
+    const set = sets[at]?.[1]
+    $("newer").disabled = at === 0
+    $("older").disabled = at >= sets.length - 1
+    $("count").textContent = sets.length ? `${at + 1} of ${sets.length}` : ""
+    $("pick").replaceChildren(
+      ...sets.map(([key, { title, at }]) => {
+        const day = { month: "short", day: "numeric" }
+        const time = { hour: "numeric", minute: "2-digit" }
+        const when = new Date(at).toLocaleString([], { ...day, ...time })
+        return new Option(`${title} · ${when}`, key, false, key === shown)
+      })
+    )
+    const now = set?.pictures[picture]
+    $("caption").textContent = set ? now.caption : "No pictures yet"
+    $("stage").className = ""
+    $("stage").replaceChildren(...(now ? [image(now)] : []))
+    const several = set?.pictures.length > 1 ? set.pictures : []
+    $("thumbs").replaceChildren(
+      ...several.map((each, i) => {
+        const button = document.createElement("button")
+        button.append(image(each))
+        button.setAttribute("aria-label", each.caption)
+        button.setAttribute("aria-pressed", i === picture)
+        button.onclick = () => {
+          picture = i
+          draw()
+        }
+        return button
+      })
+    )
+  }
+  function image({ src, caption }) {
+    const img = new Image()
+    img.src = src
+    img.alt = caption
+    return img
+  }
+  function go(to) {
+    if (!sets[to]) return
+    shown = sets[to][0]
+    picture = 0
+    draw()
+  }
+  $("newer").onclick = () => go(index() - 1)
+  $("older").onclick = () => go(index() + 1)
+  $("pick").onchange = (event) => go(event.target.selectedIndex)
+  $("stage").onclick = (event) =>
+    event.target.matches("img") && $("stage").classList.toggle("large")
+  addEventListener("keydown", (event) => {
+    if (event.target.matches("select")) return
+    if (event.key === "ArrowLeft") go(index() - 1)
+    if (event.key === "ArrowRight") go(index() + 1)
+  })
+  let newest
+  pi.state.watch((state) => {
+    sets = Object.entries(state)
+      .filter(([key]) => key.startsWith("set:"))
+      .sort(([, a], [, b]) => b.at - a.at)
+    // A new change shows at once.
+    if (sets[0]?.[0] !== newest || !state[shown]) {
+      newest = shown = sets[0]?.[0]
+      picture = 0
+    }
+    draw()
+  })
+</script>

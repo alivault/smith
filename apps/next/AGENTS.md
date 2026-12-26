@@ -18,7 +18,7 @@ There is no test suite, and we do not want one: no unit tests, no browser tests 
 - To see a change in a real browser, write a scratch file in `/tmp` and run `node scripts/try.mjs /tmp/steps.mjs`. It starts its own server and data folder and takes seconds. Look at the picture. Do not commit the scratch file.
 - Try only what the change can break. One browser is enough for most changes. Add `--webkit`, `--phone` or `--dark` when the change is about those.
 - A small change of words or style needs no browser run.
-- Show the owner pictures in one widget of the session, named **Screenshots**. Never make a second one. Put the new set right after `<!--sets-->` in its HTML, as the sets there are, keep the six newest, write it with the widget's `write` and open it. Make JPEGs of at most 1400 px first (`sips -s format jpeg -Z 1400`).
+- Show the owner pictures in one widget of the session, named **Screenshots**, with a page for each change. Make it once, from `scripts/screenshots.html`. After that never write it again (each write adds a version to page through): the pictures are in its state. Make each picture a WebP (`cwebp -q 84`), then add a page with `change_state`: `["s", ["set:<ms>"], { title, at: <ms>, pictures: [{ src: "data:image/webp;base64,…", caption }] }]`. The state holds 1 MiB: delete the oldest page (`["d", ["set:<ms>"]]`) so that the ten newest stay. Then open it.
 - Never try things on `~/.smith-next`.
 
 ## Branch and folder

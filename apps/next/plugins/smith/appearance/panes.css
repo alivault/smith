@@ -450,3 +450,12 @@
     margin-inline-start: 1rem;
   }
 }
+
+/* A widget's bar steps through its versions. One version needs none. */
+[data-smith]
+  [data-html-widgets-view]
+  > :first-child:has(> [data-html-widgets-older]:disabled):has(
+    > [data-html-widgets-newer]:disabled
+  ):not(:has(> [data-html-widgets-errors])) {
+  display: none;
+}
