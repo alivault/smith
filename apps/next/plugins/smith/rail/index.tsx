@@ -13,7 +13,6 @@ import { Sidebar } from "@earendil-works/elanor-react"
 import {
   bool,
   type FacetSelf,
-  PI_WORKSPACE,
   sessionOf,
   type WorkspaceId,
 } from "@earendil-works/pi-roam/v1"
@@ -24,7 +23,6 @@ import { fileIcon } from "../ui/file-icon.tsx"
 import { changesView } from "../changes/index.tsx"
 import { fileHead } from "../changes/file.tsx"
 import { settingsComponents } from "../settings/index.tsx"
-import { openPlaceSettings } from "../settings/open.ts"
 import { rowComponents } from "../ui/host.ts"
 import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding"
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions"
@@ -37,10 +35,8 @@ import {
   homePath,
   plugin,
   useLinkHref,
-  useMe,
   useMessageText,
   usePageSlot,
-  useWorkspace,
 } from "@earendil-works/pi-roam/v1/web"
 import {
   RailFootView,
@@ -49,8 +45,6 @@ import {
   type RailModel,
   type RailRow,
 } from "@earendil-works/pi-roam/v1/web/coding"
-import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome"
-import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit"
 import { markOf } from "@earendil-works/pi-roam/v1/web/sessions"
 import {
   createContext,
@@ -79,12 +73,12 @@ import {
   PanelLeftOpenIcon,
   PlusIcon,
   SearchIcon,
-  SettingsIcon,
   SquarePenIcon,
   XIcon,
 } from "../ui/icons.ts"
 import { StatusGlyph, statusMarks } from "./status.tsx"
 import { ConnectionStatus, PluginStatus } from "./foot-status.tsx"
+import { ProfileMenu } from "./profile-menu.tsx"
 import { SmithMark } from "./mark.tsx"
 import { MachineHead, useMachineGroups } from "./machines.tsx"
 import styles from "./rail.module.css"
@@ -761,45 +755,9 @@ function RailToggle({ frame }: { frame: RailFootModel["frame"] }) {
   )
 }
 
-/** The person signed in, and their own settings. Roam has it in the top bar. */
-function Profile({ compact }: { compact: boolean }) {
-  const me = useMe()
-  const name = me?.kind === "person" ? me.name : undefined
-  if (name === undefined) return null
-  return (
-    <TitleTooltip title={name} side="right" openWhen={() => compact}>
-      <Button
-        className={cn(
-          iconStyle,
-          !compact && "max-w-[60%] min-w-0 shrink gap-2 px-[7px]"
-        )}
-        size={compact ? "icon" : "default"}
-        variant="ghost"
-        aria-label={`${name}, your settings`}
-        aria-haspopup="dialog"
-        data-smith-profile=""
-        onClick={() => openModalRoute(MeModalRoute)}
-      >
-        <span
-          aria-hidden="true"
-          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-[0.625rem] font-semibold text-sidebar-accent-foreground"
-        >
-          {Array.from(name)[0]?.toUpperCase()}
-        </span>
-        {!compact && <span className="truncate">{name}</span>}
-      </Button>
-    </TitleTooltip>
-  )
-}
-
 function SmithFoot({ model }: { model: RailFootModel }) {
   const { frame, inbox, settings } = model
   const compact = frame.kind === "sidebar" && frame.collapsed
-  const pi = useWorkspace(PI_WORKSPACE, ["info"])
-  const root = pi.kind === "ready" ? pi.held.data.info.workspace : undefined
-  const openGlobalSettings = () => {
-    if (root) openPlaceSettings({ workspace: root, view: undefined })
-  }
   // The top bar leaves out what is here (appearance/panes.css). A page without
   // a sidebar keeps it.
   useLayoutEffect(() => {
@@ -823,31 +781,14 @@ function SmithFoot({ model }: { model: RailFootModel }) {
         <div className={cn("flex items-center gap-1", compact && "flex-col")}>
           <RailToggle frame={frame} />
           {inbox && <RailInbox frame={frame} inbox={inbox} />}
-          {settings && (
-            <TitleTooltip
-              title="Settings"
-              side="right"
-              openWhen={() => compact}
-            >
-              <Button
-                className={cn(
-                  iconStyle,
-                  compact ? "order-1" : "flex-1 justify-start gap-2 px-[7px]"
-                )}
-                size={compact ? "icon" : "default"}
-                variant="ghost"
-                aria-label="Settings"
-                data-coding-pi-settings=""
-                aria-haspopup="dialog"
-                onClick={openGlobalSettings}
-              >
-                <SettingsIcon />
-                {!compact && "Settings"}
-              </Button>
-            </TitleTooltip>
-          )}
-          {frame.kind === "sidebar" && <ConnectionStatus compact={compact} />}
-          <Profile compact={compact} />
+          {frame.kind === "sidebar" && compact && <ConnectionStatus compact />}
+          <ProfileMenu
+            compact={compact}
+            settings={!!settings}
+            status={
+              frame.kind === "sidebar" && <ConnectionStatus compact={false} />
+            }
+          />
         </div>
       </div>
     </TooltipProvider>

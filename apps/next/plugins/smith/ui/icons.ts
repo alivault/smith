@@ -41,6 +41,8 @@ export {
   AppWindowIcon,
   HistoryIcon,
   MonitorIcon,
+  MoonIcon,
+  SunIcon,
   RotateCwIcon,
   CircleCheckIcon,
   CircleDotIcon,

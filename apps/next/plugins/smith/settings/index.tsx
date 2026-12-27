@@ -129,7 +129,7 @@ const Body = chrome.component<{
   route: ViewRoute<MeRoute>
   heading: RefObject<HTMLHeadingElement | null>
 }>("smith-settings-body")
-const SignOut = chrome.component<{
+export const SignOut = chrome.component<{
   children: (action: {
     run: () => void
     pending: boolean
@@ -929,7 +929,7 @@ function SettingsRedirect({
 }
 
 const labels = smith.messages({ en: { open: "Open settings" } }, "settings")
-const openGlobal: Command = {
+export const openGlobal: Command = {
   id: smith.id("open-settings"),
   title: labels.message("open"),
   icon: SettingsIcon,
