@@ -5,6 +5,45 @@ import { useLayoutEffect, useRef } from "react"
 // moves while a person types. A phone always has the two rows.
 const wide = "(width >= 48rem)"
 
+/**
+ * After a press outside, Safari takes the focus from the field but leaves the
+ * caret in it, so a person goes on typing there. The first letter then brings
+ * the focus back after it is written, and the editor puts the caret where it
+ * was before that letter: "xamplee". Give the focus back first. A key goes to
+ * what has the focus, so Enter is handed on, to send as it does in the field.
+ */
+function keepTyping(composer: Element, prompt: () => HTMLElement | null) {
+  const stop = new AbortController()
+  const { signal } = stop
+  const left = () => {
+    const field = prompt()
+    const caret = getSelection()?.anchorNode
+    return field && caret && field.contains(caret) && !field.matches(":focus")
+      ? field
+      : undefined
+  }
+  composer.addEventListener(
+    "beforeinput",
+    () => left()?.focus({ preventScroll: true }),
+    { capture: true, signal }
+  )
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Enter" || event.defaultPrevented) return
+      const field = left()
+      // A button or a link that has the focus takes its own Enter.
+      const at = document.activeElement
+      if (!field || at?.closest("a, button, input, textarea, select")) return
+      field.focus({ preventScroll: true })
+      if (!field.dispatchEvent(new KeyboardEvent("keydown", event)))
+        event.preventDefault()
+    },
+    { signal }
+  )
+  return () => stop.abort()
+}
+
 /** Follows the message field of the composer that this is drawn in. */
 export function FieldRows() {
   const anchor = useRef<HTMLSpanElement>(null)
@@ -73,7 +112,9 @@ export function FieldRows() {
     drawn.observe(composer, { childList: true, subtree: true })
     media.addEventListener("change", measure)
     find()
+    const stopTyping = keepTyping(composer, () => prompt)
     return () => {
+      stopTyping()
       drawn.disconnect()
       sizes.disconnect()
       edits.disconnect()

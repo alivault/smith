@@ -11,13 +11,6 @@
 [data-smith] [data-composer-field]:is(:hover, [data-pressed], :focus-within) {
   background: var(--smith-card);
 }
-[data-smith] [data-composer-field]:focus-within {
-  border-color: color-mix(
-    in srgb,
-    var(--smith-muted-foreground) 40%,
-    var(--smith-border)
-  );
-}
 [data-smith] [data-composer-field][data-drag-over] {
   border-color: var(--smith-primary);
   box-shadow: 0 0 0 2px
