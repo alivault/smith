@@ -315,7 +315,12 @@ function SmithRail({ model }: { model: RailModel }) {
                   <section key={part} data-coding-section={part}>
                     {title && <h3>{text(title)}</h3>}
                     {places && (
-                      <div className="flex min-h-8 items-center gap-1 ps-2 text-xs font-medium text-sidebar-foreground/70">
+                      <div
+                        className={cn(
+                          styles.head,
+                          "flex min-h-8 items-center gap-1 ps-2 text-xs font-medium text-sidebar-foreground/70"
+                        )}
+                      >
                         <button
                           type="button"
                           className={cn(

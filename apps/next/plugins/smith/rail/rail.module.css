@@ -247,6 +247,15 @@
     & .actions a {
       margin-inline-end: -6px;
     }
+    &:not(:hover, :has(:focus-visible)) .actions a {
+      opacity: 0;
+    }
+  }
+  /* Its buttons come with the pointer too. A filter in use stays. */
+  .rail
+    .head:not(:hover, :has(:focus-visible, [data-popup-open]))
+    > :not(.fold, [data-filter-active]) {
+    opacity: 0;
   }
 }
 .rail [data-coding-pinned-item]:has([data-filtered]) {
