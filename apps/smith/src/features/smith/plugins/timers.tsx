@@ -17,7 +17,10 @@ import {
 } from "@/components/ui/item"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { REVEAL_ON_HOVER } from "@/features/smith/agent/shared"
-import { postAgentJson } from "@/features/smith/agent/agent-extensions"
+import {
+  postAgentJson,
+  useAgentExtensions,
+} from "@/features/smith/agent/agent-extensions"
 import {
   errorText,
   FinishedGroup,
@@ -29,7 +32,10 @@ import {
   toolArgs,
   type ToolRendererProps,
 } from "@/features/smith/tool-renderers/registry"
-import type { SmithWebPlugin } from "@/features/smith/plugins/contract"
+import type {
+  RightSidebarPluginProps,
+  SmithWebPlugin,
+} from "@/features/smith/plugins/contract"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
@@ -192,21 +198,61 @@ function actionSummary(args: Record<string, unknown>) {
   return undefined
 }
 
+function TimersPanel({
+  agentId,
+  active,
+  viewerContextId,
+}: RightSidebarPluginProps) {
+  const query = useAgentExtensions(
+    viewerContextId,
+    agentId,
+    active && Boolean(agentId)
+  )
+  if (!agentId) return null
+  const state = query.data ?? {}
+  const items = timersOf(state)
+  const waiting = items.filter((item) => item.status === "pending").length
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
+        <AlarmClockIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
+        <h2 className="text-sm font-medium">Timers and watches</h2>
+        {waiting > 0 ? (
+          <span className="text-xs text-muted-foreground">
+            {waiting} waiting
+          </span>
+        ) : null}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {items.length === 0 ? (
+          <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+            No timers or watches yet. Ask the agent to set a timer or watch a
+            condition.
+          </p>
+        ) : (
+          <TimersSection
+            agentId={agentId}
+            state={state}
+            viewerContextId={viewerContextId}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
 export const timersWebPlugin: SmithWebPlugin = {
   id: "timers",
   contribute(contributions) {
-    contributions.agentSection({
-      key: "timers",
-      title: "Timers and watches",
-      order: 25,
-      visible: (state) => timersOf(state).length > 0,
-      summary(state) {
-        const waiting = timersOf(state).filter(
-          (item) => item.status === "pending"
-        ).length
-        return waiting ? `${waiting} waiting` : undefined
-      },
-      Component: TimersSection,
+    contributions.rightSidebarTab({
+      id: "plugin:timers",
+      title: "Timers",
+      icon: <AlarmClockIcon />,
+      requiresAgent: true,
+      Component: TimersPanel,
     })
 
     contributions.toolRenderer("schedule", {

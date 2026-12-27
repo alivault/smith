@@ -12,10 +12,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import type { AgentSectionProps } from "@/features/smith/agent/agent-panel"
 import {
   agentExtensionsQueryKey,
   postAgentJson,
+  useAgentExtensions,
   type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
 import {
@@ -34,7 +34,7 @@ import {
   REVEAL_ON_HOVER,
 } from "@/features/smith/agent/shared"
 import { toolArgs, toolDetails } from "@/features/smith/tool-renderers/registry"
-import type { SmithWebPlugin } from "./contract"
+import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
@@ -73,11 +73,13 @@ function useScratchDelete(viewerContextId: string, agentId: string) {
   }
 }
 
-function ScratchSection({
-  agentId,
-  state,
-  viewerContextId,
-}: AgentSectionProps) {
+type ScratchProps = {
+  agentId: string
+  state: Record<string, unknown>
+  viewerContextId: string
+}
+
+function ScratchSection({ agentId, state, viewerContextId }: ScratchProps) {
   const entries = scratchEntriesFrom(state)
   const [open, setOpen] = React.useState<ScratchEntry | null>(null)
   const remove = useScratchDelete(viewerContextId, agentId)
@@ -137,11 +139,7 @@ function ScratchSection({
   )
 }
 
-function ScratchActions({
-  agentId,
-  state,
-  viewerContextId,
-}: AgentSectionProps) {
+function ScratchActions({ agentId, state, viewerContextId }: ScratchProps) {
   const count = scratchEntriesFrom(state).length
   const [confirming, setConfirming] = React.useState(false)
   const remove = useScratchDelete(viewerContextId, agentId)
@@ -180,23 +178,65 @@ function ScratchActions({
   )
 }
 
+function ScratchpadPanel({
+  agentId,
+  active,
+  viewerContextId,
+}: RightSidebarPluginProps) {
+  const query = useAgentExtensions(
+    viewerContextId,
+    agentId,
+    active && Boolean(agentId)
+  )
+  if (!agentId) return null
+  const state = query.data ?? {}
+  const entries = scratchEntriesFrom(state)
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
+        <NotebookTextIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
+        <h2 className="text-sm font-medium">Scratchpad</h2>
+        {entries.length > 0 ? (
+          <span className="text-xs text-muted-foreground">
+            {entries.length} {entries.length === 1 ? "entry" : "entries"}
+          </span>
+        ) : null}
+        <ScratchActions
+          agentId={agentId}
+          state={state}
+          viewerContextId={viewerContextId}
+        />
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {entries.length === 0 ? (
+          <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+            No saved output yet. Large tool output and files the agent saves
+            appear here.
+          </p>
+        ) : (
+          <ScratchSection
+            agentId={agentId}
+            state={state}
+            viewerContextId={viewerContextId}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
 export const scratchpadWebPlugin: SmithWebPlugin = {
   id: "scratchpad",
   contribute(contributions) {
-    contributions.agentSection({
-      key: "scratchpad",
+    contributions.rightSidebarTab({
+      id: "plugin:scratchpad",
       title: "Scratchpad",
-      order: 60,
-      defaultOpen: false,
-      visible: (state) =>
-        Array.isArray(state.scratchpad) && state.scratchpad.length > 0,
-      summary(state) {
-        const count =
-          (state.scratchpad as Array<unknown> | undefined)?.length ?? 0
-        return `${count} ${count === 1 ? "entry" : "entries"}`
-      },
-      Actions: ScratchActions,
-      Component: ScratchSection,
+      icon: <NotebookTextIcon />,
+      requiresAgent: true,
+      Component: ScratchpadPanel,
     })
 
     contributions.toolRenderer("scratch_put", {
