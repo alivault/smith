@@ -69,8 +69,7 @@ import {
   FolderPlusIcon,
   InboxIcon,
   ListFilterIcon,
-  PanelLeftCloseIcon,
-  PanelLeftOpenIcon,
+  PanelLeftIcon,
   PlusIcon,
   SearchIcon,
   SquarePenIcon,
@@ -254,6 +253,9 @@ function SmithRail({ model }: { model: RailModel }) {
           data-coding-rail-actions=""
         >
           <div className="flex h-12 items-center gap-1">
+            {/* First, where it is in the compact rail: it stays under the
+                pointer. */}
+            <span data-smith-rail-start="" />
             <a
               data-smith-home=""
               aria-label="Smith home"
@@ -263,7 +265,6 @@ function SmithRail({ model }: { model: RailModel }) {
               <SmithMark className="shrink-0" />
               Smith
             </a>
-            <span data-smith-rail-start="" />
           </div>
           <NewAgent model={model} />
           {/* Roam's own button, over the row: it closes the drawer first and
@@ -723,7 +724,7 @@ function RailToggle({ frame }: { frame: RailFootModel["frame"] }) {
           aria-label={label}
           onClick={frame.close}
         >
-          <PanelLeftCloseIcon />
+          <PanelLeftIcon />
         </Button>
       </TitleTooltip>
     ) : (
@@ -740,11 +741,7 @@ function RailToggle({ frame }: { frame: RailFootModel["frame"] }) {
           restore.current = e.detail === 0
         }}
       >
-        {compact ? (
-          <PanelLeftOpenIcon className="size-4" />
-        ) : (
-          <PanelLeftCloseIcon className="size-4" />
-        )}
+        <PanelLeftIcon className="size-4" />
       </Sidebar.Trigger>
     )
   return (
