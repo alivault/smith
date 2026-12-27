@@ -1,5 +1,6 @@
 import type { SmithPlugin } from "./contract.ts"
 import { jobsPlugin } from "./builtin/jobs/plugin.ts"
+import { mcpPlugin } from "./builtin/mcp.ts"
 import { scratchpadPlugin } from "./builtin/scratchpad.ts"
 import { timersPlugin } from "./builtin/time/plugin.ts"
 import { todoPlugin } from "./builtin/todo.ts"
@@ -12,6 +13,7 @@ export const smithPlugins: readonly SmithPlugin[] = [
   scratchpadPlugin,
   timersPlugin,
   jobsPlugin,
+  mcpPlugin,
 ]
 
 /** Load only the plugins that the host has not disabled. */

@@ -6,7 +6,7 @@ import { test } from "node:test"
 
 import { applyProfile, findProfile } from "../src/core/profiles.ts"
 import { createAskExtension } from "../src/extensions/ask.ts"
-import { createMcpExtension } from "../src/extensions/mcp.ts"
+import { createMcpExtension } from "../src/plugins/builtin/mcp.ts"
 import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
 

@@ -22,6 +22,7 @@ import type {
   HostAgentMeta,
   HostAgentSummary,
   HostAgents,
+  HostServices,
   HostTerminals,
 } from "../extensions/host.ts"
 import type { PreviewSource } from "../services/dev-server-url.ts"
@@ -68,6 +69,8 @@ export type SmithPluginDocs = {
 export type SmithPluginServices = {
   /** Smith's data directory. Built-in plugins are trusted with it. */
   readonly dataDir: string
+  /** Pi's agent directory, for plugins that read Pi's configuration. */
+  readonly agentDir: string
   /** Read one of Smith's live settings. */
   settings: {
     get(key: string): unknown
@@ -124,6 +127,11 @@ export type SmithPluginServices = {
   }
   /** The terminals and pseudo-terminals of Smith. */
   terminals: HostTerminals
+  /** Smith's browser manager and the user's shared tabs. */
+  readonly browser: HostServices["browser"]
+  readonly userTabs: HostServices["userTabs"]
+  /** Full-size images the model gets smaller, for the user's image viewer. */
+  readonly originals: HostServices["originals"]
   preview: {
     /** Tell clients that an agent started a local dev server. */
     announce(
@@ -221,6 +229,8 @@ export type SmithPluginContributions = {
   command(name: string, command: SmithPluginCommand): void
   /** Expose one service of this plugin to other host code, by name. */
   service(name: string, value: unknown): void
+  /** Replace an extension this plugin contributed, by name. */
+  replaceExtension(extension: Extension): void
   /** Say why the plugin cannot be disabled now. The host refuses the change. */
   disableRefusal(check: () => string | undefined): void
   /** Start background work once the host is ready. Return a disposer to stop it. */

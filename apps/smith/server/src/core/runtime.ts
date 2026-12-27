@@ -30,7 +30,6 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import type { ServerPaths } from "../config.ts"
 import type { HostBridge } from "../extensions/host.ts"
 import { createSmithExtensions } from "../extensions/index.ts"
-import { createMcpExtension, type McpExtension } from "../extensions/mcp.ts"
 import { createPromptExtension } from "../extensions/prompt.ts"
 import { createWebAccessExtension } from "../extensions/web-access.ts"
 import { deferTools } from "./deferred.ts"
@@ -64,7 +63,6 @@ export type Runtime = {
   /** The sidebar layout that all devices share. */
   readonly sidebar: SidebarState
   readonly agentDir: string
-  readonly mcp: McpExtension
   /** The built-in plugins loaded for this server. */
   readonly plugins: SmithPluginHost
   /** Every plugin installed for this machine, loaded or not. */
@@ -130,8 +128,6 @@ export async function openRuntime(
   // so the preamble starts the system prompt.
   registry.install(createPromptExtension(resources))
   registry.install(deferTools(createWebAccessExtension()))
-  const mcp = createMcpExtension(agentDir, paths.dataDir)
-  registry.install(mcp.extension)
   registry.install(
     deferTools(
       createCodemodeExtension({
@@ -147,10 +143,6 @@ export async function openRuntime(
   })
   for (const extension of smith.extensions)
     registry.install(deferTools(extension))
-  // MCP tools bring their own code mode namespaces, so the codemode
-  // extension does not change with them.
-  mcp.onChange(() => registry.install(mcp.extension))
-
   const harnessSettings: HarnessSettings = {
     get stream() {
       const data = settings.data
@@ -237,6 +229,7 @@ export async function openRuntime(
     registry,
     settings: () => ({ ...settings.data }),
     dataDir: paths.dataDir,
+    agentDir,
     host,
   })
   try {
@@ -248,7 +241,6 @@ export async function openRuntime(
     await plugins.start()
   } catch (error) {
     await plugins.close().catch(() => {})
-    await mcp.close().catch(() => {})
     await harness.close(BACKGROUND_CONTEXT).catch(() => {})
     throw error
   }
@@ -261,7 +253,6 @@ export async function openRuntime(
     settings,
     sidebar,
     agentDir,
-    mcp,
     plugins,
     pluginCatalog,
     originals,
@@ -272,7 +263,6 @@ export async function openRuntime(
       Harness.open(new MemoryStorage(), harnessOptions, BACKGROUND_CONTEXT),
     async close() {
       await plugins.close()
-      await mcp.close()
       await harness.close(BACKGROUND_CONTEXT)
     },
   }

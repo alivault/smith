@@ -47,6 +47,8 @@ import {
   type ToolRegistration,
 } from "@earendil-works/pi-durable"
 
+import type { SmithPlugin } from "../contract.ts"
+
 type Exposure = "codemode" | "direct" | "hidden"
 
 type ServerConfig = {
@@ -104,6 +106,12 @@ export type McpExtension = {
   reload(): Promise<void>
   close(): Promise<void>
 }
+
+/** What the HTTP API and health check read from the MCP plugin. */
+export type McpPluginService = Pick<
+  McpExtension,
+  "status" | "startAuth" | "finishAuth" | "signOut" | "reconnect" | "reload"
+>
 
 type OAuthFile = Record<string, McpOAuthState & { redirectUrl?: string }>
 
@@ -660,4 +668,27 @@ function build(servers: Server[]): Extension {
     }
   }
   return defineExtension({ name: "mcp", tools, namespaces: pending })
+}
+
+export const mcpPlugin: SmithPlugin = {
+  manifest: {
+    id: "mcp",
+    title: "MCP servers",
+    version: "1.0.0",
+    features: ["mcp-oauth"],
+  },
+  contribute(contributions) {
+    const { agentDir, dataDir } = contributions.services
+    const mcp = createMcpExtension(agentDir, dataDir)
+    contributions.extension(mcp.extension)
+    contributions.service("mcp", mcp)
+    contributions.dispose(() => mcp.close())
+    contributions.start(() => {
+      const publish = () => contributions.replaceExtension(mcp.extension)
+      // A server may have finished connecting while the host loaded its
+      // first extension: publish the current tools before listening.
+      publish()
+      mcp.onChange(publish)
+    })
+  },
 }

@@ -4,7 +4,10 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 
-import { createMcpExtension, type McpExtension } from "../src/extensions/mcp.ts"
+import {
+  createMcpExtension,
+  type McpExtension,
+} from "../src/plugins/builtin/mcp.ts"
 import { tempDir } from "./support.ts"
 
 const FIXTURE = fileURLToPath(

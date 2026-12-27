@@ -21,6 +21,7 @@ import type {
 } from "@earendil-works/pi-durable"
 
 import { subagentCommandRefusal } from "../core/coding-tools.ts"
+import { deferTools } from "../core/deferred.ts"
 import {
   registerAgentFeature,
   type AgentFeature,
@@ -51,6 +52,8 @@ type HostOptions = {
   registry: Registry
   settings: () => Readonly<Record<string, unknown>>
   dataDir: string
+  /** Pi's agent directory, for plugins that read Pi's configuration. */
+  agentDir?: string
   /**
    * Smith's services for plugins that message agents, inspect permissions, or
    * cancel background tasks. Optional for tests that only need storage.
@@ -176,6 +179,7 @@ export class SmithPluginHost {
     const commands = new Map<string, SmithPluginCommand>()
     const services = new Map<string, unknown>()
     let disableRefusal: (() => string | undefined) | undefined
+    let replaceExtension: ((extension: Extension) => void) | undefined
     const starts: SmithPluginStart[] = []
     const disposers: SmithPluginDisposer[] = []
 
@@ -209,6 +213,13 @@ export class SmithPluginHost {
             `Plugin ${manifest.id} adds the service ${name} twice`
           )
         services.set(name, value)
+      },
+      replaceExtension: (extension) => {
+        if (!replaceExtension)
+          throw new Error(
+            `Plugin ${manifest.id} cannot replace an extension before it loads`
+          )
+        replaceExtension(extension)
       },
       disableRefusal: (check) => {
         if (disableRefusal)
@@ -248,8 +259,9 @@ export class SmithPluginHost {
           })
         )
       for (const extension of extensions) {
-        this.#registry.install(extension)
-        installed.push(extension)
+        const prepared = deferTools(extension)
+        this.#registry.install(prepared)
+        installed.push(prepared)
       }
     } catch (error) {
       for (const dispose of disposeState) dispose()
@@ -262,6 +274,22 @@ export class SmithPluginHost {
     }
 
     this.#extensions.push(...installed)
+    replaceExtension = (extension) => {
+      if (this.#closed) return
+      const prepared = deferTools(extension)
+      const index = installed.findIndex(
+        (installedExtension) => installedExtension.name === prepared.name
+      )
+      if (index < 0)
+        throw new Error(
+          `Plugin ${manifest.id} has no extension named ${prepared.name} to replace`
+        )
+      this.#registry.install(prepared)
+      const previous = installed[index]!
+      installed[index] = prepared
+      const globalIndex = this.#extensions.indexOf(previous)
+      if (globalIndex >= 0) this.#extensions[globalIndex] = prepared
+    }
     this.#stateDisposers.push(...disposeState)
     this.#disposers.push(...disposers)
     for (const [name, command] of commands)
@@ -334,6 +362,7 @@ export function createPluginServices(
   ) as unknown as SmithPluginServices["terminals"]
   const services: SmithPluginServices = {
     dataDir: options.dataDir,
+    agentDir: options.agentDir ?? "",
     settings: {
       get: (key) => options.settings()[key],
     },
@@ -404,6 +433,15 @@ export function createPluginServices(
         subagentCommandRefusal(host, conversationId, command, cwd),
     },
     terminals,
+    get browser() {
+      return host?.current?.browser
+    },
+    get userTabs() {
+      return host?.current?.userTabs
+    },
+    get originals() {
+      return host?.current?.originals
+    },
     preview: {
       announce: async (conversationId, cwd, url, source, context) => {
         if (!host) return false

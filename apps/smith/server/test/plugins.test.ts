@@ -2,7 +2,11 @@ import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
 
-import { createRegistry } from "@earendil-works/pi-durable"
+import {
+  createRegistry,
+  defineExtension,
+  defineTool,
+} from "@earendil-works/pi-durable"
 
 import { agentFeatures } from "../src/core/agent-features.ts"
 import { HostBridge } from "../src/extensions/host.ts"
@@ -11,6 +15,7 @@ import type { SmithPluginServices } from "../src/plugins/contract.ts"
 import { SmithPluginHost } from "../src/plugins/host.ts"
 import { enabledPlugins, smithPlugins } from "../src/plugins/index.ts"
 import { jobsPlugin } from "../src/plugins/builtin/jobs/plugin.ts"
+import { mcpPlugin, type McpPluginService } from "../src/plugins/builtin/mcp.ts"
 import { TodoDoc, todoPlugin } from "../src/plugins/builtin/todo.ts"
 import { timersPlugin } from "../src/plugins/builtin/time/plugin.ts"
 import {
@@ -148,6 +153,65 @@ void test("a plugin can refuse disabling while it owns work", async () => {
   assert.equal(plugins.disableRefusal("demo"), undefined)
 })
 
+void test("a plugin can replace its extension when its tools change", async () => {
+  const dir = await tempDir()
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [],
+    () => ({ text: "ok" }),
+    dir
+  )
+  const registry = createRegistry()
+  const tool = (name: string) =>
+    defineTool({
+      name,
+      description: name,
+      parameters: {},
+      execute: async () => ({ output: [] }),
+    })
+  const first = defineExtension({ name: "dynamic", tools: [tool("one")] })
+  const second = defineExtension({ name: "dynamic", tools: [tool("two")] })
+  const plugins = new SmithPluginHost({
+    harness,
+    registry,
+    settings: () => ({}),
+    dataDir: dir,
+  })
+  try {
+    await plugins.load([
+      {
+        manifest: { id: "dynamic", title: "Dynamic", version: "1.0.0" },
+        contribute(contributions) {
+          contributions.extension(first)
+          contributions.start(() => {
+            contributions.replaceExtension(second)
+          })
+        },
+      },
+    ])
+    assert.deepEqual(
+      registry
+        .snapshot()
+        .tools()
+        .map(({ tool }) => tool.name),
+      ["one"]
+    )
+    await plugins.start()
+    assert.deepEqual(
+      registry
+        .snapshot()
+        .tools()
+        .map(({ tool }) => tool.name),
+      ["two"]
+    )
+    assert.equal(registry.snapshot().installed().length, 1)
+  } finally {
+    await plugins.close()
+    await harness.close(ctx)
+  }
+  assert.equal(registry.snapshot().installed().length, 0)
+})
+
 void test("plugin text configuration can require a whole-value pattern", () => {
   const field = {
     key: "size",
@@ -178,9 +242,10 @@ void test("the timers plugin declares its tools, state, and cancel command", asy
     () => ({ text: "ok" }),
     dir
   )
+  const registry = createRegistry()
   const plugins = new SmithPluginHost({
     harness,
-    registry: createRegistry(),
+    registry,
     settings: () => ({}),
     dataDir: dir,
   })
@@ -189,6 +254,14 @@ void test("the timers plugin declares its tools, state, and cancel command", asy
     assert.deepEqual(plugins.features(), ["timers"])
     assert.equal(plugins.hasCommand("timers", "cancel"), true)
     assert.ok(stateProviders().some((provider) => provider.key === "timers"))
+    assert.deepEqual(
+      registry
+        .snapshot()
+        .tools()
+        .filter(({ tool }) => tool.deferred)
+        .map(({ tool }) => tool.name),
+      ["schedule", "watch"]
+    )
   } finally {
     await plugins.close()
     await harness.close(ctx)
@@ -225,4 +298,31 @@ void test("the jobs plugin owns its tools, state, feature, and runner service", 
   assert.equal(pluginHost.service("jobs"), undefined)
   assert.ok(!stateProviders().some((provider) => provider.key === "jobs"))
   assert.ok(!agentFeatures().some((feature) => feature.id === "jobs:jobs"))
+})
+
+void test("the mcp plugin owns its tools, features, and service", async () => {
+  const dir = await tempDir()
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [],
+    () => ({ text: "ok" }),
+    dir
+  )
+  const pluginHost = new SmithPluginHost({
+    harness,
+    registry: createRegistry(),
+    settings: () => ({}),
+    dataDir: dir,
+    agentDir: dir,
+  })
+  try {
+    await pluginHost.load([mcpPlugin])
+    await pluginHost.start()
+    assert.deepEqual(pluginHost.features(), ["mcp", "mcp-oauth"])
+    assert.ok(pluginHost.service<McpPluginService>("mcp"))
+  } finally {
+    await pluginHost.close()
+    await harness.close(ctx)
+  }
+  assert.equal(pluginHost.service("mcp"), undefined)
 })

@@ -17,6 +17,7 @@ import type { SmithSettingsData } from "../core/settings.ts"
 import type { MachineManager } from "../machines/manager.ts"
 import type { BrowserManager } from "../services/browser.ts"
 import type { Notifier } from "../services/notify.ts"
+import type { OriginalImages } from "../services/original-images.ts"
 import type { SidebarService } from "../services/sidebar.ts"
 import type { Terminals } from "../services/terminal.ts"
 import type { UserTabs } from "../services/user-tab.ts"
@@ -192,6 +193,8 @@ export type HostServices = {
   browser?: BrowserManager
   /** Tabs of the user's own Chrome, shared with the Smith extension. */
   userTabs?: UserTabs
+  /** Full-size versions of the images that the model gets smaller. */
+  originals?: OriginalImages
   /** The remote machines of a hub, for the agent tools. */
   machines?: Pick<MachineManager, "find" | "list">
   /** Search across agents. */

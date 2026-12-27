@@ -304,6 +304,7 @@ export async function startServer(options: {
     notifier,
     browser,
     userTabs,
+    originals: runtime.originals,
     machines,
   })
   await agents.load()

@@ -67,6 +67,7 @@ import { jobLogParts, readLogTailRaw } from "./services/job-log.ts"
 import { collectResources } from "./services/resources.ts"
 import { saveUpload } from "./services/uploads.ts"
 import { serverUpdate, webBuildId } from "./services/build-info.ts"
+import type { McpPluginService } from "./plugins/builtin/mcp.ts"
 import type { JobsPluginService } from "./plugins/builtin/jobs/plugin.ts"
 import { matchesConfigPattern } from "./plugins/manifest.ts"
 import type { Updater } from "./services/self-update.ts"
@@ -106,6 +107,16 @@ type Target = {
   contextId: string
   agent?: string
   agentKey?: string
+}
+
+function mcpService(runtime: Runtime): McpPluginService | undefined {
+  return runtime.plugins.service<McpPluginService>("mcp")
+}
+
+function requireMcp(runtime: Runtime): McpPluginService {
+  const mcp = mcpService(runtime)
+  if (!mcp) throw unavailable("MCP is not enabled")
+  return mcp
 }
 
 function target(request: Request): Target {
@@ -273,8 +284,6 @@ export function createApi(api: ApiContext) {
         "extension-ui-bridge",
         "static-spa",
         "web-access",
-        "mcp",
-        "mcp-oauth",
         "plugin-settings",
         "system-prompt-preview",
         "ask-user",
@@ -429,7 +438,7 @@ export function createApi(api: ApiContext) {
     port: api.port(),
     activeTurnCount: agents.activeTurnCount(),
     uptimeSeconds: Math.round((Date.now() - api.startedAt) / 1000),
-    mcp: runtime.mcp.status(),
+    mcp: mcpService(runtime)?.status() ?? [],
   }))
 
   // The devices of the tailnet, with the ones that run Smith. Always 200:
@@ -2706,14 +2715,15 @@ export function createApi(api: ApiContext) {
 
   router.get("/api/mcp/servers", () => ({
     ok: true,
-    servers: runtime.mcp.status(),
+    servers: mcpService(runtime)?.status() ?? [],
   }))
 
   router.post("/api/mcp/reload", async () => {
-    await runtime.mcp.reload().catch((error: unknown) => {
+    const mcp = requireMcp(runtime)
+    await mcp.reload().catch((error: unknown) => {
       throw badRequest(error instanceof Error ? error.message : String(error))
     })
-    return { ok: true, servers: runtime.mcp.status() }
+    return { ok: true, servers: mcp.status() }
   })
 
   router.post("/api/mcp/:name/auth", async (request) => {
@@ -2728,9 +2738,10 @@ export function createApi(api: ApiContext) {
     ).split(",")[0]!
     const redirectUrl = `${proto}://${host}/api/mcp/oauth/callback`
     try {
+      const mcp = requireMcp(runtime)
       return {
         ok: true,
-        ...(await runtime.mcp.startAuth(request.params.name!, redirectUrl)),
+        ...(await mcp.startAuth(request.params.name!, redirectUrl)),
       }
     } catch (error) {
       throw badRequest(error instanceof Error ? error.message : String(error))
@@ -2738,18 +2749,18 @@ export function createApi(api: ApiContext) {
   })
 
   router.post("/api/mcp/:name/signout", async (request) => {
-    await runtime.mcp.signOut(request.params.name!).catch((error: unknown) => {
+    const mcp = requireMcp(runtime)
+    await mcp.signOut(request.params.name!).catch((error: unknown) => {
       throw badRequest(error instanceof Error ? error.message : String(error))
     })
     return { ok: true }
   })
 
   router.post("/api/mcp/:name/reconnect", async (request) => {
-    await runtime.mcp
-      .reconnect(request.params.name!)
-      .catch((error: unknown) => {
-        throw badRequest(error instanceof Error ? error.message : String(error))
-      })
+    const mcp = requireMcp(runtime)
+    await mcp.reconnect(request.params.name!).catch((error: unknown) => {
+      throw badRequest(error instanceof Error ? error.message : String(error))
+    })
     return { ok: true }
   })
 
@@ -2766,7 +2777,7 @@ export function createApi(api: ApiContext) {
       message = failure ?? "The response has no code."
     } else {
       try {
-        const name = await runtime.mcp.finishAuth(
+        const name = await requireMcp(runtime).finishAuth(
           state,
           code,
           stringField(request.query.get("iss"))
