@@ -22,8 +22,19 @@ import {
   createRegistry,
   Harness,
   type Extension,
+  type Registry,
+  type TaskId,
 } from "@earendil-works/pi-durable"
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node"
+
+import { subagentCommandRefusal } from "../src/core/coding-tools.ts"
+import {
+  agentIdOf,
+  conversationOf,
+  type HostBridge,
+} from "../src/extensions/host.ts"
+import { deniedAction } from "../src/extensions/util.ts"
+import type { TimeHost } from "../src/plugins/builtin/time/host.ts"
 
 export type ScriptStep =
   | { text: string }
@@ -149,9 +160,9 @@ export async function openHarness(
   extensions: Extension[],
   script: Script,
   cwd?: string,
-  clock?: TestClock
+  clock?: TestClock,
+  registry: Registry = createRegistry()
 ) {
-  const registry = createRegistry()
   for (const extension of extensions) registry.install(extension)
   const { NodeExecutionEnv } =
     await import("@earendil-works/pi-durable/env/node")
@@ -169,3 +180,35 @@ export async function openHarness(
 }
 
 export { ctx }
+
+/** The host capabilities of the timers plugin, for tests with a bridge. */
+export function timeHostForTest(host: HostBridge): TimeHost {
+  return {
+    notify: async (conversationId, text, requestId, context) => {
+      const services = await host.ready(context.abortSignal)
+      const current =
+        services.agents.current(agentIdOf(conversationId)) ??
+        agentIdOf(conversationId)
+      const target = await services.harness.conversation(
+        conversationOf(current),
+        context
+      )
+      if (!target) return
+      await target.submit(
+        { type: "input", content: text, requestId, whenBusy: "steer" },
+        context
+      )
+    },
+    cancelTask: async (taskId, context) => {
+      const services = await host.ready(context.abortSignal)
+      await services.harness.abortTask(
+        Number(taskId) as unknown as TaskId,
+        context
+      )
+    },
+    actionDenied: async (conversationId, action) =>
+      deniedAction(host, conversationId, action),
+    commandRefusal: (conversationId, command, cwd) =>
+      subagentCommandRefusal(host, conversationId, command, cwd),
+  }
+}

@@ -5,7 +5,7 @@ import {
   formatBytes,
   scratchEntriesFrom,
   withoutScratchEntries,
-} from "./scratch-state"
+} from "./scratchpad-state"
 
 const entry = (id: string) => ({
   id,
@@ -17,24 +17,29 @@ const entry = (id: string) => ({
 
 describe("scratch state", () => {
   it("removes one entry and keeps the rest of the state", () => {
-    const state = { todo: { items: [] }, scratch: [entry("a"), entry("b")] }
+    const state = {
+      todo: { items: [] },
+      scratchpad: [entry("a"), entry("b")],
+    }
     expect(withoutScratchEntries(state, new Set(["a"]))).toEqual({
       todo: { items: [] },
-      scratch: [entry("b")],
+      scratchpad: [entry("b")],
     })
-    expect(state.scratch).toHaveLength(2)
+    expect(state.scratchpad).toHaveLength(2)
   })
 
   it("drops the key when no entry is left", () => {
-    expect(withoutScratchEntries({ scratch: [entry("a")] }, "all")).toEqual({})
+    expect(withoutScratchEntries({ scratchpad: [entry("a")] }, "all")).toEqual(
+      {}
+    )
     expect(
-      withoutScratchEntries({ scratch: [entry("a")] }, new Set(["a"]))
+      withoutScratchEntries({ scratchpad: [entry("a")] }, new Set(["a"]))
     ).toEqual({})
   })
 
   it("reads entries from any state", () => {
     expect(scratchEntriesFrom(undefined)).toEqual([])
-    expect(scratchEntriesFrom({ scratch: "x" })).toEqual([])
+    expect(scratchEntriesFrom({ scratchpad: "x" })).toEqual([])
   })
 
   it("formats sizes and the confirm text", () => {

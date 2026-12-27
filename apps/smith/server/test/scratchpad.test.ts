@@ -20,7 +20,7 @@ import {
   SCRATCH_MAX_AGE_MS,
   SCRATCH_MAX_ENTRIES,
   SCRATCH_MIN_AGE_MS,
-} from "../src/extensions/scratchpad.ts"
+} from "../src/plugins/builtin/scratchpad.ts"
 import { openHarness, tempDir, TEST_MODEL } from "./support.ts"
 
 const MINUTE = 60 * 1000
@@ -273,25 +273,86 @@ void test("the server sweeps at startup and deletes entries on request", async (
     assert.equal((await ids(data, conversationId)).length, 3)
 
     const url = `http://127.0.0.1:${port}`
-    const remove = (query: string) =>
-      fetch(`${url}/api/agent/scratch?agent=${id}&${query}`, {
-        method: "DELETE",
+    const catalog = (await (await fetch(`${url}/api/plugins`)).json()) as {
+      ok: true
+      plugins: Array<{
+        id: string
+        enabled: boolean
+        active: boolean
+        config: Record<string, unknown>
+      }>
+    }
+    assert.equal(
+      catalog.plugins.find((plugin) => plugin.id === "scratchpad")?.active,
+      true
+    )
+    const disabled = await fetch(`${url}/api/plugins/todo/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    })
+    assert.equal(disabled.status, 200)
+    const after = (await disabled.json()) as {
+      plugins: Array<{ id: string; enabled: boolean; active: boolean }>
+      restartRequired: boolean
+    }
+    assert.equal(after.restartRequired, true)
+    assert.deepEqual(
+      after.plugins.find((plugin) => plugin.id === "todo"),
+      {
+        ...catalog.plugins.find((plugin) => plugin.id === "todo")!,
+        enabled: false,
+      }
+    )
+    const configured = await fetch(`${url}/api/plugins/timers/config`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ values: { maxPending: 5 } }),
+    })
+    assert.equal(configured.status, 200)
+    const afterConfig = (await configured.json()) as {
+      plugins: Array<{ id: string; config: Record<string, unknown> }>
+    }
+    assert.deepEqual(
+      afterConfig.plugins.find((plugin) => plugin.id === "timers")?.config,
+      { maxPending: 5 }
+    )
+    const badConfig = await fetch(`${url}/api/plugins/timers/config`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ values: { maxPending: 0 } }),
+    })
+    assert.equal(badConfig.status, 400)
+    const remove = (body: Record<string, unknown>) =>
+      fetch(`${url}/api/plugins/scratchpad/delete?agent=${id}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
       })
     const entries = async () =>
       (
         (await (
           await fetch(`${url}/api/agent/extensions?agent=${id}`)
-        ).json()) as { state: { scratch?: Array<{ id: string }> } }
-      ).state.scratch?.map((entry) => entry.id) ?? []
+        ).json()) as { state: { scratchpad?: Array<{ id: string }> } }
+      ).state.scratchpad?.map((entry) => entry.id) ?? []
 
     assert.deepEqual(await entries(), ["xentry001", "xentry002", "xentry003"])
-    const one = await remove("id=xentry002")
+    const read = await fetch(
+      `${url}/api/plugins/scratchpad/get?agent=${id}&id=xentry001`
+    )
+    assert.equal(read.status, 200)
+    assert.deepEqual(await read.json(), {
+      ok: true,
+      id: "xentry001",
+      text: "hello",
+    })
+    const one = await remove({ id: "xentry002" })
     assert.equal(one.status, 200)
     assert.deepEqual(await one.json(), { ok: true, deleted: 1 })
     assert.deepEqual(await entries(), ["xentry001", "xentry003"])
-    assert.equal((await remove("id=xentry002")).status, 404)
-    assert.equal((await remove("id=../../x")).status, 404)
-    assert.equal((await remove("")).status, 400)
+    assert.equal((await remove({ id: "xentry002" })).status, 400)
+    assert.equal((await remove({ id: "../../x" })).status, 400)
+    assert.equal((await remove({})).status, 400)
 
     // Archiving (the Delete of the sidebar) keeps the entries.
     const archived = await fetch(`${url}/api/agents/delete`, {
@@ -302,7 +363,7 @@ void test("the server sweeps at startup and deletes entries on request", async (
     assert.equal(archived.status, 200)
     assert.equal((await ids(data, conversationId)).length, 2)
 
-    const all = await remove("all=1")
+    const all = await remove({ all: true })
     assert.deepEqual(await all.json(), { ok: true, deleted: 2 })
     assert.deepEqual(await entries(), [])
     assert.ok(!existsSync(join(root, String(conversationId))))

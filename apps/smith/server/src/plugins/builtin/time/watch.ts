@@ -20,9 +20,6 @@ import {
   defineTool,
 } from "@earendil-works/pi-durable"
 
-import { subagentCommandRefusal } from "../core/coding-tools.ts"
-import { StringEnum } from "../core/schema.ts"
-import type { HostBridge } from "./host.ts"
 import {
   cancelTimer,
   listTimers,
@@ -36,16 +33,16 @@ import {
 import {
   clip,
   cwdOf,
-  deniedAction,
   errorResult,
   formatDuration,
   json,
-  notifyAgent,
   parseDuration,
   runCommand,
+  StringEnum,
   tail,
   textResult,
-} from "./util.ts"
+} from "../../toolkit.ts"
+import type { TimeHost } from "./host.ts"
 
 export type WatchKind = "command" | "url" | "file" | "pr_checks"
 
@@ -295,7 +292,7 @@ export function watchMessage(
   ].join("\n")
 }
 
-function createWatchTask(host: HostBridge) {
+function createWatchTask(host: TimeHost) {
   return defineTask<WatchInput, WatchCheckpoint, { attempts: number }>({
     name: "smith.watch",
     version: 1,
@@ -358,9 +355,7 @@ function createWatchTask(host: HostBridge) {
       },
       fire: async (task, runtime, context) => {
         const { reason, output, attempt } = task.state.checkpoint
-        await notifyAgent(
-          host,
-          (id) => runtime.conversation(id, context),
+        await host.notify(
           task.conversationId,
           watchMessage(String(task.id), task.input, reason, attempt, output),
           `watch:${task.id}`,
@@ -430,7 +425,10 @@ export function summarizeChecks(checks: CheckRun[]) {
   }
 }
 
-export function createWatchExtension(host: HostBridge) {
+export function createWatchExtension(
+  host: TimeHost,
+  maxPending: () => number = () => MAX_PENDING
+) {
   const WatchTask = createWatchTask(host)
 
   const watchTool = defineTool({
@@ -487,8 +485,7 @@ export function createWatchExtension(host: HostBridge) {
         return textResult(await listTimers(api, "watch", context))
       if (action === "cancel") {
         if (!args.id) return errorResult("cancel needs id.")
-        const services = await host.ready(context.abortSignal)
-        return cancelTimer(services.harness, api, "watch", args.id, context)
+        return cancelTimer(host.cancelTask, api, "watch", args.id, context)
       }
       const message = args.message?.trim()
       if (!message) return errorResult("create needs message.")
@@ -542,10 +539,12 @@ export function createWatchExtension(host: HostBridge) {
       const cwd = await cwdOf(api, context)
       // A command watch runs a shell command: the same limits as bash.
       if (check.kind === "command" && check.command) {
-        const denied = deniedAction(host, api.conversationId, "watch.command")
+        const denied = await host.actionDenied(
+          api.conversationId,
+          "watch.command"
+        )
         if (denied) return denied
-        const refusal = await subagentCommandRefusal(
-          host,
+        const refusal = await host.commandRefusal(
           api.conversationId,
           check.command,
           cwd
@@ -572,7 +571,7 @@ export function createWatchExtension(host: HostBridge) {
         )) as unknown as TimersState
         const existing = draft.byCall[api.callId]
         if (existing) return existing
-        if (pendingCount(draft) >= MAX_PENDING) return undefined
+        if (pendingCount(draft) >= maxPending()) return undefined
         const taskId = String(
           await tx.createTask(WatchTask, input, {
             ownership: { kind: "conversation" },
@@ -597,7 +596,7 @@ export function createWatchExtension(host: HostBridge) {
       }, context)
       if (!id)
         return errorResult(
-          `You have ${MAX_PENDING} pending timers and watches. Cancel one first.`
+          `You have ${maxPending()} pending timers and watches. Cancel one first.`
         )
       return textResult(
         `Watch ${id} checks ${describeCheck(check)} every ${formatDuration(intervalMs)}, for up to ${formatDuration(timeoutMs)}. End your turn or do other work; the message starts a new turn.`,

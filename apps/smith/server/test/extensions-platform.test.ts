@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { applyProfile, findProfile } from "../src/core/profiles.ts"
 import { createAskExtension } from "../src/extensions/ask.ts"
 import { createMcpExtension } from "../src/extensions/mcp.ts"
-import { createTodoExtension } from "../src/extensions/todo.ts"
+import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
 
 void test("profiles select extensions and remove tools", async () => {

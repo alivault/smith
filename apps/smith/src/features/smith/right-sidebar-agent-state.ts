@@ -13,7 +13,10 @@
  * - the choice of each agent in one key of the agent's machine, with the
  *   newest `AGENT_LIMIT` agents, so the entries of deleted agents go.
  */
-import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
+import {
+  isPluginRightSidebarTab,
+  type RightSidebarTabValue,
+} from "@/features/smith/right-sidebar-types"
 import {
   fileTabRowItem,
   filePathOfTabRowItem,
@@ -55,6 +58,7 @@ const PANES = new Set<string>([
 export function sidebarTabItem(value: unknown): TabRowItem | null {
   if (typeof value !== "string") return null
   if (PANES.has(value)) return value as TabRowItem
+  if (isPluginRightSidebarTab(value)) return value
   if (value.startsWith("file:") && value.length > "file:".length)
     return value as TabRowItem
   if (value.startsWith("commit-diff:") && value.length > "commit-diff:".length)
@@ -131,7 +135,9 @@ export function resolveSidebarTab(
 export function paneOfTab(tab: TabRowItem): RightSidebarTabValue {
   if (tab.startsWith("file:")) return "files"
   if (tab.startsWith("commit-diff:")) return "commit-diff"
-  return PANES.has(tab) ? (tab as RightSidebarTabValue) : "review"
+  if (PANES.has(tab) || isPluginRightSidebarTab(tab))
+    return tab as RightSidebarTabValue
+  return "review"
 }
 
 export function sameChoice(

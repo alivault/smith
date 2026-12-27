@@ -37,7 +37,7 @@ import {
 } from "@earendil-works/pi-durable"
 import Type from "typebox"
 
-import { textResult } from "./util.ts"
+import { textResult } from "./toolkit.ts"
 
 /** Tools that are deferred by default: rarely used, and large. */
 export const DEFERRED_TOOLS: readonly string[] = [

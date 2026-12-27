@@ -12,12 +12,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import {
-  registerAgentSection,
-  type AgentSectionProps,
-} from "@/features/smith/agent/agent-panel"
+import type { AgentSectionProps } from "@/features/smith/agent/agent-panel"
 import {
   agentExtensionsQueryKey,
+  postAgentJson,
   type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
 import {
@@ -26,21 +24,17 @@ import {
   scratchEntriesFrom,
   withoutScratchEntries,
   type ScratchEntry,
-} from "@/features/smith/agent/scratch-state"
+} from "./scratchpad-state"
 import {
   errorText,
   IconAction,
   relativeTime,
   TextDialog,
   useNow,
+  REVEAL_ON_HOVER,
 } from "@/features/smith/agent/shared"
-import { REVEAL_ON_HOVER } from "@/features/smith/agent/todo"
-import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import {
-  registerToolRenderer,
-  toolArgs,
-  toolDetails,
-} from "@/features/smith/tool-renderers/registry"
+import { toolArgs, toolDetails } from "@/features/smith/tool-renderers/registry"
+import type { SmithWebPlugin } from "./contract"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
@@ -64,14 +58,12 @@ function useScratchDelete(viewerContextId: string, agentId: string) {
         : state
     )
     try {
-      await fetchJson(
-        buildRequestUrl("/api/agent/scratch", {
-          machineId,
-          contextId: viewerContextId,
-          agentId,
-          searchParams: target === "all" ? { all: "1" } : { id: target.id },
-        }),
-        { method: "DELETE" }
+      await postAgentJson(
+        machineId,
+        viewerContextId,
+        agentId,
+        "/api/plugins/scratchpad/delete",
+        target === "all" ? { all: true } : { id: target.id }
       )
     } catch (error) {
       toast.error(errorText(error))
@@ -135,7 +127,7 @@ function ScratchSection({
             if (!next) setOpen(null)
           }}
           title={`${open.name} · ${open.lines} ${open.lines === 1 ? "line" : "lines"}`}
-          path="/api/agent/scratch"
+          path="/api/plugins/scratchpad/get"
           searchParams={{ id: open.id }}
           agentId={agentId}
           viewerContextId={viewerContextId}
@@ -188,38 +180,45 @@ function ScratchActions({
   )
 }
 
-registerAgentSection({
-  key: "scratch",
-  title: "Scratchpad",
-  order: 60,
-  defaultOpen: false,
-  visible: (state) => Array.isArray(state.scratch) && state.scratch.length > 0,
-  summary(state) {
-    const count = (state.scratch as Array<unknown> | undefined)?.length ?? 0
-    return `${count} ${count === 1 ? "entry" : "entries"}`
-  },
-  Actions: ScratchActions,
-  Component: ScratchSection,
-})
+export const scratchpadWebPlugin: SmithWebPlugin = {
+  id: "scratchpad",
+  contribute(contributions) {
+    contributions.agentSection({
+      key: "scratchpad",
+      title: "Scratchpad",
+      order: 60,
+      defaultOpen: false,
+      visible: (state) =>
+        Array.isArray(state.scratchpad) && state.scratchpad.length > 0,
+      summary(state) {
+        const count =
+          (state.scratchpad as Array<unknown> | undefined)?.length ?? 0
+        return `${count} ${count === 1 ? "entry" : "entries"}`
+      },
+      Actions: ScratchActions,
+      Component: ScratchSection,
+    })
 
-registerToolRenderer("scratch_put", {
-  summary(block) {
-    const details = toolDetails<ScratchEntry>(block)
-    const name = toolArgs(block).name
-    return [details.id, typeof name === "string" ? name : ""]
-      .filter(Boolean)
-      .join(" · ")
-  },
-})
+    contributions.toolRenderer("scratch_put", {
+      summary(block) {
+        const details = toolDetails<ScratchEntry>(block)
+        const name = toolArgs(block).name
+        return [details.id, typeof name === "string" ? name : ""]
+          .filter(Boolean)
+          .join(" · ")
+      },
+    })
 
-registerToolRenderer("scratch_get", {
-  summary(block) {
-    const args = toolArgs(block)
-    return [
-      typeof args.id === "string" ? args.id : "",
-      typeof args.grep === "string" ? `grep ${args.grep}` : "",
-    ]
-      .filter(Boolean)
-      .join(" · ")
+    contributions.toolRenderer("scratch_get", {
+      summary(block) {
+        const args = toolArgs(block)
+        return [
+          typeof args.id === "string" ? args.id : "",
+          typeof args.grep === "string" ? `grep ${args.grep}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      },
+    })
   },
-})
+}

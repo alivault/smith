@@ -1,9 +1,27 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type { JobsState } from "../src/extensions/jobs.ts"
-import type { TimerItem, TimersState } from "../src/extensions/timers.ts"
-import { agentJobs, waitingLabel } from "../src/extensions/waiting.ts"
+import { joinWaiting } from "../src/core/agent-features.ts"
+import {
+  agentJobs,
+  jobWaiting,
+  type JobsState,
+} from "../src/extensions/jobs.ts"
+import type {
+  TimerItem,
+  TimersState,
+} from "../src/plugins/builtin/time/timers.ts"
+import { timersWaiting } from "../src/plugins/builtin/time/timers.ts"
+
+function waitingLabel(
+  jobs?: JobsState,
+  timers?: TimersState,
+  reports?: ReadonlySet<number>
+) {
+  const parts = [timersWaiting(timers), jobWaiting(jobs)]
+  if (reports?.size) parts.push("subagents")
+  return joinWaiting(parts)
+}
 
 void test("waitingLabel names running jobs that the agent waits on", () => {
   const jobs = {

@@ -10,12 +10,8 @@ import { createBrowserExtension } from "./browser.ts"
 import type { HostBridge } from "./host.ts"
 import { createJobsExtension, type JobsExtension } from "./jobs.ts"
 import { createOpenFileExtension } from "./open-file.ts"
-import { createScheduleExtension } from "./schedule.ts"
-import { createScratchpadExtension, type Scratchpad } from "./scratchpad.ts"
 import { createSidebarExtension } from "./sidebar.ts"
 import { createAgentsExtension } from "./agents.ts"
-import { createTodoExtension } from "./todo.ts"
-import { createWatchExtension } from "./watch.ts"
 import type { OriginalImages } from "../services/original-images.ts"
 
 export type SmithExtensionOptions = {
@@ -28,7 +24,6 @@ export type SmithExtensionOptions = {
 /** Services of Smith extensions that the HTTP API uses. */
 export type SmithExtensionServices = {
   jobs: JobsExtension["runner"]
-  scratch: Scratchpad
 }
 
 export function createSmithExtensions(options: SmithExtensionOptions): {
@@ -37,23 +32,17 @@ export function createSmithExtensions(options: SmithExtensionOptions): {
 } {
   const { host, dataDir } = options
   const jobs = createJobsExtension(host, dataDir)
-  const scratchpad = createScratchpadExtension(host, dataDir)
   return {
     extensions: [
-      createAskExtension(),
-      createScheduleExtension(host),
-      createWatchExtension(host),
+      createAskExtension(host),
       jobs.extension,
-      scratchpad.extension,
       createAgentsExtension(host),
       createBrowserExtension(host, options.originals),
       createOpenFileExtension(host),
-      createTodoExtension(),
       createSidebarExtension(host),
     ],
     services: {
       jobs: jobs.runner,
-      scratch: scratchpad.scratch,
     },
   }
 }

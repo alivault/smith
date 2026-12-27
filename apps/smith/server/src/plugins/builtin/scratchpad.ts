@@ -32,19 +32,21 @@ import {
 } from "node:fs/promises"
 import { join } from "node:path"
 
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import {
   defineExtension,
   hook,
   ToolTask,
-  type Conversation,
   type ConversationId,
-  type Harness,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable"
 
-import type { HostBridge } from "./host.ts"
-import { registerState } from "./util.ts"
+import {
+  PluginCommandError,
+  type SmithPlugin,
+  type SmithPluginCommand,
+  type SmithPluginServices,
+} from "../contract.ts"
+import { type StateProvider } from "../toolkit.ts"
 
 export type ScratchEntry = {
   id: string
@@ -389,26 +391,6 @@ async function folderBytes(dir: string): Promise<number> {
   return total
 }
 
-/** The IDs of all conversations in the database, or undefined on an error. */
-async function conversationIds(harness: Harness) {
-  try {
-    const ids = new Set<string>()
-    let cursor: Parameters<Conversation["entries"]>[2]
-    do {
-      const page = await harness.commit(
-        (tx) => tx.scanConversations({}, 500, cursor),
-        BACKGROUND_CONTEXT
-      )
-      for (const record of page.items) ids.add(String(record.id))
-      cursor = page.next
-    } while (cursor)
-    return ids
-  } catch (error) {
-    console.warn("[smith] could not read the conversations:", error)
-    return undefined
-  }
-}
-
 /** Format a byte count for the log. */
 function megabytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -422,38 +404,13 @@ function resultText(result: ToolExecutionResult) {
     .join("")
 }
 
-export function createScratchpadExtension(host: HostBridge, dataDir: string) {
-  const scratch = new Scratchpad(dataDir)
-
-  registerState({
-    key: "scratch",
-    kinds: [],
-    async read(_reader, conversationId) {
-      const entries = await scratch.list(conversationId)
-      return entries.length > 0 ? entries : undefined
-    },
-  })
-
-  // A sweep at startup and then every few hours, in the background.
-  host.onReady((services) => {
-    const run = () =>
-      void (async () => {
-        const result = await scratch.sweep(
-          await conversationIds(services.harness)
-        )
-        console.log(
-          `[smith] scratchpad: freed ${megabytes(result.freedBytes)} (${result.removedFolders} folders of deleted conversations, ${result.removedEntries} old entries, ${result.removedOther} old agent files)`
-        )
-      })().catch((error: unknown) =>
-        console.warn("[smith] could not clean the scratchpad:", error)
-      )
-    run()
-    setInterval(run, SCRATCH_SWEEP_INTERVAL_MS).unref()
-  })
-
+export function createScratchpadExtension(
+  scratch: Scratchpad,
+  spillKb: () => number
+) {
   const spill = hook(ToolTask, {
     afterTool: async (call, result, api) => {
-      const limitKb = host.current?.settings().scratchSpillKb ?? 0
+      const limitKb = spillKb()
       if (limitKb <= 0 || call.parent || NEVER_SPILL.has(call.name))
         return undefined
       const text = resultText(result)
@@ -475,11 +432,105 @@ export function createScratchpadExtension(host: HostBridge, dataDir: string) {
     },
   })
 
+  return defineExtension({
+    name: "scratchpad",
+    hooks: [spill],
+  })
+}
+
+function createScratchpadState(
+  scratch: Scratchpad
+): Omit<StateProvider, "key"> {
   return {
-    scratch,
-    extension: defineExtension({
-      name: "scratchpad",
-      hooks: [spill],
-    }),
+    kinds: [],
+    async read(_reader, conversationId) {
+      const entries = await scratch.list(conversationId)
+      return entries.length > 0 ? entries : undefined
+    },
   }
+}
+
+function scratchId(body: Record<string, unknown>) {
+  return typeof body.id === "string" ? body.id.trim() : ""
+}
+
+function createScratchpadCommands(scratch: Scratchpad) {
+  const commands = new Map<string, SmithPluginCommand>()
+  commands.set("get", {
+    readOnly: true,
+    async run({ conversationId, body }) {
+      const id = scratchId(body)
+      if (!id) throw new PluginCommandError("id is required")
+      const text = await scratch.get(conversationId, id)
+      if (text === undefined)
+        throw new PluginCommandError(`No scratch entry ${id}`)
+      return { ok: true, id, text }
+    },
+  })
+  commands.set("delete", {
+    async run({ conversationId, body }) {
+      const all = body.all === true || body.all === 1 || body.all === "1"
+      if (all)
+        return {
+          ok: true,
+          deleted: await scratch.clear(conversationId),
+        }
+      const id = scratchId(body)
+      if (!id) throw new PluginCommandError("id or all=1 is required")
+      if (!(await scratch.delete(conversationId, id)))
+        throw new PluginCommandError(`No scratch entry ${id}`)
+      return { ok: true, deleted: 1 }
+    },
+  })
+  return commands
+}
+
+function startScratchpadSweep(
+  scratch: Scratchpad,
+  services: SmithPluginServices
+) {
+  let stopped = false
+  const run = async () => {
+    let existing: ReadonlySet<string> | undefined
+    try {
+      existing = await services.conversations.ids()
+    } catch (error) {
+      console.warn("[smith] could not read the conversations:", error)
+    }
+    const result = await scratch.sweep(existing)
+    if (!stopped)
+      console.log(
+        `[smith] scratchpad: freed ${megabytes(result.freedBytes)} (${result.removedFolders} folders of deleted conversations, ${result.removedEntries} old entries, ${result.removedOther} old agent files)`
+      )
+  }
+  const sweep = () =>
+    void run().catch((error: unknown) =>
+      console.warn("[smith] could not clean the scratchpad:", error)
+    )
+  sweep()
+  const timer = setInterval(sweep, SCRATCH_SWEEP_INTERVAL_MS)
+  timer.unref()
+  return () => {
+    stopped = true
+    clearInterval(timer)
+  }
+}
+
+export const scratchpadPlugin: SmithPlugin = {
+  manifest: { id: "scratchpad", title: "Scratchpad", version: "1.0.0" },
+  contribute(contributions) {
+    const scratch = new Scratchpad(contributions.services.dataDir)
+    contributions.extension(
+      createScratchpadExtension(scratch, () => {
+        const setting = contributions.services.settings.get("scratchSpillKb")
+        return typeof setting === "number" && Number.isFinite(setting)
+          ? setting
+          : 0
+      })
+    )
+    contributions.state(createScratchpadState(scratch))
+    for (const [name, command] of createScratchpadCommands(scratch))
+      contributions.command(name, command)
+    contributions.start((services) => startScratchpadSweep(scratch, services))
+  },
 }

@@ -28,7 +28,7 @@ import { TitleTooltip } from "@/components/ui/tooltip"
 import {
   FADE_UNDER_ACTIONS,
   REVEAL_ON_HOVER,
-} from "@/features/smith/agent/todo"
+} from "@/features/smith/agent/shared"
 import { registerAgentSection } from "@/features/smith/agent/agent-panel"
 import {
   devServerTabUrl,

@@ -19,7 +19,7 @@
 import { request as httpRequest, type IncomingMessage } from "node:http"
 import { connect as netConnect, type Socket } from "node:net"
 
-import type { AgentJob } from "../extensions/waiting.ts"
+import type { AgentJob } from "../core/agent-features.ts"
 import {
   findProfile,
   machineDir,

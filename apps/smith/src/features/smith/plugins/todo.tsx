@@ -1,15 +1,15 @@
 import * as React from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  BroomIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDotIcon,
   CircleIcon,
-  BroomIcon,
+  ListTodoIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react"
-import { toast } from "@/lib/smith/toast"
 
 import { Plan, PlanStep } from "@/components/ai-elements/plan"
 import { Button } from "@/components/ui/button"
@@ -22,21 +22,25 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
-  registerAgentSection,
-  type AgentSectionProps,
-} from "@/features/smith/agent/agent-panel"
-import {
   agentExtensionsQueryKey,
   postAgentJson,
+  useAgentExtensions,
   type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
-import { errorText, IconAction } from "@/features/smith/agent/shared"
 import {
-  registerToolRenderer,
-  toolDetails,
-} from "@/features/smith/tool-renderers/registry"
-import { cn } from "@/lib/utils"
+  errorText,
+  FADE_UNDER_ACTIONS,
+  IconAction,
+  REVEAL_ON_HOVER,
+} from "@/features/smith/agent/shared"
+import type {
+  RightSidebarPluginProps,
+  SmithWebPlugin,
+} from "@/features/smith/plugins/contract"
+import { toolDetails } from "@/features/smith/tool-renderers/registry"
+import { toast } from "@/lib/smith/toast"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { cn } from "@/lib/utils"
 
 export type TodoStatus = "pending" | "active" | "done" | "blocked"
 export type TodoItem = {
@@ -52,17 +56,6 @@ const STATUS_LABEL: Record<TodoStatus, string> = {
   done: "Done",
   blocked: "Blocked",
 }
-
-/** Hidden until hover or focus, except on touch screens. */
-export const REVEAL_ON_HOVER =
-  "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-
-/**
- * Fades the right end of a row's text where hover actions overlay it. Set the
- * width of the actions in the `--actions-width` CSS variable.
- */
-export const FADE_UNDER_ACTIONS =
-  "group-focus-within/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] group-hover/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] [@media(hover:none)]:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))]"
 
 function StatusIcon({ status }: { status: TodoStatus }) {
   switch (status) {
@@ -184,8 +177,8 @@ export function TodoList({
   )
 }
 
-function todoItemsFrom(state: Record<string, unknown>) {
-  const todo = state.todo as { items?: Array<TodoItem> } | undefined
+function todoItemsFrom(state: AgentExtensionState | undefined) {
+  const todo = state?.todo as { items?: Array<TodoItem> } | undefined
   return todo?.items ?? []
 }
 
@@ -233,20 +226,21 @@ function withTodoItems(
 }
 
 /** Sends a plan change, and shows it at once. A failed change rolls back. */
-function useTodoChange(viewerContextId: string, agentId: string) {
+function useTodoChange(viewerContextId: string, agentId: string | undefined) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
-  const queryKey = agentExtensionsQueryKey(viewerContextId, agentId)
+  const queryKey = agentExtensionsQueryKey(viewerContextId, agentId ?? "")
   return (body: Record<string, unknown>) => {
+    if (!agentId) return
     void queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData<AgentExtensionState>(queryKey, (state) =>
-      withTodoItems(state, applyTodoChange(todoItemsFrom(state ?? {}), body))
+      withTodoItems(state, applyTodoChange(todoItemsFrom(state), body))
     )
     void postAgentJson<{ items: Array<TodoItem> }>(
       machineId,
       viewerContextId,
       agentId,
-      "/api/agent/todo",
+      "/api/plugins/todo/change",
       body
     )
       .catch((error: unknown) => toast.error(errorText(error)))
@@ -254,15 +248,53 @@ function useTodoChange(viewerContextId: string, agentId: string) {
   }
 }
 
-function TodoSection({ agentId, state, viewerContextId }: AgentSectionProps) {
-  const items = todoItemsFrom(state)
+function TodoPanel({
+  agentId,
+  active,
+  viewerContextId,
+}: RightSidebarPluginProps) {
+  const query = useAgentExtensions(
+    viewerContextId,
+    agentId,
+    active && Boolean(agentId)
+  )
+  const items = todoItemsFrom(query.data)
   const [text, setText] = React.useState("")
   const change = useTodoChange(viewerContextId, agentId)
+  const done = items.filter((item) => item.status === "done").length
   return (
-    <div className="space-y-0.5">
-      <TodoList items={items} onChange={change} />
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
+        <ListTodoIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
+        <h2 className="text-sm font-medium">Todo</h2>
+        {items.length > 0 ? (
+          <span className="text-xs text-muted-foreground">
+            {done} of {items.length} done
+          </span>
+        ) : null}
+        {done > 0 ? (
+          <IconAction
+            className="ml-auto"
+            label="Remove done items"
+            icon={<BroomIcon />}
+            onClick={() => change({ op: "clear", scope: "done" })}
+          />
+        ) : null}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {items.length === 0 ? (
+          <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+            No todo items yet. Add one below, or ask the agent to plan its work.
+          </p>
+        ) : (
+          <TodoList items={items} onChange={change} />
+        )}
+      </div>
       <form
-        className="flex items-center gap-1.5 rounded-md px-1"
+        className="flex shrink-0 items-center gap-1.5 border-t border-border/60 px-3 py-2"
         onSubmit={(event) => {
           event.preventDefault()
           if (!text.trim()) return
@@ -272,13 +304,13 @@ function TodoSection({ agentId, state, viewerContextId }: AgentSectionProps) {
       >
         <PlusIcon
           aria-hidden="true"
-          className="mx-1.5 size-4 shrink-0 text-muted-foreground"
+          className="size-4 shrink-0 text-muted-foreground"
         />
         <input
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="New item"
-          aria-label="New plan item"
+          placeholder="New todo"
+          aria-label="New todo item"
           className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </form>
@@ -286,65 +318,49 @@ function TodoSection({ agentId, state, viewerContextId }: AgentSectionProps) {
   )
 }
 
-function TodoActions({ agentId, state, viewerContextId }: AgentSectionProps) {
-  const change = useTodoChange(viewerContextId, agentId)
-  const done = todoItemsFrom(state).filter(
-    (item) => item.status === "done"
-  ).length
-  if (done === 0) return null
-  return (
-    <IconAction
-      label="Remove done items"
-      icon={<BroomIcon />}
-      onClick={() => change({ op: "clear", scope: "done" })}
-    />
-  )
+export const todoWebPlugin: SmithWebPlugin = {
+  id: "todo",
+  contribute(contributions) {
+    contributions.rightSidebarTab({
+      id: "plugin:todo",
+      title: "Todo",
+      icon: <ListTodoIcon />,
+      requiresAgent: true,
+      Component: TodoPanel,
+    })
+
+    contributions.toolRenderer("todo", {
+      summary(block) {
+        const items = toolDetails<{ items: Array<TodoItem> }>(block).items
+        if (!items) return undefined
+        const done = items.filter((item) => item.status === "done").length
+        const active = items.find((item) => item.status === "active")
+        return `${done} of ${items.length} done${active ? ` · ${active.text}` : ""}`
+      },
+      Body({ block }) {
+        const items = toolDetails<{ items: Array<TodoItem> }>(block).items ?? []
+        if (items.length === 0)
+          return (
+            <div className="text-sm text-muted-foreground">
+              {block.output || "The plan is empty."}
+            </div>
+          )
+        return (
+          <Plan>
+            {items.map((item) => (
+              <PlanStep
+                key={item.id}
+                title={item.text}
+                note={item.note}
+                label={STATUS_LABEL[item.status]}
+                icon={<StatusIcon status={item.status} />}
+                done={item.status === "done"}
+                active={item.status === "active"}
+              />
+            ))}
+          </Plan>
+        )
+      },
+    })
+  },
 }
-
-registerAgentSection({
-  key: "todo",
-  title: "Plan",
-  order: 10,
-  visible: (state) => todoItemsFrom(state).length > 0,
-  summary(state) {
-    const items = todoItemsFrom(state)
-    const done = items.filter((item) => item.status === "done").length
-    return `${done} of ${items.length} done`
-  },
-  Actions: TodoActions,
-  Component: TodoSection,
-})
-
-registerToolRenderer("todo", {
-  summary(block) {
-    const items = toolDetails<{ items: Array<TodoItem> }>(block).items
-    if (!items) return undefined
-    const done = items.filter((item) => item.status === "done").length
-    const active = items.find((item) => item.status === "active")
-    return `${done} of ${items.length} done${active ? ` · ${active.text}` : ""}`
-  },
-  Body({ block }) {
-    const items = toolDetails<{ items: Array<TodoItem> }>(block).items ?? []
-    if (items.length === 0)
-      return (
-        <div className="text-sm text-muted-foreground">
-          {block.output || "The plan is empty."}
-        </div>
-      )
-    return (
-      <Plan>
-        {items.map((item) => (
-          <PlanStep
-            key={item.id}
-            title={item.text}
-            note={item.note}
-            label={STATUS_LABEL[item.status]}
-            icon={<StatusIcon status={item.status} />}
-            done={item.status === "done"}
-            active={item.status === "active"}
-          />
-        ))}
-      </Plan>
-    )
-  },
-})

@@ -36,13 +36,16 @@ import {
 import { createMcpExtension, type McpExtension } from "../extensions/mcp.ts"
 import { createPromptExtension } from "../extensions/prompt.ts"
 import { createWebAccessExtension } from "../extensions/web-access.ts"
-import { deferTools } from "../extensions/deferred.ts"
+import { deferTools } from "./deferred.ts"
 import { createSmithCodingTools } from "./coding-tools.ts"
 import { executionEnv } from "./env.ts"
 import { compactionSettings, modelCompactionPolicy } from "./compaction.ts"
 import { ResourceCache } from "./resources.ts"
 import { SmithSettings } from "./settings.ts"
 import { SidebarState } from "./sidebar-state.ts"
+import { SmithPluginHost } from "../plugins/host.ts"
+import { enabledInstalledPlugins, installedPlugins } from "../plugins/index.ts"
+import type { InstalledPlugin } from "../plugins/installed.ts"
 import {
   keepingOriginals,
   OriginalImages,
@@ -66,6 +69,10 @@ export type Runtime = {
   readonly agentDir: string
   readonly mcp: McpExtension
   readonly extensions: SmithExtensionServices
+  /** The built-in plugins loaded for this server. */
+  readonly plugins: SmithPluginHost
+  /** Every plugin installed for this machine, loaded or not. */
+  readonly pluginCatalog: readonly InstalledPlugin[]
   /** Full-size originals of the images that the model gets smaller. */
   readonly originals?: OriginalImages
   /** Pi's global settings: default model, thinking level, compaction, retry. */
@@ -228,6 +235,27 @@ export async function openRuntime(
     harnessOptions,
     BACKGROUND_CONTEXT
   )
+  const pluginCatalog = await installedPlugins(paths.dataDir)
+  const plugins = new SmithPluginHost({
+    harness,
+    registry,
+    settings: () => ({ ...settings.data }),
+    dataDir: paths.dataDir,
+    host,
+  })
+  try {
+    await plugins.load(
+      enabledInstalledPlugins(pluginCatalog, settings.data.disabledPlugins).map(
+        (entry) => entry.plugin
+      )
+    )
+    await plugins.start()
+  } catch (error) {
+    await plugins.close().catch(() => {})
+    await mcp.close().catch(() => {})
+    await harness.close(BACKGROUND_CONTEXT).catch(() => {})
+    throw error
+  }
 
   return {
     harness,
@@ -239,6 +267,8 @@ export async function openRuntime(
     agentDir,
     mcp,
     extensions: smith.services,
+    plugins,
+    pluginCatalog,
     originals,
     piSettings: currentPiSettings,
     compactionPolicy: (model) =>
@@ -246,6 +276,7 @@ export async function openRuntime(
     openPreviewHarness: () =>
       Harness.open(new MemoryStorage(), harnessOptions, BACKGROUND_CONTEXT),
     async close() {
+      await plugins.close()
       await mcp.close()
       await harness.close(BACKGROUND_CONTEXT)
     },

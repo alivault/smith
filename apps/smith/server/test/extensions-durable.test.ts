@@ -25,8 +25,9 @@ import {
 } from "../src/extensions/jobs.ts"
 import {
   createScratchpadExtension,
+  Scratchpad,
   spillName,
-} from "../src/extensions/scratchpad.ts"
+} from "../src/plugins/builtin/scratchpad.ts"
 import { parseAgentNotice } from "../../src/lib/smith/agent-notice.ts"
 import { Terminals } from "../src/services/terminal.ts"
 import {
@@ -696,13 +697,13 @@ void test("a running job that waits or has a focus request needs the user", () =
 
 void test("the scratchpad stores entries and spills large output", async () => {
   const dir = await tempDir()
-  const host = new HostBridge()
-  const scratchpad = createScratchpadExtension(host, dir)
-  const entry = await scratchpad.scratch.put(7, "a\nb\nc", { name: "abc" })
+  const scratchpad = new Scratchpad(dir)
+  const extension = createScratchpadExtension(scratchpad, () => 1)
+  const entry = await scratchpad.put(7, "a\nb\nc", { name: "abc" })
   assert.equal(entry.lines, 3)
-  assert.equal(await scratchpad.scratch.get(99, entry.id), "a\nb\nc")
+  assert.equal(await scratchpad.get(99, entry.id), "a\nb\nc")
   assert.deepEqual(
-    (await scratchpad.scratch.list(7)).map((item) => item.name),
+    (await scratchpad.list(7)).map((item) => item.name),
     ["abc"]
   )
   const big = "line\n".repeat(600)
@@ -722,13 +723,12 @@ void test("the scratchpad stores entries and spills large output", async () => {
   })
   const harness = await openHarness(
     join(dir, "db.sqlite"),
-    [noisy, scratchpad.extension],
+    [noisy, extension],
     (messages) =>
       lastToolResult(messages)
         ? { text: lastToolResult(messages)! }
         : { tools: [{ name: "noisy", arguments: {} }] }
   )
-  bindHost(host, harness, dir)
   try {
     const conversation = await harness.createConversation(
       { ownership: { kind: "ownerless" }, agent: { model: TEST_MODEL } },

@@ -45,6 +45,10 @@ export type SmithSettingsData = {
    */
   jobMemoryHigh: string
   jobMemoryMax: string
+  /** Plugin ids not loaded by the host. They stay installed for a later start. */
+  disabledPlugins: string[]
+  /** Per-plugin configuration values, validated by the plugin host. */
+  pluginConfig: Record<string, Record<string, unknown>>
   /** The user's tool profiles, added to the built-in ones by name. */
   profiles: Record<string, Omit<Profile, "name">>
   /**
@@ -70,6 +74,8 @@ export const DEFAULT_SETTINGS: SmithSettingsData = {
   browserHeadless: true,
   jobMemoryHigh: "",
   jobMemoryMax: "",
+  disabledPlugins: [],
+  pluginConfig: {},
   profiles: {},
   compactAtTokens: 0,
 }

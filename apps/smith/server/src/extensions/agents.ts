@@ -76,7 +76,6 @@ import {
   type ToolLimits,
 } from "../core/profiles.ts"
 import { sandboxAvailable } from "../core/sandbox.ts"
-import { JobsDoc } from "./jobs.ts"
 import { pendingQuestions, QuestionsDoc, type QuestionsState } from "./ask.ts"
 import {
   questionText,
@@ -84,8 +83,8 @@ import {
   type QuestionView,
 } from "../core/question-text.ts"
 import type { OpenQuestion } from "../control/agent-route.ts"
-import { TimersDoc } from "./timers.ts"
-import { activeReports, isReport, waitingLabel } from "./waiting.ts"
+import { waitingFor } from "../core/agent-features.ts"
+import { isReport } from "../core/reports.ts"
 import { clip, deniedAction, errorResult, json, textResult } from "./util.ts"
 import { visiblePartText } from "../core/narration.ts"
 import { STOPPED_ANSWER } from "../control/agent-route.ts"
@@ -382,16 +381,11 @@ export function subagentMessageKind(
  * jobs with `waitOnExit` and outstanding reports from other agents.
  */
 export async function waitingOn(
-  harness: Pick<Harness, "snapshot" | "commit">,
+  harness: Pick<Harness, "snapshot" | "snapshotAsOf" | "commit">,
   conversationId: ConversationId,
   context: Context
 ) {
-  const [jobs, timers, reports] = await Promise.all([
-    harness.snapshot(JobsDoc, conversationId, context),
-    harness.snapshot(TimersDoc, conversationId, context),
-    activeReports(harness, context, conversationId),
-  ])
-  return waitingLabel(jobs, timers, reports.get(conversationId))
+  return waitingFor(harness, conversationId, context)
 }
 
 /** The open `ask_user` questions of an agent on this machine, oldest first. */

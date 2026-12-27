@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-durable"
 
 import type { ResourceCache } from "../core/resources.ts"
-import { deferredParts } from "./deferred.ts"
+import { deferredParts } from "../core/deferred.ts"
 
 const DEFAULT_PREAMBLE =
   "You are an expert coding assistant operating inside Smith, a coding agent harness built on pi. You help users by reading files, executing commands, editing code, and writing new files."

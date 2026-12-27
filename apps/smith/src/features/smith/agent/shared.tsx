@@ -30,6 +30,17 @@ import {
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 
+/** Hidden until hover or focus, except on touch screens. */
+export const REVEAL_ON_HOVER =
+  "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+
+/**
+ * Fades the right end of a row's text where hover actions overlay it. Set the
+ * width of the actions in the `--actions-width` CSS variable.
+ */
+export const FADE_UNDER_ACTIONS =
+  "group-focus-within/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] group-hover/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] [@media(hover:none)]:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))]"
+
 /**
  * An icon-only action with a tooltip and an accessible name. The default size
  * gives a 28 px hit target, the smallest that the Apple HIG suggests for

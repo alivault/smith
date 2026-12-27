@@ -70,6 +70,18 @@ describe("per-agent restore", () => {
     expect(readRightSidebarChoice("remote", "a").tab).toBe("issues")
     expect(readRightSidebarChoice(LOCAL_MACHINE_ID, "a").tab).toBe("agent")
   })
+
+  test("a plugin tab is kept per agent", () => {
+    rememberRightSidebarChoice(LOCAL_MACHINE_ID, "a", {
+      open: true,
+      tab: "plugin:todo",
+    })
+    expect(readRightSidebarChoice(LOCAL_MACHINE_ID, "a")).toEqual({
+      open: true,
+      tab: "plugin:todo",
+    })
+    expect(paneOfTab("plugin:todo")).toBe("plugin:todo")
+  })
 })
 
 describe("last choice", () => {

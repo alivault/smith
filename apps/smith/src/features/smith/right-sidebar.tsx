@@ -36,7 +36,10 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { useMachineFeature } from "@/features/smith/machine-store"
+import {
+  useMachineFeature,
+  useMachineFeatureCheck,
+} from "@/features/smith/machine-store"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { GitPanelErrorToasts } from "@/features/smith/right-sidebar-git-toolbar"
 import { useSmithDiffThemeOptions } from "@/features/smith/smith-diff-theme"
@@ -60,9 +63,12 @@ import type {
   OpenProjectFileOptions,
   GitCommitDiffTab,
   GitCommitDiffTabRequest,
+  RightSidebarPluginTabId,
   RightSidebarProps,
   RightSidebarTabValue,
 } from "@/features/smith/right-sidebar-types"
+import { isPluginRightSidebarTab } from "@/features/smith/right-sidebar-types"
+import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
 import {
   applyTabRowChange,
   selectedSidebarItem,
@@ -76,6 +82,7 @@ import { useElementWidth } from "@/hooks/use-element-width"
 import {
   MOBILE_BROWSER_TAB_STORAGE_KEY,
   MOBILE_TERMINAL_TAB_STORAGE_KEY,
+  RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY,
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY,
@@ -148,6 +155,30 @@ function storeHistoryAsTab(historyAsTab: boolean) {
   safeLocalStorageSetItem(
     RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY,
     historyAsTab ? "1" : "0"
+  )
+}
+
+function readClosedPluginTabIds(): ReadonlySet<string> {
+  const value = safeLocalStorageGetItem(
+    RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY
+  )
+  if (!value) return new Set()
+  try {
+    const parsed = JSON.parse(value) as unknown
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === "string")
+        : []
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+function storeClosedPluginTabIds(ids: ReadonlySet<string>) {
+  safeLocalStorageSetItem(
+    RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY,
+    JSON.stringify([...ids])
   )
 }
 
@@ -1067,6 +1098,7 @@ export function RightSidebar({
   const normalizedCwd = normalizeCwd(cwd)
   const isMobile = useIsMobile()
   const agentPanelAvailable = useMachineFeature("agent-panel")
+  const featureAvailable = useMachineFeatureCheck()
   const browserAvailable = useMachineFeature("browser")
   const browserUse = useAgentBrowserUse(viewerContextId, agentId)
   const previewAddress = usePreviewAddress(machineId, normalizedCwd)
@@ -1094,6 +1126,20 @@ export function RightSidebar({
   const [mobileBrowserTabOpen, setMobileBrowserTabOpen] = useStoredTabOpen(
     MOBILE_BROWSER_TAB_STORAGE_KEY
   )
+  const [closedPluginTabIds, setClosedPluginTabIds] = React.useState(
+    readClosedPluginTabIds
+  )
+  const setPluginTabClosed = (id: RightSidebarPluginTabId, closed: boolean) => {
+    setClosedPluginTabIds((current) => {
+      const next = new Set(current)
+      if (closed) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+  React.useEffect(() => {
+    storeClosedPluginTabIds(closedPluginTabIds)
+  }, [closedPluginTabIds])
   const issuesAvailable = useMachineFeature("github-issues")
   const githubRepo = useGitHubRepo({
     viewerContextId,
@@ -1113,6 +1159,17 @@ export function RightSidebar({
     dispatchLocal({ type: "set-active-tab", tab })
     onActiveTabChange?.(tab)
   }
+  const availablePluginTabs = rightSidebarPluginTabs().filter(
+    (tab) =>
+      (!tab.requiresAgent || Boolean(agentId)) &&
+      (!tab.feature || featureAvailable(tab.feature))
+  )
+  const pluginTabs = availablePluginTabs.filter(
+    (tab) => !closedPluginTabIds.has(tab.id)
+  )
+  const closedPluginTabs = availablePluginTabs.filter((tab) =>
+    closedPluginTabIds.has(tab.id)
+  )
   const setHistoryAsTab = (value: boolean) => {
     setHistoryAsTabState(value)
     storeHistoryAsTab(value)
@@ -1134,6 +1191,16 @@ export function RightSidebar({
   React.useLayoutEffect(() => {
     if (commitDiffGone) leaveGoneCommitDiffEffectEvent()
   }, [commitDiffGone])
+  const pluginTabGone =
+    isPluginRightSidebarTab(activeTab) &&
+    !pluginTabs.some((tab) => tab.id === activeTab)
+  const leaveGonePluginTab = React.useEffectEvent(() => {
+    if (hasControlledActiveTab) onActiveTabChange?.("review")
+    else setActiveTab("review")
+  })
+  React.useLayoutEffect(() => {
+    if (pluginTabGone) leaveGonePluginTab()
+  }, [pluginTabGone])
   const fileDialogTreeQuery = useQuery({
     ...projectFileTreeQueryOptions({
       machineId,
@@ -1412,6 +1479,16 @@ export function RightSidebar({
           }
           showLinear={showLinearTab}
           linearIcon={<LinearMarkIcon />}
+          pluginTabs={pluginTabs}
+          closedPluginTabs={closedPluginTabs}
+          onClosePluginTab={(id) => {
+            setPluginTabClosed(id, true)
+            leaveClosedTab(id)
+          }}
+          onOpenPluginTab={(id) => {
+            setPluginTabClosed(id, false)
+            selectTab(id)
+          }}
           onCloseLinear={() => {
             setLinearTabOpen(false)
             leaveClosedTab("linear")
@@ -1611,6 +1688,26 @@ export function RightSidebar({
             />
           )}
         </div>
+        {pluginTabs.map((tab) => {
+          const Panel = tab.Component
+          return (
+            <div
+              key={tab.id}
+              className={
+                activeTab === tab.id
+                  ? "min-h-0 flex-1 overflow-hidden bg-background"
+                  : "hidden"
+              }
+            >
+              <Panel
+                active={active && activeTab === tab.id}
+                agentId={agentId}
+                cwd={normalizedCwd}
+                viewerContextId={viewerContextId}
+              />
+            </div>
+          )
+        })}
         <ProjectOpenFileDialog
           open={localState.openFileDialogOpen}
           onOpenChange={(open) =>

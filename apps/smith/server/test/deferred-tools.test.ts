@@ -25,7 +25,7 @@ import {
   loadUsedDeferredTools,
   planLoad,
   usedDeferredTools,
-} from "../src/extensions/deferred.ts"
+} from "../src/core/deferred.ts"
 import { textResult } from "../src/extensions/util.ts"
 import {
   ctx,

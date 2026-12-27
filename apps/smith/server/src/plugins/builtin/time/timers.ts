@@ -18,13 +18,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable"
 
-import {
-  errorResult,
-  formatDuration,
-  json,
-  registerState,
-  textResult,
-} from "./util.ts"
+import { errorResult, formatDuration, json, textResult } from "../../toolkit.ts"
 
 export type TimerItem = {
   id: string
@@ -111,6 +105,22 @@ export function pendingCount(
   ).length
 }
 
+/** The waiting label of pending timers and watches. */
+export function timersWaiting(state: TimersState | undefined) {
+  const pending = Object.values(state?.items ?? {}).filter(
+    (item) => item.status === "pending"
+  )
+  const parts: string[] = []
+  for (const kind of ["timer", "watch"] as const) {
+    const items = pending.filter((item) => item.kind === kind)
+    if (items.length > 0)
+      parts.push(
+        `${items.length === 1 ? `a ${kind}` : `${items.length} ${kind === "watch" ? "watches" : "timers"}`} (${items.map((item) => item.label).join(", ")})`
+      )
+  }
+  return parts.length > 0 ? parts.join(" and ") : undefined
+}
+
 export function describeTimer(item: TimerItem, now = Date.now()) {
   const when =
     item.status === "pending" && item.nextAt
@@ -178,7 +188,7 @@ function taskIdOf(id: string) {
 
 /** Cancel a timer or watch of the calling conversation. */
 export async function cancelTimer(
-  harness: Pick<Harness, "abortTask">,
+  cancelTask: (taskId: string, context: Context) => Promise<void>,
   api: Pick<ToolExecutionApi, "snapshot" | "conversationId">,
   kind: TimerItem["kind"],
   id: string,
@@ -190,7 +200,7 @@ export async function cancelTimer(
     return errorResult(`No ${kind} with id ${id}.`)
   if (item.status !== "pending")
     return textResult(`${item.kind} ${item.id} is already ${item.status}.`)
-  await harness.abortTask(taskIdOf(item.id), context)
+  await cancelTask(item.id, context)
   return textResult(`Cancelled ${item.kind} ${item.id}.`)
 }
 
@@ -206,12 +216,28 @@ export async function cancelConversationTimers(
   id?: string
 ) {
   const state = await harness.snapshot(TimersDoc, conversationId, context)
-  const pending = Object.values(state?.items ?? {}).filter(
-    (item) => item.status === "pending" && (id === undefined || item.id === id)
-  )
+  const pending = pendingTimers(state, id)
   for (const item of pending)
     await harness.abortTask(taskIdOf(item.id), context)
   return pending.map((item) => item.id)
+}
+
+/** Cancel the pending timers and watches that `id` selects, or all of them. */
+export async function cancelPendingTimers(
+  state: TimersState | undefined,
+  cancelTask: (taskId: string, context: Context) => Promise<void>,
+  context: Context,
+  id?: string
+) {
+  const pending = pendingTimers(state, id)
+  for (const item of pending) await cancelTask(item.id, context)
+  return pending.map((item) => item.id)
+}
+
+function pendingTimers(state: TimersState | undefined, id?: string) {
+  return Object.values(state?.items ?? {}).filter(
+    (item) => item.status === "pending" && (id === undefined || item.id === id)
+  )
 }
 
 /** Read the pending items and the newest finished ones, for the web client. */
@@ -233,8 +259,8 @@ export async function readTimers(
   return json([...open, ...recent])
 }
 
-registerState({
-  key: "timers",
+/** The provider is registered by the plugin host under the plugin's id. */
+export const timersState = {
   kinds: ["smith.timers"],
   read: readTimers,
-})
+}

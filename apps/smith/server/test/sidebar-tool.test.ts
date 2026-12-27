@@ -11,7 +11,7 @@ import { test } from "node:test"
 import { actionRemoved, findProfile } from "../src/core/profiles.ts"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import { SidebarState } from "../src/core/sidebar-state.ts"
-import { DEFERRED_TOOLS, summaryOf } from "../src/extensions/deferred.ts"
+import { DEFERRED_TOOLS, summaryOf } from "../src/core/deferred.ts"
 import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import {
   createSidebarExtension,

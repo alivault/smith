@@ -19,6 +19,9 @@ import { createSmithCodingTools } from "../src/core/coding-tools.ts"
 import { StringEnum, withDescriptions } from "../src/core/schema.ts"
 import { HostBridge } from "../src/extensions/host.ts"
 import { createSmithExtensions } from "../src/extensions/index.ts"
+import { createScheduleExtension } from "../src/plugins/builtin/time/schedule.ts"
+import { createWatchExtension } from "../src/plugins/builtin/time/watch.ts"
+import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
 import { tempDir } from "./support.ts"
 
 function validate(parameters: TSchema, args: unknown) {
@@ -127,10 +130,19 @@ void test("Smith tools have no unions of string literals", async () => {
   const dataDir = await tempDir()
   const host = new HostBridge()
   const { extensions } = createSmithExtensions({ host, dataDir })
+  const time = {
+    notify: async () => undefined,
+    cancelTask: async () => undefined,
+    actionDenied: async () => undefined,
+    commandRefusal: async () => undefined,
+  }
   const tools: ToolRegistration[] = [
     ...(createSmithCodingTools({ host, shellPrefix: () => undefined }).tools ??
       []),
     ...extensions.flatMap((extension) => extension.tools ?? []),
+    ...(createTodoExtension().tools ?? []),
+    ...(createScheduleExtension(time).tools ?? []),
+    ...(createWatchExtension(time).tools ?? []),
   ]
   const names = tools.map((tool) => tool.name)
   for (const name of [

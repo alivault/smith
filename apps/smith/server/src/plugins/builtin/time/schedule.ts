@@ -19,8 +19,6 @@ import {
   defineTool,
 } from "@earendil-works/pi-durable"
 
-import { StringEnum } from "../core/schema.ts"
-import type { HostBridge } from "./host.ts"
 import {
   cancelTimer,
   listTimers,
@@ -35,10 +33,11 @@ import {
   errorResult,
   formatDuration,
   json,
-  notifyAgent,
   parseDuration,
+  StringEnum,
   textResult,
-} from "./util.ts"
+} from "../../toolkit.ts"
+import type { TimeHost } from "./host.ts"
 
 export type TimerInput = {
   message: string
@@ -137,7 +136,7 @@ export function timerMessage(
   ].join("\n")
 }
 
-function createTimerTask(host: HostBridge) {
+function createTimerTask(host: TimeHost) {
   return defineTask<TimerInput, TimerCheckpoint, { runs: number }>({
     name: "smith.timer",
     version: 1,
@@ -155,9 +154,7 @@ function createTimerTask(host: HostBridge) {
       fire: async (task, runtime, context) => {
         const { runs } = task.state.checkpoint
         const input = task.input
-        await notifyAgent(
-          host,
-          (id) => runtime.conversation(id, context),
+        await host.notify(
           task.conversationId,
           timerMessage(String(task.id), input, runs + 1),
           `timer:${task.id}:${runs}`,
@@ -203,7 +200,10 @@ function createTimerTask(host: HostBridge) {
   })
 }
 
-export function createScheduleExtension(host: HostBridge) {
+export function createScheduleExtension(
+  host: TimeHost,
+  maxPending: () => number = () => MAX_PENDING
+) {
   const TimerTask = createTimerTask(host)
 
   const scheduleTool = defineTool({
@@ -237,8 +237,7 @@ export function createScheduleExtension(host: HostBridge) {
         return textResult(await listTimers(api, "timer", context))
       if (action === "cancel") {
         if (!args.id) return errorResult("cancel needs id.")
-        const services = await host.ready(context.abortSignal)
-        return cancelTimer(services.harness, api, "timer", args.id, context)
+        return cancelTimer(host.cancelTask, api, "timer", args.id, context)
       }
       const message = args.message?.trim()
       if (!message) return errorResult("create needs message.")
@@ -274,7 +273,7 @@ export function createScheduleExtension(host: HostBridge) {
         )) as unknown as TimersState
         const existing = draft.byCall[api.callId]
         if (existing) return existing
-        if (pendingCount(draft) >= MAX_PENDING) return undefined
+        if (pendingCount(draft) >= maxPending()) return undefined
         const taskId = String(
           await tx.createTask(TimerTask, input, {
             ownership: { kind: "conversation" },
@@ -299,7 +298,7 @@ export function createScheduleExtension(host: HostBridge) {
       }, context)
       if (!id)
         return errorResult(
-          `You have ${MAX_PENDING} pending timers and watches. Cancel one first.`
+          `You have ${maxPending()} pending timers and watches. Cancel one first.`
         )
       const repeat = everyMs
         ? `, then every ${args.every}`

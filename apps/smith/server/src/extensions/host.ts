@@ -20,7 +20,7 @@ import type { Notifier } from "../services/notify.ts"
 import type { SidebarService } from "../services/sidebar.ts"
 import type { Terminals } from "../services/terminal.ts"
 import type { UserTabs } from "../services/user-tab.ts"
-import type { AgentJob } from "./waiting.ts"
+import type { AgentJob } from "../core/agent-features.ts"
 
 /** Agent operations that extensions use. `Agents` implements it. */
 export type HostAgents = {

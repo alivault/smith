@@ -35,9 +35,7 @@ import {
 } from "./core/agents.ts"
 import type { Viewers } from "./core/viewers.ts"
 import type { HostBridge } from "./extensions/host.ts"
-import { JobsDoc, stopJob } from "./extensions/jobs.ts"
-import { cancelConversationTimers } from "./extensions/timers.ts"
-import type { TodoChange } from "./extensions/todo.ts"
+import { PluginCommandError } from "./plugins/contract.ts"
 import { eventMatches, type EventHub, type ServerEvent } from "./events.ts"
 import {
   badRequest,
@@ -277,13 +275,10 @@ export function createApi(api: ApiContext) {
         "mcp",
         "mcp-oauth",
         "agent-panel",
+        "plugin-settings",
         "system-prompt-preview",
-        "todo",
         "ask-user",
         "background-jobs",
-        "timers",
-        "watches",
-        "scratchpad",
         "subagents",
         "worktrees",
         "push-notifications",
@@ -306,9 +301,102 @@ export function createApi(api: ApiContext) {
         "tailscale-devices",
         "apns-push",
         "linear",
+        ...runtime.plugins.features(),
       ],
     },
   }))
+
+  const pluginCatalog = () => {
+    const disabled = new Set(runtime.settings.data.disabledPlugins)
+    const active = new Set(runtime.plugins.features())
+    return runtime.pluginCatalog.map(({ manifest, source }) => ({
+      ...manifest,
+      source,
+      enabled: !disabled.has(manifest.id),
+      active: active.has(manifest.id),
+      config: runtime.settings.data.pluginConfig[manifest.id] ?? {},
+    }))
+  }
+
+  router.get("/api/plugins", () => ({
+    ok: true,
+    plugins: pluginCatalog(),
+    restartRequired: pluginCatalog().some(
+      (plugin) => plugin.enabled !== plugin.active
+    ),
+  }))
+
+  router.post("/api/plugins/:id/enabled", async (request) => {
+    const id = request.params.id ?? ""
+    if (!runtime.pluginCatalog.some((entry) => entry.manifest.id === id))
+      throw notFound(`Unknown plugin: ${id}`)
+    const body = await request.body<{ enabled?: unknown }>()
+    if (typeof body.enabled !== "boolean")
+      throw badRequest("enabled must be true or false")
+    const disabled = new Set(runtime.settings.data.disabledPlugins)
+    if (body.enabled) disabled.delete(id)
+    else disabled.add(id)
+    runtime.settings.update({ disabledPlugins: [...disabled].sort() })
+    const plugins = pluginCatalog()
+    return {
+      ok: true,
+      plugins,
+      restartRequired: plugins.some(
+        (plugin) => plugin.enabled !== plugin.active
+      ),
+    }
+  })
+
+  router.post("/api/plugins/:id/config", async (request) => {
+    const id = request.params.id ?? ""
+    const plugin = runtime.pluginCatalog.find(
+      (entry) => entry.manifest.id === id
+    )?.plugin
+    if (!plugin) throw notFound(`Unknown plugin: ${id}`)
+    const body = await request.body<Record<string, unknown>>()
+    const raw = body.values
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+      throw badRequest("values must be an object")
+    const values = raw as Record<string, unknown>
+    const fields = plugin.manifest.configuration ?? []
+    if (fields.length === 0)
+      throw badRequest(`Plugin ${id} has no configuration`)
+    const unknown = Object.keys(values).filter(
+      (key) => !fields.some((field) => field.key === key)
+    )
+    if (unknown.length > 0)
+      throw badRequest(`Unknown configuration: ${unknown.join(", ")}`)
+    const next: Record<string, unknown> = {
+      ...(runtime.settings.data.pluginConfig[id] ?? {}),
+    }
+    for (const field of fields) {
+      if (!(field.key in values)) continue
+      const value = values[field.key]
+      if (field.type === "boolean") {
+        if (typeof value !== "boolean")
+          throw badRequest(`${field.key} must be true or false`)
+      } else if (field.type === "number") {
+        if (typeof value !== "number" || !Number.isFinite(value))
+          throw badRequest(`${field.key} must be a number`)
+        if (field.minimum !== undefined && value < field.minimum)
+          throw badRequest(`${field.key} must be at least ${field.minimum}`)
+        if (field.maximum !== undefined && value > field.maximum)
+          throw badRequest(`${field.key} must be at most ${field.maximum}`)
+      } else if (typeof value !== "string") {
+        throw badRequest(`${field.key} must be text`)
+      }
+      next[field.key] = value
+    }
+    runtime.settings.update({
+      pluginConfig: { ...runtime.settings.data.pluginConfig, [id]: next },
+    })
+    const plugins = pluginCatalog()
+    return {
+      ok: true,
+      plugins,
+      restartRequired: plugins.some((entry) => entry.enabled !== entry.active),
+    }
+  })
 
   router.get("/api/system/health", () => ({
     ok: true,
@@ -2068,12 +2156,11 @@ export function createApi(api: ApiContext) {
     if (!/^[a-z0-9]+$/i.test(jobId) || api.terminals.hasJob(jobId)) return
     const id = agentOf(request)
     if (!id) return
-    const jobs = await runtime.harness.snapshot(
-      JobsDoc,
+    const job = await runtime.extensions.jobs.job(
       conversationIdOf(id),
+      jobId,
       BACKGROUND_CONTEXT
     )
-    const job = jobs?.items[jobId]
     if (!job || job.status === "running") return
     const parts = jobLogParts(api.dataDir, jobId)
     if (parts.length === 0) return
@@ -2270,65 +2357,12 @@ export function createApi(api: ApiContext) {
     return { ok: true }
   })
 
-  router.post("/api/agent/todo", async (request) => {
-    const id = requireAgent(request)
-    const body = await request.body<Record<string, unknown>>()
-    const op = stringField(body.op)
-    const status =
-      typeof body.status === "string" &&
-      ["pending", "active", "done", "blocked"].includes(body.status)
-        ? (body.status as "pending")
-        : undefined
-    let change: TodoChange
-    if (op === "add") {
-      const text = stringField(body.text)
-      if (!text) throw badRequest("text is required")
-      change = { op, items: [{ text, ...(status ? { status } : {}) }] }
-    } else if (op === "update") {
-      const itemId = stringField(body.id)
-      if (!itemId) throw badRequest("id is required")
-      change = {
-        op,
-        id: itemId,
-        ...(status ? { status } : {}),
-        ...(typeof body.text === "string" ? { text: body.text } : {}),
-        ...(typeof body.note === "string" ? { note: body.note } : {}),
-      }
-    } else if (op === "remove") {
-      const itemId = stringField(body.id)
-      if (!itemId) throw badRequest("id is required")
-      change = { op, id: itemId }
-    } else if (op === "clear") {
-      change = { op, scope: body.scope === "all" ? "all" : "done" }
-    } else {
-      throw badRequest("op must be add, update, remove, or clear")
-    }
-    return { ok: true, items: await agents.changeTodo(id, change) }
-  })
-
-  router.post("/api/agent/timer/cancel", async (request) => {
-    const id = requireAgent(request)
-    const body = await request.body<{ id?: unknown }>()
-    const timerId = stringField(body.id)
-    if (!timerId) throw badRequest("id is required")
-    await cancelConversationTimers(
-      runtime.harness,
-      conversationIdOf(id),
-      BACKGROUND_CONTEXT,
-      timerId
-    )
-    return { ok: true }
-  })
-
   router.post("/api/agent/job/stop", async (request) => {
     const id = requireAgent(request)
     const body = await request.body<{ jobId?: unknown }>()
     const jobId = stringField(body.jobId)
     if (!jobId) throw badRequest("jobId is required")
-    const result = await stopJob(
-      { terminals: api.terminals, harness: runtime.harness },
-      runtime.extensions.jobs,
-      runtime.harness,
+    const result = await runtime.extensions.jobs.stopJob(
       conversationIdOf(id),
       jobId,
       BACKGROUND_CONTEXT
@@ -2349,37 +2383,6 @@ export function createApi(api: ApiContext) {
       throw badRequest("Invalid job id")
     })
     return { ok: true, jobId, text }
-  })
-
-  router.get("/api/agent/scratch", async (request) => {
-    const id = requireAgent(request)
-    const scratchId = stringField(request.query.get("id"))
-    if (!scratchId) throw badRequest("id is required")
-    const text = await runtime.extensions.scratch.get(
-      conversationIdOf(id),
-      scratchId
-    )
-    if (text === undefined) throw notFound(`No scratch entry ${scratchId}`)
-    return { ok: true, id: scratchId, text }
-  })
-
-  /** Delete one scratch entry (`id`) or all of them (`all=1`). */
-  router.delete("/api/agent/scratch", async (request) => {
-    const id = requireAgent(request)
-    const scratch = runtime.extensions.scratch
-    const conversationId = conversationIdOf(id)
-    let deleted: number
-    if (request.query.get("all") === "1") {
-      deleted = await scratch.clear(conversationId)
-    } else {
-      const scratchId = stringField(request.query.get("id"))
-      if (!scratchId) throw badRequest("id or all=1 is required")
-      if (!(await scratch.delete(conversationId, scratchId)))
-        throw notFound(`No scratch entry ${scratchId}`)
-      deleted = 1
-    }
-    agents.extensionStateChanged(id, "scratch")
-    return { ok: true, deleted }
   })
 
   router.get("/api/agent/instructions", async (request) => {
@@ -2880,6 +2883,48 @@ export function createApi(api: ApiContext) {
       ok: true,
       agentId: id,
       state: await agents.extensionState(id),
+    }
+  })
+
+  router.get("/api/plugins/:pluginId/:command", async (request) => {
+    const id = requireAgent(request)
+    const pluginId = request.params.pluginId ?? ""
+    const command = request.params.command ?? ""
+    if (!runtime.plugins.canRead(pluginId, command))
+      throw notFound(`Unknown plugin command: ${pluginId}/${command}`)
+    try {
+      return await runtime.plugins.run(pluginId, command, {
+        agentId: id,
+        conversationId: conversationIdOf(id),
+        body: Object.fromEntries(request.query),
+      })
+    } catch (error) {
+      if (error instanceof PluginCommandError) throw badRequest(error.message)
+      throw error
+    }
+  })
+
+  router.post("/api/plugins/:pluginId/:command", async (request) => {
+    const id = requireAgent(request)
+    const pluginId = request.params.pluginId ?? ""
+    const command = request.params.command ?? ""
+    if (!runtime.plugins.hasCommand(pluginId, command))
+      throw notFound(`Unknown plugin command: ${pluginId}/${command}`)
+    const body = await request.body<unknown>()
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw badRequest("Plugin command body must be an object")
+    try {
+      const result = await runtime.plugins.run(pluginId, command, {
+        agentId: id,
+        conversationId: conversationIdOf(id),
+        body: body as Record<string, unknown>,
+      })
+      // A command may change files or other state that has no session event.
+      agents.extensionStateChanged(id, pluginId)
+      return result
+    } catch (error) {
+      if (error instanceof PluginCommandError) throw badRequest(error.message)
+      throw error
     }
   })
 

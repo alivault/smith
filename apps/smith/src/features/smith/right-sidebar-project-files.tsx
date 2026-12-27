@@ -128,6 +128,7 @@ import {
 } from "@/features/smith/right-sidebar-file-icons"
 import { gitChangesQueryOptions } from "@/features/smith/right-sidebar-git-data"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
+import type { RightSidebarPluginTab } from "@/features/smith/plugins/contract"
 import {
   getErrorMessage,
   normalizeCwd,
@@ -136,7 +137,7 @@ import type {
   GitCommitDiffTab,
   GitScopedProps,
   OpenProjectFileOptions,
-  RightSidebarTabValue,
+  RightSidebarPluginTabId,
 } from "@/features/smith/right-sidebar-types"
 import {
   RIGHT_SIDEBAR_FILE_TREE_WIDTH_STORAGE_KEY,
@@ -1821,6 +1822,10 @@ export function RightSidebarTabStrip({
   onCloseLinear,
   onOpenLinear,
   linearIcon,
+  closedPluginTabs = [],
+  onClosePluginTab,
+  onOpenPluginTab,
+  pluginTabs = [],
   onCloseFiles,
   onOpenFiles,
   onOpenFileDialog,
@@ -1873,6 +1878,14 @@ export function RightSidebarTabStrip({
   onOpenLinear?: () => void
   /** The icon of the Linear tab (its module loads with the sidebar). */
   linearIcon?: React.ReactNode
+  /** Plugin tabs the user closed, for the + menu. */
+  closedPluginTabs?: ReadonlyArray<RightSidebarPluginTab>
+  /** Close a plugin tab. Its plugin stays loaded. */
+  onClosePluginTab?: (id: RightSidebarPluginTabId) => void
+  /** Add a closed plugin tab again. */
+  onOpenPluginTab?: (id: RightSidebarPluginTabId) => void
+  /** Sidebar tabs added by web plugins. They belong to the selected agent. */
+  pluginTabs?: ReadonlyArray<RightSidebarPluginTab>
   onCloseFiles?: () => void
   /** Add the Files tab; set while it is not shown. */
   onOpenFiles?: () => void
@@ -1954,10 +1967,13 @@ export function RightSidebarTabStrip({
       if (keep !== "files" && showFiles) onCloseFiles?.()
       if (hasOpenFiles) onCloseAllFiles?.()
       if (hasOpenCommitDiffs) onCloseAllCommitDiffs?.()
+      for (const tab of pluginTabs)
+        if (tab.id !== keep) onClosePluginTab?.(tab.id)
       if (keep) onSelect(keep)
     }
     // The same menu as on file tabs. "Others" are the other tabs that
-    // close: GitHub, Browser, Terminal, Files, and the file and diff tabs.
+    // close: GitHub, Browser, Terminal, Files, plugin tabs, and the file and
+    // diff tabs.
     return (
       <ContextMenu key={value}>
         <ContextMenuTrigger render={tab} />
@@ -2015,8 +2031,20 @@ export function RightSidebarTabStrip({
 
   // The pane tabs (Agent, Changes, GitHub, …). The user can drag them into
   // another order; the order is for the window.
-  const [paneTabOrder, setPaneTabOrder] = React.useState(readStoredPaneTabOrder)
-  const paneTabNodes: Partial<Record<PaneTabValue, React.ReactNode>> = {
+  const [paneTabOrder, setPaneTabOrder] = React.useState(() =>
+    readStoredPaneTabOrder(pluginTabs.map((tab) => tab.id))
+  )
+  const pluginTabIds = pluginTabs.map((tab) => tab.id).join("\0")
+  React.useEffect(() => {
+    const ids = pluginTabIds
+      ? (pluginTabIds.split("\0") as Array<RightSidebarPluginTabId>)
+      : []
+    setPaneTabOrder((current) => {
+      const missing = ids.filter((id) => !current.includes(id))
+      return missing.length ? [...current, ...missing] : current
+    })
+  }, [pluginTabIds])
+  const paneTabNodes: Partial<Record<string, React.ReactNode>> = {
     agent: showAgent
       ? renderTab({
           icon: <BotIcon />,
@@ -2074,6 +2102,13 @@ export function RightSidebarTabStrip({
         })
       : null,
   }
+  for (const tab of pluginTabs)
+    paneTabNodes[tab.id] = renderTab({
+      icon: tab.icon,
+      label: tab.title,
+      ...(onClosePluginTab ? { onClose: () => onClosePluginTab(tab.id) } : {}),
+      value: tab.id,
+    })
   const paneTabs = paneTabOrder.flatMap((value) => {
     const node = paneTabNodes[value]
     return node ? [{ value, node }] : []
@@ -2205,7 +2240,8 @@ export function RightSidebarTabStrip({
     onOpenTerminal ||
     onOpenFiles ||
     onOpenIssues ||
-    onOpenLinear ? (
+    onOpenLinear ||
+    closedPluginTabs.length > 0 ? (
       <DropdownMenu>
         <TitleTooltip title="Add a tab">
           <DropdownMenuTrigger
@@ -2251,6 +2287,15 @@ export function RightSidebarTabStrip({
               Files
             </DropdownMenuItem>
           ) : null}
+          {closedPluginTabs.map((tab) => (
+            <DropdownMenuItem
+              key={tab.id}
+              onClick={() => onOpenPluginTab?.(tab.id)}
+            >
+              {tab.icon}
+              {tab.title}
+            </DropdownMenuItem>
+          ))}
           {onOpenFileDialog ? (
             <DropdownMenuItem onClick={onOpenFileDialog}>
               <FileIcon />
@@ -2468,16 +2513,19 @@ const PANE_TAB_VALUES = [
   "linear",
   "browser",
   "files",
-] as const satisfies ReadonlyArray<RightSidebarTabValue>
+] as const
 
-type PaneTabValue = (typeof PANE_TAB_VALUES)[number]
+type BuiltinPaneTabValue = (typeof PANE_TAB_VALUES)[number]
+type PaneTabValue = BuiltinPaneTabValue | RightSidebarPluginTabId
 // The tabs that `renderTab` draws: the panes, and Terminal in the mobile row.
 type ClosablePaneValue = PaneTabValue | "terminal"
 
 const PANE_TAB_ORDER_STORAGE_KEY = "smith-right-sidebar-tab-order"
 
 /** The stored order, with new tabs added at the end. Agent is first by default. */
-function readStoredPaneTabOrder(): Array<PaneTabValue> {
+function readStoredPaneTabOrder(
+  pluginTabIds: ReadonlyArray<RightSidebarPluginTabId>
+): Array<PaneTabValue> {
   let stored: unknown = null
   try {
     stored = JSON.parse(
@@ -2486,7 +2534,8 @@ function readStoredPaneTabOrder(): Array<PaneTabValue> {
   } catch {
     stored = null
   }
-  const known = new Set<string>(PANE_TAB_VALUES)
+  const defaults: Array<PaneTabValue> = [...PANE_TAB_VALUES, ...pluginTabIds]
+  const known = new Set<string>(defaults)
   const order = Array.isArray(stored)
     ? stored.filter(
         (value, index): value is PaneTabValue =>
@@ -2495,10 +2544,7 @@ function readStoredPaneTabOrder(): Array<PaneTabValue> {
           stored.indexOf(value) === index
       )
     : []
-  return [
-    ...order,
-    ...PANE_TAB_VALUES.filter((value) => !order.includes(value)),
-  ]
+  return [...order, ...defaults.filter((value) => !order.includes(value))]
 }
 
 function storePaneTabOrder(order: Array<PaneTabValue>) {

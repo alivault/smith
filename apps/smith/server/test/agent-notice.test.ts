@@ -3,8 +3,8 @@ import { test } from "node:test"
 
 import { stallMessage } from "../src/core/bash-calls.ts"
 import { reportMessage, STOPPED_ANSWER } from "../src/extensions/agents.ts"
-import { timerMessage } from "../src/extensions/schedule.ts"
-import { watchMessage } from "../src/extensions/watch.ts"
+import { timerMessage } from "../src/plugins/builtin/time/schedule.ts"
+import { watchMessage } from "../src/plugins/builtin/time/watch.ts"
 import {
   isLocalAgentId,
   parseAgentNotice,

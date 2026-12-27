@@ -21,6 +21,7 @@ import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import { Viewers } from "../src/core/viewers.ts"
 import { EventHub } from "../src/events.ts"
 import { createAskExtension } from "../src/extensions/ask.ts"
+import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import {
   ctx,
   lastToolResult,
@@ -57,7 +58,8 @@ async function asker() {
           ],
         }
   const registry = createRegistry()
-  registry.install(createAskExtension())
+  const host = new HostBridge()
+  registry.install(createAskExtension(host))
   const { NodeExecutionEnv } =
     await import("@earendil-works/pi-durable/env/node")
   const harness = await Harness.open(
@@ -69,6 +71,10 @@ async function asker() {
     },
     ctx
   )
+  host.bind({
+    harness,
+    agents: { meta: () => ({}) } as unknown as HostServices["agents"],
+  } as HostServices)
   const conversation = await harness.createConversation(
     {
       ownership: { kind: "ownerless" },

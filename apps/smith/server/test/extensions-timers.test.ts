@@ -16,18 +16,18 @@ import {
   createScheduleExtension,
   firstFire,
   nextFire,
-} from "../src/extensions/schedule.ts"
+} from "../src/plugins/builtin/time/schedule.ts"
 import {
   cancelConversationTimers,
   TimersDoc,
   type TimerItem,
-} from "../src/extensions/timers.ts"
+} from "../src/plugins/builtin/time/timers.ts"
 import {
   createWatchExtension,
   runCheck,
   summarizeChecks,
   untilOf,
-} from "../src/extensions/watch.ts"
+} from "../src/plugins/builtin/time/watch.ts"
 import {
   ctx,
   lastToolResult,
@@ -35,6 +35,7 @@ import {
   tempDir,
   TEST_MODEL,
   TestClock,
+  timeHostForTest,
   type Script,
 } from "./support.ts"
 
@@ -88,7 +89,8 @@ function bindHost(host: HostBridge, harness: Harness, dataDir: string) {
 }
 
 function extensions(host: HostBridge) {
-  return [createScheduleExtension(host), createWatchExtension(host)]
+  const time = timeHostForTest(host)
+  return [createScheduleExtension(time), createWatchExtension(time)]
 }
 
 /** A script that calls one tool for the first prompt, and answers text after it. */

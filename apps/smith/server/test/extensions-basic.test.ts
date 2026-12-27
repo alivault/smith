@@ -17,7 +17,7 @@ import {
   createTodoExtension,
   TodoDoc,
   type TodoState,
-} from "../src/extensions/todo.ts"
+} from "../src/plugins/builtin/todo.ts"
 import {
   ctx,
   lastToolResult,

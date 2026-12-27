@@ -1,23 +1,23 @@
 /**
- * The `todo` extension: a task list that the agent keeps for an agent.
+ * The `todo` plugin: a task list that the agent keeps for an agent.
  *
- * The list is a conversation document, not text in the transcript, so it
- * survives compaction. A prompt section shows the open items to the model.
- * Tree navigation sees the list as it was at the fork point (`asOf`).
+ * The plugin owns its conversation document, tool, prompt section, Agent
+ * panel state, and the command the web client uses to edit the list.
  */
-import type { Context } from "@earendil-works/chord/context"
 import Type from "typebox"
 import {
   defineDoc,
   defineExtension,
   defineTool,
   section,
-  type ConversationId,
-  type Harness,
 } from "@earendil-works/pi-durable"
 
-import { StringEnum } from "../core/schema.ts"
-import { json, registerState, textResult } from "./util.ts"
+import { json, StringEnum, textResult, type StateProvider } from "../toolkit.ts"
+import {
+  PluginCommandError,
+  type SmithPlugin,
+  type SmithPluginCommand,
+} from "../contract.ts"
 
 export type TodoStatus = "pending" | "active" | "done" | "blocked"
 
@@ -161,20 +161,6 @@ function shortTodo(
     .join(" ")
 }
 
-/** Change an agent's list from outside a tool, for the web client. */
-export async function updateTodo(
-  harness: Harness,
-  conversationId: ConversationId,
-  change: TodoChange,
-  context: Context
-) {
-  return harness.commit(async (tx) => {
-    const draft = await tx.doc(TodoDoc, conversationId)
-    applyTodo(draft as TodoState, change)
-    return json(draft.items as TodoItem[])
-  }, context)
-}
-
 const TEXT_DESCRIPTION =
   "Short title, at most about 8 words; shown in a one-line progress chip"
 const NOTE_DESCRIPTION =
@@ -269,16 +255,78 @@ function toChange(args: Record<string, unknown>): TodoChange | undefined {
   }
 }
 
-registerState({
-  key: "todo",
-  kinds: ["smith.todo"],
-  async read(reader, conversationId, context) {
-    const state = await reader.snapshot(TodoDoc, conversationId, context)
-    return state && state.items.length > 0
-      ? { items: json(state.items as TodoItem[]), updatedAt: state.updatedAt }
+function changeFromBody(body: Record<string, unknown>): TodoChange {
+  const op = typeof body.op === "string" ? body.op : ""
+  const status =
+    typeof body.status === "string" &&
+    (STATUSES as readonly string[]).includes(body.status)
+      ? (body.status as TodoStatus)
       : undefined
-  },
-})
+  if (op === "add") {
+    const text = typeof body.text === "string" ? body.text.trim() : ""
+    if (!text) throw new PluginCommandError("text is required")
+    return {
+      op,
+      items: [{ text, ...(status ? { status } : {}) }],
+    }
+  }
+  if (op === "update") {
+    const id = typeof body.id === "string" ? body.id.trim() : ""
+    if (!id) throw new PluginCommandError("id is required")
+    return {
+      op,
+      id,
+      ...(status ? { status } : {}),
+      ...(typeof body.text === "string" ? { text: body.text } : {}),
+      ...(typeof body.note === "string" ? { note: body.note } : {}),
+    }
+  }
+  if (op === "remove") {
+    const id = typeof body.id === "string" ? body.id.trim() : ""
+    if (!id) throw new PluginCommandError("id is required")
+    return { op, id }
+  }
+  if (op === "clear")
+    return { op, scope: body.scope === "all" ? "all" : "done" }
+  throw new PluginCommandError("Unsupported todo change")
+}
+
+function createTodoState(): Omit<StateProvider, "key"> {
+  return {
+    kinds: ["smith.todo"],
+    async read(reader, conversationId, context) {
+      const state = await reader.snapshot(TodoDoc, conversationId, context)
+      return state && state.items.length > 0
+        ? { items: json(state.items as TodoItem[]), updatedAt: state.updatedAt }
+        : undefined
+    },
+  }
+}
+
+function createChangeCommand(): SmithPluginCommand {
+  return {
+    async run({ conversationId, body }, services, context) {
+      const change = changeFromBody(body)
+      try {
+        const items = await services.documents.update(
+          TodoDoc,
+          conversationId,
+          (draft) => {
+            applyTodo(draft, change)
+            return json(draft.items)
+          },
+          context
+        )
+        return { ok: true, items }
+      } catch (error) {
+        if (error instanceof PluginCommandError) throw error
+        throw new PluginCommandError(
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    },
+  }
+}
 
 export function createTodoExtension() {
   return defineExtension({
@@ -297,4 +345,13 @@ export function createTodoExtension() {
       }),
     ],
   })
+}
+
+export const todoPlugin: SmithPlugin = {
+  manifest: { id: "todo", title: "Todo", version: "1.0.0" },
+  contribute(contributions) {
+    contributions.extension(createTodoExtension())
+    contributions.state(createTodoState())
+    contributions.command("change", createChangeCommand())
+  },
 }

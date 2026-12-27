@@ -34,7 +34,7 @@ import { emitSmithEvent } from "@/features/smith/agent/events"
 import {
   FADE_UNDER_ACTIONS,
   REVEAL_ON_HOVER,
-} from "@/features/smith/agent/todo"
+} from "@/features/smith/agent/shared"
 import {
   postAgentJson,
   useAgentExtensions,

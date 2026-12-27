@@ -13,7 +13,7 @@ import { executionEnv } from "../src/core/env.ts"
 import { ResourceCache } from "../src/core/resources.ts"
 import { systemPromptOf } from "../src/core/system-prompt.ts"
 import { createPromptExtension } from "../src/extensions/prompt.ts"
-import { createTodoExtension } from "../src/extensions/todo.ts"
+import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
 
 /** A project folder with an AGENTS.md, and an agent folder with one. */

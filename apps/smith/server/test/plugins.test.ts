@@ -1,0 +1,129 @@
+import assert from "node:assert/strict"
+import { join } from "node:path"
+import { test } from "node:test"
+
+import { createRegistry } from "@earendil-works/pi-durable"
+
+import { stateProviders } from "../src/extensions/util.ts"
+import { SmithPluginHost } from "../src/plugins/host.ts"
+import { enabledPlugins, smithPlugins } from "../src/plugins/index.ts"
+import { TodoDoc, todoPlugin } from "../src/plugins/builtin/todo.ts"
+import { timersPlugin } from "../src/plugins/builtin/time/plugin.ts"
+import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
+
+void test("Todo is a plugin: it owns its command, state, and teardown", async () => {
+  const dir = await tempDir()
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [],
+    () => ({ text: "ok" }),
+    dir
+  )
+  const plugins = new SmithPluginHost({
+    harness,
+    registry: createRegistry(),
+    settings: () => ({ scratchSpillKb: 0 }),
+    dataDir: dir,
+  })
+  try {
+    await plugins.load([todoPlugin])
+
+    assert.deepEqual(plugins.features(), ["todo"])
+    assert.equal(plugins.hasCommand("todo", "change"), true)
+    assert.ok(stateProviders().some((provider) => provider.key === "todo"))
+
+    const conversation = await harness.createConversation(
+      { ownership: { kind: "ownerless" }, agent: { model: TEST_MODEL } },
+      ctx
+    )
+    const result = (await plugins.run("todo", "change", {
+      agentId: "test-agent",
+      conversationId: conversation.id,
+      body: { op: "add", text: "Ship the plugin" },
+    })) as { ok: true; items: Array<{ text: string; status: string }> }
+    assert.equal(result.ok, true)
+    assert.deepEqual(
+      result.items.map((item) => [item.text, item.status]),
+      [["Ship the plugin", "pending"]]
+    )
+
+    const state = await harness.snapshot(TodoDoc, conversation.id, ctx)
+    assert.equal(state?.items[0]?.text, "Ship the plugin")
+  } finally {
+    await plugins.close()
+    await harness.close(ctx)
+  }
+
+  assert.equal(plugins.hasCommand("todo", "change"), false)
+  assert.ok(!stateProviders().some((provider) => provider.key === "todo"))
+})
+
+void test("the host can leave a plugin disabled", () => {
+  assert.deepEqual(
+    enabledPlugins(["todo"]).map((plugin) => plugin.manifest.id),
+    smithPlugins
+      .map((plugin) => plugin.manifest.id)
+      .filter((id) => id !== "todo")
+  )
+})
+
+void test("a plugin reads its own configuration from the host", async () => {
+  const dir = await tempDir()
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [],
+    () => ({ text: "ok" }),
+    dir
+  )
+  let seen: Readonly<Record<string, unknown>> = {}
+  const plugins = new SmithPluginHost({
+    harness,
+    registry: createRegistry(),
+    settings: () => ({
+      pluginConfig: {
+        demo: { greeting: "hello" },
+        other: { greeting: "not mine" },
+      },
+    }),
+    dataDir: dir,
+  })
+  try {
+    await plugins.load([
+      {
+        manifest: { id: "demo", title: "Demo", version: "1.0.0" },
+        contribute({ services }) {
+          seen = services.config.get()
+        },
+      },
+    ])
+    assert.deepEqual(seen, { greeting: "hello" })
+  } finally {
+    await plugins.close()
+    await harness.close(ctx)
+  }
+})
+
+void test("the timers plugin declares its tools, state, and cancel command", async () => {
+  const dir = await tempDir()
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [],
+    () => ({ text: "ok" }),
+    dir
+  )
+  const plugins = new SmithPluginHost({
+    harness,
+    registry: createRegistry(),
+    settings: () => ({}),
+    dataDir: dir,
+  })
+  try {
+    await plugins.load([timersPlugin])
+    assert.deepEqual(plugins.features(), ["timers"])
+    assert.equal(plugins.hasCommand("timers", "cancel"), true)
+    assert.ok(stateProviders().some((provider) => provider.key === "timers"))
+  } finally {
+    await plugins.close()
+    await harness.close(ctx)
+  }
+})

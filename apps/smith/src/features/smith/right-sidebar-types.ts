@@ -30,6 +30,17 @@ export type GitCommitDiffTabRequest = {
   rightRevisionLabel?: string
 }
 
+/** A right-sidebar tab contributed by a web plugin. */
+export type RightSidebarPluginTabId = `plugin:${string}`
+
+export function isPluginRightSidebarTab(
+  value: unknown
+): value is RightSidebarPluginTabId {
+  return (
+    typeof value === "string" && /^plugin:[a-z0-9][a-z0-9._:-]*$/i.test(value)
+  )
+}
+
 export type RightSidebarTabValue =
   | "files"
   | "review"
@@ -39,6 +50,7 @@ export type RightSidebarTabValue =
   | "browser"
   | "issues"
   | "linear"
+  | RightSidebarPluginTabId
 
 export type RightSidebarProps = {
   viewerContextId: string

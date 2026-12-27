@@ -33,6 +33,7 @@ import {
 } from "@earendil-works/pi-durable"
 
 import { subagentCommandRefusal } from "../core/coding-tools.ts"
+import { registerAgentFeature, type AgentJob } from "../core/agent-features.ts"
 import { StringEnum } from "../core/schema.ts"
 import {
   deleteJobLog,
@@ -134,6 +135,59 @@ export function jobNeedingUser(state: JobsState | null | undefined) {
   return undefined
 }
 
+/** The running jobs that the agent waits on, for the waiting label. */
+export function jobWaiting(state: JobsState | null | undefined) {
+  const running = Object.values(state?.items ?? {}).filter(
+    (job) => job.status === "running" && job.notifyOnExit && job.waitOnExit
+  )
+  return running.length > 0
+    ? `${running.length === 1 ? "a job" : `${running.length} jobs`} (${running.map((job) => job.name).join(", ")})`
+    : undefined
+}
+
+/** The most dots that one agent row shows data for. */
+const AGENT_JOBS_LIMIT = 10
+
+/**
+ * The jobs of an agent for the sidebar, oldest first, or undefined. A failure
+ * that ended before `turnStartedAt` does not show: a new turn clears it.
+ */
+export function agentJobs(
+  state: JobsState | undefined,
+  turnStartedAt?: number
+): AgentJob[] | undefined {
+  const result: AgentJob[] = []
+  const items = Object.values(state?.items ?? {}).sort(
+    (left, right) => left.startedAt - right.startedAt
+  )
+  for (const job of items) {
+    // An interactive shell is the user's terminal, not a process of the agent.
+    if (job.shell) continue
+    if (job.status === "running") {
+      result.push({
+        id: job.id,
+        name: job.name,
+        state: job.focus || job.waiting ? "input" : "running",
+      })
+    } else if (
+      !job.notifyOnExit &&
+      (job.status === "failed" ||
+        job.status === "lost" ||
+        (job.status === "exited" &&
+          (job.exitCode !== 0 || job.signal !== undefined))) &&
+      (turnStartedAt === undefined || (job.endedAt ?? 0) > turnStartedAt)
+    ) {
+      result.push({
+        id: job.id,
+        name: job.name,
+        state: "failed",
+        ...(job.endedAt ? { endedAt: job.endedAt } : {}),
+      })
+    }
+  }
+  return result.length ? result.slice(-AGENT_JOBS_LIMIT) : undefined
+}
+
 export type JobsState = { items: Record<string, Job> }
 
 export const JobsDoc = defineDoc<JobsState>({
@@ -144,6 +198,20 @@ export const JobsDoc = defineDoc<JobsState>({
   history: "latest",
   fork: "initial",
   initial: () => ({ items: {} }),
+})
+
+registerAgentFeature({
+  id: "jobs",
+  order: 20,
+  kinds: ["smith.jobs"],
+  read: (reader, conversationId, context) =>
+    reader.snapshot(JobsDoc, conversationId, context),
+  waiting: (state) => jobWaiting(state as JobsState | undefined),
+  needsInput: (state) =>
+    Boolean(jobNeedingUser(state as JobsState | undefined)),
+  needsInputJob: (state) => jobNeedingUser(state as JobsState | undefined),
+  jobs: (state, turnStartedAt) =>
+    agentJobs(state as JobsState | undefined, turnStartedAt),
 })
 
 /** Running jobs of every agent, so a restart can find the lost ones. */
@@ -876,6 +944,34 @@ class JobRunner {
       startedAt: live.job.startedAt,
       agentId: agentIdOf(live.conversationId),
     }))
+  }
+
+  /** One job's record, for a client opening its finished terminal. */
+  async job(conversationId: ConversationId, jobId: string, context: Context) {
+    const services = await this.#host.ready(context.abortSignal)
+    const jobs = await services.harness.snapshot(
+      JobsDoc,
+      conversationId,
+      context
+    )
+    return jobs?.items[jobId]
+  }
+
+  /** Stop a running job of a conversation, for the web client. */
+  async stopJob(
+    conversationId: ConversationId,
+    jobId: string,
+    context: Context
+  ) {
+    const services = await this.#host.ready(context.abortSignal)
+    return stopJob(
+      { terminals: services.terminals, harness: services.harness },
+      this,
+      services.harness,
+      conversationId,
+      jobId,
+      context
+    )
   }
 
   /** A running job and the conversation of its agent. */

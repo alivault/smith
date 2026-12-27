@@ -24,6 +24,8 @@ import {
 } from "@earendil-works/pi-durable"
 
 import { StringEnum } from "../core/schema.ts"
+import { registerAgentFeature } from "../core/agent-features.ts"
+import { agentIdOf, type HostBridge } from "./host.ts"
 import { json, registerState, textResult } from "./util.ts"
 
 export type QuestionOption = { label: string; description?: string }
@@ -321,7 +323,80 @@ registerState({
   },
 })
 
-export function createAskExtension() {
+export function createAskExtension(host?: HostBridge) {
+  registerAgentFeature({
+    id: "questions",
+    order: 30,
+    kinds: ["smith.questions"],
+    read: (reader, conversationId, context) =>
+      reader.snapshot(QuestionsDoc, conversationId, context),
+    async onLoad({ conversationId, state, live, context }) {
+      if (live || !host) return state
+      if (pendingQuestions(state as QuestionsState | undefined).length === 0)
+        return state
+      const services = await host.ready(context.abortSignal)
+      await cancelQuestions(services.harness, conversationId, context)
+      return services.harness.snapshot(QuestionsDoc, conversationId, context)
+    },
+    observe({ value, previous, conversationId }) {
+      const before = pendingQuestions(
+        previous as QuestionsState | undefined
+      ).length
+      const after = pendingQuestions(value as QuestionsState | undefined).length
+      if (before > 0 && after === 0 && host) {
+        void host
+          .ready()
+          .then((services) => {
+            const agent = agentIdOf(conversationId)
+            const parent = services.agents.meta(agent).parent
+            if (!parent) return
+            return services.agents.withdrawReports(parent, (request) =>
+              request.startsWith(`report:${agent}:q`)
+            )
+          })
+          .catch((error: unknown) =>
+            console.warn("[smith] could not withdraw a closed question:", error)
+          )
+      }
+      return value
+    },
+    needsInput: (state) =>
+      pendingQuestions(state as QuestionsState | undefined).length > 0,
+    async toolResult({ conversationId, callId, state, context }) {
+      if (pendingQuestions(state as QuestionsState | undefined).length === 0)
+        return
+      const services = await host?.ready(context.abortSignal)
+      if (!services) return
+      await cancelQuestions(services.harness, conversationId, context, [callId])
+    },
+    async idle({ conversationId, state, context }) {
+      if (pendingQuestions(state as QuestionsState | undefined).length === 0)
+        return
+      const services = await host?.ready(context.abortSignal)
+      if (!services) return
+      await cancelQuestions(services.harness, conversationId, context)
+    },
+    async interrupt({ conversationId, state, context }) {
+      if (pendingQuestions(state as QuestionsState | undefined).length === 0)
+        return
+      const services = await host?.ready(context.abortSignal)
+      if (!services) return
+      await cancelQuestions(services.harness, conversationId, context)
+    },
+    async answer({ conversationId, questionId, value, via, images, context }) {
+      const services = await host?.ready(context.abortSignal)
+      if (!services) return false
+      return answerQuestion(
+        services.harness,
+        conversationId,
+        questionId,
+        value as QuestionAnswer["value"],
+        via,
+        context,
+        images as NonNullable<QuestionAnswer["images"]>
+      )
+    },
+  })
   return defineExtension({
     name: "ask",
     tools: [askTool],

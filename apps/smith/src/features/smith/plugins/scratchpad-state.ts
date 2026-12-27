@@ -16,7 +16,7 @@ export function formatBytes(bytes: number) {
 }
 
 export function scratchEntriesFrom(state: Record<string, unknown> | undefined) {
-  const entries = state?.scratch
+  const entries = state?.scratchpad
   return Array.isArray(entries) ? (entries as Array<ScratchEntry>) : []
 }
 
@@ -34,8 +34,8 @@ export function withoutScratchEntries<T extends Record<string, unknown>>(
       : scratchEntriesFrom(state).filter((entry) => !ids.has(entry.id))
   const next: Record<string, unknown> = { ...state }
   // The server leaves out an empty scratchpad.
-  if (left.length > 0) next.scratch = left
-  else delete next.scratch
+  if (left.length > 0) next.scratchpad = left
+  else delete next.scratchpad
   return next as T
 }
 

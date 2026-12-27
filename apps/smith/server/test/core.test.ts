@@ -5,10 +5,7 @@ import { test } from "node:test"
 
 import { Viewers } from "../src/core/viewers.ts"
 import { EventHub, eventMatches } from "../src/events.ts"
-import {
-  cleanupCandidate,
-  heuristicAgentName,
-} from "../src/extensions/auto-name.ts"
+import { cleanupCandidate, heuristicAgentName } from "../src/core/auto-name.ts"
 import {
   messageImages,
   messageText,

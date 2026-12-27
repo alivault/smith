@@ -16,8 +16,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { TitleTooltip } from "@/components/ui/tooltip"
-import { REVEAL_ON_HOVER } from "@/features/smith/agent/todo"
-import { registerAgentSection } from "@/features/smith/agent/agent-panel"
+import { REVEAL_ON_HOVER } from "@/features/smith/agent/shared"
 import { postAgentJson } from "@/features/smith/agent/agent-extensions"
 import {
   errorText,
@@ -27,10 +26,10 @@ import {
   useNow,
 } from "@/features/smith/agent/shared"
 import {
-  registerToolRenderer,
   toolArgs,
   type ToolRendererProps,
 } from "@/features/smith/tool-renderers/registry"
+import type { SmithWebPlugin } from "@/features/smith/plugins/contract"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
@@ -90,7 +89,7 @@ function useCancelTimer(viewerContextId: string, agentId: string | undefined) {
       machineId,
       viewerContextId,
       agentId,
-      "/api/agent/timer/cancel",
+      "/api/plugins/timers/cancel",
       { id }
     ).catch((error: unknown) => toast.error(errorText(error)))
   }
@@ -166,20 +165,6 @@ function TimersSection({
   )
 }
 
-registerAgentSection({
-  key: "timers",
-  title: "Timers and watches",
-  order: 25,
-  visible: (state) => timersOf(state).length > 0,
-  summary(state) {
-    const waiting = timersOf(state).filter(
-      (item) => item.status === "pending"
-    ).length
-    return waiting ? `${waiting} waiting` : undefined
-  },
-  Component: TimersSection,
-})
-
 function watchSummary(block: ToolRendererProps["block"]) {
   const args = toolArgs(block)
   // Old calls: schedule { action: "watch", check: { type, ... } }.
@@ -207,34 +192,53 @@ function actionSummary(args: Record<string, unknown>) {
   return undefined
 }
 
-registerToolRenderer("schedule", {
-  summary(block) {
-    const args = toolArgs(block)
-    const action = actionSummary(args)
-    if (action) return action
-    if (args.action === "watch" || args.check) return watchSummary(block)
-    const when =
-      typeof args.in === "string"
-        ? `in ${args.in}`
-        : typeof args.at === "string"
-          ? `at ${args.at}`
-          : typeof args.every === "string"
-            ? `every ${args.every}`
-            : typeof args.cron === "string"
-              ? `cron ${args.cron}`
-              : ""
-    const label =
-      typeof args.label === "string"
-        ? args.label
-        : typeof args.message === "string"
-          ? args.message
-          : ""
-    return [when, label].filter(Boolean).join(" · ")
-  },
-})
+export const timersWebPlugin: SmithWebPlugin = {
+  id: "timers",
+  contribute(contributions) {
+    contributions.agentSection({
+      key: "timers",
+      title: "Timers and watches",
+      order: 25,
+      visible: (state) => timersOf(state).length > 0,
+      summary(state) {
+        const waiting = timersOf(state).filter(
+          (item) => item.status === "pending"
+        ).length
+        return waiting ? `${waiting} waiting` : undefined
+      },
+      Component: TimersSection,
+    })
 
-registerToolRenderer("watch", {
-  summary(block) {
-    return actionSummary(toolArgs(block)) ?? watchSummary(block)
+    contributions.toolRenderer("schedule", {
+      summary(block) {
+        const args = toolArgs(block)
+        const action = actionSummary(args)
+        if (action) return action
+        if (args.action === "watch" || args.check) return watchSummary(block)
+        const when =
+          typeof args.in === "string"
+            ? `in ${args.in}`
+            : typeof args.at === "string"
+              ? `at ${args.at}`
+              : typeof args.every === "string"
+                ? `every ${args.every}`
+                : typeof args.cron === "string"
+                  ? `cron ${args.cron}`
+                  : ""
+        const label =
+          typeof args.label === "string"
+            ? args.label
+            : typeof args.message === "string"
+              ? args.message
+              : ""
+        return [when, label].filter(Boolean).join(" · ")
+      },
+    })
+
+    contributions.toolRenderer("watch", {
+      summary(block) {
+        return actionSummary(toolArgs(block)) ?? watchSummary(block)
+      },
+    })
   },
-})
+}

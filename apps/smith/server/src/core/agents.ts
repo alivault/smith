@@ -48,37 +48,23 @@ import {
   cleanupCandidate,
   generateAgentName,
   heuristicAgentName,
-} from "../extensions/auto-name.ts"
-import {
-  answerQuestion,
-  cancelQuestions,
-  pendingQuestions,
-  QuestionsDoc,
-  type QuestionAnswer,
-  type QuestionsState,
-} from "../extensions/ask.ts"
+} from "./auto-name.ts"
 import type {
   HostCreateOptions,
   HostAgents,
   HostAgentSummary,
 } from "../extensions/host.ts"
-import { updateTodo, type TodoChange } from "../extensions/todo.ts"
-import { loadUsedDeferredTools } from "../extensions/deferred.ts"
-import { JobsDoc, jobNeedingUser, type JobsState } from "../extensions/jobs.ts"
+import { loadUsedDeferredTools } from "./deferred.ts"
+import { activeReports, isReport, updateReports } from "./reports.ts"
 import {
-  cancelConversationTimers,
-  TimersDoc,
-  type TimersState,
-} from "../extensions/timers.ts"
-import {
-  activeReports,
-  agentJobs,
+  agentFeatures,
+  agentFeatureKinds,
   agentJobsSignature,
-  isReport,
-  updateReports,
-  waitingLabel,
+  joinWaiting,
+  type AgentFeatureAnswer,
+  type AgentFeatureImage,
   type AgentJob,
-} from "../extensions/waiting.ts"
+} from "./agent-features.ts"
 import {
   allProfiles,
   applyProfile,
@@ -87,7 +73,7 @@ import {
   type ToolLimits,
 } from "./profiles.ts"
 import { removeWorktree } from "../services/worktree.ts"
-import { stateKinds, stateProviders } from "../extensions/util.ts"
+import { stateKinds, stateProviders } from "./agent-state.ts"
 import { badRequest, conflict, notFound } from "../http.ts"
 import type { EventHub } from "../events.ts"
 import {
@@ -539,27 +525,15 @@ export class Agents implements HostAgents {
   readonly #naming = new Set<string>()
   /** Agents whose agent waits for the user. */
   readonly #needsInput = new Set<string>()
-  /** Agents with an open `ask_user` question. */
-  readonly #questionWaits = new Set<string>()
   /** Agents whose used deferred tools were loaded in this process. */
   readonly #usedToolsLoaded = new Set<string>()
-  /** Agents with a job that needs the user (see `jobNeedingUser`). */
-  readonly #jobWaits = new Map<
-    string,
-    { jobId: string; name: string; prompt: string }
-  >()
-  /** What each agent waits on (see `waitingLabel`). */
+  /** What each agent waits on, combined from its features and reports. */
   readonly #waiting = new Map<string, string>()
-  /** The jobs, timers and report tasks of each agent, for `#waiting`. */
-  readonly #waitSources = new Map<
-    string,
-    {
-      jobs?: JobsState | undefined
-      timers?: TimersState | undefined
-      reports?: Set<number> | undefined
-    }
-  >()
-  /** The jobs of each agent that the sidebar shows (see `agentJobs`). */
+  /** Each feature's state for an agent, by feature ID. */
+  readonly #featureStates = new Map<string, Map<string, unknown>>()
+  /** The report tasks that each agent still waits on. */
+  readonly #reports = new Map<string, Set<number>>()
+  /** The jobs of each agent that the sidebar shows, from its features. */
   readonly #jobs = new Map<string, AgentJob[]>()
   readonly #held = new Map<string, HeldItem[]>()
   /** When each part of a message and each compaction streamed, saved. */
@@ -630,31 +604,12 @@ export class Agents implements HostAgents {
         this.#docs.set(id, live ? { live: live as LiveState } : {})
         this.#busy.set(id, live?.run !== undefined)
         this.#streamTimes.seed(id, live as LiveState | undefined)
-        const questions = await this.#harness.snapshot(
-          QuestionsDoc,
-          conversationId,
-          ctx
-        )
-        if (pendingQuestions(questions as QuestionsState | undefined).length) {
-          if (live?.run === undefined) {
-            // No run waits for these questions: a tool that asked ended
-            // without an answer, for example in a restart.
-            await cancelQuestions(this.#harness, conversationId, ctx)
-          } else {
-            this.#questionWaits.add(id)
-            this.#needsInput.add(id)
-          }
-        }
-        const [jobs, timers] = await Promise.all([
-          this.#harness.snapshot(JobsDoc, conversationId, ctx),
-          this.#harness.snapshot(TimersDoc, conversationId, ctx),
-        ])
+        await this.#loadFeatures(id, conversationId, live?.run !== undefined)
         const reports = outstanding.get(conversationId)
-        this.#waitSources.set(id, { jobs, timers, reports })
-        const waiting = waitingLabel(jobs, timers, reports)
-        if (waiting) this.#waiting.set(id, waiting)
-        const shown = agentJobs(jobs, meta.turnStartedAt)
-        if (shown) this.#jobs.set(id, shown)
+        if (reports) this.#reports.set(id, reports)
+        this.#updateWaiting(id, false)
+        this.#updateNeedsInput(id, false)
+        this.#updateJobs(id, false)
       })
     )
     await this.#reapplyStaleProfiles()
@@ -888,9 +843,10 @@ export class Agents implements HostAgents {
       if (change.type === "task" && isReport(change.value)) {
         const id = publicId(change.value.conversationId)
         if (!this.#metas.has(id)) continue
-        const reports = this.#waitSources.get(id)?.reports ?? new Set<number>()
+        const reports = this.#reports.get(id) ?? new Set<number>()
+        this.#reports.set(id, reports)
         updateReports(reports, change.value)
-        this.#updateWaiting(id, { reports })
+        this.#updateWaiting(id)
       } else if (change.type === "entry") {
         const entry = change.value
         const id = publicId(entry.conversationId)
@@ -908,7 +864,7 @@ export class Agents implements HostAgents {
         }
         this.#noteEntryTimes(id, entry)
         this.#noteEntry(id, entry)
-        this.#closeQuestionOf(id, entry)
+        this.#noteToolResult(id, entry)
         this.#markDirty(id, { entries: true })
         // A changed system prompt: the Agent panel shows it.
         if (SystemEntry.is(entry))
@@ -949,37 +905,33 @@ export class Agents implements HostAgents {
         } else if (kind === "pi.usage") {
           this.#markDirty(id, { usage: true })
         } else if (this.#isStateKind(kind)) {
-          if (kind === "smith.questions") {
-            if (pendingQuestions(value as QuestionsState | undefined).length)
-              this.#questionWaits.add(id)
-            else if (this.#questionWaits.delete(id)) {
-              // A user may answer a child before the parent gets its report.
-              const parent = this.#metas.get(id)?.parent
-              if (parent)
-                queueMicrotask(
-                  () =>
-                    void this.withdrawReports(parent, (request) =>
-                      request.startsWith(`report:${id}:q`)
-                    ).catch((error) =>
-                      console.warn(
-                        "[smith] could not withdraw closed question",
-                        error
-                      )
-                    )
-                )
+          let changed = false
+          for (const feature of agentFeatures()) {
+            if (!feature.kinds.includes(kind)) continue
+            const states = this.#featureStates.get(id) ?? new Map()
+            this.#featureStates.set(id, states)
+            const previous = states.get(feature.id)
+            let next: unknown = value
+            if (feature.observe) {
+              try {
+                next = feature.observe({
+                  kind,
+                  value,
+                  previous,
+                  conversationId: change.conversationId!,
+                })
+              } catch (error) {
+                console.warn(`[smith] could not observe ${feature.id}:`, error)
+                continue
+              }
             }
+            states.set(feature.id, next)
+            changed = true
+          }
+          if (changed) {
+            this.#updateWaiting(id)
             this.#updateNeedsInput(id)
-          } else if (kind === "smith.jobs") {
-            const job = jobNeedingUser(value as JobsState | undefined)
-            if (job) this.#jobWaits.set(id, job)
-            else this.#jobWaits.delete(id)
-            this.#updateNeedsInput(id)
-            this.#updateWaiting(id, { jobs: value as JobsState | undefined })
-            this.#updateJobs(id, value as JobsState | undefined)
-          } else if (kind === "smith.timers") {
-            this.#updateWaiting(id, {
-              timers: value as TimersState | undefined,
-            })
+            this.#updateJobs(id)
           }
           this.#markDirty(id, { extensions: true })
         }
@@ -1065,32 +1017,113 @@ export class Agents implements HostAgents {
    * browser handoff that a restart interrupts ends without an answer, and
    * its question must not stay open.
    */
-  #closeQuestionOf(id: string, entry: EntryRecord) {
-    if (entry.kind !== "pi.tool-result" || !this.#questionWaits.has(id)) return
+  /** A tool call ended: let the features close the wait of that call. */
+  #noteToolResult(id: string, entry: EntryRecord) {
+    if (entry.kind !== "pi.tool-result") return
     const callId = (entry.model?.[0] as { toolCallId?: unknown } | undefined)
       ?.toolCallId
     if (typeof callId !== "string") return
+    const states = this.#featureStates.get(id)
+    const hooks = agentFeatures()
+      .filter((feature) => feature.toolResult)
+      .map((feature) => ({
+        feature,
+        toolResult: feature.toolResult!,
+        state: states?.get(feature.id),
+      }))
     // Commit after this publication, not in it.
-    void Promise.resolve()
-      .then(() =>
-        cancelQuestions(this.#harness, entry.conversationId, ctx, [callId])
-      )
-      .catch((error: unknown) =>
-        console.warn("[smith] could not close a question:", error)
-      )
+    queueMicrotask(() => {
+      for (const { feature, toolResult, state } of hooks)
+        void toolResult({
+          conversationId: entry.conversationId,
+          callId,
+          state,
+          context: ctx,
+        }).catch((error: unknown) =>
+          console.warn(
+            `[smith] could not close ${feature.id} for a tool result:`,
+            error
+          )
+        )
+    })
   }
 
-  /** Close the open questions of an agent that no tool waits for. */
-  async #closeStaleQuestions(id: string) {
-    try {
-      await cancelQuestions(this.#harness, conversationIdOf(id), ctx)
-    } catch (error) {
-      console.warn("[smith] could not close the open questions:", error)
+  /** Run one lifecycle hook of every feature for an agent. */
+  async #runFeatureHook(id: string, name: "idle" | "interrupt" | "archive") {
+    const conversationId = conversationIdOf(id)
+    const states = this.#featureStates.get(id)
+    for (const feature of agentFeatures()) {
+      const hook = feature[name]
+      if (!hook) continue
+      try {
+        await hook({
+          conversationId,
+          state: states?.get(feature.id),
+          context: ctx,
+        })
+      } catch (error) {
+        console.warn(`[smith] could not run ${name} for ${feature.id}:`, error)
+      }
     }
   }
 
+  /** Read every feature's state and let it clean up a load without a run. */
+  async #loadFeatures(
+    id: string,
+    conversationId: ConversationId,
+    live: boolean
+  ) {
+    const states = new Map<string, unknown>()
+    for (const feature of agentFeatures()) {
+      let state: unknown
+      try {
+        state = await feature.read(this.#harness, conversationId, ctx)
+        if (feature.onLoad)
+          state = await feature.onLoad({
+            conversationId,
+            state,
+            live,
+            context: ctx,
+          })
+      } catch (error) {
+        console.warn(`[smith] could not load ${feature.id}:`, error)
+        continue
+      }
+      states.set(feature.id, state)
+    }
+    this.#featureStates.set(id, states)
+  }
+
+  /** Let a feature take a message as the answer it waits for. */
+  async #answerFeatures(
+    id: string,
+    answer: Omit<AgentFeatureAnswer, "questionId" | "via" | "images"> & {
+      questionId?: string
+      via: AgentFeatureAnswer["via"]
+      images: readonly AgentFeatureImage[]
+    }
+  ) {
+    const conversationId = conversationIdOf(id)
+    const states = this.#featureStates.get(id)
+    for (const feature of agentFeatures()) {
+      if (!feature.answer) continue
+      try {
+        const answered = await feature.answer({
+          ...answer,
+          conversationId,
+          state: states?.get(feature.id),
+          context: ctx,
+        })
+        if (answered) return true
+      } catch (error) {
+        console.warn(`[smith] could not answer for ${feature.id}:`, error)
+      }
+    }
+    return false
+  }
+
   #isStateKind(kind: string) {
-    this.#stateKinds ??= stateKinds()
+    this.#stateKinds ??= new Set([...stateKinds(), ...agentFeatureKinds()])
     return this.#stateKinds.has(kind)
   }
 
@@ -1258,13 +1291,22 @@ export class Agents implements HostAgents {
     return files.find((file) => file.path === path)?.content
   }
 
-  /** Questions and jobs that need the user make an agent need input. */
-  #updateNeedsInput(id: string) {
-    this.setNeedsInput(
-      id,
-      this.#questionWaits.has(id) || this.#jobWaits.has(id),
-      this.#questionWaits.has(id) ? undefined : this.#jobWaits.get(id)
-    )
+  /** A feature that needs the user makes an agent need input. */
+  #updateNeedsInput(id: string, notify = true) {
+    const states = this.#featureStates.get(id)
+    let waiting = false
+    let job: { jobId: string; name: string; prompt: string } | undefined
+    for (const feature of agentFeatures()) {
+      const state = states?.get(feature.id)
+      if (!feature.needsInput?.(state)) continue
+      waiting = true
+      const details = feature.needsInputJob?.(state)
+      // A feature that only says "needs input" hides the job details, as an
+      // open question does when a job also waits.
+      if (details) job = details
+      else job = undefined
+    }
+    this.setNeedsInput(id, waiting, waiting ? job : undefined, notify)
   }
 
   /**
@@ -1274,12 +1316,14 @@ export class Agents implements HostAgents {
   setNeedsInput(
     id: string,
     waiting: boolean,
-    job?: { jobId: string; name: string; prompt: string }
+    job?: { jobId: string; name: string; prompt: string },
+    notify = true
   ) {
     if (!this.#metas.has(id)) return
     if (waiting === this.#needsInput.has(id)) return
     if (waiting) this.#needsInput.add(id)
     else this.#needsInput.delete(id)
+    if (!notify) return
     this.#scheduleAgentsBroadcast()
     this.#parentSubagentsChanged(id)
     this.#hub.push(
@@ -1313,21 +1357,18 @@ export class Agents implements HostAgents {
     return this.#waiting.get(id)
   }
 
-  /** Keep `#waiting` current when a wait source changes. */
-  #updateWaiting(
-    id: string,
-    change: {
-      jobs?: JobsState | undefined
-      timers?: TimersState | undefined
-      reports?: Set<number>
-    }
-  ) {
-    const sources = { ...this.#waitSources.get(id), ...change }
-    this.#waitSources.set(id, sources)
-    const waiting = waitingLabel(sources.jobs, sources.timers, sources.reports)
+  /** Keep `#waiting` current when a feature or report changes. */
+  #updateWaiting(id: string, notify = true) {
+    const states = this.#featureStates.get(id)
+    const parts = agentFeatures().map((feature) =>
+      feature.waiting?.(states?.get(feature.id))
+    )
+    if (this.#reports.get(id)?.size) parts.push("subagents")
+    const waiting = joinWaiting(parts)
     if (waiting === this.#waiting.get(id)) return
     if (waiting) this.#waiting.set(id, waiting)
     else this.#waiting.delete(id)
+    if (!notify) return
     this.#scheduleAgentsBroadcast()
     this.#parentSubagentsChanged(id)
     this.#hub.push(
@@ -1351,27 +1392,25 @@ export class Agents implements HostAgents {
       this.extensionStateChanged(parent, "subagents")
   }
 
-  /** Keep `#jobs` current when the jobs of an agent change. */
-  #updateJobs(id: string, jobs: JobsState | undefined) {
-    this.#showJobs(id, agentJobs(jobs, this.#metas.get(id)?.turnStartedAt))
-  }
-
-  /** A new turn clears the job failures from before it (see `agentJobs`). */
-  #clearJobFailures(id: string, turnStartedAt: number) {
-    const jobs = this.#jobs
-      .get(id)
-      ?.filter(
-        (job) => job.state !== "failed" || (job.endedAt ?? 0) > turnStartedAt
-      )
-    this.#showJobs(id, jobs?.length ? jobs : undefined)
+  /** Keep `#jobs` current when a feature's jobs change. */
+  #updateJobs(id: string, notify = true) {
+    const states = this.#featureStates.get(id)
+    const turnStartedAt = this.#metas.get(id)?.turnStartedAt
+    const jobs: AgentJob[] = []
+    for (const feature of agentFeatures()) {
+      const shown = feature.jobs?.(states?.get(feature.id), turnStartedAt)
+      if (shown) jobs.push(...shown)
+    }
+    this.#showJobs(id, jobs.length > 0 ? jobs : undefined, notify)
   }
 
   /** Set the jobs that the sidebar shows for an agent, and tell clients. */
-  #showJobs(id: string, shown: AgentJob[] | undefined) {
+  #showJobs(id: string, shown: AgentJob[] | undefined, notify = true) {
     const before = this.#jobs.get(id)
     if (agentJobsSignature(shown) === agentJobsSignature(before)) return
     if (shown) this.#jobs.set(id, shown)
     else this.#jobs.delete(id)
+    if (!notify) return
     this.#scheduleAgentsBroadcast()
     // Clients do not read the agent list while their agent works, so they
     // get the jobs in a status event too.
@@ -1462,12 +1501,11 @@ export class Agents implements HostAgents {
     this.#compacting.set(id, compacting)
 
     // A turn that ended has no tool that waits for an answer.
-    if (!busy && wasBusy && this.#questionWaits.has(id))
-      await this.#closeStaleQuestions(id)
+    if (!busy && wasBusy) await this.#runFeatureHook(id, "idle")
     if (busy && !wasBusy) {
       const turnStartedAt = Date.now()
       this.#updateMeta(id, { turnStartedAt })
-      this.#clearJobFailures(id, turnStartedAt)
+      this.#updateJobs(id)
     }
     if (busy !== wasBusy) {
       this.#parentSubagentsChanged(id)
@@ -2291,7 +2329,7 @@ export class Agents implements HostAgents {
 
   /**
    * Load the deferred tools that an agent from before deferred tools used,
-   * so they stay offered (see `extensions/deferred.ts`). One check for each
+   * so they stay offered (see `deferred.ts`). One check for each
    * agent in this process; a used tool is loaded, so later checks find
    * nothing.
    */
@@ -2350,22 +2388,17 @@ export class Agents implements HostAgents {
       this.#needsInput.has(id) &&
       expanded.trim()
     ) {
-      const answered = await answerQuestion(
-        this.#harness,
-        conversationIdOf(id),
-        undefined,
-        expanded.trim(),
-        fromAgent ? "agent" : "chat",
-        ctx,
-        await promptImages(input.images, this.#runtime.originals)
-      )
+      const answered = await this.#answerFeatures(id, {
+        value: expanded.trim(),
+        via: fromAgent ? "agent" : "chat",
+        images: await promptImages(input.images, this.#runtime.originals),
+      })
       if (answered)
         return { queued: false, pendingId: undefined, answered: true }
     }
     // An idle agent has no tool that waits for an answer: the open
     // questions are left over, so the new prompt closes them.
-    if (!busy && this.#questionWaits.has(id))
-      await this.#closeStaleQuestions(id)
+    if (!busy) await this.#runFeatureHook(id, "idle")
     // A new queued prompt resumes a paused queue, ahead of the new prompt.
     if (this.isBusy(id) && (await this.#heldItems(id)).length > 0)
       await this.requeue(id)
@@ -2459,8 +2492,7 @@ export class Agents implements HostAgents {
     const withdrawn = await this.#withdrawInbox(id)
     if (withdrawn.length > 0)
       await this.#setHeld(id, [...(await this.#heldItems(id)), ...withdrawn])
-    if (this.#needsInput.has(id))
-      await cancelQuestions(this.#harness, conversationIdOf(id), ctx)
+    await this.#runFeatureHook(id, "interrupt")
     const conversation = await this.conversation(id)
     const done = conversation.abort(ctx)
     await Promise.race([
@@ -2473,19 +2505,16 @@ export class Agents implements HostAgents {
   async answer(
     id: string,
     questionId: string | undefined,
-    value: QuestionAnswer["value"],
+    value: unknown,
     images: PromptImageInput[] = []
   ) {
     this.meta(id)
-    const answered = await answerQuestion(
-      this.#harness,
-      conversationIdOf(id),
-      questionId,
+    const answered = await this.#answerFeatures(id, {
+      ...(questionId !== undefined ? { questionId } : {}),
       value,
-      "ui",
-      ctx,
-      await promptImages(images, this.#runtime.originals)
-    )
+      via: "ui",
+      images: await promptImages(images, this.#runtime.originals),
+    })
     if (!answered) throw conflict("The question is already closed")
   }
 
@@ -2625,16 +2654,6 @@ export class Agents implements HostAgents {
     )
     if (keep.length !== held.length) await this.#setHeld(target, keep)
     await withdrawInboxReports(this.#harness, conversationIdOf(target), matches)
-  }
-
-  /** Change the todo list of an agent from the web client. */
-  async changeTodo(id: string, change: TodoChange) {
-    this.meta(id)
-    try {
-      return await updateTodo(this.#harness, conversationIdOf(id), change, ctx)
-    } catch (error) {
-      throw badRequest(error instanceof Error ? error.message : String(error))
-    }
   }
 
   /**
@@ -3081,14 +3100,10 @@ export class Agents implements HostAgents {
     this.#updateMeta(id, { archived: true, archivedAt: Date.now() })
     this.#viewers.forget(id)
     this.#scheduleAgentsBroadcast()
-    // Nobody works in an archived agent: its timers and watches stop. Its
+    // Nobody works in an archived agent: the features stop their waits. Its
     // jobs keep running (see `archivedJobAgentCounts`).
-    void cancelConversationTimers(
-      this.#harness,
-      conversationIdOf(id),
-      ctx
-    ).catch((error: unknown) =>
-      console.warn("[smith] could not cancel the timers of", id, error)
+    void this.#runFeatureHook(id, "archive").catch((error: unknown) =>
+      console.warn("[smith] could not stop the waits of", id, error)
     )
     // An open view shows at once that the agent is archived.
     void this.publishStateIfWatched(id)
