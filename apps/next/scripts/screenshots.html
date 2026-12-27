@@ -23,8 +23,12 @@
   header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 12px;
+    gap: 4px;
+    /* As high as the app's own bars. */
+    height: 41px;
+    flex: none;
+    padding: 0 8px;
+    font-size: 13px;
     border-bottom: 1px solid var(--line);
   }
   button,
@@ -37,9 +41,23 @@
     height: 32px;
     cursor: pointer;
   }
+  header > * {
+    height: 28px;
+  }
   header button {
-    width: 32px;
+    width: 28px;
     flex: none;
+  }
+  @media (pointer: coarse) {
+    header {
+      height: 53px;
+    }
+    header > * {
+      height: 40px;
+    }
+    header button {
+      width: 40px;
+    }
   }
   button:hover:not(:disabled),
   select:hover {
@@ -64,6 +82,9 @@
   #count {
     color: var(--soft);
     font-size: 12px;
+    line-height: 28px;
+    height: auto;
+    padding-right: 4px;
     white-space: nowrap;
   }
   main {

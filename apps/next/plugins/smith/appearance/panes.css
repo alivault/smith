@@ -463,6 +463,19 @@
   color: var(--smith-muted-foreground);
 }
 
+/* A widget fills its pane to the edges, and brings its own space. */
+[data-smith] [data-coding-view]:has(> [data-html-widgets-view]),
+[data-smith]
+  [data-coding-view]:has(> [data-command-scope] > [data-html-widgets-view]) {
+  padding: 0;
+}
+[data-smith] [data-html-widgets-view] {
+  gap: 0;
+  & > :first-child:has(> [data-html-widgets-older]) {
+    padding: 0.25rem 0.5rem;
+    border-block-end: 1px solid var(--smith-border);
+  }
+}
 /* A widget's bar steps through its versions. One version needs none. */
 [data-smith]
   [data-html-widgets-view]
