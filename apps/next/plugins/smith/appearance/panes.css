@@ -166,9 +166,28 @@
 [data-smith] [data-top-bar="row"] [data-account] {
   font: 500 0.875rem/1.25rem var(--smith-sans);
 }
-/* It is at the foot of the sidebar (rail/index.tsx). */
-[data-smith][data-smith-profiled] [data-title-bar] [data-account] {
+/* They are at the foot of the sidebar (rail/index.tsx). On a phone that is
+   closed, so what is wrong stays in the bar. */
+[data-smith][data-smith-footed] [data-title-bar] [data-account],
+[data-smith][data-smith-footed]
+  [data-title-bar][data-top-bar="row"]
+  :is([data-plugins-link], [data-connection]) {
   display: none;
+}
+/* Roam takes them out of the layout until there is one, and Safari does not
+   notice when that changes: they stayed past the edge of the screen. */
+[data-smith][data-smith-footed]
+  [data-standalone-phone-bar]
+  > [data-title-bar-slot="end"]
+  > div {
+  position: static;
+  & > [data-connection] {
+    margin-inline-end: 0.5rem;
+  }
+  /* Its count is placed on it. */
+  & > [data-plugins-link] {
+    position: relative;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {

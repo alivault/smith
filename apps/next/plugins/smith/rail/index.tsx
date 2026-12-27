@@ -84,6 +84,7 @@ import {
   XIcon,
 } from "../ui/icons.ts"
 import { StatusGlyph, statusMarks } from "./status.tsx"
+import { ConnectionStatus, PluginStatus } from "./foot-status.tsx"
 import { SmithMark } from "./mark.tsx"
 import { MachineHead, useMachineGroups } from "./machines.tsx"
 import styles from "./rail.module.css"
@@ -764,21 +765,13 @@ function RailToggle({ frame }: { frame: RailFootModel["frame"] }) {
 function Profile({ compact }: { compact: boolean }) {
   const me = useMe()
   const name = me?.kind === "person" ? me.name : undefined
-  // The one in the bar hides while this one is there (appearance/panes.css).
-  // A page without a sidebar keeps it.
-  useLayoutEffect(() => {
-    if (name === undefined) return
-    const root = document.documentElement
-    root.setAttribute("data-smith-profiled", "")
-    return () => root.removeAttribute("data-smith-profiled")
-  }, [name])
   if (name === undefined) return null
   return (
     <TitleTooltip title={name} side="right" openWhen={() => compact}>
       <Button
         className={cn(
           iconStyle,
-          compact ? "-order-1" : "max-w-[60%] min-w-0 shrink gap-2 px-[7px]"
+          !compact && "max-w-[60%] min-w-0 shrink gap-2 px-[7px]"
         )}
         size={compact ? "icon" : "default"}
         variant="ghost"
@@ -807,40 +800,55 @@ function SmithFoot({ model }: { model: RailFootModel }) {
   const openGlobalSettings = () => {
     if (root) openPlaceSettings({ workspace: root, view: undefined })
   }
+  // The top bar leaves out what is here (appearance/panes.css). A page without
+  // a sidebar keeps it.
+  useLayoutEffect(() => {
+    const page = document.documentElement
+    page.setAttribute("data-smith-footed", "")
+    return () => page.removeAttribute("data-smith-footed")
+  }, [])
   return (
     <TooltipProvider>
       <div
         data-smith-ui=""
         className={cn(
           styles.foot,
-          "flex shrink-0 items-center gap-1 border-t border-sidebar-border/70 bg-sidebar px-2 pt-2",
-          compact && "flex-col px-0"
+          "flex shrink-0 flex-col gap-1 border-t border-sidebar-border/70 bg-sidebar px-2 pt-2",
+          compact && "items-center px-0"
         )}
         data-coding-rail-foot={frame.kind}
         data-compact={compact || undefined}
       >
-        <RailToggle frame={frame} />
-        {inbox && <RailInbox frame={frame} inbox={inbox} />}
-        {settings && (
-          <TitleTooltip title="Settings" side="right" openWhen={() => compact}>
-            <Button
-              className={cn(
-                iconStyle,
-                !compact && "flex-1 justify-start gap-2 px-[7px]"
-              )}
-              size={compact ? "icon" : "default"}
-              variant="ghost"
-              aria-label="Settings"
-              data-coding-pi-settings=""
-              aria-haspopup="dialog"
-              onClick={openGlobalSettings}
+        {frame.kind === "sidebar" && <PluginStatus compact={compact} />}
+        <div className={cn("flex items-center gap-1", compact && "flex-col")}>
+          <RailToggle frame={frame} />
+          {inbox && <RailInbox frame={frame} inbox={inbox} />}
+          {settings && (
+            <TitleTooltip
+              title="Settings"
+              side="right"
+              openWhen={() => compact}
             >
-              <SettingsIcon />
-              {!compact && "Settings"}
-            </Button>
-          </TitleTooltip>
-        )}
-        <Profile compact={compact} />
+              <Button
+                className={cn(
+                  iconStyle,
+                  compact ? "order-1" : "flex-1 justify-start gap-2 px-[7px]"
+                )}
+                size={compact ? "icon" : "default"}
+                variant="ghost"
+                aria-label="Settings"
+                data-coding-pi-settings=""
+                aria-haspopup="dialog"
+                onClick={openGlobalSettings}
+              >
+                <SettingsIcon />
+                {!compact && "Settings"}
+              </Button>
+            </TitleTooltip>
+          )}
+          {frame.kind === "sidebar" && <ConnectionStatus compact={compact} />}
+          <Profile compact={compact} />
+        </div>
       </div>
     </TooltipProvider>
   )

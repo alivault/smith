@@ -3,6 +3,7 @@ export {
   DownloadIcon,
   MaximizeIcon,
   CloudDownloadIcon,
+  CloudOffIcon,
   ChevronsDownUpIcon,
   TagIcon,
   UploadIcon,
