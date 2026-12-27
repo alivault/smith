@@ -8,13 +8,14 @@ Smith Next is as good as Smith, then better: every feature of Smith, its look, a
 
 ## Decisions
 
-- Where Roam does something better than Smith, keep Roam's way. The archive at the bottom of the sidebar is one example.
+- Where Roam does something better than Smith, keep Roam's way.
 - Everything people see is Smith's: its components, words, icons and light and dark theme. Roam's own components are replaced where they are made (`plugins/smith/elanor`), not copied screen by screen.
 - Desktop first, and every screen also works on a phone, by touch.
 - Agents do not read each other's conversations without being asked to.
 - An import from Smith is a copy. The two never sync.
 - Smith Next stays on the `next` branch until the owner makes it the next version of Smith. Then `next` goes into `main`.
 - No test suite. It made each change slow. Try what a change can break, once, in a real browser, and say what was not tried.
+- Archived agents are in the sidebar only when its filter asks for them (All or Archived), not in a section of their own.
 
 ## Ask the owner first
 

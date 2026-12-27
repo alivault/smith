@@ -78,6 +78,7 @@ import { StatusGlyph, statusMarks } from "./status.tsx"
 import { ConnectionStatus, PluginStatus } from "./foot-status.tsx"
 import { ProfileMenu } from "./profile-menu.tsx"
 import { SmithMark } from "./mark.tsx"
+import { Archived } from "./archived.tsx"
 import { MachineHead, useMachineGroups } from "./machines.tsx"
 import styles from "./rail.module.css"
 import { TimeTip } from "./time-tip.tsx"
@@ -127,6 +128,9 @@ const labels = {
   idle: "Idle",
 }
 const Filters = createContext(new Set<Status>())
+/** Which agents: a status is only of those that are not archived. */
+const scopes = { all: "All", active: "Active", archived: "Archived" } as const
+type Scope = keyof typeof scopes
 
 function statusOf(row: RailRow) {
   return row.kind === "workspace" && row.presence.kind === "present"
@@ -144,12 +148,15 @@ function SmithRail({ model }: { model: RailModel }) {
   const rail = useRailShortcuts()
   const [folded, fold] = usePageSlot(collapsed, root)
   const [status, setStatus] = useState(new Set<Status>())
+  const [scope, setScope] = useState<Scope>("active")
   const filtering = status.size > 0
+  // Only projects that have what was asked for, all of them open.
+  const unfolded = filtering || scope === "archived"
   const order = useOrder()
   const machines = useMachineGroups(model, order.ranks)
   const { groups, headers, projects, readers } = machines
   const [moving, setMoving] = useState<AgentMove>()
-  const reorder = useReorder(machines, order, filtering, setMoving)
+  const reorder = useReorder(machines, order, unfolded, setMoving)
   const positions = useMemo(
     () => new Map([...projects].map((id, i) => [id, i + 1])),
     [projects]
@@ -165,7 +172,7 @@ function SmithRail({ model }: { model: RailModel }) {
         ...model.state,
         useOpening(workspace) {
           const open = model.state.useOpening(workspace)
-          return filtering && projects.has(workspace) && open === "folded"
+          return unfolded && projects.has(workspace) && open === "folded"
             ? "person"
             : open
         },
@@ -188,9 +195,12 @@ function SmithRail({ model }: { model: RailModel }) {
             positions.has(row.workspace) ? sorted[at++]! : row
           )
         }
-        const sessions = filtering
-          ? level.sessions.filter((row) => matches(row, status))
-          : level.sessions
+        const sessions =
+          scope === "archived"
+            ? []
+            : filtering
+              ? level.sessions.filter((row) => matches(row, status))
+              : level.sessions
         return { ...level, places, sessions }
       },
       look(row) {
@@ -211,8 +221,29 @@ function SmithRail({ model }: { model: RailModel }) {
         return look
       },
     }),
-    [model, root, projects, groups, positions, filtering, status]
+    [
+      model,
+      root,
+      projects,
+      groups,
+      positions,
+      filtering,
+      unfolded,
+      scope,
+      status,
+    ]
   )
+
+  function choose(next: Scope) {
+    setScope(next)
+    if (next !== "active") setStatus(new Set())
+  }
+  function filter(next: Set<Status>) {
+    setStatus(next)
+    if (next.size) setScope("active")
+  }
+  // Projects that are folded hide nothing that was asked for.
+  const shut = folded && !filtering && scope === "active"
 
   // A project's name opens and closes it, as its icon does. With a key held it
   // is still a link, for a new tab.
@@ -225,8 +256,7 @@ function SmithRail({ model }: { model: RailModel }) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     event.stopPropagation()
-    // While filtering, every project is open.
-    if (!filtering)
+    if (!unfolded)
       event.currentTarget
         .querySelector<HTMLElement>(`[data-coding-fold="${id}"]`)
         ?.click()
@@ -243,6 +273,7 @@ function SmithRail({ model }: { model: RailModel }) {
         {...reorder.events}
         data-coding-rail={root}
         data-filtering={filtering || undefined}
+        data-scope={scope}
       >
         <header
           className={cn(
@@ -305,6 +336,7 @@ function SmithRail({ model }: { model: RailModel }) {
                 target: reorder.target,
                 after: reorder.after,
                 into: reorder.into,
+                archived: scope === "active" ? undefined : scope,
               }}
             >
               {sections.map((section) => {
@@ -327,27 +359,47 @@ function SmithRail({ model }: { model: RailModel }) {
                             styles.fold,
                             "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md text-start focus-visible:ring-2 focus-visible:ring-sidebar-ring"
                           )}
-                          aria-expanded={!folded}
-                          onClick={() => fold(!folded)}
+                          aria-expanded={!shut}
+                          onClick={() => {
+                            if (folded && !shut) choose("active")
+                            else fold(!folded)
+                          }}
                         >
                           Projects
-                          {folded ? (
+                          {shut ? (
                             <ChevronRightIcon className="size-4" />
                           ) : (
                             <ChevronDownIcon className="size-4" />
                           )}
                         </button>
                         {reorder.toggle}
-                        <StatusMenu status={status} onChange={setStatus} />
+                        <FilterMenu
+                          scope={scope}
+                          status={status}
+                          onScope={choose}
+                          onStatus={filter}
+                        />
                         <RootActions model={model} />
                       </div>
                     )}
-                    {places && status.size > 0 && (
+                    {places && (filtering || scope !== "active") && (
                       <div
                         className="flex min-w-0 flex-wrap gap-1 py-1 ps-2"
                         role="group"
                         aria-label="Active filters"
                       >
+                        {scope !== "active" && (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="secondary"
+                            aria-label={`Remove ${scopes[scope]} filter`}
+                            className="rounded-full pointer-coarse:min-h-8"
+                            onClick={() => choose("active")}
+                          >
+                            {scopes[scope]} <XIcon aria-hidden="true" />
+                          </Button>
+                        )}
                         {Array.from(status, (key) => (
                           <Button
                             type="button"
@@ -376,13 +428,14 @@ function SmithRail({ model }: { model: RailModel }) {
                     <div
                       className={styles.section}
                       data-folded={
-                        (places &&
-                          (!!reorder.list || (folded && !filtering))) ||
-                        undefined
+                        (places && (!!reorder.list || shut)) || undefined
                       }
                     >
                       <Section root={root} model={tree} />
                     </div>
+                    {places && scope !== "active" && (
+                      <Archived place={root} whole={scope === "archived"} />
+                    )}
                   </section>
                 )
               })}
@@ -394,52 +447,58 @@ function SmithRail({ model }: { model: RailModel }) {
   )
 }
 
-function StatusMenu({
+function FilterMenu({
+  scope,
   status,
-  onChange,
+  onScope,
+  onStatus,
 }: {
+  scope: Scope
   status: Set<Status>
-  onChange: (value: Set<Status>) => void
+  onScope: (value: Scope) => void
+  onStatus: (value: Set<Status>) => void
 }) {
+  const check = (on: boolean) =>
+    on && <CheckIcon className="size-3.5" aria-hidden="true" />
   return (
     <Menu.Root>
       <Menu.Trigger
         className={cn(styles.filter, iconLink)}
-        title="Filter agents by status"
-        aria-label="Filter agents by status"
-        data-filter-active={status.size > 0 || undefined}
+        title="Filter agents"
+        aria-label="Filter agents"
+        data-filter-active={status.size > 0 || scope !== "active" || undefined}
       >
         <ListFilterIcon className="size-4" aria-hidden="true" />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4}>
           <Menu.Popup data-smith-ui="" className="min-w-40">
-            <Menu.Item onClick={() => onChange(new Set())}>
-              <span className="flex w-full items-center justify-between gap-3">
-                All agents
-                {!status.size && (
-                  <CheckIcon className="size-3.5" aria-hidden="true" />
-                )}
-              </span>
-            </Menu.Item>
+            {(Object.keys(scopes) as Scope[]).map((key) => (
+              <Menu.Item
+                key={key}
+                role="menuitemradio"
+                aria-checked={scope === key}
+                endAdornment={check(scope === key)}
+                onClick={() => onScope(key)}
+              >
+                {scopes[key]}
+              </Menu.Item>
+            ))}
+            <Menu.Separator />
             {statuses.map((key) => (
               <Menu.Item
                 key={key}
                 role="menuitemcheckbox"
                 aria-checked={status.has(key)}
                 closeOnClick={false}
+                endAdornment={check(status.has(key))}
                 onClick={() => {
                   const next = new Set(status)
                   if (!next.delete(key)) next.add(key)
-                  onChange(next)
+                  onStatus(next)
                 }}
               >
-                <span className="flex w-full items-center justify-between gap-3">
-                  {labels[key]}
-                  {status.has(key) ? (
-                    <CheckIcon className="size-3.5" aria-hidden="true" />
-                  ) : null}
-                </span>
+                {labels[key]}
               </Menu.Item>
             ))}
           </Menu.Popup>
@@ -526,15 +585,26 @@ const ProjectContext = createContext<{
   into: ReturnType<typeof useReorder>["into"]
   after: boolean
   headers: ReturnType<typeof useMachineGroups>["headers"]
+  /** Each project lists what is archived in it: too, or only that. */
+  archived: "all" | "archived" | undefined
 } | null>(null)
 
 function ProjectActions({ row }: { row: RailRow }) {
-  const { model, headers, target, after, into } = useContext(ProjectContext)!
+  const { model, headers, target, after, into, archived } =
+    useContext(ProjectContext)!
+  const opening = model.state.useOpening(row.workspace)
+  const open = archived === "archived" || opening !== "folded"
+  // Below its agents, in the project's own item.
+  const [item, setItem] = useState<Element | null>(null)
+  const attach = useCallback((at: HTMLElement | null) => {
+    setItem(at?.closest('[data-coding-item-of="place"]') ?? null)
+  }, [])
   const own = model.source.useFacts(row.workspace)
   const href = useLinkHref()
   const machine = headers.get(row.workspace)
   return (
     <span
+      ref={attach}
       className={styles.actions}
       data-drop={
         into === row.workspace
@@ -547,6 +617,10 @@ function ProjectActions({ row }: { row: RailRow }) {
       }
     >
       {machine && <MachineHead machine={machine} />}
+      {item &&
+        archived &&
+        open &&
+        createPortal(<Archived place={row.workspace} />, item)}
       {own.kind === "ready" &&
         own.value.makes.includes(SessionWorkspace.name) && (
           <TitleTooltip title={`New agent in ${row.name}`} side="right">

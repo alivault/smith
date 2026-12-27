@@ -284,24 +284,40 @@
   height: 32px;
   overflow: hidden;
 }
-/* Let the tree consume unoccupied space so Archive rests by the footer,
-   but still scrolls normally when expanded or on short displays. */
-.rail,
-.rail [data-coding-section="pi.coding.places"],
-.rail [data-coding-section="pi.coding.places"] > .section,
-.rail [data-coding-places],
-.rail [data-coding-places] > [data-coding-level] {
-  display: flex;
-  flex: 1 0 auto;
-  flex-direction: column;
-}
 .section[data-folded] [data-coding-places] > [data-coding-level] > ul {
   display: none;
 }
-.rail [data-coding-archive] {
-  margin-top: auto;
-  padding-block: 12px 6px;
+/* Archived agents, where the names of the others are. */
+.archived {
+  --rail-depth: 1;
+  --rail-step: 16px;
   color: var(--smith-muted-foreground);
+  & [data-coding-archived-row] > :first-child {
+    min-height: 36px;
+  }
+}
+.rail [data-coding-item-of="place"]:has(> .archived) {
+  display: flex;
+  flex-direction: column;
+  & > .archived {
+    order: 1;
+    margin-inline-start: 16px;
+    padding-inline-start: 3px;
+    border-inline-start: 1px solid var(--smith-border);
+  }
+  /* It says that there is nothing here. */
+  & > div:has(> [data-coding-level] > [data-coding-empty-note]) {
+    display: none;
+  }
+}
+.rail[data-scope="archived"]
+  :is(
+    [data-coding-section="pi.coding.pinned-section"],
+    [data-coding-item]:not([data-coding-item-of]),
+    [data-coding-empty-note],
+    [data-coding-item-of="place"]:not(:has(.archived))
+  ) {
+  display: none;
 }
 /* The name in the middle of its row, beside its time. The whole row stays its
    button's (::after). */
@@ -324,9 +340,6 @@
   border-radius: calc(var(--smith-radius) * 0.8);
   color: var(--smith-muted-foreground);
   font: 500 14px/1.45 var(--smith-sans);
-}
-.rail [data-coding-archive-fold] {
-  font: 400 14px var(--smith-sans);
 }
 
 .foot {

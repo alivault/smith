@@ -65,6 +65,51 @@ import type { StartComposerProps }`,
     ],
     ['import { usePageSlot } from "@earendil-works/pi-roam/v1/web";\n', ""],
   ])
+  // Archived agents come with the sidebar's filter (plugins/smith/rail/
+  // archived.tsx), not in a fold of their own below the projects. The plugin
+  // gets Roam's rows for them, with Restore and Delete. Remove once a plugin can
+  // leave the fold out and draw such a row.
+  patch("plugins/coding/rail-sections.tsx", [
+    ["\t\t\t\t{archive}\n", "\t\t\t\t{null}\n"],
+    [
+      "\tconst archive = useMemo(() => <ArchiveFold root={root} />, [root]);\n",
+      "",
+    ],
+    [
+      "/** More for either paged list on the rail, with a refusal on the same line. */",
+      `export const SmithArchivedRows = codingWeb.component<{
+	readonly root: WorkspaceId;
+	readonly rows: readonly ArchivedRow[];
+	readonly more: ((ctx: Context) => Promise<null>) | undefined;
+}>("smith-archived-rows");
+export function SmithArchivedRowsPart({ root, rows, more }: { readonly root: WorkspaceId; readonly rows: readonly ArchivedRow[]; readonly more: ((ctx: Context) => Promise<null>) | undefined }) {
+	return (
+		<SideNavigation.Root data-coding-archived={root}>
+			<SideNavigation.List>
+				{rows.map((row) => <ArchivedItem key={row.workspace} root={root} row={row} />)}
+				{more ? <MoreItem more={more} /> : null}
+			</SideNavigation.List>
+		</SideNavigation.Root>
+	);
+}
+
+/** More for either paged list on the rail, with a refusal on the same line. */`,
+    ],
+    [
+      'import { APP_SCREEN, useRailPins } from "./rail-data.tsx";',
+      'import { APP_SCREEN, useRailPins } from "./rail-data.tsx";\nimport { codingWeb } from "./web-plugin.ts";',
+    ],
+  ])
+  patch("plugins/coding/web.tsx", [
+    [
+      'import { PlacesSection } from "./rail-sections.tsx";',
+      'import { PlacesSection, SmithArchivedRows, SmithArchivedRowsPart } from "./rail-sections.tsx";',
+    ],
+    [
+      "\t\tcomponentOf(RailView, RailViewImpl),",
+      "\t\tcomponentOf(SmithArchivedRows, SmithArchivedRowsPart),\n\t\tcomponentOf(RailView, RailViewImpl),",
+    ],
+  ])
   // A time in the sidebar says when it was, for its tooltip
   // (plugins/smith/rail/time-tip.tsx). Remove once Roam shows the date itself.
   patch("plugins/sessions/time-ago.ts", [
