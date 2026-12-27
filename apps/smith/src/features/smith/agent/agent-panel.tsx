@@ -188,7 +188,7 @@ export function AgentPanel({
     return (
       <AgentPanelEmpty
         title="No agent"
-        text="Start an agent to see its plan, jobs, and helpers here."
+        text="Start an agent to see its jobs, subagents, and instructions here."
       />
     )
   }
@@ -213,7 +213,7 @@ export function AgentPanel({
     return (
       <AgentPanelEmpty
         title="Nothing here yet"
-        text="The agent's plan, jobs, timers, watches, and subagents show here when it uses them."
+        text="The agent's jobs and subagents show here when it uses them."
       />
     )
   }
