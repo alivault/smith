@@ -171,7 +171,9 @@
   }
   /* What opens from inside a dialog is above it: a question, a menu, a hint.
      The host puts these on a lower layer than Smith's dialogs. */
-  [data-base-ui-portal] [data-base-ui-portal] > * {
+  [data-base-ui-portal] [data-base-ui-portal] > *,
+  /* On a phone the command menu is a drawer. It also asks for a folder. */
+  [data-base-ui-portal]:has(> * > [data-command-menu]) > * {
     z-index: var(--semantic-number-layer-overlay);
   }
   /* CommandDialog. */
