@@ -65,10 +65,10 @@ describe("per-agent restore", () => {
     rememberRightSidebarChoice("remote", "a", { open: true, tab: "issues" })
     rememberRightSidebarChoice(LOCAL_MACHINE_ID, "a", {
       open: false,
-      tab: "agent",
+      tab: "browser",
     })
     expect(readRightSidebarChoice("remote", "a").tab).toBe("issues")
-    expect(readRightSidebarChoice(LOCAL_MACHINE_ID, "a").tab).toBe("agent")
+    expect(readRightSidebarChoice(LOCAL_MACHINE_ID, "a").tab).toBe("browser")
   })
 
   test("a plugin tab is kept per agent", () => {
@@ -118,10 +118,10 @@ describe("last choice", () => {
 
   test("reads the keys of the sidebar from before", () => {
     items.set("smith-right-sidebar-open", "1")
-    items.set("smith-right-sidebar-active-tab", "agent")
+    items.set("smith-right-sidebar-active-tab", "history")
     expect(readRightSidebarChoice(LOCAL_MACHINE_ID, "a")).toEqual({
       open: true,
-      tab: "agent",
+      tab: "history",
     })
     items.set("smith-right-sidebar-active-tab", "nonsense")
     expect(readRightSidebarChoice(LOCAL_MACHINE_ID, "a").tab).toBe("review")
@@ -148,7 +148,8 @@ describe("missing tab", () => {
   })
 
   test("panes stay; a bad value shows Changes", () => {
-    expect(resolveSidebarTab("agent", { fileTabs: [] })).toBe("agent")
+    expect(resolveSidebarTab("browser", { fileTabs: [] })).toBe("browser")
+    expect(resolveSidebarTab("agent" as never, { fileTabs: [] })).toBe("review")
     expect(resolveSidebarTab("files", { fileTabs: [] })).toBe("files")
     expect(
       resolveSidebarTab("bad" as "review", {

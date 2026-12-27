@@ -16,9 +16,9 @@ import {
 } from "@/components/ui/popover"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
-  registerAgentSection,
-  type AgentSectionProps,
-} from "@/features/smith/agent/agent-panel"
+  useAgentExtensions,
+  type AgentExtensionState,
+} from "@/features/smith/agent/agent-extensions"
 import { useProfiles } from "@/features/smith/agent/profiles"
 import { promptMarkdown } from "@/features/smith/agent/prompt-markdown"
 import { TextDialog } from "@/features/smith/agent/shared"
@@ -37,6 +37,16 @@ import {
   type TokenCount,
 } from "@/features/smith/agent/prompt-tokens"
 import { cn } from "@/lib/utils"
+import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
+
+type InstructionsContentProps = {
+  agentId: string
+  state: AgentExtensionState
+  viewerContextId: string
+  cwd?: string
+  draft?: { cwd: string; model?: string }
+  onOpenFile?: (path: string) => void
+}
 
 /** The context files (AGENTS.md) that the agent loads. */
 type Instructions = { cwd: string; files: Array<{ path: string }> }
@@ -193,7 +203,7 @@ type PromptSource = {
 }
 
 function sourceOf(
-  { agentId, draft }: Pick<AgentSectionProps, "agentId" | "draft">,
+  { agentId, draft }: Pick<InstructionsContentProps, "agentId" | "draft">,
   profile: string | undefined
 ): PromptSource {
   if (!draft)
@@ -218,7 +228,7 @@ function sourceOf(
 
 /** The source of the section's prompt; a preview follows the draft's profile. */
 function usePromptSource(
-  props: Pick<AgentSectionProps, "agentId" | "draft" | "viewerContextId">
+  props: Pick<InstructionsContentProps, "agentId" | "draft" | "viewerContextId">
 ) {
   // The profile of the draft, as the profile menu of the composer sets it.
   const profiles = useProfiles(
@@ -295,7 +305,7 @@ function useSystemPrompt(source: PromptSource, viewerContextId: string) {
 }
 
 /** The total in the section header, with the share of the context window. */
-function InstructionsSummary(props: AgentSectionProps) {
+function InstructionsSummary(props: InstructionsContentProps) {
   const source = usePromptSource(props)
   const { tokens } = useSystemPrompt(source, props.viewerContextId)
   if (!tokens) {
@@ -679,7 +689,7 @@ function FileRow({
   )
 }
 
-function InstructionsSection(props: AgentSectionProps) {
+function InstructionsSection(props: InstructionsContentProps) {
   const { onOpenFile, state, viewerContextId } = props
   const instructions = instructionsOf(state)
   const source = usePromptSource(props)
@@ -880,15 +890,62 @@ function InstructionsSection(props: AgentSectionProps) {
   )
 }
 
-registerAgentSection({
-  key: "instructions",
-  title: "Instructions",
-  order: 70,
-  defaultOpen: false,
-  // Every agent has a system prompt.
-  visible: () => true,
-  // A new agent also gets a system prompt: show it before the first prompt.
-  preview: true,
-  Summary: InstructionsSummary,
-  Component: InstructionsSection,
-})
+function InstructionsPanel({
+  active,
+  agentId,
+  cwd,
+  draftModel,
+  onOpenFile,
+  viewerContextId,
+}: RightSidebarPluginProps) {
+  const query = useAgentExtensions(
+    viewerContextId,
+    agentId,
+    active && Boolean(agentId)
+  )
+  if (!agentId && !cwd) return null
+  const state = query.data ?? {}
+  const draft =
+    agentId || !cwd
+      ? undefined
+      : { cwd, ...(draftModel ? { model: draftModel } : {}) }
+  const content: InstructionsContentProps = {
+    agentId: agentId ?? "",
+    state,
+    viewerContextId,
+    cwd,
+    ...(draft ? { draft } : {}),
+    ...(onOpenFile ? { onOpenFile } : {}),
+  }
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
+        <FileTextIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
+        <h2 className="text-sm font-medium">Instructions</h2>
+        <span className="min-w-0 truncate text-xs text-muted-foreground">
+          <InstructionsSummary {...content} />
+        </span>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        <InstructionsSection {...content} />
+      </div>
+    </div>
+  )
+}
+
+export const instructionsWebPlugin: SmithWebPlugin = {
+  id: "instructions",
+  contribute(contributions) {
+    contributions.rightSidebarTab({
+      id: "plugin:instructions",
+      title: "Instructions",
+      icon: <FileTextIcon />,
+      feature: "system-prompt-preview",
+      preview: true,
+      Component: InstructionsPanel,
+    })
+  },
+}

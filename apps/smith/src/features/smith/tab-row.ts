@@ -12,12 +12,7 @@ import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
  */
 
 /** The top-level views of the mobile layout (`currentTab`). */
-export type MobileView =
-  | "conversation"
-  | "git"
-  | "agent"
-  | "browser"
-  | "terminal"
+export type MobileView = "conversation" | "git" | "browser" | "terminal"
 
 /** A pane of the right sidebar that has a tab of its own. */
 export type SidebarPane = Exclude<RightSidebarTabValue, "commit-diff">
@@ -77,13 +72,13 @@ export function commitDiffKeyOfTabRowItem(item: string) {
 
 /**
  * The sidebar tab that the git view of the mobile layout shows. There the
- * Agent panel and the browser are views of their own, so a stored "agent"
- * or "browser" tab (from the desktop layout) shows Changes.
+ * browser is a view of its own, so a stored "browser" tab (from the desktop
+ * layout) shows Changes.
  */
 export function mobileSidebarTab(
   tab: RightSidebarTabValue
 ): RightSidebarTabValue {
-  return tab === "agent" || tab === "browser" ? "review" : tab
+  return tab === "browser" ? "review" : tab
 }
 
 /** The selected item of the sidebar's strip (the desktop layout). */
@@ -112,9 +107,7 @@ export function selectedTabRowItem({
       sidebarTab: mobileSidebarTab(sidebar.sidebarTab),
     })
   }
-  return view === "agent" || view === "browser" || view === "terminal"
-    ? view
-    : "conversation"
+  return view === "browser" || view === "terminal" ? view : "conversation"
 }
 
 /** What a tap on an item of the sidebar's strip changes (the desktop layout). */
@@ -136,12 +129,7 @@ export function sidebarItemChange(item: TabRowItem): TabRowChange {
 /** What a tap on an item of the mobile row changes. */
 export function tabRowItemChange(item: TabRowItem): TabRowChange {
   // These are views of their own. The sidebar keeps its tab.
-  if (
-    item === "conversation" ||
-    item === "terminal" ||
-    item === "agent" ||
-    item === "browser"
-  ) {
+  if (item === "conversation" || item === "terminal" || item === "browser") {
     return { view: item }
   }
   return { view: "git", ...sidebarItemChange(item) }

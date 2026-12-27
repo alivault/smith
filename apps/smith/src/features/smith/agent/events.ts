@@ -1,11 +1,13 @@
 import * as React from "react"
 
+import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
+
 /**
  * Small window events that connect parts of the client that do not share
- * state: the event stream, tool cards, the Agent panel, and the app shell.
+ * state: the event stream, tool cards, the side panels, and the app shell.
  */
 export type SmithEventMap = {
-  /** An agent's Agent panel state changed on the server. */
+  /** An agent's extension state changed on the server. */
   "smith:agent-extensions": { agentId: string; kind?: string }
   /** Select an agent, for example a subagent. */
   "smith:open-agent": { agentId: string }
@@ -54,12 +56,14 @@ export type SmithEventMap = {
     callId: string
   }
   /** Show a right sidebar tab. */
-  "smith:open-sidebar-tab": { tab: "agent" | "review" | "browser" | "issues" }
+  "smith:open-sidebar-tab": {
+    tab: Exclude<RightSidebarTabValue, "commit-diff">
+  }
   /** Open a pull request in the GitHub tab (see `right-sidebar-prs-data.ts`). */
   "smith:open-github-pr": { machineId: string; number: number }
   /** Show a background job in the terminal panel. */
   "smith:open-job-terminal": { jobId: string }
-  /** Show a job's row in the Background jobs of the Agent panel. */
+  /** Show a job's row in the Background jobs tab. */
   "smith:reveal-job": { jobId: string }
   /** Another device changed the shared sidebar layout in local storage. */
   "smith:sidebar-state": {
@@ -139,14 +143,13 @@ export function takePendingJobTerminals(agentId: string | undefined) {
 let pendingRevealJob: { jobId: string; at: number } | undefined
 
 /**
- * Show a job's row in the Agent panel: open the panel, open the Background
- * jobs, and scroll to the row. The jobs section may mount after this call
- * (for example after a change of agent), so the request also waits for a
- * few seconds for the section that has the job.
+ * Show a job's row in the Jobs tab: open the tab and scroll to the row. The
+ * tab may mount after this call (for example after a change of agent), so
+ * the request also waits for a few seconds for the tab that has the job.
  */
 export function revealJob(jobId: string) {
   pendingRevealJob = { jobId, at: Date.now() }
-  emitSmithEvent("smith:open-sidebar-tab", { tab: "agent" })
+  emitSmithEvent("smith:open-sidebar-tab", { tab: "plugin:jobs" })
   emitSmithEvent("smith:reveal-job", { jobId })
 }
 
@@ -161,11 +164,6 @@ export function takePendingRevealJob(jobIds: ReadonlyArray<string>) {
   if (!jobIds.includes(pending.jobId)) return undefined
   pendingRevealJob = undefined
   return pending.jobId
-}
-
-/** A job that waits to show, for the Agent panel to open its section. */
-export function hasPendingRevealJob() {
-  return Boolean(pendingRevealJob && Date.now() - pendingRevealJob.at <= 10_000)
 }
 
 export function useSmithEvent<K extends keyof SmithEventMap>(

@@ -2,7 +2,7 @@ import * as React from "react"
 
 import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
-import { BotIcon, DiffIcon, MessageSquareIcon } from "lucide-react"
+import { DiffIcon, MessageSquareIcon } from "lucide-react"
 
 import {
   useLatestRef,
@@ -65,7 +65,6 @@ import {
   safeLocalStorageSetItem,
 } from "@/lib/smith"
 import type { AgentState } from "@/lib/smith"
-import { useMachineFeature } from "@/features/smith/machine-store"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
 const loadRightSidebar = () => import("@/features/smith/right-sidebar")
@@ -104,11 +103,6 @@ function preloadRightSidebarWhenIdle() {
     setTimeout(load, 0)
   }
 }
-
-const AgentPanel = React.lazy(async () => {
-  const module = await import("@/features/smith/agent/agent-panel")
-  return { default: module.AgentPanel }
-})
 
 const MobileBrowserTab = React.lazy(async () => {
   const module = await import("@/features/smith/agent/browser-panel")
@@ -165,7 +159,6 @@ function AppShellMobileTabRow({
   viewerContextId: string
 }) {
   const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
-  const agentPanelAvailable = useMachineFeature("agent-panel")
   // The row knows the fixed tabs only. Of the sidebar's tabs, that is
   // Changes: no file or commit diff is needed to know if it is selected.
   const selected = useSelector(rightSidebarStore, (state) =>
@@ -200,9 +193,6 @@ function AppShellMobileTabRow({
         icon: <MessageSquareIcon />,
         label: "Conversation",
       })}
-      {agentPanelAvailable
-        ? tab("agent", { icon: <BotIcon />, label: "Agent" })
-        : null}
       {tab("review", {
         extra: (
           <GitChangesTabCount viewerContextId={viewerContextId} cwd={cwd} />
@@ -268,8 +258,7 @@ const AppShellGitPanelController = React.memo(
       rightSidebarStore,
       (state) => state.activeCommitDiffKey
     )
-    // The Agent panel and the browser are views of the page here, not tabs
-    // of the sidebar.
+    // The browser is a view of the page here, not a tab of the sidebar.
     const activeTab = useSelector(rightSidebarStore, (state) =>
       mobileSidebarTab(state.activeTab)
     )
@@ -830,9 +819,6 @@ function useAppShellTabsControllerView({
   const [mobileGitMounted, setMobileGitMounted] = React.useState(false)
   const [mobileTabRowSlot, setMobileTabRowSlot] =
     React.useState<HTMLElement | null>(null)
-  const [mobileAgentMounted, setMobileAgentMounted] = React.useState(
-    currentTab === "agent"
-  )
   const [mobileTerminalMounted, setMobileTerminalMounted] = React.useState(
     currentTab === "terminal"
   )
@@ -843,7 +829,6 @@ function useAppShellTabsControllerView({
     setMobileGitMounted(true)
   }, [])
   React.useEffect(() => {
-    if (currentTab === "agent") setMobileAgentMounted(true)
     if (currentTab === "browser") setMobileBrowserMounted(true)
     if (currentTab === "terminal") setMobileTerminalMounted(true)
   }, [currentTab])
@@ -858,7 +843,6 @@ function useAppShellTabsControllerView({
   const agentPaneAgentId = useSelector(agentStore, (agentState) =>
     agentState.draft ? undefined : agentState.agentId
   )
-  const draftModel = useSelector(agentStore, draftModelOf)
   const agentVisibleClassName =
     currentTab === "conversation"
       ? "flex min-h-0 flex-1 flex-col"
@@ -869,10 +853,6 @@ function useAppShellTabsControllerView({
   const mobileGitClassName =
     currentTab === "git"
       ? "safe-bottom-pane min-h-0 flex-1 overflow-hidden md:hidden"
-      : "hidden"
-  const mobileAgentClassName =
-    currentTab === "agent"
-      ? "safe-bottom-pane min-h-0 flex-1 overflow-hidden bg-background md:hidden"
       : "hidden"
   const mobileBrowserClassName =
     currentTab === "browser"
@@ -998,21 +978,6 @@ function useAppShellTabsControllerView({
                 onOpenFile={onOpenFileViewTab}
                 onReorderFiles={onReorderFileViewTabs}
               />
-            </div>
-          ) : null}
-          {mobileAgentMounted ? (
-            <div className={mobileAgentClassName}>
-              <React.Suspense
-                fallback={<PanelLoadingFallback label="Loading agent…" />}
-              >
-                <AgentPanel
-                  active={currentTab === "agent"}
-                  cwd={terminalAgent.cwd}
-                  agentId={agentPaneAgentId}
-                  draftModel={draftModel}
-                  viewerContextId={viewerContextId}
-                />
-              </React.Suspense>
             </div>
           ) : null}
           {mobileBrowserMounted ? (

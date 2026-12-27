@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils"
  * - green: the process runs (a dev server, a watcher).
  * - sky, pulsing: the process waits for input.
  * A job that ended (also with an error) shows no dot: the agent hears of
- * it, and the Agent panel lists it.
+ * it, and the Jobs tab lists it.
  */
 
 /** The machine of the rows and what a click on a dot does. */

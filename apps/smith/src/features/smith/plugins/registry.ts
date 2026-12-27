@@ -1,5 +1,4 @@
 import { registerToolRenderer } from "@/features/smith/tool-renderers/registry"
-import { registerAgentSection } from "@/features/smith/agent/agent-panel"
 import type {
   RightSidebarPluginTab,
   SmithWebPlugin,
@@ -20,7 +19,6 @@ export function installSmithWebPlugin(plugin: SmithWebPlugin) {
 
   plugin.contribute({
     toolRenderer: (name, renderer) => registerToolRenderer(name, renderer),
-    agentSection: (section) => registerAgentSection(section),
     rightSidebarTab: (tab) => {
       if (
         tab.id !== `plugin:${plugin.id}` &&

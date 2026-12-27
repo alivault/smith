@@ -181,6 +181,7 @@ import { smithQueryKeys } from "@/features/smith/query-keys"
 import type {
   GitCommitDialogControllerHandle,
   GitRemoteAction,
+  RightSidebarTabValue,
 } from "@/features/smith/right-sidebar-types"
 import {
   getDesktopNotificationPermission,
@@ -1259,12 +1260,12 @@ function useAppShellAgentWorkspaceView({
   }
 
   const openRightSidebarTab = (
-    tab: "agent" | "review" | "history" | "browser" | "issues"
+    tab: Exclude<RightSidebarTabValue, "commit-diff">
   ) => {
     if (isMobile) {
       batch(() => {
         // The desktop layout shows the sidebar after a change to it.
-        if (tab !== "agent" && tab !== "browser") setGitPanelOpen(true)
+        if (tab !== "browser") setGitPanelOpen(true)
         selectTabRowItem(tab, mobileTabRowActions)
       })
       return
@@ -1535,9 +1536,7 @@ function useAppShellAgentWorkspaceView({
     setStoreState(appUiStore, (current) => ({
       ...current,
       currentTab:
-        current.currentTab === "git" ||
-        current.currentTab === "agent" ||
-        current.currentTab === "terminal"
+        current.currentTab === "git" || current.currentTab === "terminal"
           ? "conversation"
           : current.currentTab,
       initialLoadingAgentId: agentId ? current.initialLoadingAgentId : null,
@@ -1549,9 +1548,7 @@ function useAppShellAgentWorkspaceView({
   React.useEffect(() => {
     if (isMobile) return
     setCurrentTab((tab) =>
-      tab === "git" || tab === "agent" || tab === "terminal"
-        ? "conversation"
-        : tab
+      tab === "git" || tab === "terminal" ? "conversation" : tab
     )
   }, [isMobile, setCurrentTab])
 
@@ -3741,15 +3738,6 @@ function useAppShellAgentWorkspaceView({
         shortcut: formatShortcutLabel(rightSidebarPaneShortcut("history")),
         keywords: ["history", "commits", "log", "git", "pane"],
         onSelect: () => toggleRightSidebarPane("history"),
-      },
-      {
-        id: "toggle-agent-pane",
-        group: "Workspace",
-        title: "Toggle Agent Pane",
-        description: "Toggle the agent pane",
-        shortcut: formatShortcutLabel(rightSidebarPaneShortcut("agent")),
-        keywords: ["agent", "todo", "jobs", "pane"],
-        onSelect: () => toggleRightSidebarPane("agent"),
       },
       {
         id: "login-provider",

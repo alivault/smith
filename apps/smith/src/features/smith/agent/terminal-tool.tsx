@@ -46,12 +46,12 @@ function useTerminalJob(call: TerminalCall) {
   return { label, jobAgentId, known: Boolean(call.name || own || other) }
 }
 
-/** The job's name; a tap shows the job in the Agent panel of its agent. */
+/** The job's name; a tap shows the job in its agent's Jobs tab. */
 function JobName({ call }: { call: TerminalCall }) {
   const { label, jobAgentId, known } = useTerminalJob(call)
   if (!label) return null
   const jobId = call.id
-  // A user's terminal has no row in the Agent panel.
+  // A user's terminal has no row in the Jobs tab.
   if (!jobId || !known || jobId.startsWith("u-"))
     return <span className="font-medium text-foreground/90">{label}</span>
   const open = (event: React.MouseEvent | React.KeyboardEvent) => {
@@ -65,7 +65,7 @@ function JobName({ call }: { call: TerminalCall }) {
     <span
       role="link"
       tabIndex={0}
-      title={`${jobId}${jobAgentId ? ` · a job of agent ${jobAgentId}` : ""}: show it in the Agent panel`}
+      title={`${jobId}${jobAgentId ? ` · a job of agent ${jobAgentId}` : ""}: show it in the Jobs tab`}
       data-terminal-job={jobId}
       className={cn("font-medium text-foreground/90", FILE_LINK_CLASS)}
       onClick={open}

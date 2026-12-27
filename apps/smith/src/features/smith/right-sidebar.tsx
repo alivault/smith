@@ -92,7 +92,7 @@ import {
 } from "@/lib/smith"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import "@/features/smith/agent/register"
-import { AgentPanel, useAgentBusy } from "@/features/smith/agent/agent-panel"
+import { useAgentExtensions } from "@/features/smith/agent/agent-extensions"
 import { BrowserPanel } from "@/features/smith/agent/browser-panel"
 import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
 import { usePreviewAddress } from "@/features/smith/agent/browser-preview"
@@ -1097,7 +1097,6 @@ export function RightSidebar({
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const isMobile = useIsMobile()
-  const agentPanelAvailable = useMachineFeature("agent-panel")
   const featureAvailable = useMachineFeatureCheck()
   const browserAvailable = useMachineFeature("browser")
   const browserUse = useAgentBrowserUse(viewerContextId, agentId)
@@ -1162,6 +1161,7 @@ export function RightSidebar({
   const availablePluginTabs = rightSidebarPluginTabs().filter(
     (tab) =>
       (!tab.requiresAgent || Boolean(agentId)) &&
+      (!tab.preview || Boolean(agentId) || Boolean(cwd)) &&
       (!tab.feature || featureAvailable(tab.feature))
   )
   const pluginTabs = availablePluginTabs.filter(
@@ -1170,6 +1170,28 @@ export function RightSidebar({
   const closedPluginTabs = availablePluginTabs.filter((tab) =>
     closedPluginTabIds.has(tab.id)
   )
+  const activePluginTab = isPluginRightSidebarTab(activeTab)
+    ? availablePluginTabs.find((tab) => tab.id === activeTab)
+    : undefined
+  React.useEffect(() => {
+    if (!activePluginTab || !closedPluginTabIds.has(activePluginTab.id)) return
+    setClosedPluginTabIds((current) => {
+      if (!current.has(activePluginTab.id)) return current
+      const next = new Set(current)
+      next.delete(activePluginTab.id)
+      return next
+    })
+  }, [activePluginTab, closedPluginTabIds])
+  const pluginState = useAgentExtensions(
+    viewerContextId,
+    agentId,
+    active && Boolean(agentId)
+  ).data
+  const pluginTabIndicators = new Map<RightSidebarPluginTabId, string>()
+  for (const tab of availablePluginTabs) {
+    const indicator = tab.indicator?.(pluginState ?? {})
+    if (indicator) pluginTabIndicators.set(tab.id, indicator)
+  }
   const setHistoryAsTab = (value: boolean) => {
     setHistoryAsTabState(value)
     storeHistoryAsTab(value)
@@ -1193,7 +1215,7 @@ export function RightSidebar({
   }, [commitDiffGone])
   const pluginTabGone =
     isPluginRightSidebarTab(activeTab) &&
-    !pluginTabs.some((tab) => tab.id === activeTab)
+    !availablePluginTabs.some((tab) => tab.id === activeTab)
   const leaveGonePluginTab = React.useEffectEvent(() => {
     if (hasControlledActiveTab) onActiveTabChange?.("review")
     else setActiveTab("review")
@@ -1304,15 +1326,14 @@ export function RightSidebar({
     )
   }
 
-  const agentBusy = useAgentBusy(viewerContextId, agentId)
   // The tree shows next to an open file only where both fit. A narrow
   // sidebar shows the file alone, and has no tree toggle.
   const { ref: fileRowRef, width: fileRowWidth } = useElementWidth()
   const fileTreeFits = fileRowWidth >= FILE_WITH_TREE_MIN_WIDTH
 
-  // The mobile row draws the Conversation, Changes and Agent tabs itself:
-  // they are fixed there, and must show before this lazy component loads.
-  // Browser and Terminal close, so the strip draws them, also in the row.
+  // The mobile row draws Conversation and Changes itself: they are fixed
+  // there, and must show before this lazy component loads. Browser and
+  // Terminal close, so the strip draws them, also in the row.
   // On desktop, the Browser tab comes by itself when the agent uses its
   // browser or the project has a preview. In the mobile row, it comes only
   // from the + menu, or when the agent needs the user in its browser.
@@ -1398,14 +1419,12 @@ export function RightSidebar({
           }
           onReorderCommitDiffs={reorderCommitDiffs}
           onReorderFiles={onReorderFiles}
-          agentBusy={agentBusy}
           reviewTabExtra={
             <GitChangesTabCount
               viewerContextId={viewerContextId}
               cwd={normalizedCwd}
             />
           }
-          showAgent={!tabRow && agentPanelAvailable}
           showBrowser={showBrowser}
           onCloseBrowser={() => {
             if (tabRow) setMobileBrowserTabOpen(false)
@@ -1481,6 +1500,7 @@ export function RightSidebar({
           linearIcon={<LinearMarkIcon />}
           pluginTabs={pluginTabs}
           closedPluginTabs={closedPluginTabs}
+          pluginTabIndicators={pluginTabIndicators}
           onClosePluginTab={(id) => {
             setPluginTabClosed(id, true)
             leaveClosedTab(id)
@@ -1503,25 +1523,6 @@ export function RightSidebar({
           }
           showReview={!tabRow}
         />
-        {tabRow ? null : (
-          // In the mobile layout, the Agent panel is a view of the page.
-          <div
-            className={
-              activeTab === "agent"
-                ? "min-h-0 flex-1 overflow-hidden bg-background"
-                : "hidden"
-            }
-          >
-            <AgentPanel
-              active={active && activeTab === "agent"}
-              cwd={normalizedCwd}
-              onOpenFile={(path) => openFile(path, { pin: true })}
-              agentId={agentId}
-              draftModel={draftModel}
-              viewerContextId={viewerContextId}
-            />
-          </div>
-        )}
         {activeTab === "issues" ? (
           <div className="min-h-0 flex-1 overflow-hidden bg-background">
             <GitHubPanel
@@ -1703,6 +1704,8 @@ export function RightSidebar({
                 active={active && activeTab === tab.id}
                 agentId={agentId}
                 cwd={normalizedCwd}
+                draftModel={draftModel}
+                onOpenFile={(path) => openFile(path, { pin: true })}
                 viewerContextId={viewerContextId}
               />
             </div>

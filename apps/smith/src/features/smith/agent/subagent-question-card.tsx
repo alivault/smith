@@ -6,7 +6,7 @@ import {
   useAgentExtensions,
 } from "@/features/smith/agent/agent-extensions"
 import { QuestionCardView } from "@/features/smith/agent/ask"
-import type { Subagent } from "@/features/smith/agent/subagents"
+import type { Subagent } from "@/features/smith/plugins/subagents"
 import {
   noticeShowsQuestion,
   openQuestionOf,

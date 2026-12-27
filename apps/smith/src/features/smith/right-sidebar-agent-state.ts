@@ -48,7 +48,6 @@ const PANES = new Set<string>([
   "files",
   "review",
   "history",
-  "agent",
   "browser",
   "issues",
   "linear",

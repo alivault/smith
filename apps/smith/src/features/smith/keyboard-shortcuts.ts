@@ -89,7 +89,6 @@ export const rightSidebarPaneShortcutKeys = {
   files: "F",
   review: "G",
   history: "H",
-  agent: "A",
 } as const
 
 export type RightSidebarShortcutPane = keyof typeof rightSidebarPaneShortcutKeys

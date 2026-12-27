@@ -29,7 +29,6 @@ import {
   FADE_UNDER_ACTIONS,
   REVEAL_ON_HOVER,
 } from "@/features/smith/agent/shared"
-import { registerAgentSection } from "@/features/smith/agent/agent-panel"
 import {
   devServerTabUrl,
   directPreviewUrl,
@@ -53,7 +52,11 @@ import {
   useAgentJobs,
   type AgentJob,
 } from "@/features/smith/agent/job-state"
-import { postAgentJson } from "@/features/smith/agent/agent-extensions"
+import {
+  postAgentJson,
+  useAgentExtensions,
+  type AgentExtensionState,
+} from "@/features/smith/agent/agent-extensions"
 import {
   useTrackWaitingCard,
   waitingCardKey,
@@ -81,6 +84,7 @@ import { useMachineFeature } from "@/features/smith/machine-store"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
 
 type Job = AgentJob
 
@@ -443,27 +447,72 @@ function OtherJobWaitRow({ wait }: { wait: RunningTerminalWait }) {
   )
 }
 
-registerAgentSection({
-  key: "jobs",
-  title: "Background jobs",
-  order: 20,
-  visible: (state) => Array.isArray(state.jobs) && state.jobs.length > 0,
-  busy: (state) =>
-    ((state.jobs as Array<Job> | undefined) ?? []).some(
-      (job) => job.status === "running"
-    ),
-  summary(state) {
-    const jobs = (state.jobs as Array<Job> | undefined) ?? []
-    const waiting = jobs.filter((job) => {
-      const prompt = jobPrompt(job)
-      return prompt && !prompt.quiet
-    }).length
-    if (waiting) return `${waiting} waiting for input`
-    const running = jobs.filter((job) => job.status === "running").length
-    return running ? `${running} running` : undefined
-  },
-  Component: JobsSection,
-})
+function jobsOf(state: AgentExtensionState) {
+  return (state.jobs as Array<Job> | undefined) ?? []
+}
+
+function jobsSummary(state: AgentExtensionState) {
+  const jobs = jobsOf(state)
+  const waiting = jobs.filter((job) => {
+    const prompt = jobPrompt(job)
+    return prompt && !prompt.quiet
+  }).length
+  if (waiting) return `${waiting} waiting for input`
+  const running = jobs.filter((job) => job.status === "running").length
+  return running ? `${running} running` : undefined
+}
+
+function jobsBusy(state: AgentExtensionState) {
+  return jobsOf(state).some((job) => job.status === "running")
+}
+
+function JobsPanel({
+  active,
+  agentId,
+  cwd,
+  viewerContextId,
+}: RightSidebarPluginProps) {
+  const query = useAgentExtensions(
+    viewerContextId,
+    agentId,
+    active && Boolean(agentId)
+  )
+  if (!agentId) return null
+  const state = query.data ?? {}
+  const jobs = jobsOf(state)
+  const summary = jobsSummary(state)
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
+        <SquareTerminalIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
+        <h2 className="text-sm font-medium">Background jobs</h2>
+        {summary ? (
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
+            {summary}
+          </span>
+        ) : null}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {jobs.length === 0 ? (
+          <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+            No background jobs yet. Ask the agent to run a command in the
+            background.
+          </p>
+        ) : (
+          <JobsSection
+            agentId={agentId}
+            cwd={cwd}
+            state={state}
+            viewerContextId={viewerContextId}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
 
 const InlineJobTerminal = React.lazy(
   () => import("@/features/smith/agent/inline-job-terminal")
@@ -643,4 +692,20 @@ for (const name of ["job_status", "job_output", "job_stop"]) {
       return typeof id === "string" ? id : "all jobs"
     },
   })
+}
+
+export const jobsWebPlugin: SmithWebPlugin = {
+  id: "jobs",
+  contribute(contributions) {
+    contributions.rightSidebarTab({
+      id: "plugin:jobs",
+      title: "Jobs",
+      icon: <SquareTerminalIcon />,
+      feature: "background-jobs",
+      requiresAgent: true,
+      indicator: (state) =>
+        jobsBusy(state) ? "The agent has live work" : undefined,
+      Component: JobsPanel,
+    })
+  },
 }

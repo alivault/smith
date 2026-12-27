@@ -37,7 +37,6 @@ import {
   FileIcon,
   FolderOutputIcon,
   FolderTreeIcon,
-  BotIcon,
   DiffIcon,
   HistoryIcon,
   GlobeIcon,
@@ -1826,6 +1825,7 @@ export function RightSidebarTabStrip({
   onClosePluginTab,
   onOpenPluginTab,
   pluginTabs = [],
+  pluginTabIndicators = new Map(),
   onCloseFiles,
   onOpenFiles,
   onOpenFileDialog,
@@ -1834,11 +1834,9 @@ export function RightSidebarTabStrip({
   onReorderCommitDiffs,
   onReorderFiles,
   onSelect,
-  agentBusy = false,
   reviewTabExtra,
   rowSlot,
   selected,
-  showAgent = false,
   showBrowser = false,
   browserFavicon,
   browserIndicator,
@@ -1886,6 +1884,8 @@ export function RightSidebarTabStrip({
   onOpenPluginTab?: (id: RightSidebarPluginTabId) => void
   /** Sidebar tabs added by web plugins. They belong to the selected agent. */
   pluginTabs?: ReadonlyArray<RightSidebarPluginTab>
+  /** A short indicator for each plugin tab that has live work. */
+  pluginTabIndicators?: ReadonlyMap<RightSidebarPluginTabId, string>
   onCloseFiles?: () => void
   /** Add the Files tab; set while it is not shown. */
   onOpenFiles?: () => void
@@ -1898,8 +1898,6 @@ export function RightSidebarTabStrip({
   onReorderFiles?: (paths: Array<string>) => void
   /** The user chose a tab. */
   onSelect: (item: TabRowItem) => void
-  /** Show a dot on the Agent tab while the agent has live work there. */
-  agentBusy?: boolean
   /** Shown after the Changes tab label, for example the changed file count. */
   reviewTabExtra?: React.ReactNode
   /**
@@ -1911,7 +1909,6 @@ export function RightSidebarTabStrip({
   rowSlot?: HTMLElement | null
   /** The selected tab, or null when none of the strip's tabs is. */
   selected: TabRowItem | null
-  showAgent?: boolean
   /** The Browser tab: the live view of the agent's browser. */
   showBrowser?: boolean
   /** The icon of the page in the agent's browser, as a data URL. */
@@ -2029,8 +2026,8 @@ export function RightSidebarTabStrip({
     })
   }, [availableMixedTabIds.join("\0")])
 
-  // The pane tabs (Agent, Changes, GitHub, …). The user can drag them into
-  // another order; the order is for the window.
+  // The pane tabs (Changes, GitHub, …). The user can drag them into another
+  // order; the order is for the window.
   const [paneTabOrder, setPaneTabOrder] = React.useState(() =>
     readStoredPaneTabOrder(pluginTabs.map((tab) => tab.id))
   )
@@ -2045,14 +2042,6 @@ export function RightSidebarTabStrip({
     })
   }, [pluginTabIds])
   const paneTabNodes: Partial<Record<string, React.ReactNode>> = {
-    agent: showAgent
-      ? renderTab({
-          icon: <BotIcon />,
-          indicator: agentBusy ? "The agent has live work" : undefined,
-          label: "Agent",
-          value: "agent",
-        })
-      : null,
     review: showReview
       ? renderTab({
           extra: reviewTabExtra,
@@ -2105,6 +2094,7 @@ export function RightSidebarTabStrip({
   for (const tab of pluginTabs)
     paneTabNodes[tab.id] = renderTab({
       icon: tab.icon,
+      indicator: pluginTabIndicators.get(tab.id),
       label: tab.title,
       ...(onClosePluginTab ? { onClose: () => onClosePluginTab(tab.id) } : {}),
       value: tab.id,
@@ -2506,7 +2496,6 @@ function GitHubMarkIcon() {
 }
 
 const PANE_TAB_VALUES = [
-  "agent",
   "review",
   "history",
   "issues",
@@ -2522,7 +2511,7 @@ type ClosablePaneValue = PaneTabValue | "terminal"
 
 const PANE_TAB_ORDER_STORAGE_KEY = "smith-right-sidebar-tab-order"
 
-/** The stored order, with new tabs added at the end. Agent is first by default. */
+/** The stored order, with new tabs added at the end. */
 function readStoredPaneTabOrder(
   pluginTabIds: ReadonlyArray<RightSidebarPluginTabId>
 ): Array<PaneTabValue> {

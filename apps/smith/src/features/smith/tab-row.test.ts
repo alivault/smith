@@ -63,7 +63,7 @@ describe("tab row items", () => {
 
 describe("selectedSidebarItem", () => {
   test("a pane is its own item", () => {
-    for (const tab of ["review", "agent", "browser", "issues", "history"]) {
+    for (const tab of ["review", "browser", "issues", "history"]) {
       expect(
         selectedSidebarItem({
           ...sidebar,
@@ -105,7 +105,7 @@ describe("selectedSidebarItem", () => {
 
 describe("selectedTabRowItem", () => {
   test("a view that is not the sidebar is its own item", () => {
-    for (const view of ["conversation", "agent", "browser", "terminal"]) {
+    for (const view of ["conversation", "browser", "terminal"]) {
       expect(
         selectedTabRowItem({
           ...sidebar,
@@ -140,13 +140,9 @@ describe("selectedTabRowItem", () => {
     ).toBe("commit-diff:k1")
   })
 
-  test("a stored Agent or Browser sidebar tab shows Changes", () => {
-    expect(mobileSidebarTab("agent")).toBe("review")
+  test("a stored Browser sidebar tab shows Changes", () => {
     expect(mobileSidebarTab("browser")).toBe("review")
     expect(mobileSidebarTab("issues")).toBe("issues")
-    expect(
-      selectedTabRowItem({ ...sidebar, view: "git", sidebarTab: "agent" })
-    ).toBe("review")
     expect(
       selectedTabRowItem({ ...sidebar, view: "git", sidebarTab: "browser" })
     ).toBe("review")
@@ -159,7 +155,7 @@ describe("selectedTabRowItem", () => {
 
 describe("tabRowItemChange", () => {
   test("the views of the page do not change the sidebar", () => {
-    for (const item of ["conversation", "agent", "browser", "terminal"]) {
+    for (const item of ["conversation", "browser", "terminal"]) {
       expect(tabRowItemChange(item as TabRowItem)).toEqual({ view: item })
     }
   })
@@ -200,7 +196,6 @@ describe("tabRowItemChange", () => {
 describe("sidebarItemChange", () => {
   test("the desktop strip never changes the view", () => {
     const items: Array<TabRowItem> = [
-      "agent",
       "browser",
       "review",
       "files",
@@ -210,7 +205,6 @@ describe("sidebarItemChange", () => {
     for (const item of items) {
       expect(sidebarItemChange(item).view).toBeUndefined()
     }
-    expect(sidebarItemChange("agent")).toEqual({ sidebarTab: "agent" })
     expect(sidebarItemChange("browser")).toEqual({ sidebarTab: "browser" })
   })
 })
@@ -220,7 +214,6 @@ describe("selectTabRowItem", () => {
     const items: Array<TabRowItem> = [
       "conversation",
       "review",
-      "agent",
       "browser",
       "terminal",
       "files",
@@ -236,12 +229,11 @@ describe("selectTabRowItem", () => {
     }
   })
 
-  test("Agent, Browser and Terminal keep the tab of the sidebar", () => {
+  test("Browser and Terminal keep the tab of the sidebar", () => {
     const { state, actions } = stores({
       sidebarTab: "files",
       activeFilePath: "src/a.ts",
     })
-    selectTabRowItem("agent", actions)
     selectTabRowItem("terminal", actions)
     expect(state.sidebarTab).toBe("files")
     expect(state.activeFilePath).toBe("src/a.ts")

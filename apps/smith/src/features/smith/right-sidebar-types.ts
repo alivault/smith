@@ -46,7 +46,6 @@ export type RightSidebarTabValue =
   | "review"
   | "history"
   | "commit-diff"
-  | "agent"
   | "browser"
   | "issues"
   | "linear"

@@ -25,10 +25,6 @@ import {
   TraceSummary,
   TraceTitle,
 } from "@/components/ui/trace"
-import {
-  registerAgentSection,
-  type AgentSectionProps,
-} from "@/features/smith/agent/agent-panel"
 import { agentWaitingLabel } from "@/features/smith/agent-waiting"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import {
@@ -38,6 +34,7 @@ import {
 import {
   postAgentJson,
   useAgentExtensions,
+  type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
 import { SubagentQuestion } from "@/features/smith/agent/subagent-question-card"
 import {
@@ -56,6 +53,7 @@ import {
 import { traceStatus } from "@/components/ai-elements/status-icon"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
 
 export type Subagent = {
   id: string
@@ -198,7 +196,32 @@ function subagentsFrom(state: Record<string, unknown>) {
   return (state.subagents as Array<Subagent> | undefined) ?? []
 }
 
-function SubagentsSection({ state, viewerContextId }: AgentSectionProps) {
+type SubagentsListProps = {
+  state: AgentExtensionState
+  viewerContextId: string
+}
+
+function subagentsSummary(state: AgentExtensionState) {
+  const subagents = subagentsFrom(state)
+  const working = subagents.filter((subagent) => subagent.busy).length
+  const waiting = subagents.filter(
+    (subagent) => !subagent.busy && subagent.waiting
+  ).length
+  return (
+    [working ? `${working} working` : "", waiting ? `${waiting} waiting` : ""]
+      .filter(Boolean)
+      .join(", ") || undefined
+  )
+}
+
+function subagentsBusy(state: AgentExtensionState) {
+  return subagentsFrom(state).some(
+    (subagent) =>
+      subagent.busy || subagent.needsInput || Boolean(subagent.waiting)
+  )
+}
+
+function SubagentsSection({ state, viewerContextId }: SubagentsListProps) {
   const now = useNow()
   return (
     <ItemGroup className="gap-0.5">
@@ -214,7 +237,7 @@ function SubagentsSection({ state, viewerContextId }: AgentSectionProps) {
   )
 }
 
-function SubagentsActions({ state, viewerContextId }: AgentSectionProps) {
+function SubagentsActions({ state, viewerContextId }: SubagentsListProps) {
   const machineId = useMachineId()
   const busy = subagentsFrom(state).filter((subagent) => subagent.busy)
   if (busy.length < 2) return null
@@ -231,34 +254,48 @@ function SubagentsActions({ state, viewerContextId }: AgentSectionProps) {
   )
 }
 
-registerAgentSection({
-  // Stored name (the open state of the section): do not change.
-  key: "children",
-  title: "Subagents",
-  // First: the subagents are what you check most while an agent works.
-  order: 5,
-  summary(state) {
-    const subagents = subagentsFrom(state)
-    const working = subagents.filter((subagent) => subagent.busy).length
-    const waiting = subagents.filter(
-      (subagent) => !subagent.busy && subagent.waiting
-    ).length
-    return (
-      [working ? `${working} working` : "", waiting ? `${waiting} waiting` : ""]
-        .filter(Boolean)
-        .join(", ") || undefined
-    )
-  },
-  visible: (state) =>
-    Array.isArray(state.subagents) && state.subagents.length > 0,
-  busy: (state) =>
-    subagentsFrom(state).some(
-      (subagent) =>
-        subagent.busy || subagent.needsInput || Boolean(subagent.waiting)
-    ),
-  Actions: SubagentsActions,
-  Component: SubagentsSection,
-})
+function SubagentsPanel({
+  active,
+  agentId,
+  viewerContextId,
+}: RightSidebarPluginProps) {
+  const query = useAgentExtensions(
+    viewerContextId,
+    agentId,
+    active && Boolean(agentId)
+  )
+  if (!agentId) return null
+  const state = query.data ?? {}
+  const subagents = subagentsFrom(state)
+  const summary = subagentsSummary(state)
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
+        <GitForkIcon
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
+        <h2 className="text-sm font-medium">Subagents</h2>
+        {summary ? (
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
+            {summary}
+          </span>
+        ) : null}
+        <SubagentsActions state={state} viewerContextId={viewerContextId} />
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {subagents.length === 0 ? (
+          <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+            No subagents yet. Ask the agent to delegate work with{" "}
+            <code className="font-mono">spawn_subagent</code>.
+          </p>
+        ) : (
+          <SubagentsSection state={state} viewerContextId={viewerContextId} />
+        )}
+      </div>
+    </div>
+  )
+}
 
 type SpawnDetails = {
   agentId: string
@@ -375,3 +412,19 @@ registerToolRenderer("agents", {
       .join(" · ")
   },
 })
+
+export const subagentsWebPlugin: SmithWebPlugin = {
+  id: "subagents",
+  contribute(contributions) {
+    contributions.rightSidebarTab({
+      id: "plugin:subagents",
+      title: "Subagents",
+      icon: <GitForkIcon />,
+      feature: "subagents",
+      requiresAgent: true,
+      indicator: (state) =>
+        subagentsBusy(state) ? "The agent has live work" : undefined,
+      Component: SubagentsPanel,
+    })
+  },
+}

@@ -4,7 +4,7 @@ import type { ToolBlock } from "@/lib/smith"
 const KINDS = new Set(["choice", "multi", "text", "form", "confirm"])
 
 /**
- * The oldest open `ask_user` question in the Agent panel state of an agent
+ * The oldest open `ask_user` question in the agent state of an agent
  * (its `questions` provider), or undefined.
  */
 export function openQuestionOf(

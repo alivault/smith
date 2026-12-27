@@ -274,7 +274,6 @@ export function createApi(api: ApiContext) {
         "web-access",
         "mcp",
         "mcp-oauth",
-        "agent-panel",
         "plugin-settings",
         "system-prompt-preview",
         "ask-user",

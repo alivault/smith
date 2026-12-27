@@ -5,7 +5,7 @@ import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-/** One value for each Agent panel state provider on the server. */
+/** One value for each agent state provider on the server. */
 export type AgentExtensionState = Record<string, unknown>
 
 type AgentExtensionsResponse = {
@@ -21,7 +21,7 @@ export function agentExtensionsQueryKey(
   return ["smith", "agent-extensions", viewerContextId, agentId] as const
 }
 
-/** The Agent panel state of an agent, read again when the server says it changed. */
+/** The agent state, read again when the server says it changed. */
 export function useAgentExtensions(
   viewerContextId: string,
   agentId: string | undefined,
