@@ -7,6 +7,11 @@
     color-scheme: light dark;
     --line: light-dark(#e4e4e7, #2a2a2d);
     --soft: light-dark(#71717a, #a1a1aa);
+    /* Smith's, as its select has them (plugins/smith/ui/select.tsx). */
+    --input: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 15%));
+    --ring: light-dark(oklch(0.708 0 0), oklch(0.556 0 0));
+    --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+    --accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
   }
   * {
     box-sizing: border-box;
@@ -31,8 +36,7 @@
     font-size: 13px;
     border-bottom: 1px solid var(--line);
   }
-  button,
-  select {
+  button {
     font: inherit;
     color: inherit;
     background: none;
@@ -44,7 +48,7 @@
   header > * {
     height: 28px;
   }
-  header button {
+  header > button:not(#pick) {
     width: 28px;
     flex: none;
   }
@@ -55,12 +59,11 @@
     header > * {
       height: 40px;
     }
-    header button {
+    header > button:not(#pick) {
       width: 40px;
     }
   }
-  button:hover:not(:disabled),
-  select:hover {
+  button:hover:not(:disabled) {
     background: light-dark(#f4f4f5, #1f1f22);
   }
   button:disabled {
@@ -70,20 +73,107 @@
   :focus-visible {
     outline: 2px solid #3b82f6;
   }
-  select {
-    flex: 1;
+  /* shadcn's select, by hand: a widget has no React of its own. */
+  #pick {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     min-width: 0;
-    font-weight: 600;
-    padding: 0 6px;
+    margin: 0 4px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--input);
+    background: light-dark(transparent, oklch(1 0 0 / 4.5%));
+    text-align: start;
+    white-space: nowrap;
   }
-  option {
-    background: light-dark(#fff, #18181b);
+  #pick[hidden] {
+    display: none;
+  }
+  #pick:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--ring) 50%, transparent);
+    outline-offset: 0;
+    border-color: var(--ring);
+  }
+  #pick > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  #pick > svg,
+  time {
+    color: var(--soft);
+  }
+  time {
+    white-space: nowrap;
+  }
+  #list {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 4px;
+    overflow: hidden auto;
+    border: 0;
+    border-radius: 8px;
+    color: inherit;
+    background: var(--popover);
+    box-shadow:
+      0 0 0 1px light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%)),
+      0 4px 6px -1px rgb(0 0 0 / 10%),
+      0 2px 4px -2px rgb(0 0 0 / 10%);
+    transform-origin: top left;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #list:popover-open {
+      animation: open 100ms ease-out;
+    }
+  }
+  @keyframes open {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+  }
+  [role="option"] {
+    position: relative;
+    padding: 6px 32px 6px 8px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+    cursor: default;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  [role="option"][data-highlighted] {
+    background: var(--accent);
+  }
+  [role="option"] svg {
+    position: absolute;
+    right: 8px;
+    top: calc(50% - 8px);
+  }
+  [role="option"]:not([aria-selected="true"]) svg {
+    display: none;
+  }
+  @media (pointer: coarse) {
+    [role="option"] {
+      padding-block: 10px;
+    }
   }
   #count {
     color: var(--soft);
     font-size: 12px;
     line-height: 28px;
     height: auto;
+    margin-inline-start: auto;
     padding-right: 4px;
     white-space: nowrap;
   }
@@ -144,9 +234,21 @@
     ←
   </button>
   <button id="newer" aria-label="Next picture" title="Next (→)">→</button>
-  <select id="pick" aria-label="Change"></select>
+  <button
+    id="pick"
+    role="combobox"
+    aria-label="Change"
+    aria-haspopup="listbox"
+    aria-controls="list"
+    aria-expanded="false"
+    popovertarget="list"
+  >
+    <span></span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+  </button>
   <span id="count"></span>
 </header>
+<div id="list" role="listbox" aria-label="Change" popover></div>
 <main>
   <div id="stage"></div>
   <p id="caption"></p>
@@ -169,14 +271,10 @@
     $("older").disabled = !beside(-1)
     $("newer").disabled = !beside(1)
     $("count").textContent = sets.length ? `${at + 1} of ${sets.length}` : ""
-    $("pick").replaceChildren(
-      ...sets.map(([key, { title, at }]) => {
-        const day = { month: "short", day: "numeric" }
-        const time = { hour: "numeric", minute: "2-digit" }
-        const when = new Date(at).toLocaleString([], { ...day, ...time })
-        return new Option(`${title} · ${when}`, key, false, key === shown)
-      })
-    )
+    $("pick").hidden = !set
+    $("pick").firstElementChild.replaceChildren(...(set ? label(set) : []))
+    $("list").replaceChildren(...sets.map(option))
+    highlight(options().find((each) => each.dataset.key === active) ?? chosen())
     const now = set?.pictures[picture]
     $("caption").textContent = set ? now.caption : "No pictures yet"
     $("stage").replaceChildren(...(now ? [image(now)] : []))
@@ -194,6 +292,101 @@
         return button
       })
     )
+  }
+  function label({ title, at }) {
+    const day = { month: "short", day: "numeric" }
+    const hour = { hour: "numeric", minute: "2-digit" }
+    const time = document.createElement("time")
+    time.textContent = new Date(at).toLocaleString([], { ...day, ...hour })
+    return [title, " ", time]
+  }
+  // The select. The focus stays on its button, as the list says which is next.
+  let active
+  const options = () => [...$("list").children]
+  const chosen = () => options().find((each) => each.dataset.key === shown)
+  const isOpen = () => $("list").matches(":popover-open")
+  function option([key, set], i) {
+    const row = document.createElement("div")
+    row.id = `option-${i}`
+    row.dataset.key = key
+    row.role = "option"
+    row.ariaSelected = key === shown
+    row.append(...label(set))
+    row.insertAdjacentHTML(
+      "beforeend",
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>'
+    )
+    row.onpointermove = () => row.dataset.key !== active && highlight(row)
+    row.onclick = () => choose(row)
+    return row
+  }
+  function highlight(row, scroll) {
+    if (!row) return
+    active = row.dataset.key
+    for (const each of options())
+      each.toggleAttribute("data-highlighted", each === row)
+    if (!isOpen()) return
+    $("pick").setAttribute("aria-activedescendant", row.id)
+    if (scroll) row.scrollIntoView({ block: "nearest" })
+  }
+  function choose(row) {
+    $("list").hidePopover()
+    go([row.dataset.key, 0])
+  }
+  function fit() {
+    const { left: at, bottom, width } = $("pick").getBoundingClientRect()
+    const left = innerWidth < 480 ? 8 : at
+    Object.assign($("list").style, {
+      left: `${left}px`,
+      top: `${bottom + 4}px`,
+      minWidth: `${Math.max(144, width)}px`,
+      maxWidth: `${Math.min(512, innerWidth - left - 8)}px`,
+      maxHeight: `${innerHeight - bottom - 12}px`,
+    })
+  }
+  $("list").addEventListener("beforetoggle", (event) => {
+    if (event.newState === "open") fit()
+  })
+  $("list").addEventListener("toggle", () => {
+    $("pick").ariaExpanded = isOpen()
+    if (!isOpen()) return $("pick").removeAttribute("aria-activedescendant")
+    // Safari doesn't focus a button that is pressed.
+    $("pick").focus({ preventScroll: true })
+    highlight(chosen(), true)
+  })
+  addEventListener("resize", () => isOpen() && fit())
+  let typed = ""
+  let typing
+  $("pick").onkeydown = (event) => {
+    const { key } = event
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    if (!isOpen()) {
+      if (key !== "ArrowDown" && key !== "ArrowUp") return
+      event.preventDefault()
+      return $("list").showPopover()
+    }
+    const rows = options()
+    const at = rows.findIndex((row) => row.dataset.key === active)
+    const to = {
+      ArrowDown: Math.min(at + 1, rows.length - 1),
+      ArrowUp: Math.max(at - 1, 0),
+      Home: 0,
+      End: rows.length - 1,
+    }[key]
+    if (to !== undefined) highlight(rows[to], true)
+    else if (key === "Enter" || (key === " " && !typed)) choose(rows[at])
+    else if (key === "Tab") return $("list").hidePopover()
+    else if (key.length === 1) {
+      typed += key.toLowerCase()
+      clearTimeout(typing)
+      typing = setTimeout(() => (typed = ""), 500)
+      highlight(
+        rows.find((row) => row.textContent.toLowerCase().startsWith(typed)),
+        true
+      )
+    } else if (!key.startsWith("Arrow")) return
+    event.preventDefault()
+    event.stopPropagation()
   }
   function image({ src, caption }) {
     const img = new Image()
@@ -215,9 +408,8 @@
   }
   $("older").onclick = () => go(beside(-1))
   $("newer").onclick = () => go(beside(1))
-  $("pick").onchange = (event) => go([event.target.value, 0])
   addEventListener("keydown", (event) => {
-    if (event.target.matches("select")) return
+    if (isOpen()) return
     if (event.key === "ArrowLeft") go(beside(-1))
     if (event.key === "ArrowRight") go(beside(1))
   })
