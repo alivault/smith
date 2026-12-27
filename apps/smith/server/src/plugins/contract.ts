@@ -13,10 +13,18 @@ import type {
   ConversationId,
   Extension,
   JsonObject,
+  SessionDocToken,
   ToolExecutionResult,
 } from "@earendil-works/pi-durable"
 
 import type { AgentFeature } from "../core/agent-features.ts"
+import type {
+  HostAgentMeta,
+  HostAgentSummary,
+  HostAgents,
+  HostTerminals,
+} from "../extensions/host.ts"
+import type { PreviewSource } from "../services/dev-server-url.ts"
 import type { StateProvider } from "./toolkit.ts"
 
 export type SmithAgentFeature = AgentFeature
@@ -39,6 +47,17 @@ export type SmithPluginManifest = {
   version: string
   /** Configuration fields that the host stores and validates. */
   configuration?: readonly SmithPluginConfigField[]
+  /** Extra client features that the plugin makes available while loaded. */
+  features?: readonly string[]
+}
+
+/** The documents of a plugin, inside one host transaction. */
+export type SmithPluginDocs = {
+  doc<T extends JsonObject>(token: SessionDocToken<T>): Promise<T>
+  doc<T extends JsonObject>(
+    token: ConversationDocToken<T>,
+    conversationId: ConversationId
+  ): Promise<T>
 }
 
 /** Host services a plugin command may use. */
@@ -57,8 +76,23 @@ export type SmithPluginServices = {
   conversations: {
     ids(): Promise<ReadonlySet<string>>
   }
+  /** Wait until Smith's host services are bound, then return these services. */
+  ready(context?: Context): Promise<SmithPluginServices>
+  /** Whether the server is shutting down. */
+  readonly stopping: boolean
+  /** Run once Smith's host services are bound. */
+  onReady(listener: () => void | Promise<void>): void
   /** Agent capabilities: background messages and what an agent may use. */
   agents: {
+    /** The visible agent for an ID, after tree navigation replacements. */
+    current(id: string | undefined): string | undefined
+    has(id: string | undefined): id is string
+    meta(id: string): HostAgentMeta
+    isBusy(id: string): boolean
+    list(filter: { parent?: string; project?: string }): HostAgentSummary[]
+    /** Direct subagents of an agent. */
+    subagents(id: string): string[]
+    archivedAgents(): ReturnType<HostAgents["archivedAgents"]>
     /**
      * Send a background message to the agent that owns a conversation, or to
      * the one that replaced it through tree navigation. `requestId` makes a
@@ -82,6 +116,18 @@ export type SmithPluginServices = {
       cwd: string
     ): Promise<string | undefined>
   }
+  /** The terminals and pseudo-terminals of Smith. */
+  terminals: HostTerminals
+  preview: {
+    /** Tell clients that an agent started a local dev server. */
+    announce(
+      conversationId: ConversationId,
+      cwd: string,
+      url: { port: number; path: string },
+      source: PreviewSource | undefined,
+      context?: Context
+    ): Promise<boolean>
+  }
   /** The background tasks that the host runs for conversations. */
   tasks: {
     /** Abort a task; its abort handler updates its documents. */
@@ -94,6 +140,10 @@ export type SmithPluginServices = {
       conversationId: ConversationId,
       context: Context
     ): Promise<T | undefined>
+    readSession<T extends JsonObject>(
+      token: SessionDocToken<T>,
+      context: Context
+    ): Promise<T | undefined>
     /**
      * Change one of the plugin's conversation documents in its own durable
      * transaction. `update` may return a plain result for the caller.
@@ -102,6 +152,16 @@ export type SmithPluginServices = {
       token: ConversationDocToken<T>,
       conversationId: ConversationId,
       update: (draft: T) => R,
+      context: Context
+    ): Promise<R>
+    updateSession<T extends JsonObject, R>(
+      token: SessionDocToken<T>,
+      update: (draft: T) => R,
+      context: Context
+    ): Promise<R>
+    /** Change several of a plugin's documents in one transaction. */
+    transaction<R>(
+      run: (docs: SmithPluginDocs) => Promise<R>,
       context: Context
     ): Promise<R>
   }
@@ -153,6 +213,8 @@ export type SmithPluginContributions = {
   agentFeature(feature: SmithAgentFeature): void
   /** Commands are addressed as /api/plugins/<plugin id>/<name>. */
   command(name: string, command: SmithPluginCommand): void
+  /** Expose one service of this plugin to other host code, by name. */
+  service(name: string, value: unknown): void
   /** Start background work once the host is ready. Return a disposer to stop it. */
   start(run: SmithPluginStart): void
   /** Cleanup for work started while the plugin declares its contributions. */

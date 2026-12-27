@@ -28,54 +28,46 @@ import {
   section,
   type ConversationId,
   type DocumentReader,
-  type Harness,
   type ToolExecutionApi,
 } from "@earendil-works/pi-durable"
 
-import { subagentCommandRefusal } from "../core/coding-tools.ts"
-import { registerAgentFeature, type AgentJob } from "../core/agent-features.ts"
-import { StringEnum } from "../core/schema.ts"
 import {
+  PluginCommandError,
+  type SmithAgentFeature,
+  type SmithPlugin,
+  type SmithPluginServices,
+} from "../../contract.ts"
+import {
+  agentIdOf,
+  clip,
+  conversationOf,
+  cwdOf,
   deleteJobLog,
+  DevServerScanner,
+  errorResult,
+  formatBytes,
+  formatDuration,
   jobLogParts,
+  jobResources,
+  jobScopesAvailable,
+  json,
+  loginShell,
   plainLine,
   readLogTailLines,
   readLogTailRaw,
   scanLogLines,
-} from "../services/job-log.ts"
-import { InputWaitWatcher, readTerminalMode } from "../services/input-wait.ts"
-import {
-  announcePreview,
-  DevServerScanner,
-} from "../services/dev-server-url.ts"
-import type { PtyEnd } from "../services/pty-backend.ts"
-import type { JobHandlers } from "../services/terminal.ts"
-import { KEY_NAMES, keyBytes } from "../services/terminal-keys.ts"
-import {
-  jobScopesAvailable,
   scopeLimits,
   stopScope,
-} from "../services/containment.ts"
-import { formatBytes, jobResources } from "../services/resources.ts"
-import { loginShell } from "../services/terminal.ts"
-import {
-  conversationOf,
-  agentIdOf,
-  type HostBridge,
-  type HostServices,
-} from "./host.ts"
-import {
-  clip,
-  cwdOf,
-  deniedAction,
-  errorResult,
-  formatDuration,
-  json,
-  registerState,
+  StringEnum,
   textResult,
-} from "./util.ts"
+  type AgentJob,
+  type JobHandlers,
+  type PtyEnd,
+} from "../../toolkit.ts"
+import { InputWaitWatcher, readTerminalMode } from "./input-wait.ts"
+import { KEY_NAMES, keyBytes } from "./terminal-keys.ts"
 
-export { jobLogPath, plainText } from "../services/job-log.ts"
+export { jobLogPath, plainText } from "../../toolkit.ts"
 
 export type Job = {
   id: string
@@ -95,7 +87,7 @@ export type Job = {
    */
   waitOnExit?: boolean
   pid?: number
-  /** The job waits for input (see `services/input-wait.ts`). */
+  /** The job waits for input (see `input-wait.ts`). */
   waiting?: { since: number; prompt: string; secret: boolean }
   /** The agent asked the user to type into the job (`terminal` focus). */
   focus?: {
@@ -200,7 +192,7 @@ export const JobsDoc = defineDoc<JobsState>({
   initial: () => ({ items: {} }),
 })
 
-registerAgentFeature({
+export const jobsAgentFeature: SmithAgentFeature = {
   id: "jobs",
   order: 20,
   kinds: ["smith.jobs"],
@@ -212,7 +204,7 @@ registerAgentFeature({
   needsInputJob: (state) => jobNeedingUser(state as JobsState | undefined),
   jobs: (state, turnStartedAt) =>
     agentJobs(state as JobsState | undefined, turnStartedAt),
-})
+}
 
 /** Running jobs of every agent, so a restart can find the lost ones. */
 export const JobIndexDoc = defineDoc<{ running: Record<string, number> }>({
@@ -293,15 +285,20 @@ function jobCallDetails(
   }
 }
 
+type JobAgentLookup = Pick<
+  SmithPluginServices["agents"],
+  "current" | "has" | "meta"
+>
+
 /** The sidebar project of an agent. */
-function projectOf(services: Pick<HostServices, "agents">, id: string) {
+function projectOf(services: { agents: JobAgentLookup }, id: string) {
   const meta = services.agents.meta(id)
   return meta.group ?? meta.cwd
 }
 
 /** How the agent `caller` may use a job of the agent `owner`, if at all. */
 export function jobAccess(
-  services: Pick<HostServices, "agents">,
+  services: { agents: JobAgentLookup },
   caller: string,
   owner: string
 ): JobAccess | undefined {
@@ -328,7 +325,7 @@ export function jobAccess(
 }
 
 /** An agent for a message: its ID and name. */
-function agentLabel(services: Pick<HostServices, "agents">, id: string) {
+function agentLabel(services: { agents: JobAgentLookup }, id: string) {
   const current = services.agents.current(id) ?? id
   const name = services.agents.has(current)
     ? services.agents.meta(current).name
@@ -369,7 +366,7 @@ function describeWait(job: Job, result: WaitResult) {
 }
 
 async function changeJob(
-  harness: Pick<Harness, "commit">,
+  documents: SmithPluginServices["documents"],
   conversationId: ConversationId,
   jobId: string,
   change: Partial<Job>,
@@ -377,7 +374,7 @@ async function changeJob(
   dataDir?: string
 ) {
   const pruned: string[] = []
-  await harness.commit(async (tx) => {
+  await documents.transaction(async (tx) => {
     pruned.length = 0
     const draft = (await tx.doc(
       JobsDoc,
@@ -415,40 +412,45 @@ async function changeJob(
 
 /** Change a job record in place; nothing when it is gone or finished. */
 async function editRunningJob(
-  harness: Pick<Harness, "commit">,
+  documents: SmithPluginServices["documents"],
   conversationId: ConversationId,
   jobId: string,
   edit: (job: Job) => void,
   context: Context
 ) {
-  await harness.commit(async (tx) => {
-    const draft = (await tx.doc(
-      JobsDoc,
-      conversationId
-    )) as unknown as JobsState
-    const job = draft.items[jobId]
-    if (job?.status === "running") edit(job)
-  }, context)
+  await documents.update(
+    JobsDoc,
+    conversationId,
+    (state) => {
+      const draft = state as unknown as JobsState
+      const job = draft.items[jobId]
+      if (job?.status === "running") edit(job)
+    },
+    context
+  )
 }
 
 /** Send a steer to the agent of a conversation, or its replacement (see `notifyAgent`). */
 async function steerAgent(
-  services: HostServices,
+  services: Pick<SmithPluginServices, "agents">,
   conversationId: ConversationId,
   text: string,
   requestId: string
 ) {
-  const current =
-    services.agents.current(agentIdOf(conversationId)) ??
-    agentIdOf(conversationId)
-  const conversation = await services.harness.conversation(
-    conversationOf(current),
+  await services.agents.notify(
+    conversationId,
+    text,
+    requestId,
     BACKGROUND_CONTEXT
   )
-  await conversation?.submit(
-    { type: "input", content: text, requestId, whenBusy: "steer" },
-    BACKGROUND_CONTEXT
-  )
+}
+
+function settingText(
+  services: Pick<SmithPluginServices, "settings">,
+  key: string
+) {
+  const value = services.settings.get(key)
+  return typeof value === "string" ? value : ""
 }
 
 /** Set the time of a job's log to now. */
@@ -540,7 +542,7 @@ type LiveJob = {
 
 /** The jobs that run in this process, with their open log files. */
 class JobRunner {
-  readonly #host: HostBridge
+  readonly #services: SmithPluginServices
   readonly #dataDir: string
   readonly #exits = new Map<
     string,
@@ -548,18 +550,20 @@ class JobRunner {
   >()
   readonly #live = new Map<string, LiveJob>()
 
-  constructor(host: HostBridge, dataDir: string) {
-    this.#host = host
-    this.#dataDir = dataDir
+  constructor(services: SmithPluginServices) {
+    this.#services = services
+    this.#dataDir = services.dataDir
   }
 
   async start(
-    services: HostServices,
+    services: SmithPluginServices,
     conversationId: ConversationId,
     job: Job
   ) {
     const { live, handlers } = this.#prepare(services, conversationId, job)
-    let spawned: Awaited<ReturnType<HostServices["terminals"]["spawnJob"]>>
+    let spawned: Awaited<
+      ReturnType<SmithPluginServices["terminals"]["spawnJob"]>
+    >
     try {
       spawned = await services.terminals.spawnJob(
         job.id,
@@ -569,7 +573,12 @@ class JobRunner {
         {
           agentId: agentIdOf(conversationId),
           ...((await jobScopesAvailable())
-            ? { scope: scopeLimits(services.settings()) }
+            ? {
+                scope: scopeLimits({
+                  jobMemoryHigh: settingText(services, "jobMemoryHigh"),
+                  jobMemoryMax: settingText(services, "jobMemoryMax"),
+                }),
+              }
             : {}),
         }
       )
@@ -586,7 +595,11 @@ class JobRunner {
    * The live state of a job and the handlers of its terminal: shared by a
    * new job and a job that the pty-host kept over a server restart.
    */
-  #prepare(services: HostServices, conversationId: ConversationId, job: Job) {
+  #prepare(
+    services: SmithPluginServices,
+    conversationId: ConversationId,
+    job: Job
+  ) {
     let resolveExit!: (exit: { exitCode: number; signal?: number }) => void
     this.#exits.set(
       job.id,
@@ -602,15 +615,19 @@ class JobRunner {
       episode: 0,
       outputListeners: new Set(),
       devServer: new DevServerScanner((url) => {
-        void announcePreview(services, conversationId, job.cwd, url, {
-          kind: "job",
-          name: job.name,
-        })
+        void services.preview
+          .announce(
+            conversationId,
+            job.cwd,
+            url,
+            { kind: "job", name: job.name },
+            BACKGROUND_CONTEXT
+          )
           .then(async (listening) => {
             if (!listening || job.devServer) return
             job.devServer = url
             await editRunningJob(
-              services.harness,
+              services.documents,
               conversationId,
               job.id,
               (draft) => {
@@ -637,7 +654,7 @@ class JobRunner {
         if (/[\r\n]/.test(data) && live.focused) {
           live.focused = false
           void editRunningJob(
-            services.harness,
+            services.documents,
             conversationId,
             job.id,
             (draft) => {
@@ -666,7 +683,11 @@ class JobRunner {
     return { live, handlers }
   }
 
-  #watch(services: HostServices, live: LiveJob, device: string | undefined) {
+  #watch(
+    services: SmithPluginServices,
+    live: LiveJob,
+    device: string | undefined
+  ) {
     const { job, conversationId } = live
     if (device) live.device = device
     // A shell's own prompt is not a question: in a shell, only a secret
@@ -679,7 +700,7 @@ class JobRunner {
           void this.#waiting(services, live, prompt, secret),
         resumed: () => {
           void editRunningJob(
-            services.harness,
+            services.documents,
             conversationId,
             job.id,
             (draft) => {
@@ -707,7 +728,7 @@ class JobRunner {
 
   /** The job started to wait for input: record it, and tell the agent once. */
   async #waiting(
-    services: HostServices,
+    services: SmithPluginServices,
     live: LiveJob,
     prompt: string,
     secret: boolean
@@ -721,7 +742,7 @@ class JobRunner {
     if (reported) live.reported = episode
     try {
       await editRunningJob(
-        services.harness,
+        services.documents,
         conversationId,
         job.id,
         (draft) => {
@@ -948,12 +969,8 @@ class JobRunner {
 
   /** One job's record, for a client opening its finished terminal. */
   async job(conversationId: ConversationId, jobId: string, context: Context) {
-    const services = await this.#host.ready(context.abortSignal)
-    const jobs = await services.harness.snapshot(
-      JobsDoc,
-      conversationId,
-      context
-    )
+    const services = await this.#services.ready(context)
+    const jobs = await services.documents.read(JobsDoc, conversationId, context)
     return jobs?.items[jobId]
   }
 
@@ -963,15 +980,22 @@ class JobRunner {
     jobId: string,
     context: Context
   ) {
-    const services = await this.#host.ready(context.abortSignal)
-    return stopJob(
-      { terminals: services.terminals, harness: services.harness },
-      this,
-      services.harness,
-      conversationId,
-      jobId,
-      context
-    )
+    const services = await this.#services.ready(context)
+    const jobs = await services.documents.read(JobsDoc, conversationId, context)
+    const job = jobs?.items[jobId]
+    if (!job) return { ok: false as const, error: `No job with id ${jobId}` }
+    if (job.status !== "running")
+      return { ok: false as const, error: `Job ${jobId} is ${job.status}` }
+    if (!this.stop(jobId)) {
+      await changeJob(
+        services.documents,
+        conversationId,
+        jobId,
+        { status: "lost", endedAt: Date.now() },
+        context
+      )
+    }
+    return { ok: true as const }
   }
 
   /** A running job and the conversation of its agent. */
@@ -1030,7 +1054,7 @@ class JobRunner {
   }
 
   async #finished(
-    services: HostServices,
+    services: SmithPluginServices,
     conversationId: ConversationId,
     job: Job,
     exit: PtyEnd,
@@ -1040,7 +1064,7 @@ class JobRunner {
     this.#exits.delete(job.id)
     // The server stops this job as it shuts down: leave the record running,
     // so the next start finds it again (pty-host) or reports it as lost.
-    if (this.#host.stopping) return
+    if (this.#services.stopping) return
     if (exit.lost) {
       await this.#lost(
         services,
@@ -1055,7 +1079,7 @@ class JobRunner {
     this.#stopping.delete(job.id)
     try {
       await changeJob(
-        services.harness,
+        services.documents,
         conversationId,
         job.id,
         {
@@ -1096,9 +1120,9 @@ class JobRunner {
     return readJobLog(this.#dataDir, jobId, lines)
   }
 
-  stop(services: Pick<HostServices, "terminals">, jobId: string) {
+  stop(jobId: string) {
     this.#stopping.add(jobId)
-    const stopped = services.terminals.stopJob(jobId)
+    const stopped = this.#services.terminals.stopJob(jobId)
     if (!stopped) this.#stopping.delete(jobId)
     return stopped
   }
@@ -1107,8 +1131,9 @@ class JobRunner {
    * At startup: take over the running jobs that the pty-host kept, record the
    * jobs that ended while the server was down, and mark the others lost.
    */
-  async recover(services: HostServices) {
-    const index = await services.harness.snapshot(
+  async recover() {
+    const services = await this.#services.ready(BACKGROUND_CONTEXT)
+    const index = await services.documents.readSession(
       JobIndexDoc,
       BACKGROUND_CONTEXT
     )
@@ -1123,7 +1148,7 @@ class JobRunner {
     )) {
       if (this.#live.has(jobId)) continue
       const conversationId = conversationNumber as unknown as ConversationId
-      const jobs = await services.harness.snapshot(
+      const jobs = await services.documents.read(
         JobsDoc,
         conversationId,
         BACKGROUND_CONTEXT
@@ -1139,7 +1164,7 @@ class JobRunner {
             // on as a normal job, and tells the agent when it ends.
             job.notifyOnExit = true
             await editRunningJob(
-              services.harness,
+              services.documents,
               conversationId,
               jobId,
               (draft) => {
@@ -1183,14 +1208,14 @@ class JobRunner {
   }
 
   async #lost(
-    services: HostServices,
+    services: SmithPluginServices,
     conversationId: ConversationId,
     jobId: string,
     job: Job | undefined,
     reason: string
   ) {
     await changeJob(
-      services.harness,
+      services.documents,
       conversationId,
       jobId,
       { status: "lost", endedAt: Date.now() },
@@ -1216,51 +1241,30 @@ class JobRunner {
   }
 }
 
-/** Stop a job of a conversation, for the web client. */
-export async function stopJob(
-  services: Pick<HostServices, "terminals" | "harness">,
-  runner: {
-    stop(services: Pick<HostServices, "terminals">, jobId: string): boolean
-  },
-  reader: DocumentReader,
-  conversationId: ConversationId,
-  jobId: string,
-  context: Context
-) {
-  const jobs = await reader.snapshot(JobsDoc, conversationId, context)
-  const job = jobs?.items[jobId]
-  if (!job) return { ok: false as const, error: `No job with id ${jobId}` }
-  if (job.status !== "running")
-    return { ok: false as const, error: `Job ${jobId} is ${job.status}` }
-  if (!runner.stop(services, jobId)) {
-    await changeJob(
-      services.harness,
-      conversationId,
-      jobId,
-      { status: "lost", endedAt: Date.now() },
-      context
-    )
-  }
-  return { ok: true as const }
-}
+/** What the HTTP API and the memory guard read from the Jobs plugin. */
+export type JobsPluginService = Pick<JobRunner, "liveJobs" | "job">
 
-registerState({
-  key: "jobs",
+export const jobsStateProvider = {
   kinds: ["smith.jobs"],
-  async read(reader, conversationId, context) {
+  async read(
+    reader: DocumentReader,
+    conversationId: ConversationId,
+    context: Context
+  ) {
     const state = await reader.snapshot(JobsDoc, conversationId, context)
     const items = Object.values(state?.items ?? {}).sort(
       (left, right) => right.startedAt - left.startedAt
     )
     return items.length > 0 ? json(items.slice(0, 20)) : undefined
   },
-})
+}
 
 export type JobsExtension = ReturnType<typeof createJobsExtension>
 
-export function createJobsExtension(host: HostBridge, dataDir: string) {
-  const runner = new JobRunner(host, dataDir)
-  host.onReady((services) => runner.recover(services))
+export function createJobsExtension(smith: SmithPluginServices) {
+  const dataDir = smith.dataDir
+  const runner = new JobRunner(smith)
+  smith.onReady(() => runner.recover())
 
   const jobFor = async (
     api: {
@@ -1297,8 +1301,8 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
         owner: caller,
         access: "own",
       }
-    const services = host.current
-    if (!services || !services.agents.has(caller)) return undefined
+    const services = await smith.ready(context)
+    if (!services.agents.has(caller)) return undefined
     const candidates = new Set<ConversationId>()
     const live = runner.live(jobId)
     if (live) candidates.add(live.conversationId)
@@ -1327,7 +1331,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
   }
 
   /** The error for a change to a job that the agent may only read. */
-  const viewOnly = (services: HostServices, found: FoundJob) =>
+  const viewOnly = (services: SmithPluginServices, found: FoundJob) =>
     errorResult(
       `${found.job.name} (${found.job.id}) belongs to ${agentLabel(services, found.owner)}. You can list, read, and wait on it, and read its output. Only that agent and the agents above it can stop it, type into it, or close it.`
     )
@@ -1337,7 +1341,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
    * hears of it: a message would start a turn in an idle one.
    */
   const tellOwner = async (
-    services: HostServices,
+    services: SmithPluginServices,
     found: FoundJob,
     caller: string,
     what: string
@@ -1359,7 +1363,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
    * state); without, from the runner (for the prompt section).
    */
   const otherJobs = async (
-    services: HostServices,
+    services: SmithPluginServices,
     api: { conversationId: ConversationId },
     context: Context,
     reader?: Pick<DocumentReader, "snapshot">
@@ -1389,12 +1393,12 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
   }
 
   /** Whose job it is, and what this agent may do with it. */
-  const describeOwner = (services: HostServices, found: FoundJob) =>
+  const describeOwner = (services: SmithPluginServices, found: FoundJob) =>
     `started by ${agentLabel(services, found.owner)}${found.access === "control" ? "; you control it" : "; read only for you"}`
 
   /** Refuse a call that brings in the user from a subagent. */
   const subagentRefusal = (
-    services: HostServices,
+    services: SmithPluginServices,
     conversationId: ConversationId
   ) => {
     const id = agentIdOf(conversationId)
@@ -1422,7 +1426,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       shell?: boolean
     }
   ) => {
-    const services = await host.ready(context.abortSignal)
+    const services = await smith.ready(context)
     // A rerun of this call (after a restart) reports the job it started; it
     // never starts a second one.
     const startedBefore = await api.memo<string>("job", context)
@@ -1454,8 +1458,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
         error: `This agent already runs ${running.length} jobs. Stop one first.`,
       }
     const cwd = input.cwd?.trim() || (await cwdOf(api, context))
-    const refusal = await subagentCommandRefusal(
-      host,
+    const refusal = await services.agents.commandRefusal(
       api.conversationId,
       input.command,
       cwd
@@ -1501,7 +1504,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       pid = (await runner.start(services, api.conversationId, job)).pid
     } catch (error) {
       await changeJob(
-        services.harness,
+        services.documents,
         api.conversationId,
         id,
         { status: "failed", endedAt: Date.now() },
@@ -1522,7 +1525,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       // The turn stopped: the job goes on as a normal job, and no longer
       // calls the user from a tool call that is gone.
       await editRunningJob(
-        services.harness,
+        services.documents,
         api.conversationId,
         id,
         (draft) => {
@@ -1624,7 +1627,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
     shells: string[]
   ) => {
     {
-      const services = await host.ready(context.abortSignal)
+      const services = await smith.ready(context)
       // The memory of each running job, with every process it started.
       const usage = new Map(
         (
@@ -1724,7 +1727,9 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       }
       return textResult(
         `${describeJob(job)}\n(${note})\n${clip(selected.join("\n"), 30_000)}`,
-        { details: jobCallDetails(found, agentIdOf(api.conversationId)) }
+        {
+          details: jobCallDetails(found, agentIdOf(api.conversationId)),
+        }
       )
     }
   }
@@ -1794,14 +1799,14 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
     prompt: string,
     context: Context
   ) => {
-    const services = await host.ready(context.abortSignal)
+    const services = await smith.ready(context)
     const refusal = subagentRefusal(services, api.conversationId)
     if (refusal) return { error: refusal }
     if (job.status !== "running" || !runner.running(job.id))
       return { error: `Job ${job.id} does not run (${job.status}).` }
     const text = prompt.trim().slice(0, 200) || "Type in the terminal"
     await editRunningJob(
-      api,
+      services.documents,
       api.conversationId,
       job.id,
       (draft) => {
@@ -1825,7 +1830,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
 
   const describeScreen = (
     label: string,
-    view: Awaited<ReturnType<HostServices["terminals"]["readText"]>>
+    view: Awaited<ReturnType<SmithPluginServices["terminals"]["readText"]>>
   ) => {
     const lines = view.lines.join("\n")
     const notes = [
@@ -1898,7 +1903,7 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       ),
     }),
     async execute(args, api, context) {
-      const services = await host.ready(context.abortSignal)
+      const services = await smith.ready(context)
       const agentId = agentIdOf(api.conversationId)
       const shells = () => services.terminals.agentShells(agentId)
       // A user's terminal: "u-" and at least the 8 characters that list shows.
@@ -1956,15 +1961,15 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       if (args.action === "output" && !shell)
         return jobOutput({ ...args, id }, api, context)
       if (args.action === "stop" && !shell) {
-        const denied = deniedAction(host, api.conversationId, "terminal.stop")
+        const denied = await services.agents.actionDenied(
+          api.conversationId,
+          "terminal.stop"
+        )
         if (denied) return denied
         const found = await findJob(api, id, context)
         if (!found) return errorResult(`No job with id ${id}`)
         if (found.access === "view") return viewOnly(services, found)
-        const result = await stopJob(
-          services,
-          runner,
-          api,
+        const result = await runner.stopJob(
           found.conversationId,
           found.job.id,
           context
@@ -1988,7 +1993,9 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
           )
           return textResult(
             describeScreen(`The user's terminal ${id}, ${source}`, view),
-            { details: { id, name: `Your ${shell.shell} terminal` } }
+            {
+              details: { id, name: `Your ${shell.shell} terminal` },
+            }
           )
         }
         const found = await findJob(api, id, context)
@@ -2047,13 +2054,14 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
           return errorResult(
             `${job.name} (${job.id}) still runs. Stop it with the stop action first.`
           )
-        await services.harness.commit(async (tx) => {
-          const draft = (await tx.doc(
-            JobsDoc,
-            found.conversationId
-          )) as unknown as JobsState
-          delete draft.items[job.id]
-        }, context)
+        await services.documents.update(
+          JobsDoc,
+          found.conversationId,
+          (state) => {
+            delete (state as unknown as JobsState).items[job.id]
+          },
+          context
+        )
         deleteJobLog(dataDir, job.id)
         return textResult(
           `Closed ${job.name} (${job.id}) and deleted its log.`,
@@ -2089,7 +2097,9 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       const view = await services.terminals.readText(terminalId, "visible", 0)
       return textResult(
         describeScreen(`Sent. ${job.name} (${job.id}) now shows`, view),
-        { details }
+        {
+          details,
+        }
       )
     },
   })
@@ -2101,11 +2111,8 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       tools: [startTool, terminalTool],
       sections: [
         section("project_jobs", async (input, context) => {
-          const services = host.current
-          if (
-            !services ||
-            !services.agents.has(agentIdOf(input.conversationId))
-          )
+          const services = await smith.ready(context)
+          if (!services.agents.has(agentIdOf(input.conversationId)))
             return undefined
           // Only what changes seldom: a new line here is a new prompt entry.
           const lines = (await otherJobs(services, input, context))
@@ -2124,4 +2131,59 @@ export function createJobsExtension(host: HostBridge, dataDir: string) {
       ],
     }),
   }
+}
+
+export const jobsPlugin: SmithPlugin = {
+  manifest: {
+    id: "jobs",
+    title: "Background jobs",
+    version: "1.0.0",
+    features: ["background-jobs"],
+  },
+  contribute(contributions) {
+    const { runner, extension } = createJobsExtension(contributions.services)
+    contributions.extension(extension)
+    contributions.state(jobsStateProvider)
+    contributions.agentFeature(jobsAgentFeature)
+    contributions.service("jobs", runner)
+    contributions.command("stop", {
+      async run(input, _services, context) {
+        const jobId =
+          typeof input.body.jobId === "string" ? input.body.jobId.trim() : ""
+        if (!jobId) throw new PluginCommandError("jobId is required")
+        const result = await runner.stopJob(
+          input.conversationId,
+          jobId,
+          context
+        )
+        if (!result.ok) throw new PluginCommandError(result.error)
+        return { ok: true }
+      },
+    })
+    contributions.command("log", {
+      readOnly: true,
+      async run(input) {
+        const jobId =
+          typeof input.body.jobId === "string" ? input.body.jobId.trim() : ""
+        if (!jobId) throw new PluginCommandError("jobId is required")
+        const value = input.body.tail
+        const parsed =
+          typeof value === "number"
+            ? value
+            : typeof value === "string"
+              ? Number(value)
+              : 500
+        const lines = Math.min(
+          5000,
+          Math.max(1, Number.isFinite(parsed) ? parsed : 500)
+        )
+        try {
+          const text = await runner.log(jobId, lines)
+          return { ok: true, jobId, text }
+        } catch {
+          throw new PluginCommandError("Invalid job id")
+        }
+      },
+    })
+  },
 }

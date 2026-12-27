@@ -13,6 +13,7 @@ import {
   recordQueueOrigin,
   withdrawInboxReports,
 } from "../src/core/queue.ts"
+import { registerAgentFeature } from "../src/core/agent-features.ts"
 import { sandboxAvailable } from "../src/core/sandbox.ts"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import {
@@ -37,7 +38,10 @@ import {
   QuestionsDoc,
   type QuestionsState,
 } from "../src/extensions/ask.ts"
-import { JobsDoc } from "../src/extensions/jobs.ts"
+import {
+  jobsAgentFeature,
+  JobsDoc,
+} from "../src/plugins/builtin/jobs/plugin.ts"
 import {
   createWorktree,
   discardWorktree,
@@ -410,6 +414,7 @@ void test("a subagent's question goes to the parent's follow-up queue, marked as
 void test("a subagent that waits on a job sends nothing until it is done", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
+  const disposeJobs = registerAgentFeature(jobsAgentFeature)
   const script: Script = (messages) => {
     const user = lastUser(messages)
     if (user.startsWith("Build it")) return { text: "Started the build." }
@@ -491,6 +496,7 @@ void test("a subagent that waits on a job sends nothing until it is done", async
     assert.match(report, /: done\]/)
     assert.match(report, /The build passed\./)
   } finally {
+    disposeJobs()
     await harness.close(ctx)
   }
 })

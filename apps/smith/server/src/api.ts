@@ -68,6 +68,7 @@ import { validSize } from "./services/containment.ts"
 import { collectResources } from "./services/resources.ts"
 import { saveUpload } from "./services/uploads.ts"
 import { serverUpdate, webBuildId } from "./services/build-info.ts"
+import type { JobsPluginService } from "./plugins/builtin/jobs/plugin.ts"
 import type { Updater } from "./services/self-update.ts"
 import { TailscaleDevices } from "./services/tailscale-devices.ts"
 import type { Presence } from "./services/presence.ts"
@@ -277,7 +278,6 @@ export function createApi(api: ApiContext) {
         "plugin-settings",
         "system-prompt-preview",
         "ask-user",
-        "background-jobs",
         "subagents",
         "worktrees",
         "push-notifications",
@@ -2155,11 +2155,9 @@ export function createApi(api: ApiContext) {
     if (!/^[a-z0-9]+$/i.test(jobId) || api.terminals.hasJob(jobId)) return
     const id = agentOf(request)
     if (!id) return
-    const job = await runtime.extensions.jobs.job(
-      conversationIdOf(id),
-      jobId,
-      BACKGROUND_CONTEXT
-    )
+    const jobs = runtime.plugins.service<JobsPluginService>("jobs")
+    if (!jobs) return
+    const job = await jobs.job(conversationIdOf(id), jobId, BACKGROUND_CONTEXT)
     if (!job || job.status === "running") return
     const parts = jobLogParts(api.dataDir, jobId)
     if (parts.length === 0) return
@@ -2354,34 +2352,6 @@ export function createApi(api: ApiContext) {
         : []
     )
     return { ok: true }
-  })
-
-  router.post("/api/agent/job/stop", async (request) => {
-    const id = requireAgent(request)
-    const body = await request.body<{ jobId?: unknown }>()
-    const jobId = stringField(body.jobId)
-    if (!jobId) throw badRequest("jobId is required")
-    const result = await runtime.extensions.jobs.stopJob(
-      conversationIdOf(id),
-      jobId,
-      BACKGROUND_CONTEXT
-    )
-    if (!result.ok) throw badRequest(result.error)
-    return { ok: true }
-  })
-
-  router.get("/api/agent/job/log", async (request) => {
-    requireAgent(request)
-    const jobId = stringField(request.query.get("jobId"))
-    if (!jobId) throw badRequest("jobId is required")
-    const lines = Math.min(
-      5000,
-      Math.max(1, queryNumber(request, "tail") ?? 500)
-    )
-    const text = await runtime.extensions.jobs.log(jobId, lines).catch(() => {
-      throw badRequest("Invalid job id")
-    })
-    return { ok: true, jobId, text }
   })
 
   router.get("/api/agent/instructions", async (request) => {
@@ -2639,9 +2609,10 @@ export function createApi(api: ApiContext) {
 
   // What uses memory on this machine (see services/resources.ts).
   router.get("/api/resources", async () => {
+    const jobs = runtime.plugins.service<JobsPluginService>("jobs")
     const resources = await collectResources({
       terminals: api.terminals,
-      jobs: () => runtime.extensions.jobs.liveJobs(),
+      jobs: () => jobs?.liveJobs() ?? [],
       browser: api.host.current?.browser,
     })
     return {

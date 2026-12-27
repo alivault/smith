@@ -6,7 +6,7 @@ import {
   agentJobs,
   jobWaiting,
   type JobsState,
-} from "../src/extensions/jobs.ts"
+} from "../src/plugins/builtin/jobs/plugin.ts"
 import type {
   TimerItem,
   TimersState,

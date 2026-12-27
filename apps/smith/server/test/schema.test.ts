@@ -22,6 +22,7 @@ import { createSmithExtensions } from "../src/extensions/index.ts"
 import { createScheduleExtension } from "../src/plugins/builtin/time/schedule.ts"
 import { createWatchExtension } from "../src/plugins/builtin/time/watch.ts"
 import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
+import { jobsForTest } from "./jobs-support.ts"
 import { tempDir } from "./support.ts"
 
 function validate(parameters: TSchema, args: unknown) {
@@ -143,6 +144,7 @@ void test("Smith tools have no unions of string literals", async () => {
     ...(createTodoExtension().tools ?? []),
     ...(createScheduleExtension(time).tools ?? []),
     ...(createWatchExtension(time).tools ?? []),
+    ...(jobsForTest(host, dataDir).extension.tools ?? []),
   ]
   const names = tools.map((tool) => tool.name)
   for (const name of [

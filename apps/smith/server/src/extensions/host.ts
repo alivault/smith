@@ -6,7 +6,7 @@
  * creation and wait for `bind()` when they first need a service. A tool that
  * restart recovery runs early waits here until the server is ready.
  */
-import type { ConversationId, Harness } from "@earendil-works/pi-durable"
+import type { Harness } from "@earendil-works/pi-durable"
 
 import type { AgentSearch } from "../core/agent-search.ts"
 import type { LinearIssueLink } from "../control/agent-route.ts"
@@ -255,13 +255,4 @@ export class HostBridge {
   }
 }
 
-/** Public agent IDs are `s<conversation id>`; see `core/agents.ts`. */
-export function agentIdOf(conversationId: ConversationId) {
-  return `s${conversationId}`
-}
-
-export function conversationOf(agentId: string): ConversationId {
-  return Number(
-    agentId.startsWith("s") ? agentId.slice(1) : agentId
-  ) as unknown as ConversationId
-}
+export { agentIdOf, conversationOf } from "../core/agent-id.ts"

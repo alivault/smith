@@ -4,9 +4,12 @@ import { test } from "node:test"
 
 import { createRegistry } from "@earendil-works/pi-durable"
 
+import { agentFeatures } from "../src/core/agent-features.ts"
+import { HostBridge } from "../src/extensions/host.ts"
 import { stateProviders } from "../src/extensions/util.ts"
 import { SmithPluginHost } from "../src/plugins/host.ts"
 import { enabledPlugins, smithPlugins } from "../src/plugins/index.ts"
+import { jobsPlugin } from "../src/plugins/builtin/jobs/plugin.ts"
 import { TodoDoc, todoPlugin } from "../src/plugins/builtin/todo.ts"
 import { timersPlugin } from "../src/plugins/builtin/time/plugin.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
@@ -126,4 +129,36 @@ void test("the timers plugin declares its tools, state, and cancel command", asy
     await plugins.close()
     await harness.close(ctx)
   }
+})
+
+void test("the jobs plugin owns its tools, state, feature, and runner service", async () => {
+  const dir = await tempDir()
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [],
+    () => ({ text: "ok" }),
+    dir
+  )
+  const pluginHost = new SmithPluginHost({
+    harness,
+    registry: createRegistry(),
+    settings: () => ({}),
+    dataDir: dir,
+    host: new HostBridge(),
+  })
+  try {
+    await pluginHost.load([jobsPlugin])
+    assert.deepEqual(pluginHost.features(), ["jobs", "background-jobs"])
+    assert.equal(pluginHost.hasCommand("jobs", "stop"), true)
+    assert.equal(pluginHost.canRead("jobs", "log"), true)
+    assert.ok(stateProviders().some((provider) => provider.key === "jobs"))
+    assert.ok(agentFeatures().some((feature) => feature.id === "jobs:jobs"))
+    assert.ok(pluginHost.service("jobs"))
+  } finally {
+    await pluginHost.close()
+    await harness.close(ctx)
+  }
+  assert.equal(pluginHost.service("jobs"), undefined)
+  assert.ok(!stateProviders().some((provider) => provider.key === "jobs"))
+  assert.ok(!agentFeatures().some((feature) => feature.id === "jobs:jobs"))
 })

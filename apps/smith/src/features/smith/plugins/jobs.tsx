@@ -218,7 +218,7 @@ function JobsSection({
       machineId,
       viewerContextId,
       agentId,
-      "/api/agent/job/stop",
+      "/api/plugins/jobs/stop",
       {
         jobId,
       }
@@ -386,7 +386,7 @@ function JobsSection({
             if (!open) setLogJob(null)
           }}
           title={`Output of ${logJob.name}`}
-          path="/api/agent/job/log"
+          path="/api/plugins/jobs/log"
           searchParams={{ jobId: logJob.id, tail: 2000 }}
           refreshMs={logJob.status === "running" ? 2000 : undefined}
           agentId={agentId}

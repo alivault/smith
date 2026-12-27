@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { tmpdir } from "node:os"
 import { test } from "node:test"
 
-import { keyBytes } from "../src/services/terminal-keys.ts"
+import { keyBytes } from "../src/plugins/builtin/jobs/terminal-keys.ts"
 import { TerminalScreen, trimRows } from "../src/services/terminal-screen.ts"
 import { Terminals } from "../src/services/terminal.ts"
 

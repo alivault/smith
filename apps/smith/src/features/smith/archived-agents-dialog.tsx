@@ -136,7 +136,7 @@ export function ArchivedAgentsDialog({
         machineId,
         viewerContextId,
         agent.id,
-        "/api/agent/job/stop",
+        "/api/plugins/jobs/stop",
         { jobId: job.id }
       )
     )

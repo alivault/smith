@@ -66,4 +66,20 @@ export function validatePluginManifest(manifest: SmithPluginManifest) {
   if (!manifest.version.trim())
     throw new Error(`Smith plugin ${manifest.id} has no version`)
   validateConfigFields(manifest.configuration)
+  if (manifest.features !== undefined) {
+    if (!Array.isArray(manifest.features))
+      throw new Error(`Smith plugin ${manifest.id} features must be a list`)
+    const seen = new Set<string>()
+    for (const feature of manifest.features) {
+      if (typeof feature !== "string" || !PLUGIN_ID.test(feature))
+        throw new Error(
+          `Smith plugin ${manifest.id} has an invalid feature: ${String(feature)}`
+        )
+      if (feature === manifest.id || seen.has(feature))
+        throw new Error(
+          `Smith plugin ${manifest.id} lists the feature ${feature} twice`
+        )
+      seen.add(feature)
+    }
+  }
 }

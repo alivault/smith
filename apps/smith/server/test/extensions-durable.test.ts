@@ -17,12 +17,11 @@ import type { Conversation, Harness } from "@earendil-works/pi-durable"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import {
-  createJobsExtension,
   deleteOldJobLogs,
   jobNeedingUser,
   JobsDoc,
   plainText,
-} from "../src/extensions/jobs.ts"
+} from "../src/plugins/builtin/jobs/plugin.ts"
 import {
   createScratchpadExtension,
   Scratchpad,
@@ -38,6 +37,7 @@ import {
   TEST_MODEL,
   type Script,
 } from "./support.ts"
+import { jobsForTest } from "./jobs-support.ts"
 
 function userTexts(messages: readonly Message[]) {
   return messages
@@ -103,7 +103,7 @@ void test("a background job runs, logs, and reports its exit", async () => {
   assert.equal(plainText("$ vite\n\n\n\n\n  ready  \n"), "$ vite\n\n  ready\n")
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   const harness = await openHarness(
     join(dir, "db.sqlite"),
     [jobs.extension],
@@ -167,7 +167,7 @@ void test("a background job runs, logs, and reports its exit", async () => {
 void test("a job that exits during job_start's wait gets no exit message", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   let result = ""
   const harness = await openHarness(
     join(dir, "db.sqlite"),
@@ -220,7 +220,7 @@ void test("a job that exits during job_start's wait gets no exit message", async
 void test("a job keeps the address of its dev server in its record", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   const server = [
     "const s = require('node:http').createServer((q, r) => r.end('ok'))",
     "s.listen(0, '127.0.0.1', () => console.log('Local: http://localhost:' + s.address().port + '/app/'))",
@@ -264,7 +264,7 @@ void test("a job keeps the address of its dev server in its record", async () =>
     assert.equal(job.devServer!.path, "/app/")
     assert.ok(job.devServer!.port > 0)
     assert.match(await jobs.runner.log(job.id), /Local: http:\/\/localhost:/)
-    jobs.runner.stop(host.current as Pick<HostServices, "terminals">, job.id)
+    jobs.runner.stop(job.id)
     await eventually(async () => {
       const state = await harness.snapshot(JobsDoc, conversation.id, ctx)
       return state?.items[job.id]?.status === "stopped" ? true : undefined
@@ -278,7 +278,7 @@ void test("a job keeps the address of its dev server in its record", async () =>
 void test("a job that asks for a password waits, takes focus, and goes on after input", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   let terminals: Terminals | undefined
   const results: string[] = []
   let jobId = ""
@@ -411,7 +411,7 @@ void test("a job that asks for a password waits, takes focus, and goes on after 
 void test("the terminal tool opens, reads, types, refuses secrets, and closes", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   const results: string[] = []
   const ids: Record<string, string> = {}
   const idOf = (text: string) => /^Job (\S+)/.exec(text)?.[1] ?? ""
@@ -573,7 +573,7 @@ void test("an interactive job_start ends with its job, also across a restart and
   }
   const open = async () => {
     const host = new HostBridge()
-    const jobs = createJobsExtension(host, dir)
+    const jobs = jobsForTest(host, dir)
     const harness = await openHarness(database, [jobs.extension], script, dir)
     const terminals = bindHost(host, harness, dir)
     return { host, harness, terminals }
@@ -778,8 +778,8 @@ void test("a spilled output is named after its call", () => {
 void test("running jobs of an earlier process become lost at startup", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
-  const { JobIndexDoc } = await import("../src/extensions/jobs.ts")
+  const jobs = jobsForTest(host, dir)
+  const { JobIndexDoc } = await import("../src/plugins/builtin/jobs/plugin.ts")
   const harness = await openHarness(
     join(dir, "db.sqlite"),
     [jobs.extension],
@@ -828,8 +828,8 @@ void test("running jobs of an earlier process become lost at startup", async () 
 void test("a pruned job record takes its log file with it", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
-  const { JobIndexDoc } = await import("../src/extensions/jobs.ts")
+  const jobs = jobsForTest(host, dir)
+  const { JobIndexDoc } = await import("../src/plugins/builtin/jobs/plugin.ts")
   const harness = await openHarness(
     join(dir, "db.sqlite"),
     [jobs.extension],
@@ -919,7 +919,7 @@ void test("old job logs go, except the logs of running jobs", async () => {
 void test("a job that the server stops at shutdown is reported as lost, not finished", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   const harness = await openHarness(
     join(dir, "db.sqlite"),
     [jobs.extension],

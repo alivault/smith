@@ -15,7 +15,7 @@
  */
 import { execFile } from "node:child_process"
 
-import { plainLine } from "./job-log.ts"
+import { plainLine } from "../../toolkit.ts"
 
 /** Quiet time before the first check. */
 export const QUIET_MS = 1500

@@ -20,3 +20,25 @@ export {
 } from "../core/toolkit.ts"
 export { StringEnum } from "../core/schema.ts"
 export type { StateProvider } from "../core/agent-state.ts"
+export type { AgentJob } from "../core/agent-features.ts"
+export { agentIdOf, conversationOf } from "../core/agent-id.ts"
+export {
+  deleteJobLog,
+  jobLogPath,
+  jobLogParts,
+  plainLine,
+  plainText,
+  readLogTailLines,
+  readLogTailRaw,
+  scanLogLines,
+} from "../services/job-log.ts"
+export { DevServerScanner } from "../services/dev-server-url.ts"
+export {
+  jobScopesAvailable,
+  scopeLimits,
+  stopScope,
+} from "../services/containment.ts"
+export { formatBytes, jobResources } from "../services/resources.ts"
+export { loginShell } from "../services/terminal.ts"
+export type { JobHandlers } from "../services/terminal.ts"
+export type { PtyEnd } from "../services/pty-backend.ts"

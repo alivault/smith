@@ -12,11 +12,7 @@ import {
   type HostAgentMeta,
   type HostServices,
 } from "../src/extensions/host.ts"
-import {
-  createJobsExtension,
-  jobAccess,
-  JobsDoc,
-} from "../src/extensions/jobs.ts"
+import { jobAccess, JobsDoc } from "../src/plugins/builtin/jobs/plugin.ts"
 import { Terminals } from "../src/services/terminal.ts"
 import {
   ctx,
@@ -25,6 +21,7 @@ import {
   tempDir,
   TEST_MODEL,
 } from "./support.ts"
+import { jobsForTest } from "./jobs-support.ts"
 
 /** Stub agents over a map of metas: enough for the jobs extension. */
 function stubAgents(metas: Map<string, Partial<HostAgentMeta>>) {
@@ -108,7 +105,7 @@ async function entriesText(conversation: Conversation) {
 void test("agents of a project see each other's jobs; only the parent stops a subagent's job", async () => {
   const dir = await tempDir()
   const host = new HostBridge()
-  const jobs = createJobsExtension(host, dir)
+  const jobs = jobsForTest(host, dir)
   let jobId = ""
   const results: Record<string, string[]> = {
     child: [],

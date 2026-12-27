@@ -29,10 +29,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 
 import type { ServerPaths } from "../config.ts"
 import type { HostBridge } from "../extensions/host.ts"
-import {
-  createSmithExtensions,
-  type SmithExtensionServices,
-} from "../extensions/index.ts"
+import { createSmithExtensions } from "../extensions/index.ts"
 import { createMcpExtension, type McpExtension } from "../extensions/mcp.ts"
 import { createPromptExtension } from "../extensions/prompt.ts"
 import { createWebAccessExtension } from "../extensions/web-access.ts"
@@ -68,7 +65,6 @@ export type Runtime = {
   readonly sidebar: SidebarState
   readonly agentDir: string
   readonly mcp: McpExtension
-  readonly extensions: SmithExtensionServices
   /** The built-in plugins loaded for this server. */
   readonly plugins: SmithPluginHost
   /** Every plugin installed for this machine, loaded or not. */
@@ -266,7 +262,6 @@ export async function openRuntime(
     sidebar,
     agentDir,
     mcp,
-    extensions: smith.services,
     plugins,
     pluginCatalog,
     originals,

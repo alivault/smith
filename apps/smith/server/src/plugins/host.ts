@@ -7,6 +7,7 @@
  * server's service locator.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
+import type { Context } from "@earendil-works/chord/context"
 import type {
   Conversation,
   ConversationDocToken,
@@ -14,6 +15,7 @@ import type {
   Harness,
   JsonObject,
   Registry,
+  SessionDocToken,
   TaskId,
   ToolExecutionResult,
 } from "@earendil-works/pi-durable"
@@ -30,11 +32,13 @@ import {
   type HostBridge,
 } from "../extensions/host.ts"
 import { deniedAction } from "../extensions/util.ts"
+import { announcePreview } from "../services/dev-server-url.ts"
 import { PLUGIN_ID, validatePluginManifest } from "./manifest.ts"
 import type {
   SmithPlugin,
   SmithPluginCommand,
   SmithPluginCommandInput,
+  SmithPluginDocs,
   SmithPluginDisposer,
   SmithPluginManifest,
   SmithPluginServices,
@@ -52,6 +56,8 @@ type HostOptions = {
    * cancel background tasks. Optional for tests that only need storage.
    */
   host?: HostBridge
+  /** Whether the host has closed; late readiness listeners are ignored. */
+  isClosed?: () => boolean
 }
 
 type CommandEntry = {
@@ -69,17 +75,24 @@ export class SmithPluginHost {
   readonly #starts: Array<{ pluginId: string; run: SmithPluginStart }> = []
   readonly #startDisposers: Array<() => void> = []
   readonly #features: string[] = []
+  readonly #extraFeatures: string[] = []
+  readonly #providedServices = new Map<string, unknown>()
   #started = false
   #closed = false
 
   constructor(options: HostOptions) {
     this.#registry = options.registry
-    this.#options = options
+    this.#options = { ...options, isClosed: () => this.#closed }
   }
 
   /** The plugin ids the server offers as client features. */
   features(): readonly string[] {
-    return [...this.#features]
+    return [...new Set([...this.#features, ...this.#extraFeatures])]
+  }
+
+  /** A service exposed by a loaded plugin, by name. */
+  service<T>(name: string): T | undefined {
+    return this.#providedServices.get(name) as T | undefined
   }
 
   hasCommand(pluginId: string, command: string) {
@@ -141,6 +154,8 @@ export class SmithPluginHost {
     }
     this.#commands.clear()
     this.#features.length = 0
+    this.#extraFeatures.length = 0
+    this.#providedServices.clear()
   }
 
   async #load(plugin: SmithPlugin) {
@@ -152,6 +167,7 @@ export class SmithPluginHost {
     const states: Array<Omit<StateProvider, "key">> = []
     const features: Array<AgentFeature> = []
     const commands = new Map<string, SmithPluginCommand>()
+    const services = new Map<string, unknown>()
     const starts: SmithPluginStart[] = []
     const disposers: SmithPluginDisposer[] = []
 
@@ -174,6 +190,17 @@ export class SmithPluginHost {
         if (commands.has(name))
           throw new Error(`Plugin ${manifest.id} adds ${name} twice`)
         commands.set(name, command)
+      },
+      service: (name, value) => {
+        if (!PLUGIN_ID.test(name))
+          throw new Error(
+            `Plugin ${manifest.id} has an invalid service name: ${name}`
+          )
+        if (services.has(name) || this.#providedServices.has(name))
+          throw new Error(
+            `Plugin ${manifest.id} adds the service ${name} twice`
+          )
+        services.set(name, value)
       },
       start: (run) => {
         starts.push(run)
@@ -231,6 +258,9 @@ export class SmithPluginHost {
       })
     this.#starts.push(...starts.map((run) => ({ pluginId: manifest.id, run })))
     this.#features.push(manifest.id)
+    this.#extraFeatures.push(...(manifest.features ?? []))
+    for (const [name, value] of services)
+      this.#providedServices.set(name, value)
   }
 
   #stopStarted() {
@@ -257,7 +287,38 @@ export function createPluginServices(
   pluginId = ""
 ): SmithPluginServices {
   const { harness, host } = options
-  return {
+  const current = () => {
+    const found = host?.current
+    if (!found) throw new Error("Smith services are not ready")
+    return found
+  }
+  const terminalKeys = [
+    "spawnJob",
+    "releaseJobOutput",
+    "jobRunning",
+    "stopJob",
+    "jobTerminalId",
+    "readText",
+    "writeForAgent",
+    "device",
+    "agentShells",
+    "adoptJob",
+    "forgetJob",
+    "stats",
+    "jobPid",
+    "dropUnadoptedJobs",
+  ] as const satisfies readonly (keyof SmithPluginServices["terminals"])[]
+  const terminals = Object.fromEntries(
+    terminalKeys.map((name) => [
+      name,
+      (...args: unknown[]) => {
+        const target = current().terminals
+        const method = target[name] as (...args: unknown[]) => unknown
+        return method.apply(target, args)
+      },
+    ])
+  ) as unknown as SmithPluginServices["terminals"]
+  const services: SmithPluginServices = {
     dataDir: options.dataDir,
     settings: {
       get: (key) => options.settings()[key],
@@ -275,7 +336,31 @@ export function createPluginServices(
     conversations: {
       ids: () => conversationIds(harness),
     },
+    ready: async (context) => {
+      if (host) await host.ready(context?.abortSignal)
+      return services
+    },
+    get stopping() {
+      return host?.stopping ?? false
+    },
+    onReady: (listener) => {
+      host?.onReady(async () => {
+        if (options.isClosed?.()) return
+        await listener()
+      })
+    },
     agents: {
+      current: (id) => host?.current?.agents.current(id) ?? id,
+      has: (id): id is string => Boolean(id && host?.current?.agents.has(id)),
+      meta: (id) => {
+        const agents = host?.current?.agents
+        if (!agents) throw new Error("Smith agents are not ready")
+        return agents.meta(id)
+      },
+      isBusy: (id) => host?.current?.agents.isBusy(id) ?? false,
+      list: (filter) => host?.current?.agents.list(filter) ?? [],
+      subagents: (id) => host?.current?.agents.subagents(id) ?? [],
+      archivedAgents: () => host?.current?.agents.archivedAgents() ?? [],
       notify: async (conversationId, text, requestId, context) => {
         if (!host) throw new Error("This plugin host cannot message agents")
         const services = await host.ready(context.abortSignal)
@@ -300,6 +385,14 @@ export function createPluginServices(
       commandRefusal: (conversationId, command, cwd) =>
         subagentCommandRefusal(host, conversationId, command, cwd),
     },
+    terminals,
+    preview: {
+      announce: async (conversationId, cwd, url, source, context) => {
+        if (!host) return false
+        const found = await host.ready(context?.abortSignal)
+        return announcePreview(found, conversationId, cwd, url, source)
+      },
+    },
     tasks: {
       cancel: async (taskId, context) => {
         await harness.abortTask(Number(taskId) as unknown as TaskId, context)
@@ -308,10 +401,24 @@ export function createPluginServices(
     documents: {
       read: (token, conversationId, context) =>
         harness.snapshot(token, conversationId, context),
+      readSession: (token, context) => harness.snapshot(token, context),
       update: (token, conversationId, update, context) =>
         updateDocument(harness, token, conversationId, update, context),
+      updateSession: (token, update, context) =>
+        updateSessionDocument(harness, token, update, context),
+      transaction: (run, context) =>
+        harness.commit(async (transaction) => {
+          const docs = {
+            doc: (token: unknown, conversationId?: unknown) =>
+              conversationId === undefined
+                ? transaction.doc(token as never)
+                : transaction.doc(token as never, conversationId as never),
+          } as unknown as SmithPluginDocs
+          return run(docs)
+        }, context),
     },
   }
+  return services
 }
 
 async function conversationIds(harness: Harness) {
@@ -337,6 +444,18 @@ async function updateDocument<T extends JsonObject, R>(
 ): Promise<R> {
   return harness.commit(async (transaction) => {
     const draft = await transaction.doc(token, conversationId)
+    return update(draft as unknown as T)
+  }, context)
+}
+
+async function updateSessionDocument<T extends JsonObject, R>(
+  harness: Harness,
+  token: SessionDocToken<T>,
+  update: (draft: T) => R,
+  context: Context
+): Promise<R> {
+  return harness.commit(async (transaction) => {
+    const draft = await transaction.doc(token)
     return update(draft as unknown as T)
   }, context)
 }

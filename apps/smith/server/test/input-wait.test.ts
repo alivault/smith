@@ -7,7 +7,7 @@ import {
   parseTerminalMode,
   promptLike,
   type TerminalMode,
-} from "../src/services/input-wait.ts"
+} from "../src/plugins/builtin/jobs/input-wait.ts"
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))

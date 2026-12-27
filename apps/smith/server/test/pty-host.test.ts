@@ -9,15 +9,15 @@ import { fileURLToPath } from "node:url"
 import { DEFAULT_SETTINGS } from "../src/core/settings.ts"
 import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import {
-  createJobsExtension,
   JobIndexDoc,
   JobsDoc,
   type Job,
-} from "../src/extensions/jobs.ts"
+} from "../src/plugins/builtin/jobs/plugin.ts"
 import { lineReader, ptyHostPaths } from "../src/pty-host/protocol.ts"
 import { HostPtyBackend, type PtyEnd } from "../src/services/pty-backend.ts"
 import { Terminals } from "../src/services/terminal.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
+import { jobsForTest } from "./jobs-support.ts"
 
 // Tests start real pty-host processes, one for each temp data directory.
 process.env.SMITH_PTY_HOST_SYSTEMD = "0"
@@ -236,7 +236,7 @@ void test("after a restart, the server takes over running jobs and records jobs 
   const database = join(dataDir, "db.sqlite")
   const open = async () => {
     const host = new HostBridge()
-    const jobs = createJobsExtension(host, dataDir)
+    const jobs = jobsForTest(host, dataDir)
     const harness = await openHarness(
       database,
       [jobs.extension],

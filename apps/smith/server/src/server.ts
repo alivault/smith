@@ -27,6 +27,7 @@ import { PartTimesStore } from "./core/part-times.ts"
 import { Viewers } from "./core/viewers.ts"
 import { EventHub, SERVER_RESTARTING_EVENT } from "./events.ts"
 import { HostBridge } from "./extensions/host.ts"
+import type { JobsPluginService } from "./plugins/builtin/jobs/plugin.ts"
 import { BrowserManager, isBrowserColorScheme } from "./services/browser.ts"
 import {
   CookieImporter,
@@ -1130,7 +1131,8 @@ export async function startServer(options: {
   // Free idle memory when the machine is short of it (Linux).
   const pressure = new MemoryPressure({
     terminals,
-    jobs: () => runtime.extensions.jobs.liveJobs(),
+    jobs: () =>
+      runtime.plugins.service<JobsPluginService>("jobs")?.liveJobs() ?? [],
     browser,
     dropTranscripts: () => agents.dropUnwatchedTranscripts(),
     notifier,

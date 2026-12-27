@@ -8,7 +8,6 @@ import type { Extension } from "@earendil-works/pi-durable"
 import { createAskExtension } from "./ask.ts"
 import { createBrowserExtension } from "./browser.ts"
 import type { HostBridge } from "./host.ts"
-import { createJobsExtension, type JobsExtension } from "./jobs.ts"
 import { createOpenFileExtension } from "./open-file.ts"
 import { createSidebarExtension } from "./sidebar.ts"
 import { createAgentsExtension } from "./agents.ts"
@@ -21,28 +20,17 @@ export type SmithExtensionOptions = {
   originals?: OriginalImages
 }
 
-/** Services of Smith extensions that the HTTP API uses. */
-export type SmithExtensionServices = {
-  jobs: JobsExtension["runner"]
-}
-
 export function createSmithExtensions(options: SmithExtensionOptions): {
   extensions: Extension[]
-  services: SmithExtensionServices
 } {
-  const { host, dataDir } = options
-  const jobs = createJobsExtension(host, dataDir)
+  const { host } = options
   return {
     extensions: [
       createAskExtension(host),
-      jobs.extension,
       createAgentsExtension(host),
       createBrowserExtension(host, options.originals),
       createOpenFileExtension(host),
       createSidebarExtension(host),
     ],
-    services: {
-      jobs: jobs.runner,
-    },
   }
 }
