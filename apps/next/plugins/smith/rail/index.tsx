@@ -66,6 +66,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
+  FolderInputIcon,
   FolderPlusIcon,
   InboxIcon,
   ListFilterIcon,
@@ -142,6 +143,22 @@ function statusOf(row: RailRow) {
 const matches = (row: RailRow, status: Set<Status>) =>
   !status.size || status.has(statusOf(row))
 
+const MoveIcon = () => <FolderInputIcon className="size-4" aria-hidden="true" />
+/** Roam's menus of the rows, with a folder for Move. */
+const menusOf = (menus: RailModel["menus"]): RailModel["menus"] => ({
+  ...menus,
+  menu(row, levels) {
+    const menu = menus.menu(row, levels)
+    if (menu.kind !== "ready") return menu
+    return {
+      ...menu,
+      items: menu.items.map((item) =>
+        item.icon === "move" ? { ...item, icon: MoveIcon } : item
+      ),
+    }
+  },
+})
+
 function SmithRail({ model }: { model: RailModel }) {
   const href = useLinkHref()
   const { root, sections } = model
@@ -167,9 +184,12 @@ function SmithRail({ model }: { model: RailModel }) {
   // Keep Roam's own sections and RailRowView. Its menus alone have access to the
   // reader's Pin/Unpin call; the tree also knows which pins are already visible.
   // Change only order, visibility and row adornments, never a row's path or ID.
+  // One object while the host's stays, so that no row is drawn again for it.
+  const menus = useMemo(() => menusOf(model.menus), [model.menus])
   const tree = useMemo(
     (): RailModel => ({
       ...model,
+      menus,
       state: {
         ...model.state,
         useOpening(workspace) {
@@ -246,6 +266,7 @@ function SmithRail({ model }: { model: RailModel }) {
     }),
     [
       model,
+      menus,
       root,
       projects,
       groups,

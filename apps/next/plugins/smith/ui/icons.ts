@@ -57,6 +57,7 @@ export {
   RefreshCwIcon,
   AlertCircleIcon,
   FolderIcon,
+  FolderInputIcon,
   FolderPlusIcon,
   SquarePenIcon,
   ChevronDownIcon,
