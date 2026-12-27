@@ -199,3 +199,17 @@
   animation: none;
   mask: none;
 }
+
+/* Safari goes through every layer of the page at each step of a scroll, and a
+   row's steps, code and buttons are layers. So it has to skip the rows out of
+   view, as Smith's messages are. Roam does it only where a row's clip can be
+   widened, for a finger's targets that hang past the row: Safari can't, but a
+   mouse needs none. Its height is known by then: Roam lays each row out once
+   before it says that it is seen. */
+@supports (overflow-anchor: auto) and (not (overflow-clip-margin: 1px)) {
+  @media (pointer: fine) {
+    [data-smith] [data-transcript-scroller] [data-row-key][data-seen] {
+      content-visibility: auto;
+    }
+  }
+}

@@ -151,6 +151,9 @@ function targets(viewport: HTMLElement, rows: Element[]) {
 }
 const messages = (viewport: HTMLElement) =>
   Array.from(viewport.querySelectorAll(own))
+/** Their rows: to measure in a row out of view, the browser lays it out. */
+const rowsOf = (viewport: HTMLElement) =>
+  messages(viewport).map((each) => each.closest("[data-row-key]") ?? each)
 
 type Shown = Record<Jump | "streaming", boolean>
 const nothing: Shown = {
@@ -206,7 +209,7 @@ function Jumps({ viewport, end }: { viewport: HTMLElement; end: Element }) {
     const measure = () => {
       raf = 0
       if (dirty) {
-        rows = messages(viewport)
+        rows = rowsOf(viewport)
         dirty = false
       }
       const { offset, previous, next } = targets(viewport, rows)
