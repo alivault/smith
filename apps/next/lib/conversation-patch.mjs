@@ -132,7 +132,32 @@ import type { StartComposerProps }`,
     'hour: "2-digit", minute: "2-digit", hourCycle: "h23"',
     'hour: "numeric", minute: "2-digit", hourCycle: "h12"',
   ]
-  patch("plugins/transcript/messages.ts", [clock])
+  // Live timers and finished steps use the same two units from a minute on.
+  // Remove when Roam switches to hours too.
+  const texts = "/** The transcript plugin's texts, by key. */"
+  patch("plugins/transcript/messages.ts", [
+    clock,
+    [
+      texts,
+      `function smithElapsed(seconds: number): string {
+	if (seconds < 60) return \`\${seconds}s\`;
+	const minutes = Math.floor(seconds / 60);
+	if (minutes >= 60) return \`\${Math.floor(minutes / 60)}h \${minutes % 60}m\`;
+	return \`\${minutes}m \${String(seconds % 60).padStart(2, "0")}s\`;
+}
+
+${texts}`,
+    ],
+    [
+      `: ms < 60_000
+						? \`\${Math.floor(ms / 1000)}s\`
+						: \`\${Math.floor(ms / 60_000)}m \${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}s\`,
+		elapsed: (seconds: number) =>
+			seconds < 60 ? \`\${seconds}s\` : \`\${Math.floor(seconds / 60)}m \${String(seconds % 60).padStart(2, "0")}s\`,`,
+      `: smithElapsed(Math.floor(ms / 1000)),
+		elapsed: smithElapsed,`,
+    ],
+  ])
   patch("plugins/commands/messages.ts", [clock])
   patch("plugins/transcript/composer.tsx", [
     [
