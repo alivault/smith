@@ -15,7 +15,7 @@ import { CodingApp } from "@earendil-works/pi-roam/v1/coding"
 import type { SessionId } from "@earendil-works/pi-roam/v1"
 import { smith } from "../plugin.ts"
 import { openFind } from "../find/index.tsx"
-import { SearchIcon, SquarePenIcon } from "../ui/icons.ts"
+import { SearchIcon, PlusIcon } from "../ui/icons.ts"
 
 const item =
   "flex size-9 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -66,7 +66,7 @@ function NewAgent({ session }: { session: SessionId }) {
           className={item}
           href={href(homePath(["~new", place.workspace], CodingApp))}
         >
-          <SquarePenIcon className="size-4" />
+          <PlusIcon className="size-4" />
         </a>
       </span>
     </TitleBarItem>

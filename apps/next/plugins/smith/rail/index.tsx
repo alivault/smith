@@ -72,7 +72,6 @@ import {
   PanelLeftIcon,
   PlusIcon,
   SearchIcon,
-  SquarePenIcon,
   XIcon,
 } from "../ui/icons.ts"
 import { StatusGlyph, statusMarks } from "./status.tsx"
@@ -463,7 +462,7 @@ function NewAgent({ model }: { model: RailModel }) {
       data-coding-new=""
       href={href(homePath(["~new", model.root], CodingApp))}
     >
-      <SquarePenIcon className="size-4 shrink-0" />
+      <PlusIcon className="size-4 shrink-0" />
       New agent
     </a>
   )
@@ -551,7 +550,7 @@ function ProjectActions({ row }: { row: RailRow }) {
               aria-label={`New agent in ${row.name}`}
               href={href(homePath(["~new", row.workspace], CodingApp))}
             >
-              <SquarePenIcon className="size-4" />
+              <PlusIcon className="size-4" />
             </a>
           </TitleTooltip>
         )}
