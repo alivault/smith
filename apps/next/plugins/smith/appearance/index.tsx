@@ -5,6 +5,7 @@ import { useLayoutEffect, useState } from "react"
 import { useFormatKeys } from "../composer/keys.ts"
 import { TitleTips } from "../ui/title-tips.tsx"
 import { WidgetPictures } from "./widget-pictures.tsx"
+import { scrollMotion } from "./scroll-motion.ts"
 import "./appearance.css"
 import "./menus.css"
 import "./transcript.css"
@@ -54,6 +55,7 @@ function Appearance() {
     }
   }, [])
   useFormatKeys()
+  useLayoutEffect(scrollMotion, [])
   return (
     <>
       <TitleTips />
