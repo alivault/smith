@@ -188,7 +188,7 @@ void test("web_search lists its providers once, as one enum", async () => {
   )
   await esbuild.build({
     absWorkingDir: root,
-    entryPoints: ["src/extensions/web-access.ts"],
+    entryPoints: ["src/plugins/builtin/web-access/extension.ts"],
     outfile,
     bundle: true,
     platform: "node",

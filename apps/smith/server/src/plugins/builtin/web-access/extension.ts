@@ -19,7 +19,7 @@ import { MCP_TOOL_DEFINITIONS } from "pi-web-access/mcp-tool-definitions.ts"
 import { createStandaloneWebToolCore } from "pi-web-access/web-tool-core.ts"
 import type { WebToolResult } from "pi-web-access/web-tool-contract.ts"
 
-import { StringEnum } from "../core/schema.ts"
+import { StringEnum } from "../../toolkit.ts"
 
 type Definition = (typeof MCP_TOOL_DEFINITIONS)[number]
 

@@ -4,6 +4,7 @@ import { mcpPlugin } from "./builtin/mcp.ts"
 import { scratchpadPlugin } from "./builtin/scratchpad.ts"
 import { timersPlugin } from "./builtin/time/plugin.ts"
 import { todoPlugin } from "./builtin/todo.ts"
+import { webAccessPlugin } from "./builtin/web-access/plugin.ts"
 import { discoverExternalPlugins } from "./external/installed.ts"
 import type { InstalledPlugin } from "./installed.ts"
 
@@ -14,6 +15,7 @@ export const smithPlugins: readonly SmithPlugin[] = [
   timersPlugin,
   jobsPlugin,
   mcpPlugin,
+  webAccessPlugin,
 ]
 
 /** Load only the plugins that the host has not disabled. */

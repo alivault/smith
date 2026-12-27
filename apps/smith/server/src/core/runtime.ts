@@ -31,7 +31,6 @@ import type { ServerPaths } from "../config.ts"
 import type { HostBridge } from "../extensions/host.ts"
 import { createSmithExtensions } from "../extensions/index.ts"
 import { createPromptExtension } from "../extensions/prompt.ts"
-import { createWebAccessExtension } from "../extensions/web-access.ts"
 import { deferTools } from "./deferred.ts"
 import { createSmithCodingTools } from "./coding-tools.ts"
 import { executionEnv } from "./env.ts"
@@ -127,7 +126,6 @@ export async function openRuntime(
   // The prompt extension comes before the extensions with prompt sections,
   // so the preamble starts the system prompt.
   registry.install(createPromptExtension(resources))
-  registry.install(deferTools(createWebAccessExtension()))
   registry.install(
     deferTools(
       createCodemodeExtension({

@@ -283,7 +283,6 @@ export function createApi(api: ApiContext) {
         "provider-usage",
         "extension-ui-bridge",
         "static-spa",
-        "web-access",
         "plugin-settings",
         "system-prompt-preview",
         "ask-user",

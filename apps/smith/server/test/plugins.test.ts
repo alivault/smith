@@ -326,3 +326,16 @@ void test("the mcp plugin owns its tools, features, and service", async () => {
   }
   assert.equal(pluginHost.service("mcp"), undefined)
 })
+
+void test("web access is one of Smith's plugins", () => {
+  const plugin = smithPlugins.find(
+    (entry) => entry.manifest.id === "web-access"
+  )
+  assert.equal(plugin?.manifest.title, "Web access")
+  assert.deepEqual(
+    enabledPlugins(["web-access"]).map((entry) => entry.manifest.id),
+    smithPlugins
+      .map((entry) => entry.manifest.id)
+      .filter((id) => id !== "web-access")
+  )
+})
