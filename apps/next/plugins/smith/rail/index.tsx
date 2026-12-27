@@ -37,6 +37,7 @@ import {
   homePath,
   plugin,
   useLinkHref,
+  useMe,
   useMessageText,
   usePageSlot,
   useWorkspace,
@@ -48,6 +49,8 @@ import {
   type RailModel,
   type RailRow,
 } from "@earendil-works/pi-roam/v1/web/coding"
+import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome"
+import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit"
 import { markOf } from "@earendil-works/pi-roam/v1/web/sessions"
 import {
   createContext,
@@ -757,6 +760,45 @@ function RailToggle({ frame }: { frame: RailFootModel["frame"] }) {
   )
 }
 
+/** The person signed in, and their own settings. Roam has it in the top bar. */
+function Profile({ compact }: { compact: boolean }) {
+  const me = useMe()
+  const name = me?.kind === "person" ? me.name : undefined
+  // The one in the bar hides while this one is there (appearance/panes.css).
+  // A page without a sidebar keeps it.
+  useLayoutEffect(() => {
+    if (name === undefined) return
+    const root = document.documentElement
+    root.setAttribute("data-smith-profiled", "")
+    return () => root.removeAttribute("data-smith-profiled")
+  }, [name])
+  if (name === undefined) return null
+  return (
+    <TitleTooltip title={name} side="right" openWhen={() => compact}>
+      <Button
+        className={cn(
+          iconStyle,
+          compact ? "-order-1" : "max-w-[60%] min-w-0 shrink gap-2 px-[7px]"
+        )}
+        size={compact ? "icon" : "default"}
+        variant="ghost"
+        aria-label={`${name}, your settings`}
+        aria-haspopup="dialog"
+        data-smith-profile=""
+        onClick={() => openModalRoute(MeModalRoute)}
+      >
+        <span
+          aria-hidden="true"
+          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-[0.625rem] font-semibold text-sidebar-accent-foreground"
+        >
+          {Array.from(name)[0]?.toUpperCase()}
+        </span>
+        {!compact && <span className="truncate">{name}</span>}
+      </Button>
+    </TitleTooltip>
+  )
+}
+
 function SmithFoot({ model }: { model: RailFootModel }) {
   const { frame, inbox, settings } = model
   const compact = frame.kind === "sidebar" && frame.collapsed
@@ -798,6 +840,7 @@ function SmithFoot({ model }: { model: RailFootModel }) {
             </Button>
           </TitleTooltip>
         )}
+        <Profile compact={compact} />
       </div>
     </TooltipProvider>
   )

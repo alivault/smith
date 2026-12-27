@@ -166,6 +166,10 @@
 [data-smith] [data-top-bar="row"] [data-account] {
   font: 500 0.875rem/1.25rem var(--smith-sans);
 }
+/* It is at the foot of the sidebar (rail/index.tsx). */
+[data-smith][data-smith-profiled] [data-title-bar] [data-account] {
+  display: none;
+}
 
 @media (hover: hover) and (pointer: fine) {
   [data-smith] [data-pane-tabs] [data-coding-add] {
