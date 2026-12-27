@@ -323,8 +323,9 @@
 .foot {
   border-top-style: solid;
 }
-.foot[data-coding-rail-foot="drawer"] {
-  padding-bottom: 8px;
+/* As much room below it as above. A drawer has its own. */
+[data-smith] [data-coding-app] [data-coding-sidebar]:has(.foot) {
+  padding-block-end: 8px;
 }
 .foot[data-compact] {
   padding-inline: 8px;

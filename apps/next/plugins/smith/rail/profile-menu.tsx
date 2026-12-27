@@ -132,15 +132,16 @@ export function ProfileMenu({
               data-smith-profile=""
               className={cn(
                 "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent",
-                !compact &&
-                  "h-9 w-full min-w-0 justify-start gap-2 px-1.5 pointer-coarse:h-11"
+                compact
+                  ? "h-9"
+                  : "h-9 w-full min-w-0 justify-start gap-2 px-1.5 pointer-coarse:h-11"
               )}
             />
           }
         >
           <span
             aria-hidden="true"
-            className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-[0.625rem] font-semibold text-sidebar-accent-foreground in-aria-expanded:bg-background"
+            className="flex size-5 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-[0.625rem] font-semibold text-sidebar-accent-foreground group-hover/button:bg-background in-aria-expanded:bg-background"
           >
             {Array.from(label)[0]?.toUpperCase()}
           </span>

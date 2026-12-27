@@ -48,7 +48,14 @@ export function ConnectionStatus({ compact }: { compact: boolean }) {
         className={cn(
           "flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground",
           state === "waiting" && "text-destructive",
-          shown && (compact ? "size-8 justify-center" : "px-1")
+          // Empty, it takes no part of the gap either.
+          shown
+            ? compact
+              ? "size-8 justify-center"
+              : "px-1"
+            : compact
+              ? "-mb-1"
+              : "-ms-2"
         )}
       >
         {shown && (
