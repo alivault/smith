@@ -71,6 +71,12 @@ import type { StartComposerProps }`,
   // leave the fold out and draw such a row.
   patch("plugins/coding/rail-sections.tsx", [
     ["\t\t\t\t{archive}\n", "\t\t\t\t{null}\n"],
+    // "Show 3 more" of a project (rail/show-more.tsx), right below its agents.
+    // Remove once a level can say what follows its sessions.
+    [
+      "\t\t\t\t{level.sessions.map(item)}\n",
+      "\t\t\t\t{level.sessions.map(item)}\n\t\t\t\t{level.smithMore ? <li>{level.smithMore}</li> : null}\n",
+    ],
     [
       "\tconst archive = useMemo(() => <ArchiveFold root={root} />, [root]);\n",
       "",
@@ -98,6 +104,12 @@ export function SmithArchivedRowsPart({ root, rows, more }: { readonly root: Wor
     [
       'import { APP_SCREEN, useRailPins } from "./rail-data.tsx";',
       'import { APP_SCREEN, useRailPins } from "./rail-data.tsx";\nimport { codingWeb } from "./web-plugin.ts";',
+    ],
+  ])
+  patch("plugins/coding/rail-model.ts", [
+    [
+      "\treadonly sessions: readonly RailRow[];\n",
+      '\treadonly sessions: readonly RailRow[];\n\treadonly smithMore?: import("react").ReactNode;\n',
     ],
   ])
   patch("plugins/coding/web.tsx", [

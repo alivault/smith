@@ -329,6 +329,7 @@
   font: 400 11px var(--smith-sans);
 }
 /* Load more is a row as the others are, its words where their names start. */
+.more,
 .rail
   :is([data-coding-archived], [data-coding-pinned])
   li:not([data-coding-archived-row], [data-coding-pinned-item])
@@ -340,6 +341,25 @@
   border-radius: calc(var(--smith-radius) * 0.8);
   color: var(--smith-muted-foreground);
   font: 500 14px/1.45 var(--smith-sans);
+}
+.more {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  &:hover {
+    background: color-mix(
+      in srgb,
+      var(--smith-sidebar-accent) 50%,
+      transparent
+    );
+    color: var(--smith-sidebar-accent-foreground);
+  }
+  @media (pointer: coarse) {
+    min-block-size: 40px;
+  }
 }
 
 .foot {

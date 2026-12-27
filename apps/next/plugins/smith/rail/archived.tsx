@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web"
 import { useEffect, useRef, useState } from "react"
 import styles from "./rail.module.css"
+import { ShowMore, step, useShown } from "./show-more.tsx"
 
 // Roam's own rows, which restore and delete (lib/conversation-patch.mjs).
 const Rows = plugin("pi.coding").component<{
@@ -26,17 +27,24 @@ const most = 8
 /**
  * What is archived right in a place, the newest first. Pressing one restores
  * and opens it. `whole`: says so when nothing is archived below it either.
+ * `root`: for a project in that sidebar, which shows a few at a time.
  */
 export function Archived({
   place,
   whole = false,
+  root,
 }: {
   place: WorkspaceId
+  root?: WorkspaceId
   whole?: boolean
 }) {
   const list = useArchived(place, screen)
   const { run, pending, error } = useAction()
-  const [wanted, want] = useState(1)
+  const [least, want] = useState(1)
+  const [shown, show] = useShown(root ?? place)
+  const key = `${place} archived`
+  const count = shown[key] ?? step
+  const wanted = root ? count : least
   const pages = useRef(0)
   const ready = list.kind === "ready" ? list : undefined
   // The list of a place has everything below it.
@@ -61,16 +69,29 @@ export function Archived({
     <div className={styles.archived} data-smith-archived="">
       <Rows
         root={place}
-        rows={rows}
+        rows={root ? rows.slice(0, count) : rows}
         more={
-          more &&
-          ((ctx) => {
-            pages.current = 0
-            want(rows.length + 1)
-            return more(ctx)
-          })
+          root || !more
+            ? undefined
+            : (ctx) => {
+                pages.current = 0
+                want(rows.length + 1)
+                return more(ctx)
+              }
         }
       />
+      {root && (
+        <ShowMore
+          count={count}
+          total={rows.length}
+          // Those not read yet too: how many is not known.
+          hidden={more ? step : rows.length - count}
+          onShow={(next) => {
+            pages.current = 0
+            show(key, next)
+          }}
+        />
+      )}
       {error && <ErrorLine text={error} />}
     </div>
   )

@@ -79,6 +79,7 @@ import { ConnectionStatus, PluginStatus } from "./foot-status.tsx"
 import { ProfileMenu } from "./profile-menu.tsx"
 import { SmithMark } from "./mark.tsx"
 import { Archived } from "./archived.tsx"
+import { ShowMore, step, useShown } from "./show-more.tsx"
 import { MachineHead, useMachineGroups } from "./machines.tsx"
 import styles from "./rail.module.css"
 import { TimeTip } from "./time-tip.tsx"
@@ -156,6 +157,7 @@ function SmithRail({ model }: { model: RailModel }) {
   const machines = useMachineGroups(model, order.ranks)
   const { groups, headers, projects, readers } = machines
   const [moving, setMoving] = useState<AgentMove>()
+  const [shown, show] = useShown(root)
   const reorder = useReorder(machines, order, unfolded, setMoving)
   const positions = useMemo(
     () => new Map([...projects].map((id, i) => [id, i + 1])),
@@ -201,7 +203,28 @@ function SmithRail({ model }: { model: RailModel }) {
             : filtering
               ? level.sessions.filter((row) => matches(row, status))
               : level.sessions
-        return { ...level, places, sessions }
+        const project = level.workspace
+        if (!projects.has(project)) return { ...level, places, sessions }
+        // Its latest agents, and those at work further down.
+        const count = shown[project] ?? step
+        const latest = sessions.filter(
+          (row, i) => i < count || statusOf(row) === "working"
+        )
+        return {
+          ...level,
+          places,
+          sessions: latest,
+          ...(sessions.length > step && {
+            smithMore: (
+              <ShowMore
+                count={count}
+                total={sessions.length}
+                hidden={sessions.length - latest.length}
+                onShow={(next) => show(project, next)}
+              />
+            ),
+          }),
+        }
       },
       look(row) {
         const look = model.look(row)
@@ -231,6 +254,8 @@ function SmithRail({ model }: { model: RailModel }) {
       unfolded,
       scope,
       status,
+      shown,
+      show,
     ]
   )
 
@@ -620,7 +645,10 @@ function ProjectActions({ row }: { row: RailRow }) {
       {item &&
         archived &&
         open &&
-        createPortal(<Archived place={row.workspace} />, item)}
+        createPortal(
+          <Archived place={row.workspace} root={model.root} />,
+          item
+        )}
       {own.kind === "ready" &&
         own.value.makes.includes(SessionWorkspace.name) && (
           <TitleTooltip title={`New agent in ${row.name}`} side="right">
