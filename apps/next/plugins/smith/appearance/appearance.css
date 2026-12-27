@@ -10,6 +10,9 @@
 /* Smith default.css. Roam sets color-scheme on the document for both explicit
    choices and System; follow it rather than keeping another theme preference. */
 html:root[data-smith] {
+  /* As Smith's page. Without it, a Mac draws all text heavier. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   /* Lucide fills its box, where the host's icons had a margin of their own. */
   --semantic-dimension-size-icon: 1rem;
   --smith-background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
