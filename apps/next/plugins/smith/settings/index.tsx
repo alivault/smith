@@ -933,7 +933,9 @@ export const openGlobal: Command = {
   id: smith.id("open-settings"),
   title: labels.message("open"),
   icon: SettingsIcon,
+  // The first is the one that menus show.
   keys: [
+    "mod+shift+,",
     { key: "ctrl+,", platform: "mac" },
     { key: "alt+,", platform: "other" },
   ],

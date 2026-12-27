@@ -183,7 +183,7 @@ If Chrome itself runs on a different computer, install the same built extension 
 
 `bin/smith.mjs` runs the pinned runtime's CLI. The server facet offers the Coding app as the home on a new installation. Smith replaces its rail and styles the session UI rather than duplicating session routing, split state or mobile navigation. Extensions contribute their tabs and commands in `plugins/smith/web.tsx`. Roam permits one contribution per registry per facet, so gather new panes and translation catalogs there. Worker tools live in `plugins/smith/worker.ts`.
 
-**Settings** (the gear, or Ctrl+, on macOS and Alt+, elsewhere) has everything in one dialog. **Machines…** in the command menu opens its Machines page. **Smith keyboard shortcuts** (Cmd+/ or Ctrl+/) shows current bindings, including overrides.
+**Settings** (in the menu under your name, or Cmd+Shift+, on macOS and Ctrl+Shift+, elsewhere; Ctrl+, and Alt+, work too) has everything in one dialog. **Machines…** in the command menu opens its Machines page. **Smith keyboard shortcuts** (Cmd+/ or Ctrl+/) shows current bindings, including overrides.
 
 Desktop shortcuts use Control on macOS and Alt elsewhere: S opens search, J opens Terminals, Shift+F opens Files, Shift+G opens Changes, Shift+H opens History, Shift+A opens Agent. Alt+1…9 selects visible sidebar sessions. Cmd+B, or Ctrl+B, shows and hides the sidebar. Native pane commands and the command menu are still available.
 
