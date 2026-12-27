@@ -9,6 +9,10 @@ const indicators = new Set([
  * requestAnimationFrame keeps time. Advance our indicators on that clock for
  * the gesture. Keep their CSS keyframes (including the shimmer's ::after),
  * layers and original start times: no restart at either end of the scroll.
+ *
+ * Only for a scroll by hand. The page also scrolls by itself, to follow an
+ * answer as it comes: it is busy then, and its own clock is the one that
+ * stutters.
  */
 export function scrollMotion() {
   if (
@@ -21,6 +25,7 @@ export function scrollMotion() {
   const clocks = new Map<CSSAnimation, number>()
   let frame = 0
   let lastScroll = 0
+  let lastWheel = -Infinity
   let collect = true
 
   function release() {
@@ -58,18 +63,27 @@ export function scrollMotion() {
     frame = requestAnimationFrame(tick)
   }
 
+  // Its glide after the fingers leave the trackpad sends these too.
+  function wheel() {
+    lastWheel = performance.now()
+  }
   function scroll() {
-    lastScroll = performance.now()
+    const now = performance.now()
+    if (now - lastWheel > 100) return
+    lastScroll = now
     if (!frame) frame = requestAnimationFrame(tick)
   }
   function started(event: AnimationEvent) {
     // In particular, the jump spinner appears after leaving the end.
     if (indicators.has(event.animationName)) collect = true
   }
+  const passive = { capture: true, passive: true }
+  document.addEventListener("wheel", wheel, passive)
   document.addEventListener("scroll", scroll, true)
   document.addEventListener("animationstart", started, true)
   document.addEventListener("visibilitychange", release)
   return () => {
+    document.removeEventListener("wheel", wheel, true)
     document.removeEventListener("scroll", scroll, true)
     document.removeEventListener("animationstart", started, true)
     document.removeEventListener("visibilitychange", release)

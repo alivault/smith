@@ -61,7 +61,14 @@ const model = createServer(async (req, res) => {
       })}\n\n`
     )
   if (typeof answer === "string") event({ role: "assistant", content: answer })
-  else {
+  // Text that comes bit by bit: `{ text, ms }`.
+  else if ("text" in answer) {
+    const size = Math.ceil((answer.text.length * 40) / answer.ms)
+    for (let at = 0; at < answer.text.length; at += size) {
+      event({ role: "assistant", content: answer.text.slice(at, at + size) })
+      await new Promise((done) => setTimeout(done, 40))
+    }
+  } else {
     const input = JSON.stringify(answer.input)
     const size = answer.ms ? Math.ceil(input.length / 20) : input.length
     for (let at = 0; at < input.length; at += size) {
@@ -83,7 +90,7 @@ const model = createServer(async (req, res) => {
         await new Promise((done) => setTimeout(done, answer.ms / 20))
     }
   }
-  event({}, typeof answer === "string" ? "stop" : "tool_calls")
+  event({}, answer.name ? "tool_calls" : "stop")
   res.end("data: [DONE]\n\n")
 }).listen(0, "127.0.0.1")
 await new Promise((ready) => model.once("listening", ready))
