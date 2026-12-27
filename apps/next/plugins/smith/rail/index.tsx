@@ -656,7 +656,7 @@ function AgentStatus({ row }: { row: RailRow }) {
   return (
     <>
       <span
-        className="inline-flex size-4 items-center justify-center"
+        className="inline-flex size-4 items-center justify-center text-primary"
         ref={attach}
         data-state={status}
         aria-label={labels[status]}

@@ -63,7 +63,7 @@ export function ConnectionStatus({ compact }: { compact: boolean }) {
             aria-hidden="true"
             className={cn(
               "size-3.5 shrink-0",
-              state === "connecting" && "motion-safe:animate-spin"
+              state === "connecting" && "text-primary motion-safe:animate-spin"
             )}
           />
         )}

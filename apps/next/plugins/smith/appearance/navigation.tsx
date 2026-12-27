@@ -428,7 +428,7 @@ function JumpButton({
           <LoaderCircleIcon
             aria-hidden="true"
             strokeWidth={1.5}
-            className="absolute -inset-px size-[calc(100%+2px)] motion-safe:animate-spin"
+            className="absolute -inset-px size-[calc(100%+2px)] text-primary motion-safe:animate-spin"
           />
         )}
       </Button>

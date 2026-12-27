@@ -100,7 +100,7 @@ function Children({
               title={`${row.name} · ${status.label}`}
             >
               <span
-                className="inline-flex size-4 shrink-0 items-center justify-center"
+                className="inline-flex size-4 shrink-0 items-center justify-center text-primary"
                 data-state={status.dot}
                 aria-hidden="true"
               >
