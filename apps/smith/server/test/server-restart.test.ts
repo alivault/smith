@@ -435,6 +435,125 @@ void test("a supervised server exits with the restart code while a job_start cal
   }
 })
 
+void test("Jobs owns its memory settings and cannot be disabled while a job runs", async () => {
+  const data = await tempDir("smith-restart-test-")
+  const project = await tempDir("smith-restart-project-")
+  const agentDir = join(data, "agent")
+  const model = await jobStartModel(agentDir, "sleep 30")
+  const env = {
+    ...process.env,
+    PI_CODING_AGENT_DIR: agentDir,
+    SMITH_NO_PTY_HOST: undefined,
+    SMITH_SUPERVISED: undefined,
+  }
+  const child = spawn(process.execPath, serverArgs(data), {
+    env: { ...env, SMITH_SUPERVISED: "1" },
+    stdio: "ignore",
+  })
+  const exited = new Promise<number | null>((done) =>
+    child.once("exit", (code) => done(code))
+  )
+  const cli = (args: string[]) =>
+    new Promise<{ status: number | null; output: string }>((done) => {
+      const command = spawn(
+        process.execPath,
+        ["dist/smith-server.mjs", ...args, "--data-dir", data],
+        { env, stdio: ["ignore", "pipe", "pipe"] }
+      )
+      let output = ""
+      command.stdout.on("data", (chunk) => (output += chunk.toString()))
+      command.stderr.on("data", (chunk) => (output += chunk.toString()))
+      command.once("exit", (status) => done({ status, output }))
+    })
+  try {
+    const state = await startedState(data)
+    const url = `http://127.0.0.1:${state.port}`
+    const catalog = (await (await fetch(`${url}/api/plugins`)).json()) as {
+      plugins: Array<{
+        id: string
+        enabled: boolean
+        configuration?: Array<{ key: string; default: unknown }>
+        config: Record<string, unknown>
+      }>
+    }
+    const jobs = catalog.plugins.find((plugin) => plugin.id === "jobs")!
+    assert.deepEqual(
+      jobs.configuration?.map((field) => field.key),
+      ["jobMemoryHigh", "jobMemoryMax"]
+    )
+    assert.equal(jobs.configuration?.[0]?.default, "")
+    assert.deepEqual(jobs.config, {})
+
+    const configure = (values: Record<string, unknown>) =>
+      fetch(`${url}/api/plugins/jobs/config`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ values }),
+      })
+    const invalid = await configure({ jobMemoryHigh: "lots" })
+    assert.equal(invalid.status, 400)
+    assert.match(
+      ((await invalid.json()) as { error: string }).error,
+      /Enter a size/
+    )
+    const valid = await configure({ jobMemoryHigh: "4G", jobMemoryMax: "off" })
+    assert.equal(valid.status, 200)
+    const configured = (await valid.json()) as {
+      plugins: Array<{ id: string; config: Record<string, unknown> }>
+    }
+    assert.deepEqual(
+      configured.plugins.find((plugin) => plugin.id === "jobs")?.config,
+      { jobMemoryHigh: "4G", jobMemoryMax: "off" }
+    )
+    const agentSettings = (await (
+      await fetch(`${url}/api/settings/agent`)
+    ).json()) as Record<string, unknown>
+    assert.equal("jobMemoryHigh" in agentSettings, false)
+    assert.equal("jobMemoryMax" in agentSettings, false)
+
+    const start = await cli([
+      "agent",
+      "start",
+      project,
+      "hello",
+      "--model",
+      "fake/fake",
+    ])
+    assert.equal(start.status, 0, start.output)
+    for (let i = 0; i < 100 && model.toolCalls() === 0; i++)
+      await new Promise((done) => setTimeout(done, 50))
+    assert.equal(model.toolCalls(), 1)
+    await new Promise((done) => setTimeout(done, 300))
+
+    const disabled = await fetch(`${url}/api/plugins/jobs/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    })
+    assert.equal(disabled.status, 400)
+    assert.match(
+      ((await disabled.json()) as { error: string }).error,
+      /running background job/
+    )
+    const after = (await (await fetch(`${url}/api/plugins`)).json()) as {
+      plugins: Array<{ id: string; enabled: boolean }>
+    }
+    assert.equal(
+      after.plugins.find((plugin) => plugin.id === "jobs")?.enabled,
+      true
+    )
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM")
+      await exited
+    }
+    // Stop the pty-host, and the job in it.
+    await cli(["stop", "--pty-host"])
+    model.server.closeAllConnections()
+    model.server.close()
+  }
+})
+
 void test("the launcher starts the server again, with its output in server.log", async () => {
   const data = await tempDir("smith-restart-test-")
   const env = {

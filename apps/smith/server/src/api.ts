@@ -64,11 +64,11 @@ import {
 import type { HighlightService } from "./services/highlight.ts"
 import { looseNumber, type Terminals } from "./services/terminal.ts"
 import { jobLogParts, readLogTailRaw } from "./services/job-log.ts"
-import { validSize } from "./services/containment.ts"
 import { collectResources } from "./services/resources.ts"
 import { saveUpload } from "./services/uploads.ts"
 import { serverUpdate, webBuildId } from "./services/build-info.ts"
 import type { JobsPluginService } from "./plugins/builtin/jobs/plugin.ts"
+import { matchesConfigPattern } from "./plugins/manifest.ts"
 import type { Updater } from "./services/self-update.ts"
 import { TailscaleDevices } from "./services/tailscale-devices.ts"
 import type { Presence } from "./services/presence.ts"
@@ -332,6 +332,10 @@ export function createApi(api: ApiContext) {
     const body = await request.body<{ enabled?: unknown }>()
     if (typeof body.enabled !== "boolean")
       throw badRequest("enabled must be true or false")
+    if (!body.enabled) {
+      const refusal = runtime.plugins.disableRefusal(id)
+      if (refusal) throw badRequest(refusal)
+    }
     const disabled = new Set(runtime.settings.data.disabledPlugins)
     if (body.enabled) disabled.delete(id)
     else disabled.add(id)
@@ -383,6 +387,14 @@ export function createApi(api: ApiContext) {
           throw badRequest(`${field.key} must be at most ${field.maximum}`)
       } else if (typeof value !== "string") {
         throw badRequest(`${field.key} must be text`)
+      } else if (
+        field.pattern !== undefined &&
+        !matchesConfigPattern(field.pattern, value)
+      ) {
+        throw badRequest(
+          field.patternMessage ??
+            `${field.key} does not match the required format`
+        )
       }
       next[field.key] = value
     }
@@ -2675,8 +2687,6 @@ export function createApi(api: ApiContext) {
       throw badRequest("compactAtTokens must be 0 (off) or at least 10000")
     text("ntfyUrl", (value) => /^https?:\/\//.test(value))
     text("publicUrl", (value) => /^https?:\/\//.test(value))
-    text("jobMemoryHigh", validSize)
-    text("jobMemoryMax", validSize)
     if (Array.isArray(body.worktreeCopy))
       change.worktreeCopy = body.worktreeCopy
         .filter((item): item is string => typeof item === "string")
@@ -3145,8 +3155,6 @@ function agentSettings(runtime: Runtime) {
     maxSubagents: data.maxSubagents,
     maxSubagentDepth: data.maxSubagentDepth,
     worktreeCopy: data.worktreeCopy,
-    jobMemoryHigh: data.jobMemoryHigh,
-    jobMemoryMax: data.jobMemoryMax,
     compactAtTokens: data.compactAtTokens,
   }
 }

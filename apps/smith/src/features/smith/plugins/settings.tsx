@@ -20,6 +20,8 @@ type PluginConfigField = {
   default: unknown
   minimum?: number
   maximum?: number
+  pattern?: string
+  patternMessage?: string
 }
 
 type PluginInfo = {
@@ -240,6 +242,12 @@ function PluginConfigEditPage({ viewerContextId, params }: SettingsPageProps) {
           if (field.maximum !== undefined && number > field.maximum)
             return `Enter at most ${field.maximum}.`
           value = number
+        }
+        if (
+          field.pattern !== undefined &&
+          !new RegExp(`^(?:${field.pattern})$`).test(text)
+        ) {
+          return field.patternMessage ?? "Enter a valid value."
         }
         try {
           await save(plugin.id, { [field.key]: value })

@@ -308,6 +308,15 @@ export async function startServer(options: {
   })
   await agents.load()
   await host.started()
+  // Without an active Jobs plugin nothing can adopt the job ptys that the
+  // pty-host kept: end them instead of leaving invisible work running.
+  if (!runtime.plugins.service("jobs")) {
+    const dropped = terminals.dropUnadoptedJobs()
+    if (dropped)
+      console.log(
+        `[smith] stopped ${dropped} job(s) whose plugin is not enabled`
+      )
+  }
   const ui = new UiRequests(hub)
   const auth = new Auth(runtime.models, ui, runtime.agentDir)
   const gitWatcher = new GitWatcher(hub)

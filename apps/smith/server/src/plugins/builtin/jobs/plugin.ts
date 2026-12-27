@@ -60,6 +60,7 @@ import {
   stopScope,
   StringEnum,
   textResult,
+  validSize,
   type AgentJob,
   type JobHandlers,
   type PtyEnd,
@@ -445,12 +446,12 @@ async function steerAgent(
   )
 }
 
-function settingText(
-  services: Pick<SmithPluginServices, "settings">,
+function configText(
+  services: Pick<SmithPluginServices, "config">,
   key: string
 ) {
-  const value = services.settings.get(key)
-  return typeof value === "string" ? value : ""
+  const value = services.config.get()[key]
+  return typeof value === "string" && validSize(value) ? value : ""
 }
 
 /** Set the time of a job's log to now. */
@@ -575,8 +576,8 @@ class JobRunner {
           ...((await jobScopesAvailable())
             ? {
                 scope: scopeLimits({
-                  jobMemoryHigh: settingText(services, "jobMemoryHigh"),
-                  jobMemoryMax: settingText(services, "jobMemoryMax"),
+                  jobMemoryHigh: configText(services, "jobMemoryHigh"),
+                  jobMemoryMax: configText(services, "jobMemoryMax"),
                 }),
               }
             : {}),
@@ -1445,6 +1446,11 @@ export function createJobsExtension(smith: SmithPluginServices) {
           .join("\n"),
       }
     }
+    if (services.retiring)
+      return {
+        error:
+          "Background jobs is disabled for the next start. Turn it back on in Settings before starting another job.",
+      }
     if (input.interactive) {
       const refusal = subagentRefusal(services, api.conversationId)
       if (refusal) return { error: refusal }
@@ -2139,6 +2145,30 @@ export const jobsPlugin: SmithPlugin = {
     title: "Background jobs",
     version: "1.0.0",
     features: ["background-jobs"],
+    configuration: [
+      {
+        key: "jobMemoryHigh",
+        title: "Job memory soft limit",
+        description:
+          'MemoryHigh of the systemd scope of each background job, on Linux. Leave empty for 60% of the memory. Type "off", or a size such as 8G or 50%.',
+        type: "string",
+        default: "",
+        pattern: "(?:|off|[0-9]+(?:\\.[0-9]+)?[KMGTkmgt]?|[0-9]{1,3}%)",
+        patternMessage:
+          'Enter a size such as 8G or 50%, "off", or leave empty for 60%.',
+      },
+      {
+        key: "jobMemoryMax",
+        title: "Job memory hard limit",
+        description:
+          'MemoryMax of the systemd scope of each background job, on Linux. Leave empty for 85% of the memory. Type "off", or a size such as 12G or 90%.',
+        type: "string",
+        default: "",
+        pattern: "(?:|off|[0-9]+(?:\\.[0-9]+)?[KMGTkmgt]?|[0-9]{1,3}%)",
+        patternMessage:
+          'Enter a size such as 12G or 90%, "off", or leave empty for 85%.',
+      },
+    ],
   },
   contribute(contributions) {
     const { runner, extension } = createJobsExtension(contributions.services)
@@ -2146,6 +2176,15 @@ export const jobsPlugin: SmithPlugin = {
     contributions.state(jobsStateProvider)
     contributions.agentFeature(jobsAgentFeature)
     contributions.service("jobs", runner)
+    contributions.disableRefusal(() => {
+      const running = runner.liveJobs().length
+      if (running === 0) return undefined
+      return `Stop ${running === 1 ? "the running background job" : `the ${running} running background jobs`} before turning off Background jobs.`
+    })
+    contributions.dispose(() => {
+      if (!contributions.services.retiring) return
+      for (const job of runner.liveJobs()) runner.stop(job.id)
+    })
     contributions.command("stop", {
       async run(input, _services, context) {
         const jobId =

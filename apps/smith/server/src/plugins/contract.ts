@@ -39,6 +39,10 @@ export type SmithPluginConfigField = {
   /** Bounds for a number. */
   minimum?: number
   maximum?: number
+  /** For text: a regular expression that the whole value must match. */
+  pattern?: string
+  /** The error shown when the value does not match the pattern. */
+  patternMessage?: string
 }
 
 export type SmithPluginManifest = {
@@ -80,6 +84,8 @@ export type SmithPluginServices = {
   ready(context?: Context): Promise<SmithPluginServices>
   /** Whether the server is shutting down. */
   readonly stopping: boolean
+  /** Whether Smith will leave this plugin disabled after the next start. */
+  readonly retiring: boolean
   /** Run once Smith's host services are bound. */
   onReady(listener: () => void | Promise<void>): void
   /** Agent capabilities: background messages and what an agent may use. */
@@ -215,6 +221,8 @@ export type SmithPluginContributions = {
   command(name: string, command: SmithPluginCommand): void
   /** Expose one service of this plugin to other host code, by name. */
   service(name: string, value: unknown): void
+  /** Say why the plugin cannot be disabled now. The host refuses the change. */
+  disableRefusal(check: () => string | undefined): void
   /** Start background work once the host is ready. Return a disposer to stop it. */
   start(run: SmithPluginStart): void
   /** Cleanup for work started while the plugin declares its contributions. */

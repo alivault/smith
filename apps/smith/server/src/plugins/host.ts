@@ -77,6 +77,7 @@ export class SmithPluginHost {
   readonly #features: string[] = []
   readonly #extraFeatures: string[] = []
   readonly #providedServices = new Map<string, unknown>()
+  readonly #disableRefusals = new Map<string, () => string | undefined>()
   #started = false
   #closed = false
 
@@ -93,6 +94,11 @@ export class SmithPluginHost {
   /** A service exposed by a loaded plugin, by name. */
   service<T>(name: string): T | undefined {
     return this.#providedServices.get(name) as T | undefined
+  }
+
+  /** Why a loaded plugin cannot be disabled now, if it has running work. */
+  disableRefusal(pluginId: string): string | undefined {
+    return this.#disableRefusals.get(pluginId)?.()
   }
 
   hasCommand(pluginId: string, command: string) {
@@ -156,6 +162,7 @@ export class SmithPluginHost {
     this.#features.length = 0
     this.#extraFeatures.length = 0
     this.#providedServices.clear()
+    this.#disableRefusals.clear()
   }
 
   async #load(plugin: SmithPlugin) {
@@ -168,6 +175,7 @@ export class SmithPluginHost {
     const features: Array<AgentFeature> = []
     const commands = new Map<string, SmithPluginCommand>()
     const services = new Map<string, unknown>()
+    let disableRefusal: (() => string | undefined) | undefined
     const starts: SmithPluginStart[] = []
     const disposers: SmithPluginDisposer[] = []
 
@@ -201,6 +209,11 @@ export class SmithPluginHost {
             `Plugin ${manifest.id} adds the service ${name} twice`
           )
         services.set(name, value)
+      },
+      disableRefusal: (check) => {
+        if (disableRefusal)
+          throw new Error(`Plugin ${manifest.id} adds a disable refusal twice`)
+        disableRefusal = check
       },
       start: (run) => {
         starts.push(run)
@@ -261,6 +274,7 @@ export class SmithPluginHost {
     this.#extraFeatures.push(...(manifest.features ?? []))
     for (const [name, value] of services)
       this.#providedServices.set(name, value)
+    if (disableRefusal) this.#disableRefusals.set(manifest.id, disableRefusal)
   }
 
   #stopStarted() {
@@ -342,6 +356,10 @@ export function createPluginServices(
     },
     get stopping() {
       return host?.stopping ?? false
+    },
+    get retiring() {
+      const disabled = options.settings().disabledPlugins
+      return Array.isArray(disabled) && disabled.some((id) => id === pluginId)
     },
     onReady: (listener) => {
       host?.onReady(async () => {

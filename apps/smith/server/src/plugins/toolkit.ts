@@ -37,6 +37,7 @@ export {
   jobScopesAvailable,
   scopeLimits,
   stopScope,
+  validSize,
 } from "../services/containment.ts"
 export { formatBytes, jobResources } from "../services/resources.ts"
 export { loginShell } from "../services/terminal.ts"

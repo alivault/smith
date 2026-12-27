@@ -47,8 +47,6 @@ export type AgentSettings = {
   maxSubagents: number
   maxSubagentDepth: number
   worktreeCopy: Array<string>
-  jobMemoryHigh: string
-  jobMemoryMax: string
   compactAtTokens: number
 }
 
@@ -188,22 +186,6 @@ const TEXT_FIELDS: Record<string, TextField> = {
     numeric: true,
     format: (settings) => String(settings.scratchSpillKb),
     parse: (value) => wholeNumber(value, "scratchSpillKb", 0),
-  },
-  jobMemoryHigh: {
-    title: "Job memory soft limit",
-    description:
-      'MemoryHigh of the systemd scope of each background job, on Linux. Leave empty for 60% of the memory. Type "off", or a size such as 8G or 50%.',
-    placeholder: "60%",
-    format: (settings) => settings.jobMemoryHigh,
-    parse: (value) => ({ jobMemoryHigh: value.trim() }),
-  },
-  jobMemoryMax: {
-    title: "Job memory hard limit",
-    description:
-      'MemoryMax of the systemd scope of each background job, on Linux. Leave empty for 85% of the memory. Type "off", or a size such as 12G or 90%.',
-    placeholder: "85%",
-    format: (settings) => settings.jobMemoryMax,
-    parse: (value) => ({ jobMemoryMax: value.trim() }),
   },
 }
 
@@ -696,13 +678,6 @@ function ToolsPage({ viewerContextId }: SettingsPageProps) {
                   },
                 ],
               },
-              {
-                heading: "Background jobs",
-                items: [
-                  textItem("jobMemoryHigh", "60%"),
-                  textItem("jobMemoryMax", "85%"),
-                ],
-              },
             ]
           : []
       }
@@ -763,7 +738,7 @@ registerSettingsPage({
   entry: {
     group: "Agent",
     title: "Tools",
-    description: "Large tool output, the agent browser, and job memory.",
+    description: "Large tool output and the agent browser.",
     keywords: [
       "tools",
       "scratchpad",

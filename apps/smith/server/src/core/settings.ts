@@ -38,13 +38,6 @@ export type SmithSettingsData = {
   publicUrl: string
   /** Run the durable browser without a window. */
   browserHeadless: boolean
-  /**
-   * Memory limits of each background job on Linux with systemd (MemoryHigh
-   * and MemoryMax of its scope): "" for the default (60% and 85% of the
-   * machine's memory), "off", or a size such as "8G" or "50%".
-   */
-  jobMemoryHigh: string
-  jobMemoryMax: string
   /** Plugin ids not loaded by the host. They stay installed for a later start. */
   disabledPlugins: string[]
   /** Per-plugin configuration values, validated by the plugin host. */
@@ -72,13 +65,17 @@ export const DEFAULT_SETTINGS: SmithSettingsData = {
   ntfyUrl: "",
   publicUrl: "",
   browserHeadless: true,
-  jobMemoryHigh: "",
-  jobMemoryMax: "",
   disabledPlugins: [],
   pluginConfig: {},
   profiles: {},
   compactAtTokens: 0,
 }
+
+/** Plugin settings that older Smith versions kept at the top level. */
+const LEGACY_PLUGIN_SETTINGS = [
+  { from: "jobMemoryHigh", plugin: "jobs", key: "jobMemoryHigh" },
+  { from: "jobMemoryMax", plugin: "jobs", key: "jobMemoryMax" },
+] as const
 
 export class SmithSettings {
   readonly #file: string
@@ -94,7 +91,23 @@ export class SmithSettings {
     } catch {
       // No settings yet.
     }
-    this.#data = { ...DEFAULT_SETTINGS, ...stored }
+    const data = { ...DEFAULT_SETTINGS, ...stored }
+    const legacy = stored as Record<string, unknown>
+    let migrated = false
+    const pluginConfig = { ...data.pluginConfig }
+    for (const entry of LEGACY_PLUGIN_SETTINGS) {
+      if (!(entry.from in legacy)) continue
+      migrated = true
+      delete (data as Record<string, unknown>)[entry.from]
+      const value = legacy[entry.from]
+      if (typeof value !== "string" || !value) continue
+      const config = { ...pluginConfig[entry.plugin] }
+      if (!(entry.key in config)) config[entry.key] = value
+      pluginConfig[entry.plugin] = config
+    }
+    if (migrated) data.pluginConfig = pluginConfig
+    this.#data = data
+    if (migrated) this.#write()
   }
 
   get data(): Readonly<SmithSettingsData> {
@@ -103,6 +116,10 @@ export class SmithSettings {
 
   update(change: Partial<SmithSettingsData>) {
     this.#data = { ...this.#data, ...change }
+    this.#write()
+  }
+
+  #write() {
     mkdirSync(dirname(this.#file), { recursive: true })
     const temporary = `${this.#file}.tmp`
     writeFileSync(temporary, JSON.stringify(this.#data, null, 2))

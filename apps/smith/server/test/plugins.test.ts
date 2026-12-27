@@ -7,11 +7,16 @@ import { createRegistry } from "@earendil-works/pi-durable"
 import { agentFeatures } from "../src/core/agent-features.ts"
 import { HostBridge } from "../src/extensions/host.ts"
 import { stateProviders } from "../src/extensions/util.ts"
+import type { SmithPluginServices } from "../src/plugins/contract.ts"
 import { SmithPluginHost } from "../src/plugins/host.ts"
 import { enabledPlugins, smithPlugins } from "../src/plugins/index.ts"
 import { jobsPlugin } from "../src/plugins/builtin/jobs/plugin.ts"
 import { TodoDoc, todoPlugin } from "../src/plugins/builtin/todo.ts"
 import { timersPlugin } from "../src/plugins/builtin/time/plugin.ts"
+import {
+  matchesConfigPattern,
+  validateConfigFields,
+} from "../src/plugins/manifest.ts"
 import { ctx, openHarness, tempDir, TEST_MODEL } from "./support.ts"
 
 void test("Todo is a plugin: it owns its command, state, and teardown", async () => {
@@ -104,6 +109,65 @@ void test("a plugin reads its own configuration from the host", async () => {
     await plugins.close()
     await harness.close(ctx)
   }
+})
+
+void test("a plugin can refuse disabling while it owns work", async () => {
+  const dir = await tempDir()
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [],
+    () => ({ text: "ok" }),
+    dir
+  )
+  let disabledPlugins: string[] = []
+  let seen: SmithPluginServices | undefined
+  const plugins = new SmithPluginHost({
+    harness,
+    registry: createRegistry(),
+    settings: () => ({ pluginConfig: {}, disabledPlugins }),
+    dataDir: dir,
+  })
+  try {
+    await plugins.load([
+      {
+        manifest: { id: "demo", title: "Demo", version: "1.0.0" },
+        contribute(contributions) {
+          seen = contributions.services
+          contributions.disableRefusal(() => "A demo job runs")
+        },
+      },
+    ])
+    assert.equal(plugins.disableRefusal("demo"), "A demo job runs")
+    assert.equal(seen?.retiring, false)
+    disabledPlugins = ["demo"]
+    assert.equal(seen?.retiring, true)
+  } finally {
+    await plugins.close()
+    await harness.close(ctx)
+  }
+  assert.equal(plugins.disableRefusal("demo"), undefined)
+})
+
+void test("plugin text configuration can require a whole-value pattern", () => {
+  const field = {
+    key: "size",
+    title: "Size",
+    type: "string" as const,
+    default: "",
+    pattern: "(?:|[0-9]+[KMGT]?)",
+  }
+  assert.doesNotThrow(() => validateConfigFields([field]))
+  assert.equal(matchesConfigPattern(field.pattern, "4G"), true)
+  assert.equal(matchesConfigPattern(field.pattern, ""), true)
+  assert.equal(matchesConfigPattern(field.pattern, "4GB"), false)
+  assert.throws(
+    () => validateConfigFields([{ ...field, pattern: "[" }]),
+    /invalid pattern/
+  )
+  assert.throws(
+    () => validateConfigFields([{ ...field, default: "4GB" }]),
+    /does not match its pattern/
+  )
 })
 
 void test("the timers plugin declares its tools, state, and cancel command", async () => {

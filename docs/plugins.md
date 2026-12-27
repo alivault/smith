@@ -73,7 +73,9 @@ not run.
 
 Configuration fields are stored by the host, validated by the host, and passed
 to the plugin on every call. Supported field types are `boolean`, `number`,
-`string`, and `text`. Number fields may have `minimum` and `maximum`.
+`string`, and `text`. Number fields may have `minimum` and `maximum`. String
+and text fields may have a `pattern`, a regular expression that the whole value
+must match, and a `patternMessage` for the error shown when it does not.
 
 ### Module contract
 
