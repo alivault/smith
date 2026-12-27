@@ -327,7 +327,7 @@ function SmithRail({ model }: { model: RailModel }) {
           <div
             className={cn(
               styles.search,
-              "relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm font-medium text-sidebar-foreground pointer-coarse:h-10"
+              "relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm font-normal text-sidebar-foreground pointer-coarse:h-10"
             )}
           >
             <SearchIcon className="size-4 shrink-0" aria-hidden="true" />
@@ -375,7 +375,7 @@ function SmithRail({ model }: { model: RailModel }) {
                       <div
                         className={cn(
                           styles.head,
-                          "flex min-h-8 items-center gap-1 ps-2 text-xs font-medium text-sidebar-foreground/70"
+                          "flex min-h-8 items-center gap-1 ps-2 text-xs font-normal text-sidebar-foreground/70"
                         )}
                       >
                         <button
@@ -419,7 +419,7 @@ function SmithRail({ model }: { model: RailModel }) {
                             size="xs"
                             variant="secondary"
                             aria-label={`Remove ${scopes[scope]} filter`}
-                            className="rounded-full pointer-coarse:min-h-8"
+                            className="rounded-full font-normal pointer-coarse:min-h-8"
                             onClick={() => choose("active")}
                           >
                             {scopes[scope]} <XIcon aria-hidden="true" />
@@ -432,7 +432,7 @@ function SmithRail({ model }: { model: RailModel }) {
                             variant="secondary"
                             key={key}
                             aria-label={`Remove ${labels[key]} filter`}
-                            className="rounded-full pointer-coarse:min-h-8"
+                            className="rounded-full font-normal pointer-coarse:min-h-8"
                             onClick={() =>
                               setStatus((previous) => {
                                 const next = new Set(previous)
@@ -546,7 +546,7 @@ function NewAgent({ model }: { model: RailModel }) {
     <a
       className={cn(
         iconStyle,
-        "mt-1 flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-medium text-sidebar-foreground no-underline focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:h-10"
+        "mt-1 flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-normal text-sidebar-foreground no-underline focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:h-10"
       )}
       data-coding-new=""
       href={href(homePath(["~new", model.root], CodingApp))}
@@ -746,7 +746,7 @@ function RailInbox({
         iconStyle,
         "relative",
         !compact &&
-          "h-9 w-full justify-start gap-2 px-[7px] font-medium text-sidebar-foreground pointer-coarse:h-10"
+          "h-9 w-full justify-start gap-2 px-[7px] font-normal text-sidebar-foreground pointer-coarse:h-10"
       )}
       aria-label={inbox.label}
       data-coding-inbox-entry=""

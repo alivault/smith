@@ -131,7 +131,7 @@ export function ProfileMenu({
               aria-label={`${label}, menu`}
               data-smith-profile=""
               className={cn(
-                "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent",
+                "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent",
                 compact
                   ? "h-9"
                   : "h-9 w-full min-w-0 justify-start gap-2 px-1.5 pointer-coarse:h-11"

@@ -111,7 +111,7 @@ export function MachineHead({ machine }: { machine: Machine }) {
     <span
       className={cn(
         styles.machine,
-        "flex items-center gap-2 text-xs font-medium text-sidebar-foreground/70"
+        "flex items-center gap-2 text-xs font-normal text-sidebar-foreground/70"
       )}
       title={`${machine.name} · ${machine.status}`}
     >

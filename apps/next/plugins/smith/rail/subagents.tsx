@@ -94,7 +94,7 @@ function Children({
                 { kind: "workspace", workspace: session },
                 { kind: "piece", piece }
               )}
-              className="flex min-h-9 items-center gap-1 rounded-md ps-1 pe-2 text-sm font-medium text-sidebar-foreground no-underline hover:bg-sidebar-accent/50 aria-current:bg-sidebar-accent"
+              className="flex min-h-9 items-center gap-1 rounded-md ps-1 pe-2 text-sm font-normal text-sidebar-foreground no-underline hover:bg-sidebar-accent/50 aria-current:bg-sidebar-accent"
               data-smith-subagent={row.conversation}
               aria-current={selected ? "page" : undefined}
               title={`${row.name} · ${status.label}`}

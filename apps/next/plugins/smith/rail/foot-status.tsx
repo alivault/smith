@@ -46,7 +46,7 @@ export function ConnectionStatus({ compact }: { compact: boolean }) {
         aria-live="polite"
         data-smith-connection={shown && state}
         className={cn(
-          "flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground",
+          "flex shrink-0 items-center gap-1.5 text-xs font-normal text-muted-foreground",
           state === "waiting" && "text-destructive",
           // Empty, it takes no part of the gap either.
           shown
@@ -119,7 +119,7 @@ export function PluginStatus({ compact }: { compact: boolean }) {
         data-smith-plugin-status={status.kind}
         href={href(homePath([], PluginsApp))}
         className={cn(
-          "flex h-8 items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground no-underline hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:h-10",
+          "flex h-8 items-center gap-2 rounded-lg text-sm font-normal text-muted-foreground no-underline hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:h-10",
           compact ? "w-8 justify-center" : "px-2"
         )}
       >
