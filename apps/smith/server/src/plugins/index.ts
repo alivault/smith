@@ -1,4 +1,5 @@
 import type { SmithPlugin } from "./contract.ts"
+import { browserPlugin } from "./builtin/browser.ts"
 import { jobsPlugin } from "./builtin/jobs/plugin.ts"
 import { mcpPlugin } from "./builtin/mcp.ts"
 import { scratchpadPlugin } from "./builtin/scratchpad.ts"
@@ -16,6 +17,7 @@ export const smithPlugins: readonly SmithPlugin[] = [
   jobsPlugin,
   mcpPlugin,
   webAccessPlugin,
+  browserPlugin,
 ]
 
 /** Load only the plugins that the host has not disabled. */

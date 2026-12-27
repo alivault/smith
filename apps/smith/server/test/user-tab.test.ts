@@ -8,12 +8,12 @@ import type { Message } from "@earendil-works/pi-ai"
 import { WebSocket as WsSocket } from "ws"
 
 import { HubClient } from "../../../chrome-extension/src/hub-client.ts"
+import { createAskExtension, QuestionsDoc } from "../src/extensions/ask.ts"
+import { HostBridge, type HostServices } from "../src/extensions/host.ts"
 import {
   BrowserDoc,
   createBrowserExtension,
-} from "../src/extensions/browser.ts"
-import { createAskExtension, QuestionsDoc } from "../src/extensions/ask.ts"
-import { HostBridge, type HostServices } from "../src/extensions/host.ts"
+} from "../src/plugins/builtin/browser.ts"
 import { Security } from "../src/security.ts"
 import { findChrome } from "../src/services/browser.ts"
 import {
@@ -29,6 +29,7 @@ import {
   TEST_MODEL,
   type Script,
 } from "./support.ts"
+import { pluginServicesForTest } from "./plugin-services.ts"
 import { CdpDebugger, launchChrome, memoryStore } from "./user-tab-support.ts"
 import { connect as netConnect } from "node:net"
 import type { RemoteEvent } from "../src/machines/manager.ts"
@@ -125,9 +126,13 @@ for (const stop of ["abort", "unshare", "timeout"]) {
         }) as never
       const host = new HostBridge()
       let answer: string | undefined
+      const dir = await tempDir()
       const harness = await openHarness(
-        join(await tempDir(), "db.sqlite"),
-        [createAskExtension(), createBrowserExtension(host)],
+        join(dir, "db.sqlite"),
+        [
+          createAskExtension(),
+          createBrowserExtension(pluginServicesForTest(host, dir)),
+        ],
         (messages) =>
           (answer = lastToolResult(messages)) !== undefined
             ? { text: "done" }
@@ -343,7 +348,10 @@ void test(
     }
     const harness = await openHarness(
       join(dir, "db.sqlite"),
-      [createAskExtension(), createBrowserExtension(host)],
+      [
+        createAskExtension(),
+        createBrowserExtension(pluginServicesForTest(host, dir)),
+      ],
       script
     )
     host.bind({

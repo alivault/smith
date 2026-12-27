@@ -14,6 +14,7 @@ import { stateProviders } from "../src/extensions/util.ts"
 import type { SmithPluginServices } from "../src/plugins/contract.ts"
 import { SmithPluginHost } from "../src/plugins/host.ts"
 import { enabledPlugins, smithPlugins } from "../src/plugins/index.ts"
+import { browserPlugin } from "../src/plugins/builtin/browser.ts"
 import { jobsPlugin } from "../src/plugins/builtin/jobs/plugin.ts"
 import { mcpPlugin, type McpPluginService } from "../src/plugins/builtin/mcp.ts"
 import { TodoDoc, todoPlugin } from "../src/plugins/builtin/todo.ts"
@@ -338,4 +339,34 @@ void test("web access is one of Smith's plugins", () => {
       .map((entry) => entry.manifest.id)
       .filter((id) => id !== "web-access")
   )
+})
+
+void test("the browser plugin owns its deferred tool and state", async () => {
+  const dir = await tempDir()
+  const harness = await openHarness(
+    join(dir, "db.sqlite"),
+    [],
+    () => ({ text: "ok" }),
+    dir
+  )
+  const registry = createRegistry()
+  const plugins = new SmithPluginHost({
+    harness,
+    registry,
+    settings: () => ({}),
+    dataDir: dir,
+  })
+  try {
+    await plugins.load([browserPlugin])
+    assert.deepEqual(plugins.features(), ["browser"])
+    assert.ok(stateProviders().some((provider) => provider.key === "browser"))
+    const browser = registry
+      .snapshot()
+      .tools()
+      .find(({ tool }) => tool.name === "browser")
+    assert.equal(browser?.tool.deferred, true)
+  } finally {
+    await plugins.close()
+    await harness.close(ctx)
+  }
 })

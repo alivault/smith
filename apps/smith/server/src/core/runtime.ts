@@ -137,7 +137,6 @@ export async function openRuntime(
   const smith = createSmithExtensions({
     host,
     dataDir: paths.dataDir,
-    originals,
   })
   for (const extension of smith.extensions)
     registry.install(deferTools(extension))

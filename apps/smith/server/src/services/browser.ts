@@ -625,7 +625,7 @@ export class BrowserManager implements AgentBrowser {
         const context = await browser.newContext({
           viewport: { width: 1280, height: 800 },
           // Screenshots for the user's image viewer are sharp on a retina
-          // screen; the model gets them at CSS size (`extensions/browser.ts`).
+          // screen; the model gets them at CSS size (`plugins/builtin/browser.ts`).
           deviceScaleFactor: 2,
           colorScheme,
           ...(storageState

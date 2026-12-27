@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 
-import { downloadNotes } from "../src/extensions/browser.ts"
+import { downloadNotes } from "../src/plugins/builtin/browser.ts"
 import { downloadsDir, freeDownloadPath } from "../src/services/browser.ts"
 
 void test("downloads go to ~/Downloads unless SMITH_DOWNLOADS_DIR is set", () => {

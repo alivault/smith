@@ -22,7 +22,7 @@ import { openRuntime, type Runtime } from "./core/runtime.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 
 import { conversationIdOf, parseAgentId, Agents } from "./core/agents.ts"
-import { BrowserDoc } from "./extensions/browser.ts"
+import { BrowserDoc } from "./plugins/builtin/browser.ts"
 import { PartTimesStore } from "./core/part-times.ts"
 import { Viewers } from "./core/viewers.ts"
 import { EventHub, SERVER_RESTARTING_EVENT } from "./events.ts"

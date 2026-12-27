@@ -8,8 +8,8 @@ import { test } from "node:test"
 import type { ImageContent } from "@earendil-works/pi-ai"
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools"
 
-import { createBrowserExtension } from "../src/extensions/browser.ts"
 import { HostBridge } from "../src/extensions/host.ts"
+import { createBrowserExtension } from "../src/plugins/builtin/browser.ts"
 import { BrowserManager, findChrome } from "../src/services/browser.ts"
 import {
   imageKey,
@@ -23,6 +23,7 @@ import {
   TEST_MODEL,
   type Script,
 } from "./support.ts"
+import { pluginServicesForTest } from "./plugin-services.ts"
 
 const base64 = (text: string) => Buffer.from(text).toString("base64")
 
@@ -161,7 +162,7 @@ void test(
     }
     const harness = await openHarness(
       join(dir, "db.sqlite"),
-      [createBrowserExtension(host, originals)],
+      [createBrowserExtension(pluginServicesForTest(host, dir))],
       script
     )
     host.bind({
@@ -171,6 +172,7 @@ void test(
       harness,
       settings: () => ({}) as never,
       browser,
+      originals,
     } as never)
     try {
       const conversation = await harness.createConversation(

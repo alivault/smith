@@ -19,6 +19,8 @@ import { createSmithCodingTools } from "../src/core/coding-tools.ts"
 import { StringEnum, withDescriptions } from "../src/core/schema.ts"
 import { HostBridge } from "../src/extensions/host.ts"
 import { createSmithExtensions } from "../src/extensions/index.ts"
+import { createBrowserExtension } from "../src/plugins/builtin/browser.ts"
+import type { SmithPluginServices } from "../src/plugins/contract.ts"
 import { createScheduleExtension } from "../src/plugins/builtin/time/schedule.ts"
 import { createWatchExtension } from "../src/plugins/builtin/time/watch.ts"
 import { createTodoExtension } from "../src/plugins/builtin/todo.ts"
@@ -145,6 +147,7 @@ void test("Smith tools have no unions of string literals", async () => {
     ...(createScheduleExtension(time).tools ?? []),
     ...(createWatchExtension(time).tools ?? []),
     ...(jobsForTest(host, dataDir).extension.tools ?? []),
+    ...(createBrowserExtension({} as SmithPluginServices).tools ?? []),
   ]
   const names = tools.map((tool) => tool.name)
   for (const name of [

@@ -23,30 +23,31 @@ import {
   defineDoc,
   defineExtension,
   defineTool,
+  type ConversationId,
+  type DocumentReader,
   type ToolExecutionApi,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable"
 
+import type { SmithPlugin, SmithPluginServices } from "../contract.ts"
 import {
+  agentIdOf,
+  answerQuestionIn,
+  askAndWait,
   BrowserManager,
+  clip,
+  errorResult,
+  findLocalUrls,
   formatSnapshot,
+  json,
+  QuestionsDoc,
+  StringEnum,
+  textResult,
   type AgentBrowser,
   type BrowserTab,
+  type QuestionsState,
   type SavedDownload,
-} from "../services/browser.ts"
-import type { OriginalImages } from "../services/original-images.ts"
-import { StringEnum } from "../core/schema.ts"
-import { answerQuestion, askAndWait, QuestionsDoc } from "./ask.ts"
-import { agentIdOf, type HostBridge } from "./host.ts"
-import { announcePreview, findLocalUrls } from "../services/dev-server-url.ts"
-import {
-  clip,
-  deniedAction,
-  errorResult,
-  json,
-  registerState,
-  textResult,
-} from "./util.ts"
+} from "../toolkit.ts"
 
 export type BrowserState = {
   tabs: BrowserTab[]
@@ -66,14 +67,17 @@ export const BrowserDoc = defineDoc<BrowserState>({
   initial: () => ({ tabs: [], updatedAt: 0 }),
 })
 
-registerState({
-  key: "browser",
+export const browserStateProvider = {
   kinds: ["smith.browser"],
-  async read(reader, conversationId, context) {
+  async read(
+    reader: DocumentReader,
+    conversationId: ConversationId,
+    context: Context
+  ) {
     const state = await reader.snapshot(BrowserDoc, conversationId, context)
     return state && state.tabs.length > 0 ? json(state) : undefined
   },
-})
+}
 
 /** A page script may never settle; give up after this time. */
 const EVAL_TIMEOUT_MS = 60_000
@@ -137,10 +141,7 @@ async function waitFor<T>(read: () => Promise<T | undefined>, ms: number) {
   }
 }
 
-export function createBrowserExtension(
-  host: HostBridge,
-  originals?: OriginalImages
-) {
+export function createBrowserExtension(smith: SmithPluginServices) {
   /** The tab of the user, for an agent in user-tab mode. */
   const withUserTab = async (
     api: ToolExecutionApi,
@@ -148,7 +149,7 @@ export function createBrowserExtension(
     action: string,
     work: (browser: AgentBrowser) => Promise<ToolExecutionResult>
   ): Promise<ToolExecutionResult> => {
-    const services = await host.ready(context.abortSignal)
+    const services = await smith.ready(context)
     const conversation = Number(api.conversationId)
     const lost = (reason: string) =>
       errorResult(
@@ -188,7 +189,7 @@ export function createBrowserExtension(
       tabs: BrowserTab[]
     ) => Promise<ToolExecutionResult>
   ): Promise<ToolExecutionResult> => {
-    const services = await host.ready(context.abortSignal)
+    const services = await smith.ready(context)
     const state = await api.snapshot(BrowserDoc, api.conversationId, context)
     if (state?.userTab)
       return withUserTab(api, context, action, (browser) => work(browser, []))
@@ -250,15 +251,21 @@ export function createBrowserExtension(
     // A local address: the user can see the page in the Preview too.
     const local = findLocalUrls(url)[0]
     if (local) {
-      const services = await host.ready()
+      const services = await smith.ready()
       const agentId = agentIdOf(api.conversationId)
       const cwd = services.agents.has(agentId)
         ? services.agents.meta(agentId).cwd
         : undefined
       if (cwd)
-        void announcePreview(services, api.conversationId, cwd, local, {
-          kind: "browser",
-        }).catch(() => undefined)
+        void services.preview
+          .announce(
+            api.conversationId,
+            cwd,
+            local,
+            { kind: "browser" },
+            BACKGROUND_CONTEXT
+          )
+          .catch(() => undefined)
     }
     return textResult(`Tab ${id}: ${clip(formatSnapshot(snapshot), 30_000)}`)
   }
@@ -383,7 +390,10 @@ export function createBrowserExtension(
     }
     const original = shot.device ?? (resized ? png : undefined)
     if (original)
-      await originals?.keep(image, { bytes: original, mimeType: "image/png" })
+      await smith.originals?.keep(image, {
+        bytes: original,
+        mimeType: "image/png",
+      })
     return image
   }
 
@@ -398,7 +408,7 @@ export function createBrowserExtension(
   ) => {
     const css = await page.screenshot({ ...options, scale: "css" })
     const device =
-      scaled && originals
+      scaled && smith.originals
         ? await page
             .screenshot({ ...options, scale: "device" })
             .catch(() => undefined)
@@ -582,7 +592,7 @@ export function createBrowserExtension(
       return errorResult(
         "use_user_tab needs text: why you need a tab of the user's Chrome"
       )
-    const services = await host.ready(context.abortSignal)
+    const services = await smith.ready(context)
     const userTabs = services.userTabs
     if (!userTabs) return errorResult("The user's tab is not available here")
     const conversation = Number(api.conversationId)
@@ -610,14 +620,20 @@ export function createBrowserExtension(
       const cancel = userTabs.ask(
         { conversationId: conversation, agentId, title, reason },
         () => {
-          void answerQuestion(
-            services.harness,
-            api.conversationId,
-            api.callId,
-            "Shared",
-            "ui",
-            BACKGROUND_CONTEXT
-          ).catch(() => undefined)
+          void services.documents
+            .update(
+              QuestionsDoc,
+              api.conversationId,
+              (state) =>
+                answerQuestionIn(
+                  state as QuestionsState,
+                  api.callId,
+                  "Shared",
+                  "ui"
+                ),
+              BACKGROUND_CONTEXT
+            )
+            .catch(() => undefined)
         }
       )
       let question: Awaited<typeof asking>
@@ -705,7 +721,7 @@ export function createBrowserExtension(
     api: ToolExecutionApi,
     context: Context
   ): Promise<ToolExecutionResult> => {
-    const services = await host.ready(context.abortSignal)
+    const services = await smith.ready(context)
     services.userTabs?.stop(
       Number(api.conversationId),
       "The agent let go of the tab"
@@ -777,9 +793,9 @@ export function createBrowserExtension(
     }),
     async execute(args, api, context) {
       const action = String(args.action)
+      const services = await smith.ready(context)
       if (action === "use_user_tab") {
-        const denied = deniedAction(
-          host,
+        const denied = await services.agents.actionDenied(
           api.conversationId,
           "browser.user_tab"
         )
@@ -791,9 +807,15 @@ export function createBrowserExtension(
       if (!run) return errorResult(`Unknown action: ${action}`)
       const denied =
         action === "eval"
-          ? deniedAction(host, api.conversationId, "browser.eval")
+          ? await services.agents.actionDenied(
+              api.conversationId,
+              "browser.eval"
+            )
           : ACT.includes(action) || action === "upload"
-            ? deniedAction(host, api.conversationId, "browser.act")
+            ? await services.agents.actionDenied(
+                api.conversationId,
+                "browser.act"
+              )
             : undefined
       if (denied) return denied
       return withBrowser(api, context, action, (browser, tabs) =>
@@ -814,4 +836,16 @@ export function downloadNotes(downloads: SavedDownload[]) {
         : `Download of ${download.name} failed: ${download.error}\n`
     )
     .join("")
+}
+
+export const browserPlugin: SmithPlugin = {
+  manifest: {
+    id: "browser",
+    title: "Browser",
+    version: "1.0.0",
+  },
+  contribute(contributions) {
+    contributions.extension(createBrowserExtension(contributions.services))
+    contributions.state(browserStateProvider)
+  },
 }

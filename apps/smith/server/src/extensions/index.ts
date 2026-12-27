@@ -6,18 +6,14 @@
 import type { Extension } from "@earendil-works/pi-durable"
 
 import { createAskExtension } from "./ask.ts"
-import { createBrowserExtension } from "./browser.ts"
 import type { HostBridge } from "./host.ts"
 import { createOpenFileExtension } from "./open-file.ts"
 import { createSidebarExtension } from "./sidebar.ts"
 import { createAgentsExtension } from "./agents.ts"
-import type { OriginalImages } from "../services/original-images.ts"
 
 export type SmithExtensionOptions = {
   host: HostBridge
   dataDir: string
-  /** Where the browser keeps its full-size screenshots. */
-  originals?: OriginalImages
 }
 
 export function createSmithExtensions(options: SmithExtensionOptions): {
@@ -28,7 +24,6 @@ export function createSmithExtensions(options: SmithExtensionOptions): {
     extensions: [
       createAskExtension(host),
       createAgentsExtension(host),
-      createBrowserExtension(host, options.originals),
       createOpenFileExtension(host),
       createSidebarExtension(host),
     ],

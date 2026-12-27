@@ -19,6 +19,14 @@ export {
   type CommandResult,
 } from "../core/toolkit.ts"
 export { StringEnum } from "../core/schema.ts"
+export {
+  answerQuestionIn,
+  askAndWait,
+  QuestionsDoc,
+  type Question,
+  type QuestionAnswer,
+  type QuestionsState,
+} from "../core/questions.ts"
 export type { StateProvider } from "../core/agent-state.ts"
 export type { AgentJob } from "../core/agent-features.ts"
 export { agentIdOf, conversationOf } from "../core/agent-id.ts"
@@ -32,7 +40,14 @@ export {
   readLogTailRaw,
   scanLogLines,
 } from "../services/job-log.ts"
-export { DevServerScanner } from "../services/dev-server-url.ts"
+export { DevServerScanner, findLocalUrls } from "../services/dev-server-url.ts"
+export {
+  BrowserManager,
+  formatSnapshot,
+  type AgentBrowser,
+  type BrowserTab,
+  type SavedDownload,
+} from "../services/browser.ts"
 export {
   jobScopesAvailable,
   scopeLimits,
