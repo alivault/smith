@@ -14,7 +14,7 @@ React web app.
 
 ## Requirements
 
-- Node.js 22.19 or later
+- Node.js 26 or later
 - pnpm 10.33 (only to run from source)
 - Git and a shell
 - Provider credentials in `~/.pi/agent/auth.json`, or set them in Smith
@@ -223,7 +223,7 @@ smith machine remove workbox       # Smith keeps running on workbox
 ```
 
 `machine add` connects in your terminal, so SSH can ask for a password or a
-host key. It finds Node.js 22.19+ and Smith on the remote machine, and asks
+host key. It finds Node.js 26+ and Smith on the remote machine, and asks
 before it installs Smith (with npm, into `~/.local`). The hub then uses your
 SSH config, keys, and agent with one shared connection. It never asks for
 input; when SSH needs you, the machine shows **Attention** and the command to

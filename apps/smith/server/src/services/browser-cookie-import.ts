@@ -603,9 +603,7 @@ async function loadSqlite(): Promise<SqliteModule> {
   try {
     return await import("node:sqlite")
   } catch {
-    throw new Error(
-      "Reading browser cookies needs node:sqlite (Node 22.13 or later). Update Node."
-    )
+    throw new Error("Reading browser cookies needs node:sqlite. Update Node.")
   }
 }
 

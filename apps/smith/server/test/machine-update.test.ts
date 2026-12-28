@@ -490,7 +490,7 @@ class RecordingTransport implements MachineTransport {
 
 const CACHE = {
   nodeDir: "/n/bin",
-  nodeVersion: "v22.19.0",
+  nodeVersion: "v26.2.0",
   smithPath: "/home/ali/.local/bin/smith",
   shellPath: "/usr/bin",
 }
@@ -559,7 +559,7 @@ void test("an old smith over SSH gets the install of machine add", async () => {
       return {
         code: 0,
         stdout:
-          "path=/usr/bin\nnode=/n/bin v22.19.0\nsmith=/home/ali/.local/bin/smith\n",
+          "path=/usr/bin\nnode=/n/bin v26.2.0\nsmith=/home/ali/.local/bin/smith\n",
         stderr: "",
       }
     return { code: 0, stdout: "", stderr: "" }

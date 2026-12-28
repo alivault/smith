@@ -79,9 +79,10 @@ if (!ownArgs && args.includes("--version")) {
   console.log(pkg.version)
   process.exit(0)
 }
-const [major, minor] = process.versions.node.split(".").map(Number)
-if (major < 22 || (major === 22 && minor < 19))
-  throw new Error("Smith requires Node.js 22.19 or later")
+if (Number.parseInt(process.versions.node, 10) < 26)
+  throw new Error(
+    `Smith requires Node.js 26 or later. This is ${process.version}.`
+  )
 const command = args[0] && !args[0].startsWith("-") ? args.shift() : "serve"
 // Open a browser only for a person who starts Smith, not for a service
 // manager: systemd sets INVOCATION_ID, and a unit that starts again after a

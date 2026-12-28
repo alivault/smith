@@ -27,7 +27,7 @@ class LocalTransport implements MachineTransport {
     if (argv[0] === "sh")
       return {
         code: 0,
-        stdout: "os=Test\nnode=/usr/bin v24.0.0\nsmith=/bin/smith\n",
+        stdout: "os=Test\nnode=/usr/bin v26.0.0\nsmith=/bin/smith\n",
         stderr: "",
       }
     if (argv.includes("status")) {

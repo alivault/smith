@@ -124,7 +124,7 @@ class FakeSetupTransport implements SetupTransport {
         stdout: [
           "path=/usr/bin",
           "os=Linux",
-          "node=/n/bin v22.20.0",
+          "node=/n/bin v26.2.0",
           ...(this.installed ? ["smith=/home/ali/.local/bin/smith"] : []),
         ].join("\n"),
         stderr: "",
@@ -231,7 +231,7 @@ void test("setup asks about an unknown host key, trusts it, and connects", async
     assert.deepEqual(record.lines, [
       "Connecting to ali@box.example with SSH…",
       "Connected.",
-      "Node.js v22.20.0 in /n/bin",
+      "Node.js v26.2.0 in /n/bin",
       "smith 3.2.0 at /home/ali/.local/bin/smith",
       "Smith 3.2.0 runs on box (port 4141).",
     ])

@@ -196,7 +196,7 @@ void test("web_search lists its providers once, as one enum", async () => {
     bundle: true,
     platform: "node",
     format: "esm",
-    target: "node22",
+    target: "node26",
     logLevel: "error",
     external: [...external, ...external.map((name) => `${name}/*`)],
     banner: {

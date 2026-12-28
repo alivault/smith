@@ -41,7 +41,7 @@ const options = {
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node22",
+  target: "node26",
   sourcemap: "linked",
   logLevel: "warning",
   external: [...external, ...external.map((name) => `${name}/*`)],

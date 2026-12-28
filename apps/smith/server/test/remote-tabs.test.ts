@@ -85,7 +85,7 @@ async function setup(
   const send = (message: object) => socket.send(JSON.stringify(message))
   const next = async (type = "remote-tabs") => {
     for (;;) {
-      const message = JSON.parse(String((await messages.next()).value[0])) as {
+      const message = JSON.parse(String((await messages.next()).value![0])) as {
         type: string
         id: string
         extensionId: string

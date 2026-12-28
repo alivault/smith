@@ -13,7 +13,7 @@ import {
   type TailscaleCheck,
 } from "./transport.ts"
 
-export const MIN_NODE = [22, 19] as const
+export const MIN_NODE = [26, 0] as const
 
 /** The remote server needs this contract version and this feature. */
 export const MIN_API_CONTRACT_VERSION = 2
@@ -77,7 +77,7 @@ export function parseDiscovery(stdout: string): Discovery {
   return result
 }
 
-/** `v22.19.0` as numbers; undefined for anything else. */
+/** `v26.0.0` as numbers; undefined for anything else. */
 export function parseVersion(value: string | undefined) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(value?.trim() ?? "")
   return match ? match.slice(1, 4).map(Number) : undefined

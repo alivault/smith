@@ -155,20 +155,17 @@ void test("remote discovery picks a new enough node and the first smith", () => 
       "os=Linux",
       "home=/home/ali",
       "node=/usr/bin v18.19.0",
-      "node=/home/ali/.nvm/versions/node/v22.20.0/bin v22.20.0",
+      "node=/home/ali/.nvm/versions/node/v26.2.0/bin v26.2.0",
       "node=/usr/bin v18.19.0",
       "smith=/home/ali/.local/bin/smith",
     ].join("\n")
   )
   assert.equal(found.os, "Linux")
   assert.equal(found.nodes.length, 2)
-  assert.equal(
-    pickNode(found)?.dir,
-    "/home/ali/.nvm/versions/node/v22.20.0/bin"
-  )
-  assert.ok(versionAtLeast("v22.19.0", [22, 19]))
-  assert.ok(!versionAtLeast("v22.18.9", [22, 19]))
-  assert.ok(versionAtLeast("v23.0.0", [22, 19]))
+  assert.equal(pickNode(found)?.dir, "/home/ali/.nvm/versions/node/v26.2.0/bin")
+  assert.ok(versionAtLeast("v26.2.0", [26, 2]))
+  assert.ok(!versionAtLeast("v26.1.9", [26, 2]))
+  assert.ok(versionAtLeast("v27.0.0", [26, 2]))
   assert.deepEqual(
     smithCommand({ nodeDir: "/n", smithPath: "/p/smith" }, { dataDir: "/d" }, [
       "status",
@@ -188,7 +185,7 @@ void test("remote discovery picks a new enough node and the first smith", () => 
   // The PATH of an SSH command stays, after the node, so that commands on
   // NixOS find git in /run/current-system/sw/bin.
   const nix = parseDiscovery(
-    "path=/run/wrappers/bin:/run/current-system/sw/bin:/usr/bin\nnode=/n v24.0.0"
+    "path=/run/wrappers/bin:/run/current-system/sw/bin:/usr/bin\nnode=/n v26.0.0"
   )
   assert.equal(
     nix.path,
@@ -495,7 +492,7 @@ async function buildLocalHub() {
     bundle: true,
     platform: "node",
     format: "esm",
-    target: "node22",
+    target: "node26",
     logLevel: "warning",
     external: [...external, ...external.map((name) => `${name}/*`)],
     banner: {

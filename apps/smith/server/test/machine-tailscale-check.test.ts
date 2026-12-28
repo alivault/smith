@@ -219,7 +219,7 @@ class CheckTransport implements SetupTransport {
     if (argv[0] === "sh")
       return {
         code: 0,
-        stdout: "path=/usr/bin\nos=Linux\nnode=/n v22.20.0\nsmith=/s/smith\n",
+        stdout: "path=/usr/bin\nos=Linux\nnode=/n v26.2.0\nsmith=/s/smith\n",
         stderr: "",
       }
     if (command.includes("status --json"))

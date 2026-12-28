@@ -489,7 +489,7 @@ export class MachineConnection {
       if (!found.smithPath || !found.nodeDir)
         throw new ProblemError({
           kind: "setup",
-          message: `smith or node 22.19+ was not found on ${this.profile.label}.`,
+          message: `smith or node 26+ was not found on ${this.profile.label}.`,
         })
       return remoteStatus(this.#transport, found, this.profile, signal)
     }

@@ -10,7 +10,11 @@ import { spawn } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { mkdir, readFile } from "node:fs/promises"
 import { createServer as createHttpServer } from "node:http"
-import { createServer, type Http2Server } from "node:http2"
+import {
+  createServer,
+  type Http2Server,
+  type ServerHttp2Stream,
+} from "node:http2"
 import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -79,14 +83,17 @@ void test("quiet period follows the last input, not focus, heartbeats or page li
 async function fakeApns() {
   const paths: string[] = []
   const server: Http2Server = createServer()
-  server.on("stream", (stream, headers) => {
-    stream.resume()
-    stream.on("end", () => {
-      paths.push(String(headers[":path"]))
-      stream.respond({ ":status": 200 })
-      stream.end()
-    })
-  })
+  server.on(
+    "stream",
+    (stream: ServerHttp2Stream, headers: Record<string, unknown>) => {
+      stream.resume()
+      stream.on("end", () => {
+        paths.push(String(headers[":path"]))
+        stream.respond({ ":status": 200 })
+        stream.end()
+      })
+    }
+  )
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
   const { port } = server.address() as AddressInfo
   return {

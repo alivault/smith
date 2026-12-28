@@ -18,6 +18,7 @@ import {
   type Http2Server,
   type IncomingHttpHeaders,
   type ServerHttp2Session,
+  type ServerHttp2Stream,
 } from "node:http2"
 import type { AddressInfo } from "node:net"
 import { join } from "node:path"
@@ -103,33 +104,36 @@ async function fakeApns(
     sessions.add(session)
     session.on("close", () => sessions.delete(session))
   })
-  server.on("stream", (stream, headers) => {
-    let data = ""
-    stream.setEncoding("utf8")
-    stream.on("data", (chunk: string) => (data += chunk))
-    stream.on("end", () => {
-      const path = String(headers[":path"])
-      received.push({
-        host: name,
-        path,
-        headers,
-        body: JSON.parse(data) as Record<string, unknown>,
+  server.on(
+    "stream",
+    (stream: ServerHttp2Stream, headers: IncomingHttpHeaders) => {
+      let data = ""
+      stream.setEncoding("utf8")
+      stream.on("data", (chunk: string) => (data += chunk))
+      stream.on("end", () => {
+        const path = String(headers[":path"])
+        received.push({
+          host: name,
+          path,
+          headers,
+          body: JSON.parse(data) as Record<string, unknown>,
+        })
+        const answer = Object.entries(answers).find(([end]) =>
+          path.endsWith(end)
+        )?.[1]
+        if (!answer) {
+          stream.respond({ ":status": 200, "apns-id": "id-1" })
+          stream.end()
+          return
+        }
+        stream.respond({
+          ":status": answer[0],
+          "content-type": "application/json",
+        })
+        stream.end(JSON.stringify({ reason: answer[1] }))
       })
-      const answer = Object.entries(answers).find(([end]) =>
-        path.endsWith(end)
-      )?.[1]
-      if (!answer) {
-        stream.respond({ ":status": 200, "apns-id": "id-1" })
-        stream.end()
-        return
-      }
-      stream.respond({
-        ":status": answer[0],
-        "content-type": "application/json",
-      })
-      stream.end(JSON.stringify({ reason: answer[1] }))
-    })
-  })
+    }
+  )
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
   const { port } = server.address() as AddressInfo
   return {

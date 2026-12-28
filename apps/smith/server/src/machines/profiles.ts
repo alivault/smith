@@ -30,7 +30,7 @@ export type MachineProfile = {
 
 export type MachineCache = {
   os?: string
-  /** The directory of the remote `node` (22.19 or later). */
+  /** The directory of the remote `node` (26 or later). */
   nodeDir?: string
   nodeVersion?: string
   /** The remote `smith` command. */
