@@ -393,10 +393,7 @@ function MachineRow({
   )
   return (
     <li ref={ref} data-machine-row={machine.id} className="scroll-my-2">
-      <WindowPageRow
-        isOpen={isOpen}
-        className={cn("transition-colors duration-500", marked && "bg-accent")}
-      >
+      <WindowPageRow isOpen={isOpen} className={cn(marked && "bg-accent")}>
         <span className="flex min-w-0 flex-auto items-center gap-2">
           <span className="flex size-4 shrink-0 items-center justify-center">
             <MachineStateDot state={machine.state} />
