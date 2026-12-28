@@ -9,7 +9,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 
-import * as git from "../src/services/git.ts"
+import * as git from "../src/plugins/builtin/git/changes.ts"
 import { tempDir } from "./support.ts"
 
 function run(cwd: string, args: Array<string>, author = "Alice Example") {

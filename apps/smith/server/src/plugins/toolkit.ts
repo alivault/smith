@@ -58,3 +58,18 @@ export { formatBytes, jobResources } from "../services/resources.ts"
 export { loginShell } from "../services/terminal.ts"
 export type { JobHandlers } from "../services/terminal.ts"
 export type { PtyEnd } from "../services/pty-backend.ts"
+export { badRequest, stringField } from "../http.ts"
+export {
+  branchChanges,
+  branches,
+  cachedGit,
+  clearGitCache,
+  git,
+  gitAllowFailure,
+  insideWorkTree,
+  NO_CHANGES,
+  validateRefName,
+  validateRelative,
+  validateRevision,
+  type GitOutput,
+} from "../services/git.ts"

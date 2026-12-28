@@ -10,6 +10,7 @@
  */
 import { hostname } from "node:os"
 
+import { serverFeatures } from "../core/server-features.ts"
 import { VERSION } from "../config.ts"
 import type { LocalAgentOps } from "../control/agent-ops.ts"
 import type { Runtime } from "../core/runtime.ts"
@@ -370,6 +371,7 @@ export function localMachine(
     state: "online",
     since: startedAt,
     version: VERSION,
+    features: serverFeatures(runtime.plugins),
     summary: localSummary(agents, runtime, viewers),
   }
 }

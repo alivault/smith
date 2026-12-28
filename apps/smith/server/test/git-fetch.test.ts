@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process"
 import { writeFile, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import { fetchRemotes, status } from "../src/services/git.ts"
+import { fetchRemotes } from "../src/plugins/builtin/git/actions.ts"
+import { status } from "../src/services/git.ts"
 import { tempDir } from "./support.ts"
 
 function git(cwd: string, ...args: string[]) {

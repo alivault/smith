@@ -1,5 +1,6 @@
 import type { SmithPlugin } from "./contract.ts"
 import { browserPlugin } from "./builtin/browser.ts"
+import { gitPlugin } from "./builtin/git/plugin.ts"
 import { jobsPlugin } from "./builtin/jobs/plugin.ts"
 import { mcpPlugin } from "./builtin/mcp.ts"
 import { scratchpadPlugin } from "./builtin/scratchpad.ts"
@@ -11,6 +12,7 @@ import type { InstalledPlugin } from "./installed.ts"
 
 /** The plugins compiled into Smith, in load order. */
 export const smithPlugins: readonly SmithPlugin[] = [
+  gitPlugin,
   todoPlugin,
   scratchpadPlugin,
   timersPlugin,

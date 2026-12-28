@@ -70,6 +70,7 @@ import { serverUpdate, webBuildId } from "./services/build-info.ts"
 import type { McpPluginService } from "./plugins/builtin/mcp.ts"
 import type { JobsPluginService } from "./plugins/builtin/jobs/plugin.ts"
 import { pluginEnabled } from "./plugins/index.ts"
+import { serverFeatures } from "./core/server-features.ts"
 import { matchesConfigPattern } from "./plugins/manifest.ts"
 import { validSize } from "./services/containment.ts"
 import type { Updater } from "./services/self-update.ts"
@@ -250,70 +251,7 @@ export function createApi(api: ApiContext) {
         "open_file",
       ],
       endpoints: [],
-      features: [
-        ...new Set([
-          "durable-agents",
-          "server-restart",
-          "self-update",
-          "self-update-version",
-          "agent-index",
-          "conversation",
-          "paginated-conversation-history",
-          "conversation-history-after",
-          "state-sync",
-          "sse-replay",
-          "prompt",
-          "prompt-queue",
-          "agent-mutations",
-          "conversation-tree",
-          "model-selection",
-          "thinking-selection",
-          "compaction",
-          "directory-discovery",
-          "path-completions",
-          "project-files",
-          "git-status",
-          "git-history",
-          "git-history-search",
-          "git-commit-body",
-          "git-mutations",
-          "git-watch",
-          "native-pty",
-          "terminal-replay",
-          "native-highlighting",
-          "pi-performance-settings",
-          "provider-auth",
-          "provider-usage",
-          "extension-ui-bridge",
-          "static-spa",
-          "plugin-settings",
-          "system-prompt-preview",
-          "ask-user",
-          "subagents",
-          "worktrees",
-          "push-notifications",
-          "browser",
-          "browser-cookie-import",
-          "browser-color-scheme",
-          "user-tab",
-          "tool-profiles",
-          "machine-hub",
-          "preview-tunnel",
-          "preview-reverse",
-          "github-issues",
-          "github-prs",
-          "github-pr-writes",
-          "github-live",
-          "github-pr-actions",
-          "github-actions",
-          "project-move",
-          "machine-setup",
-          "tailscale-devices",
-          "apns-push",
-          "linear",
-          ...runtime.plugins.features(),
-        ]),
-      ],
+      features: serverFeatures(runtime.plugins),
     },
   }))
 
@@ -1902,255 +1840,69 @@ export function createApi(api: ApiContext) {
     api.gitWatcher.watch(cwd)
     return cwd
   }
-  const required = (value: string | null, name: string) => {
-    const trimmed = value?.trim()
-    if (!trimmed) throw badRequest(`${name} is required`)
-    return trimmed
-  }
-  const gitAction = (
-    cwd: string,
-    output: { stdout: string; stderr: string; pushedCommitMessages?: string[] }
-  ) => {
-    api.gitWatcher.mutated(cwd)
-    return { ok: true, cwd, ...output }
-  }
 
+  // The addresses of the plugins, while they are loaded.
+  const pluginRoutes = runtime.pluginCatalog.flatMap(({ manifest, plugin }) =>
+    (plugin.routes ?? []).map((route) => ({
+      ...route,
+      title: manifest.title,
+      loaded: runtime.plugins.features().includes(manifest.id),
+    }))
+  )
+  for (const route of pluginRoutes)
+    if (route.loaded)
+      router.add(route.method, route.path, (request) =>
+        route.run({
+          query: request.query,
+          body: request.body,
+          folder: (path) => gitCwd(request, path),
+          repositoryChanged: (folder) => api.gitWatcher.mutated(folder),
+          complete: (prompt) => completeText(api, prompt),
+        })
+      )
+
+  // Smith needs these also without the Git plugin: the branch in the header,
+  // and the branch of a new agent.
   router.get("/api/git-status", async (request) => {
     const cwd = await gitCwd(request, request.query.get("cwd"))
     return { ok: true, cwd, gitStatus: await git.status(cwd) }
   })
 
-  router.get("/api/git-changes", async (request) => {
-    const cwd = await gitCwd(request, request.query.get("cwd"))
-    const requestedScope =
-      request.query.get("gitScope") ?? request.query.get("scope") ?? "all"
-    const scope = ["all", "files", "branches", "commits"].includes(
-      requestedScope
-    )
-      ? requestedScope
-      : "all"
-    const limit = queryNumber(request, "commitsLimit")
-    return { ok: true, cwd, ...(await git.changes(cwd, scope, limit)) }
-  })
-
-  // Search the history of HEAD: `mode` is message (default), code, author, or
-  // file; `q` is the text or the path. The rows and `commitsHasMore` are the
-  // same as in `/api/git-changes`.
-  router.get("/api/git-commits-search", async (request) => {
-    const mode = git.commitSearchMode(request.query.get("mode"))
-    const query = request.query.get("q")
-    const limit = queryNumber(request, "limit")
-    const cwd = await gitCwd(request, request.query.get("cwd"))
-    return {
-      ok: true,
-      cwd,
-      ...(await git.searchCommits(cwd, mode, query, limit)),
-    }
-  })
-
-  router.get("/api/git-diff", async (request) => {
-    const path = required(request.query.get("path"), "path")
-    const cwd = await gitCwd(request, request.query.get("cwd"))
-    return { ok: true, cwd, path, patch: await git.fileDiff(cwd, path) }
-  })
-
-  router.get("/api/git-review", async (request) => {
-    const path = required(request.query.get("path"), "path")
-    const cwd = await gitCwd(request, request.query.get("cwd"))
-    return {
-      ok: true,
-      cwd,
-      ...(await git.fileReview(
-        cwd,
-        path,
-        stringField(request.query.get("previousPath"))
-      )),
-    }
-  })
-
-  router.get("/api/git-commit-files", async (request) => {
-    const commit = required(request.query.get("commit"), "commit")
-    const cwd = await gitCwd(request, request.query.get("cwd"))
-    return { ok: true, cwd, commit, files: await git.commitFiles(cwd, commit) }
-  })
-
-  router.get("/api/git-commit-body", async (request) => {
-    const commit = required(request.query.get("commit"), "commit")
-    const cwd = await gitCwd(request, request.query.get("cwd"))
-    return {
-      ok: true,
-      cwd,
-      commit,
-      message: await git.commitMessage(cwd, commit),
-    }
-  })
-
-  router.get("/api/git-commit-diff", async (request) => {
-    const commit = required(request.query.get("commit"), "commit")
-    const requestedMode = request.query.get("mode")
-    const mode =
-      requestedMode === "head" || requestedMode === "previous"
-        ? requestedMode
-        : "commit"
-    const cwd = await gitCwd(request, request.query.get("cwd"))
-    const diff = await git.commitDiff(
-      cwd,
-      commit,
-      mode,
-      stringField(request.query.get("path")),
-      stringField(request.query.get("previousPath"))
-    )
-    return { ok: true, cwd, commit, mode, ...diff }
-  })
-
-  router.get("/api/git-commit-remote-url", async (request) => {
-    const commit = required(request.query.get("commit"), "commit")
-    const cwd = await gitCwd(request, request.query.get("cwd"))
-    return {
-      ok: true,
-      cwd,
-      commit,
-      remoteUrl: await git.commitRemoteUrl(cwd, commit),
-    }
-  })
-
-  type GitBody = {
-    cwd?: string
-    action?: string
-    all?: boolean
-    path?: string
-    previousPath?: string
-    status?: string
-    branch?: string
-    create?: boolean
-    startPoint?: string
-    track?: boolean
-    message?: string
-    includeUnstaged?: boolean
-    push?: boolean
-    force?: boolean
-    forcePush?: boolean
-    commit?: string
-    tagName?: string
-    resetMode?: string
-  }
-
-  router.post("/api/git-stage", async (request) => {
-    const body = await request.body<GitBody>()
-    const cwd = await gitCwd(request, body.cwd)
-    return gitAction(
-      cwd,
-      await git.stage(
-        cwd,
-        body.action ?? "stage",
-        Boolean(body.all),
-        stringField(body.path),
-        stringField(body.previousPath)
-      )
-    )
-  })
-
-  router.post("/api/git-discard", async (request) => {
-    const body = await request.body<GitBody>()
-    const cwd = await gitCwd(request, body.cwd)
-    return gitAction(
-      cwd,
-      await git.discard(
-        cwd,
-        body.action ?? "discard",
-        Boolean(body.all),
-        stringField(body.path),
-        stringField(body.previousPath),
-        body.status
-      )
-    )
-  })
-
   router.post("/api/git-checkout", async (request) => {
-    const body = await request.body<GitBody>()
+    const body = await request.body<{
+      cwd?: string
+      branch?: string
+      create?: boolean
+      startPoint?: string
+      track?: boolean
+    }>()
     const branch = stringField(body.branch)
     if (!branch) throw badRequest("branch is required")
     const cwd = await gitCwd(request, body.cwd)
-    return gitAction(
+    const output = await git.checkout(
       cwd,
-      await git.checkout(
-        cwd,
-        branch,
-        Boolean(body.create),
-        stringField(body.startPoint),
-        Boolean(body.track)
-      )
+      branch,
+      Boolean(body.create),
+      stringField(body.startPoint),
+      Boolean(body.track)
     )
+    api.gitWatcher.mutated(cwd)
+    return { ok: true, cwd, ...output }
   })
 
-  router.post("/api/git-commit", async (request) => {
-    const body = await request.body<GitBody>()
-    const message = stringField(body.message)
-    if (!message) throw badRequest("commit message is required")
-    const cwd = await gitCwd(request, body.cwd)
-    return gitAction(
-      cwd,
-      await git.commit(
-        cwd,
-        message,
-        body.includeUnstaged !== false,
-        Boolean(body.push),
-        Boolean(body.forcePush)
-      )
-    )
+  // Only without the plugin: its own route is before this one.
+  router.get("/api/git-changes", async (request) => {
+    const scope = request.query.get("gitScope") ?? request.query.get("scope")
+    if (scope !== "branches") throw notFound("The Git plugin is off.")
+    const cwd = await gitCwd(request, request.query.get("cwd"))
+    return { ok: true, cwd, ...(await git.branchChanges(cwd)) }
   })
 
-  router.post("/api/git-commit-message", async (request) => {
-    const body = await request.body<GitBody>()
-    const cwd = await gitCwd(request, body.cwd)
-    try {
-      const message = await generateCommitMessage(api, cwd)
-      if (message) return { ok: true, cwd, message, source: "ai" }
-      throw new Error("AI returned an empty message")
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      const message = await git.heuristicCommitMessage(cwd)
-      return { ok: true, cwd, message, source: "heuristic", reason }
-    }
-  })
-
-  router.post("/api/git-push", async (request) => {
-    const body = await request.body<GitBody>()
-    const cwd = await gitCwd(request, body.cwd)
-    return gitAction(
-      cwd,
-      await git.push(cwd, Boolean(body.force || body.forcePush))
-    )
-  })
-
-  router.post("/api/git-fetch", async (request) => {
-    const body = await request.body<GitBody>()
-    const cwd = await gitCwd(request, body.cwd)
-    return gitAction(cwd, await git.fetchRemotes(cwd))
-  })
-
-  router.post("/api/git-pull", async (request) => {
-    const body = await request.body<GitBody>()
-    const cwd = await gitCwd(request, body.cwd)
-    return gitAction(cwd, await git.pull(cwd))
-  })
-
-  router.post("/api/git-commit-action", async (request) => {
-    const body = await request.body<GitBody>()
-    const action = stringField(body.action)
-    if (!action) throw badRequest("action is required")
-    const commit = stringField(body.commit)
-    if (!commit) throw badRequest("commit is required")
-    const cwd = await gitCwd(request, body.cwd)
-    return gitAction(
-      cwd,
-      await git.commitAction(cwd, action, commit, {
-        ...(body.tagName ? { tagName: body.tagName } : {}),
-        ...(body.resetMode ? { resetMode: body.resetMode } : {}),
-        ...(body.message ? { message: body.message } : {}),
+  for (const route of pluginRoutes)
+    if (!route.loaded)
+      router.add(route.method, route.path, () => {
+        throw notFound(`The ${route.title} plugin is off.`)
       })
-    )
-  })
 
   // ---------------------------------------------------------------------------
   // Terminals
@@ -3236,19 +2988,6 @@ function agentSettings(runtime: Runtime) {
 function ensureDraft(api: ApiContext, contextId: string, cwd: string) {
   if (api.viewers.get(contextId)?.activeDraft) return
   api.viewers.selectDraft(contextId, { agentKey: `draft:${cwd}`, cwd })
-}
-
-async function generateCommitMessage(api: ApiContext, cwd: string) {
-  const diff = await git.commitMessageContext(cwd)
-  if (!diff.trim()) throw badRequest("No changes to commit")
-  const text = await completeText(
-    api,
-    `Write one concise imperative git commit subject, at most 72 characters. Return only the subject with no quotes or markdown.\n\n${diff}`
-  )
-  return (text.split("\n").find((line) => line.trim()) ?? "")
-    .trim()
-    .replace(/^[`"']+|[`"']+$/g, "")
-    .slice(0, 72)
 }
 
 /** One answer of the default model, with low reasoning. */

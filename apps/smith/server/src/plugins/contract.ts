@@ -239,7 +239,35 @@ export type SmithPluginContributions = {
   dispose(dispose: SmithPluginDisposer): void
 }
 
+/** What the host gives a route of a plugin with one request. */
+export type SmithPluginRouteRequest = {
+  readonly query: URLSearchParams
+  body<T = Record<string, unknown>>(): Promise<T>
+  /**
+   * The folder that a request names, as an absolute path. A relative folder
+   * starts at the folder of the request's agent or draft. Clients hear of
+   * git changes in it (`git_changed`) for some minutes.
+   */
+  folder(path: unknown): Promise<string>
+  /** Tell all clients that the plugin changed the repository of a folder. */
+  repositoryChanged(folder: string): void
+  /** One answer of the default model, with low reasoning. */
+  complete(prompt: string): Promise<string>
+}
+
+/**
+ * An HTTP address of its own, for a plugin that works without an agent. The
+ * host answers it with 404 while the plugin is off, so the addresses are
+ * known without loading the plugin.
+ */
+export type SmithPluginRoute = {
+  readonly method: "GET" | "POST"
+  readonly path: `/api/${string}`
+  run(request: SmithPluginRouteRequest): Promise<unknown>
+}
+
 export type SmithPlugin = {
   manifest: SmithPluginManifest
+  routes?: readonly SmithPluginRoute[]
   contribute(contributions: SmithPluginContributions): void | Promise<void>
 }
