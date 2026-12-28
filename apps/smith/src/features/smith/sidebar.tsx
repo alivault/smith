@@ -2961,7 +2961,7 @@ function useOtherMachineSidebar(machine: MachineInfo) {
           togglePinnedKey(agentListEntryKey(entry)),
       }
     : { onAgentClick: openAgent }
-  // The terminal panel of another machine is not on this page: a click on
+  // The Terminal tab of another machine is not on this page: a click on
   // a job dot opens the agent there.
   const jobActions: SidebarAgentJobsActions = {
     machineId: machine.id,
@@ -4336,7 +4336,7 @@ function useAppSidebarView({
   // its machine shows.
   const topSlot = useSidebarSlot("top", machineId)
   // A click on a job dot selects the agent and shows the job in its
-  // terminal panel.
+  // Terminal tab.
   const jobActions = {
     machineId,
     openJob: (entry: AgentListEntry, job: AgentJob) => {

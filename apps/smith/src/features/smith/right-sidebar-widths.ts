@@ -1,4 +1,4 @@
-import { AGENT_LIMIT } from "@/features/smith/right-sidebar-agent-state"
+import { AGENT_LIMIT } from "@/features/smith/right-sidebar-layout-storage"
 import { SHELL_RIGHT_MIN_WIDTH } from "@/hooks/use-shell-layout"
 import {
   RIGHT_SIDEBAR_AGENT_WIDTHS_STORAGE_KEY,

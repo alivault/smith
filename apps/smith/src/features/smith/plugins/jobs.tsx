@@ -328,7 +328,7 @@ function JobsSection({
           ) : null}
           {running ? (
             <IconAction
-              label="Show in the terminal panel"
+              label="Show in the Terminal tab"
               icon={<SquareTerminalIcon />}
               onClick={() => openJobTerminal(job.id)}
             />

@@ -1,4 +1,7 @@
-import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
+import {
+  isPluginRightSidebarTab,
+  type RightSidebarTabValue,
+} from "@/features/smith/right-sidebar-types"
 
 /**
  * The tabs of the right sidebar's strip and of the one tab row of the
@@ -29,6 +32,30 @@ export type TabRowItem =
   | `file:${string}`
   | `commit-diff:${string}`
 
+/** A tab of the desktop sidebar: a tool, a file, or a commit diff. */
+export type SidebarTabItem = Exclude<TabRowItem, "conversation">
+
+const TOOL_TABS = new Set<string>([
+  "files",
+  "review",
+  "history",
+  "browser",
+  "terminal",
+  "issues",
+  "linear",
+])
+
+/** Whether a stored value names a tab of the sidebar. */
+export function isSidebarTabItem(value: unknown): value is SidebarTabItem {
+  if (typeof value !== "string") return false
+  return (
+    TOOL_TABS.has(value) ||
+    isPluginRightSidebarTab(value) ||
+    filePathOfTabRowItem(value) !== "" ||
+    commitDiffKeyOfTabRowItem(value) !== ""
+  )
+}
+
 export type SidebarSelection = {
   sidebarTab: RightSidebarTabValue
   activeFilePath: string
@@ -50,11 +77,11 @@ export type TabRowActions = {
   setActiveCommitDiff?: (key: string) => void
 }
 
-export function fileTabRowItem(path: string): TabRowItem {
+export function fileTabRowItem(path: string): SidebarTabItem {
   return `file:${path}`
 }
 
-export function commitDiffTabRowItem(key: string): TabRowItem {
+export function commitDiffTabRowItem(key: string): SidebarTabItem {
   return `commit-diff:${key}`
 }
 

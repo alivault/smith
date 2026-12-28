@@ -132,7 +132,7 @@ function jobLabel(job: ResourceJob) {
   ].join(" · ")
 }
 
-/** Show a job: in its agent's terminal panel, or in the archived agents. */
+/** Show a job: in its agent's Terminal tab, or in the archived agents. */
 function openResourceJob(job: ResourceJob) {
   if (job.archived) {
     emitSmithEvent("smith:open-archived-agents", {
@@ -246,7 +246,7 @@ function ResourcesDialog({
           <DialogTitle>Resources</DialogTitle>
           <DialogDescription>
             What uses memory on this machine for Smith. Jobs include every
-            process they started. A job shows in the terminal panel of the agent
+            process they started. A job shows in the Terminal tab of the agent
             that started it.
           </DialogDescription>
         </DialogHeader>

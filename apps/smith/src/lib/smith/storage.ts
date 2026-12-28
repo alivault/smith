@@ -34,6 +34,11 @@ export const RIGHT_SIDEBAR_OPEN_STORAGE_KEY = "smith-right-sidebar-open"
 export const RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY =
   "smith-right-sidebar-active-tab"
 export const RIGHT_SIDEBAR_AGENTS_STORAGE_KEY = "smith-right-sidebar-agents"
+export const RIGHT_SIDEBAR_LAYOUTS_STORAGE_KEY = "smith-right-sidebar-layouts"
+export const RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY =
+  "smith-right-sidebar-last-layout"
+export const RIGHT_SIDEBAR_TAB_ORDER_STORAGE_KEY =
+  "smith-right-sidebar-tab-order"
 export const RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY = "smith-right-sidebar-widths"
 export const RIGHT_SIDEBAR_AGENT_WIDTHS_STORAGE_KEY =
   "smith-right-sidebar-agent-widths"
@@ -54,8 +59,6 @@ export const RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY =
 export const MOBILE_TERMINAL_TAB_STORAGE_KEY = "smith-mobile-terminal-tab"
 export const MOBILE_BROWSER_TAB_STORAGE_KEY = "smith-mobile-browser-tab"
 export const AGENT_SECTIONS_OPEN_STORAGE_KEY = "smith-agent-sections-open"
-export const TERMINAL_PANEL_OPEN_STORAGE_KEY = "smith-terminal-panel-open"
-export const TERMINAL_PANEL_HEIGHT_STORAGE_KEY = "smith-terminal-panel-height"
 export const TERMINAL_TABS_STORAGE_KEY = "smith-terminal-tabs"
 export const JOB_FOCUS_SEEN_STORAGE_KEY = "smith-job-focus-seen"
 export const QUEUE_COLLAPSED_STORAGE_KEY = "smith-queue-collapsed"
@@ -497,10 +500,6 @@ export function readStoredAutoScrollEnabled() {
   // Off by default, as in the shadcn MessageScroller: a new turn pins to the
   // top and the reply grows past the bottom without moving the view.
   return safeLocalStorageGetItem(AUTO_SCROLL_ENABLED_STORAGE_KEY) === "1"
-}
-
-export function readStoredTerminalPanelOpen() {
-  return safeLocalStorageGetItem(TERMINAL_PANEL_OPEN_STORAGE_KEY) === "1"
 }
 
 export function readStoredAgentDoneSoundEnabled() {

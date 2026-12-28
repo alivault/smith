@@ -4,10 +4,7 @@ import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
 import { DiffIcon, MessageSquareIcon } from "lucide-react"
 
-import {
-  useLatestRef,
-  sameStringArray,
-} from "@/features/smith/app-shell-common"
+import { useLatestRef } from "@/features/smith/app-shell-common"
 import {
   AppShellAgentContent,
   type AppShellAgentContentProps,
@@ -17,35 +14,26 @@ import type { AppShellUiState } from "@/features/smith/app-shell-types"
 import { GitChangesTabCount } from "@/features/smith/right-sidebar-git-header-actions"
 import { PaneTab } from "@/features/smith/pane-tab"
 import {
-  mobileSidebarTab,
   selectedTabRowItem,
-  type MobileView,
+  type SidebarTabItem,
   type TabRowItem,
 } from "@/features/smith/tab-row"
-import {
-  selectRightSidebarVisibleFileTabs,
-  revealRightSidebarFileInTree,
-  setRightSidebarActiveTab,
-  setRightSidebarFileTreeHistory,
-  type AppShellRightSidebarState,
-  type OpenFileViewTabOptions,
-} from "@/features/smith/app-shell-right-sidebar-state"
+import type { PhoneSidebarProps } from "@/features/smith/phone-sidebar"
+import type { PhoneSidebarState } from "@/features/smith/phone-sidebar-state"
+import type { DesktopSidebarProps } from "@/features/smith/right-sidebar"
+import type { DesktopSidebarStore } from "@/features/smith/right-sidebar-layout-state"
+import type { OpenProjectFileOptions } from "@/features/smith/right-sidebar-types"
 import { MachineConnectionBanner } from "@/features/smith/machines"
-import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import { JobFocusWatcher } from "@/features/smith/agent/job-state"
 import {
-  applyStoreAction,
-  setStoreField,
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import {
   getSidebarHorizontalResizeCursor,
   getSidebarResizeTargetMinimumSize,
-  getSidebarVerticalResizeCursor,
   installGlobalResizeCursor,
   type SidebarHorizontalResizeCursor,
-  type SidebarVerticalResizeCursor,
 } from "@/hooks/use-sidebar-resize"
 import {
   focusShellSide,
@@ -59,11 +47,6 @@ import {
   resizeSidebarWidth,
   visitSidebarWidth,
 } from "@/features/smith/right-sidebar-widths"
-import {
-  TERMINAL_PANEL_HEIGHT_STORAGE_KEY,
-  safeLocalStorageGetItem,
-  safeLocalStorageSetItem,
-} from "@/lib/smith"
 import type { AgentState } from "@/lib/smith"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
@@ -103,6 +86,11 @@ function preloadRightSidebarWhenIdle() {
     setTimeout(load, 0)
   }
 }
+
+const PhoneSidebar = React.lazy(async () => {
+  const module = await import("@/features/smith/phone-sidebar")
+  return { default: module.PhoneSidebar }
+})
 
 const MobileBrowserTab = React.lazy(async () => {
   const module = await import("@/features/smith/agent/browser-panel")
@@ -147,21 +135,21 @@ function AppShellMobileTabRow({
   agentStore,
   currentTab,
   onSelect,
-  rightSidebarStore,
+  phoneSidebarStore,
   slotRef,
   viewerContextId,
 }: {
   agentStore: SmithStore<AgentState>
   currentTab: string
   onSelect: (item: TabRowItem) => void
-  rightSidebarStore: SmithStore<AppShellRightSidebarState>
+  phoneSidebarStore: SmithStore<PhoneSidebarState>
   slotRef: (element: HTMLElement | null) => void
   viewerContextId: string
 }) {
   const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
   // The row knows the fixed tabs only. Of the sidebar's tabs, that is
   // Changes: no file or commit diff is needed to know if it is selected.
-  const selected = useSelector(rightSidebarStore, (state) =>
+  const selected = useSelector(phoneSidebarStore, (state) =>
     selectedTabRowItem({
       view: currentTab,
       sidebarTab: state.activeTab,
@@ -207,203 +195,51 @@ function AppShellMobileTabRow({
   )
 }
 
-const AppShellGitPanelController = React.memo(
-  function AppShellGitPanelController({
-    active,
-    diffLineComments,
-    onAddDiffLineComment,
-    onCloseAllFiles,
-    onCloseFile,
-    onCloseFilesToRight,
-    onCloseOtherFiles,
-    onOpenFile,
-    onReorderFiles,
-    onViewChange,
-    rightSidebarStore,
-    agentStore,
-    tabRowSlot,
-    view,
-    viewerContextId,
-  }: {
-    active: boolean
-    diffLineComments: Array<ComposerDiffLineComment>
-    onAddDiffLineComment: (
-      comment: Omit<ComposerDiffLineComment, "cwd" | "id">
-    ) => void
-    onCloseAllFiles: () => void
-    onCloseFile: (path: string) => void
-    onCloseFilesToRight: (path: string) => void
-    onCloseOtherFiles: (path: string) => void
-    onOpenFile: (path: string, options?: OpenFileViewTabOptions) => void
-    onReorderFiles: (paths: Array<string>) => void
-    onViewChange: (view: MobileView) => void
-    rightSidebarStore: SmithStore<AppShellRightSidebarState>
-    agentStore: SmithStore<AgentState>
-    /** The element of the mobile tab row for the sidebar's tabs. */
-    tabRowSlot: HTMLElement | null
-    /** The view that the page shows. */
-    view: string
-    viewerContextId: string
-  }) {
-    const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
-    const agentId = useSelector(agentStore, (agentState) =>
-      agentState.draft ? undefined : agentState.agentId
-    )
-    const draftModel = useSelector(agentStore, draftModelOf)
-    const activeFilePath = useSelector(
-      rightSidebarStore,
-      (state) => state.fileActivePath
-    )
-    const activeCommitDiffKey = useSelector(
-      rightSidebarStore,
-      (state) => state.activeCommitDiffKey
-    )
-    // The browser is a view of the page here, not a tab of the sidebar.
-    const activeTab = useSelector(rightSidebarStore, (state) =>
-      mobileSidebarTab(state.activeTab)
-    )
-    const filePreviewPath = useSelector(
-      rightSidebarStore,
-      (state) => state.filePreviewPath
-    )
-    const fileTabs = useSelector(
-      rightSidebarStore,
-      selectRightSidebarVisibleFileTabs,
-      { compare: sameStringArray }
-    )
-    const fileTreeCollapsed = useSelector(
-      rightSidebarStore,
-      (state) => state.fileTreeCollapsed
-    )
-    const fileTreeHistory = useSelector(
-      rightSidebarStore,
-      (state) => state.fileTreeHistory
-    )
-    const fileTreeReveal = useSelector(
-      rightSidebarStore,
-      (state) => state.fileTreeReveal
-    )
-
-    return (
-      <React.Suspense
-        fallback={<PanelLoadingFallback label="Loading files…" />}
-      >
-        <RightSidebar
-          viewerContextId={viewerContextId}
-          cwd={cwd}
-          agentId={agentId}
-          draftModel={draftModel}
-          active={active}
-          activeFilePath={activeFilePath}
-          activeTab={activeTab}
-          activeCommitDiffKey={activeCommitDiffKey}
-          diffLineComments={diffLineComments}
-          filePreviewPath={filePreviewPath}
-          fileTabs={fileTabs}
-          fileTreeCollapsed={fileTreeCollapsed}
-          fileTreeHistory={fileTreeHistory}
-          fileTreeReveal={fileTreeReveal}
-          onActiveFileChange={(path) => {
-            setStoreField(rightSidebarStore, "fileActivePath", path)
-          }}
-          onActiveTabChange={(tab) => {
-            setRightSidebarActiveTab(rightSidebarStore, tab)
-          }}
-          onActiveCommitDiffChange={(key) => {
-            setStoreField(rightSidebarStore, "activeCommitDiffKey", key)
-          }}
-          onAddDiffLineComment={onAddDiffLineComment}
-          onCloseAllFiles={onCloseAllFiles}
-          onCloseFile={onCloseFile}
-          onCloseFilesToRight={onCloseFilesToRight}
-          onCloseOtherFiles={onCloseOtherFiles}
-          onFileTreeCollapsedChange={(collapsed) => {
-            setStoreField(rightSidebarStore, "fileTreeCollapsed", collapsed)
-          }}
-          onFileTreeHistoryChange={(history) => {
-            setRightSidebarFileTreeHistory(rightSidebarStore, history)
-          }}
-          onRevealFileInTree={(path) => {
-            revealRightSidebarFileInTree(
-              rightSidebarStore,
-              normalizeCwd(cwd),
-              path
-            )
-          }}
-          onOpenFile={onOpenFile}
-          onReorderFiles={onReorderFiles}
-          tabRow={{ slot: tabRowSlot, view, onViewChange }}
-        />
-      </React.Suspense>
-    )
-  }
-)
-
-function AppShellDesktopGitPanel({
-  active,
-  diffLineComments,
-  onAddDiffLineComment,
-  onCloseAllFiles,
-  onCloseFile,
-  onCloseFilesToRight,
-  onCloseOtherFiles,
-  onOpenFile,
-  onReorderFiles,
-  rightSidebarStore,
-  agentStore,
-  viewerContextId,
-}: {
-  active: boolean
-  diffLineComments: Array<ComposerDiffLineComment>
-  onAddDiffLineComment: (
-    comment: Omit<ComposerDiffLineComment, "cwd" | "id">
-  ) => void
-  onCloseAllFiles: () => void
-  onCloseFile: (path: string) => void
-  onCloseFilesToRight: (path: string) => void
-  onCloseOtherFiles: (path: string) => void
-  onOpenFile: (path: string, options?: OpenFileViewTabOptions) => void
-  onReorderFiles: (paths: Array<string>) => void
-  rightSidebarStore: SmithStore<AppShellRightSidebarState>
+type SidebarAgentStores = {
   agentStore: SmithStore<AgentState>
-  viewerContextId: string
-}) {
-  const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
-  const agentId = useSelector(agentStore, (agentState) =>
-    agentState.draft ? undefined : agentState.agentId
-  )
-  const draftModel = useSelector(agentStore, draftModelOf)
-  const activeFilePath = useSelector(
-    rightSidebarStore,
-    (state) => state.fileActivePath
-  )
-  const activeCommitDiffKey = useSelector(
-    rightSidebarStore,
-    (state) => state.activeCommitDiffKey
-  )
-  const activeTab = useSelector(rightSidebarStore, (state) => state.activeTab)
-  const filePreviewPath = useSelector(
-    rightSidebarStore,
-    (state) => state.filePreviewPath
-  )
-  const fileTabs = useSelector(
-    rightSidebarStore,
-    selectRightSidebarVisibleFileTabs,
-    { compare: sameStringArray }
-  )
-  const fileTreeCollapsed = useSelector(
-    rightSidebarStore,
-    (state) => state.fileTreeCollapsed
-  )
-  const fileTreeHistory = useSelector(
-    rightSidebarStore,
-    (state) => state.fileTreeHistory
-  )
-  const fileTreeReveal = useSelector(
-    rightSidebarStore,
-    (state) => state.fileTreeReveal
-  )
+}
 
+/** What the sidebar shows of the agent of the page. */
+function useSidebarAgent({ agentStore }: SidebarAgentStores) {
+  return {
+    cwd: useSelector(agentStore, (agentState) => agentState.cwd),
+    agentId: useSelector(agentStore, (agentState) =>
+      agentState.draft ? undefined : agentState.agentId
+    ),
+    draftModel: useSelector(agentStore, draftModelOf),
+  }
+}
+
+const AppShellPhoneSidebar = React.memo(function AppShellPhoneSidebar({
+  agentStore,
+  ...props
+}: Omit<PhoneSidebarProps, "agentId" | "cwd" | "draftModel"> &
+  SidebarAgentStores) {
+  return (
+    <React.Suspense fallback={<PanelLoadingFallback label="Loading files…" />}>
+      <PhoneSidebar {...props} {...useSidebarAgent({ agentStore })} />
+    </React.Suspense>
+  )
+})
+
+function AppShellDesktopSidebar({
+  active,
+  agentStore,
+  routeAgentId,
+  ...props
+}: Omit<
+  DesktopSidebarProps,
+  "agentId" | "cwd" | "draftModel" | "settled" | "terminalAgentId"
+> &
+  SidebarAgentStores & {
+    /** The agent that the user selected; the layout is this agent's. */
+    routeAgentId: string | undefined
+  }) {
+  const agent = useSidebarAgent({ agentStore })
+  const terminalAgentId = useSelector(
+    agentStore,
+    (agentState) => agentState.agentId
+  )
   return (
     <aside
       aria-label="Right sidebar"
@@ -415,86 +251,14 @@ function AppShellDesktopGitPanel({
         fallback={<PanelLoadingFallback label="Loading files…" />}
       >
         <RightSidebar
-          viewerContextId={viewerContextId}
-          cwd={cwd}
-          agentId={agentId}
-          draftModel={draftModel}
+          {...props}
+          {...agent}
           active={active}
-          activeFilePath={activeFilePath}
-          activeTab={activeTab}
-          activeCommitDiffKey={activeCommitDiffKey}
-          diffLineComments={diffLineComments}
-          filePreviewPath={filePreviewPath}
-          fileTabs={fileTabs}
-          fileTreeCollapsed={fileTreeCollapsed}
-          fileTreeHistory={fileTreeHistory}
-          fileTreeReveal={fileTreeReveal}
-          onActiveFileChange={(path) => {
-            setStoreField(rightSidebarStore, "fileActivePath", path)
-          }}
-          onActiveTabChange={(tab) => {
-            setRightSidebarActiveTab(rightSidebarStore, tab)
-          }}
-          onActiveCommitDiffChange={(key) => {
-            setStoreField(rightSidebarStore, "activeCommitDiffKey", key)
-          }}
-          onAddDiffLineComment={onAddDiffLineComment}
-          onCloseAllFiles={onCloseAllFiles}
-          onCloseFile={onCloseFile}
-          onCloseFilesToRight={onCloseFilesToRight}
-          onCloseOtherFiles={onCloseOtherFiles}
-          onFileTreeCollapsedChange={(collapsed) => {
-            setStoreField(rightSidebarStore, "fileTreeCollapsed", collapsed)
-          }}
-          onFileTreeHistoryChange={(history) => {
-            setRightSidebarFileTreeHistory(rightSidebarStore, history)
-          }}
-          onRevealFileInTree={(path) => {
-            revealRightSidebarFileInTree(
-              rightSidebarStore,
-              normalizeCwd(cwd),
-              path
-            )
-          }}
-          onOpenFile={onOpenFile}
-          onReorderFiles={onReorderFiles}
-          showToolbar={false}
+          settled={agent.agentId === routeAgentId}
+          terminalAgentId={terminalAgentId}
         />
       </React.Suspense>
     </aside>
-  )
-}
-
-const DESKTOP_DEFAULT_TERMINAL_PANEL_HEIGHT = 280
-const DESKTOP_MIN_TERMINAL_PANEL_HEIGHT = 160
-const DESKTOP_MIN_TOP_PANEL_HEIGHT = 220
-const DESKTOP_MAX_STORED_TERMINAL_PANEL_HEIGHT = 1200
-
-function clampStoredDesktopTerminalPanelHeight(value: unknown) {
-  if (value == null || value === "")
-    return DESKTOP_DEFAULT_TERMINAL_PANEL_HEIGHT
-
-  const height = typeof value === "number" ? value : Number(value)
-  if (!Number.isFinite(height)) return DESKTOP_DEFAULT_TERMINAL_PANEL_HEIGHT
-
-  return Math.round(
-    Math.min(
-      DESKTOP_MAX_STORED_TERMINAL_PANEL_HEIGHT,
-      Math.max(DESKTOP_MIN_TERMINAL_PANEL_HEIGHT, height)
-    )
-  )
-}
-
-function readStoredDesktopTerminalPanelHeight() {
-  return clampStoredDesktopTerminalPanelHeight(
-    safeLocalStorageGetItem(TERMINAL_PANEL_HEIGHT_STORAGE_KEY)
-  )
-}
-
-function storeDesktopTerminalPanelHeight(height: number) {
-  safeLocalStorageSetItem(
-    TERMINAL_PANEL_HEIGHT_STORAGE_KEY,
-    String(clampStoredDesktopTerminalPanelHeight(height))
   )
 }
 
@@ -628,144 +392,36 @@ function AppShellDesktopResizeHandle({
   )
 }
 
-function AppShellDesktopVerticalResizeHandle({
-  label,
-  max,
-  min,
-  onResize,
-  onResizeEnd,
-  onResizeStart,
-  size,
-}: {
-  label: string
-  max: number
-  min: number
-  onResize: (size: number) => void
-  onResizeEnd?: () => void
-  onResizeStart?: () => void
-  size: number
-}) {
-  const propsRef = useLatestRef({
-    max,
-    min,
-    onResize,
-    onResizeEnd,
-    onResizeStart,
-    size,
-  })
-  const [verticalResizeCursor, setVerticalResizeCursor] =
-    React.useState<SidebarVerticalResizeCursor>("row-resize")
-  const [resizeTargetMinimumSize, setResizeTargetMinimumSize] =
-    React.useState(10)
-
-  React.useEffect(() => {
-    const updateResizeTarget = () => {
-      setResizeTargetMinimumSize(getSidebarResizeTargetMinimumSize())
-    }
-    const coarsePointerQuery = window.matchMedia("(pointer:coarse)")
-
-    setVerticalResizeCursor(getSidebarVerticalResizeCursor())
-    updateResizeTarget()
-    coarsePointerQuery.addEventListener("change", updateResizeTarget)
-    return () => {
-      coarsePointerQuery.removeEventListener("change", updateResizeTarget)
-    }
-  }, [])
-
-  const verticalResizeCursorClass =
-    verticalResizeCursor === "ns-resize"
-      ? "cursor-ns-resize"
-      : "cursor-row-resize"
-
-  const resizeTo = (nextSize: number) => {
-    const current = propsRef.current
-    current.onResize(clampDesktopPanelSize(nextSize, current.min, current.max))
-  }
-
-  return (
-    <div
-      role="separator"
-      aria-label={label}
-      aria-orientation="horizontal"
-      tabIndex={0}
-      style={
-        {
-          "--resize-target-height": `${resizeTargetMinimumSize}px`,
-          cursor: verticalResizeCursor,
-        } as React.CSSProperties
-      }
-      className={`absolute inset-x-0 top-0 z-20 h-(--resize-target-height) -translate-y-1/2 touch-none bg-transparent outline-hidden after:absolute after:inset-x-0 after:top-1/2 after:h-px after:bg-transparent focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1 ${resizeRailPrimaryInteractiveClass} ${verticalResizeCursorClass}`}
-      onKeyDown={(event) => {
-        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
-        event.preventDefault()
-        const delta = event.shiftKey ? 48 : 16
-        resizeTo(
-          propsRef.current.size + (event.key === "ArrowUp" ? delta : -delta)
-        )
-      }}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return
-        event.preventDefault()
-
-        const current = propsRef.current
-        const startY = event.clientY
-        const startSize = current.size
-
-        const cursor = getSidebarVerticalResizeCursor()
-        const previousCursor = document.body.style.cursor
-        const previousUserSelect = document.body.style.userSelect
-        const cleanupGlobalResizeCursor = installGlobalResizeCursor(cursor)
-
-        current.onResizeStart?.()
-        Object.assign(document.body.style, {
-          userSelect: "none",
-          cursor,
-        })
-
-        const handlePointerMove = (moveEvent: PointerEvent) => {
-          resizeTo(startSize + startY - moveEvent.clientY)
-        }
-        const handlePointerUp = () => {
-          cleanupGlobalResizeCursor()
-          Object.assign(document.body.style, {
-            userSelect: previousUserSelect,
-            cursor: previousCursor,
-          })
-          document.removeEventListener("pointermove", handlePointerMove)
-          document.removeEventListener("pointerup", handlePointerUp)
-          document.removeEventListener("pointercancel", handlePointerUp)
-          propsRef.current.onResizeEnd?.()
-        }
-
-        document.addEventListener("pointermove", handlePointerMove)
-        document.addEventListener("pointerup", handlePointerUp)
-        document.addEventListener("pointercancel", handlePointerUp)
-      }}
-    />
-  )
-}
-
 type AppShellTabsControllerProps = AppShellAgentContentProps & {
   appUiStore: SmithStore<AppShellUiState>
+  desktopSidebarStore: DesktopSidebarStore
   diffLineComments: Array<ComposerDiffLineComment>
   gitPanelOpen: boolean
   header?: React.ReactNode
-  terminalPanelOpen: boolean
   isMobile: boolean
-  onCloseAllFileViewTabs: () => void
-  onCloseFileViewTab: (path: string) => void
-  onCloseFileViewTabsToRight: (path: string) => void
-  onCloseOtherFileViewTabs: (path: string) => void
-  onCloseTerminalPanel: () => void
   onAddDiffLineComment: (
     comment: Omit<ComposerDiffLineComment, "cwd" | "id">
   ) => void
-  onOpenFileViewTab: (path: string, options?: OpenFileViewTabOptions) => void
-  onReorderFileViewTabs: (paths: Array<string>) => void
+  /** A change of the desktop sidebar that is not a change of the user. */
+  onChangeSidebarQuietly: (change: () => void) => void
+  onClosePhoneTerminal: () => void
+  onCloseSidebarTabs: (items: Array<SidebarTabItem>) => boolean
+  onHideTerminal: () => void
+  onOpenFileViewTab: (path: string, options?: OpenProjectFileOptions) => void
+  /** Close file tabs of the phone sidebar. */
+  phoneFileActions: Pick<
+    PhoneSidebarProps,
+    | "onCloseAllFiles"
+    | "onCloseFile"
+    | "onCloseFilesToRight"
+    | "onCloseOtherFiles"
+  >
+  phoneSidebarStore: SmithStore<PhoneSidebarState>
+  /** The agent that the user selected; undefined for a draft. */
+  routeAgentId: string | undefined
   /** A tap on a fixed tab of the mobile tab row. */
   onSelectMobileTab: (item: TabRowItem) => void
   onValueChange: (value: string) => void
-  rightSidebarStore: SmithStore<AppShellRightSidebarState>
 }
 
 export function AppShellTabsController(props: AppShellTabsControllerProps) {
@@ -782,11 +438,11 @@ function useAppShellTabsControllerView({
   conversationFrameRef,
   conversationItemsStore,
   defaultNewAgentProject,
+  desktopSidebarStore,
   displaySettingsStore,
   fileInputRef,
   gitPanelOpen,
   header,
-  terminalPanelOpen,
   historyLoad,
   isAgentViewLoading,
   isSubmitting,
@@ -797,17 +453,17 @@ function useAppShellTabsControllerView({
   onLoadHistory,
   onPrefetchHistoryHead,
   onOpenAddProjectDialog,
-  onCloseAllFileViewTabs,
-  onCloseFileViewTab,
-  onCloseFileViewTabsToRight,
-  onCloseOtherFileViewTabs,
-  onCloseTerminalPanel,
   onAddDiffLineComment,
+  onChangeSidebarQuietly,
+  onClosePhoneTerminal,
+  onCloseSidebarTabs,
+  onHideTerminal,
   onOpenFileViewTab,
-  onReorderFileViewTabs,
   onSelectMobileTab,
   onValueChange,
-  rightSidebarStore,
+  phoneFileActions,
+  phoneSidebarStore,
+  routeAgentId,
   agentStore,
   store,
   viewerContextId,
@@ -874,8 +530,6 @@ function useAppShellTabsControllerView({
   )
   const desktopGitPanelOpen = desktopGitPanelRequested && rightShown
   const desktopSideWorkspaceOpen = desktopGitPanelOpen
-  const desktopLayoutRef = React.useRef<HTMLDivElement | null>(null)
-  const [desktopLayoutHeight, setDesktopLayoutHeight] = React.useState(0)
   const machineId = useMachineId()
   const [sidebarWidth, setSidebarWidth] = React.useState(DEFAULT_SIDEBAR_WIDTH)
   React.useLayoutEffect(() => {
@@ -885,42 +539,7 @@ function useAppShellTabsControllerView({
   }, [machineId, agentPaneAgentId, isMobile])
   const [desktopGitPanelMounted, setDesktopGitPanelMounted] =
     React.useState(desktopGitPanelOpen)
-  const [desktopTerminalPanelHeight, setDesktopTerminalPanelHeightState] =
-    React.useState(() => DESKTOP_DEFAULT_TERMINAL_PANEL_HEIGHT)
-  const desktopTerminalPanelHeightLoadedRef = React.useRef(false)
-  const desktopTerminalPanelHeightRef = useLatestRef(desktopTerminalPanelHeight)
-  const [desktopTerminalPanelMounted, setDesktopTerminalPanelMounted] =
-    React.useState(!isMobile && terminalPanelOpen)
   const [desktopPanelResizing, setDesktopPanelResizing] = React.useState(false)
-  const [desktopTerminalResizing, setDesktopTerminalResizing] =
-    React.useState(false)
-
-  const setDesktopTerminalPanelHeight = (
-    action: React.SetStateAction<number>
-  ) => {
-    const current = desktopTerminalPanelHeightRef.current
-    const next = clampStoredDesktopTerminalPanelHeight(
-      applyStoreAction(current, action)
-    )
-    if (current === next) return
-
-    desktopTerminalPanelHeightRef.current = next
-    setDesktopTerminalPanelHeightState(next)
-    if (desktopTerminalPanelHeightLoadedRef.current) {
-      storeDesktopTerminalPanelHeight(next)
-    }
-  }
-
-  React.useEffect(() => {
-    const storedTerminalPanelHeight = readStoredDesktopTerminalPanelHeight()
-    desktopTerminalPanelHeightLoadedRef.current = true
-    desktopTerminalPanelHeightRef.current = storedTerminalPanelHeight
-    setDesktopTerminalPanelHeightState((current) =>
-      current === storedTerminalPanelHeight
-        ? current
-        : storedTerminalPanelHeight
-    )
-  }, [])
 
   const agentPane = (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -961,22 +580,18 @@ function useAppShellTabsControllerView({
         <>
           {mobileGitMounted ? (
             <div className={mobileGitClassName}>
-              <AppShellGitPanelController
+              <AppShellPhoneSidebar
+                {...phoneFileActions}
                 viewerContextId={viewerContextId}
                 agentStore={agentStore}
                 active={currentTab === "git"}
                 view={currentTab}
                 onViewChange={onValueChange}
-                tabRowSlot={mobileTabRowSlot}
+                rowSlot={mobileTabRowSlot}
                 diffLineComments={diffLineComments}
-                rightSidebarStore={rightSidebarStore}
+                store={phoneSidebarStore}
                 onAddDiffLineComment={onAddDiffLineComment}
-                onCloseAllFiles={onCloseAllFileViewTabs}
-                onCloseFile={onCloseFileViewTab}
-                onCloseFilesToRight={onCloseFileViewTabsToRight}
-                onCloseOtherFiles={onCloseOtherFileViewTabs}
                 onOpenFile={onOpenFileViewTab}
-                onReorderFiles={onReorderFileViewTabs}
               />
             </div>
           ) : null}
@@ -1002,9 +617,9 @@ function useAppShellTabsControllerView({
                 <TerminalPanel
                   active={currentTab === "terminal"}
                   cwd={terminalAgent.cwd}
-                  onClose={onCloseTerminalPanel}
+                  onClose={onClosePhoneTerminal}
+                  onHide={onClosePhoneTerminal}
                   agentId={terminalAgent.agentId}
-                  showCloseButton={false}
                   viewerContextId={viewerContextId}
                 />
               </React.Suspense>
@@ -1018,47 +633,18 @@ function useAppShellTabsControllerView({
   React.useLayoutEffect(() => {
     if (isMobile) {
       setDesktopGitPanelMounted(false)
-      setDesktopTerminalPanelMounted(false)
       return
     }
 
     if (desktopSideWorkspaceOpen) {
       setDesktopGitPanelMounted(true)
     }
-    if (terminalPanelOpen) {
-      setDesktopTerminalPanelMounted(true)
-    }
-  }, [desktopSideWorkspaceOpen, isMobile, terminalPanelOpen])
+  }, [desktopSideWorkspaceOpen, isMobile])
 
   React.useEffect(() => {
     if (!isMobile) preloadRightSidebarWhenIdle()
   }, [isMobile])
 
-  React.useLayoutEffect(() => {
-    if (isMobile) return
-
-    const element = desktopLayoutRef.current
-    if (!element) return
-
-    const updateSize = () => {
-      setDesktopLayoutHeight(element.clientHeight)
-    }
-
-    updateSize()
-
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", updateSize)
-      return () => window.removeEventListener("resize", updateSize)
-    }
-
-    const observer = new ResizeObserver(updateSize)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [isMobile])
-
-  const desktopAvailableHeight =
-    desktopLayoutHeight ||
-    (typeof window === "undefined" ? 800 : window.innerHeight)
   const desktopGitPanelRendered =
     desktopSideWorkspaceOpen || desktopGitPanelMounted || desktopGitPanelOpen
   // The agent's width stays the same across tabs, including open files.
@@ -1074,53 +660,20 @@ function useAppShellTabsControllerView({
   const desktopSideWorkspaceWidth = desktopSideWorkspaceOpen
     ? desktopSideWorkspaceFittedWidth
     : 0
-  const desktopTerminalOpen = !isMobile && terminalPanelOpen
-  const desktopTerminalRendered =
-    desktopTerminalOpen || desktopTerminalPanelMounted
-  const desktopTerminalMaxHeight = Math.max(
-    DESKTOP_MIN_TERMINAL_PANEL_HEIGHT,
-    desktopAvailableHeight - DESKTOP_MIN_TOP_PANEL_HEIGHT
-  )
-  const desktopFittedTerminalPanelHeight = clampDesktopPanelSize(
-    desktopTerminalPanelHeight,
-    Math.min(DESKTOP_MIN_TERMINAL_PANEL_HEIGHT, desktopTerminalMaxHeight),
-    desktopTerminalMaxHeight
-  )
-  const desktopTerminalVisibleHeight = desktopTerminalOpen
-    ? desktopFittedTerminalPanelHeight
-    : 0
-  const desktopTransitionClassName =
-    !desktopPanelResizing && !desktopTerminalResizing
-      ? "transition-[width,height] duration-200 ease-linear"
-      : ""
-  const desktopPanelGroupClassName =
-    "relative flex min-h-0 w-full shrink-0 overflow-hidden"
+  const desktopTransitionClassName = !desktopPanelResizing
+    ? "transition-[width] duration-200 ease-linear"
+    : ""
   const desktopResizeStart = () => {
     setDesktopPanelResizing(true)
   }
   const desktopResizeEnd = () => {
     setDesktopPanelResizing(false)
   }
-  const desktopTerminalResizeStart = () => {
-    setDesktopTerminalResizing(true)
-  }
-  const desktopTerminalResizeEnd = () => {
-    setDesktopTerminalResizing(false)
-  }
   const setDesktopSideWorkspaceWidth = (nextSize: number) => {
     // A sidebar that the user resizes gets priority over the left sidebar.
     focusShellSide("right")
     setSidebarWidth(
       resizeSidebarWidth(machineId, agentPaneAgentId, sidebarWidth, nextSize)
-    )
-  }
-  const setDesktopTerminalHeight = (nextSize: number) => {
-    setDesktopTerminalPanelHeight(
-      clampDesktopPanelSize(
-        nextSize,
-        Math.min(DESKTOP_MIN_TERMINAL_PANEL_HEIGHT, desktopTerminalMaxHeight),
-        desktopTerminalMaxHeight
-      )
     )
   }
 
@@ -1139,7 +692,7 @@ function useAppShellTabsControllerView({
           agentStore={agentStore}
           currentTab={currentTab}
           onSelect={onSelectMobileTab}
-          rightSidebarStore={rightSidebarStore}
+          phoneSidebarStore={phoneSidebarStore}
           slotRef={setMobileTabRowSlot}
           viewerContextId={viewerContextId}
         />
@@ -1149,122 +702,69 @@ function useAppShellTabsControllerView({
       {isMobile ? (
         <div className="flex min-h-0 flex-1 overflow-hidden">{agentPane}</div>
       ) : (
-        <div
-          ref={desktopLayoutRef}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden"
-        >
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div
-            className={desktopPanelGroupClassName}
+            data-desktop-panel="conversation"
+            className={`h-full min-h-0 min-w-0 shrink-0 overflow-hidden max-md:w-full! ${desktopTransitionClassName}`}
             style={{
-              height: desktopTerminalOpen
-                ? `calc(100% - ${desktopTerminalVisibleHeight}px)`
+              width: desktopSideWorkspaceOpen
+                ? `calc(100% - ${desktopSideWorkspaceWidth}px)`
                 : "100%",
             }}
           >
-            <div
-              data-desktop-panel="conversation"
-              className={`h-full min-h-0 min-w-0 shrink-0 overflow-hidden max-md:w-full! ${desktopTransitionClassName}`}
-              style={{
-                width: desktopSideWorkspaceOpen
-                  ? `calc(100% - ${desktopSideWorkspaceWidth}px)`
-                  : "100%",
-              }}
-            >
-              {agentPane}
-            </div>
+            {agentPane}
+          </div>
 
-            {/* The aside is always in the page, also while it is empty and
+          {/* The aside is always in the page, also while it is empty and
                 closed: in WebKit, adding or removing this sibling of the
                 conversation made the browser lay out the whole conversation
                 again (about 500 ms for a long one). Its width only changes. */}
-            <aside
-              aria-label="Desktop side workspace"
-              aria-hidden={!desktopSideWorkspaceOpen}
-              data-state={desktopSideWorkspaceOpen ? "open" : "closed"}
-              data-desktop-panel="side-workspace"
-              className={`hidden h-full min-h-0 min-w-0 shrink-0 overflow-visible bg-background pt-[env(safe-area-inset-top)] data-[state=closed]:pointer-events-none md:flex ${desktopTransitionClassName}`}
-              style={{ width: `${desktopSideWorkspaceWidth}px` }}
-            >
-              {desktopSideWorkspaceRendered && desktopGitPanelRendered ? (
-                <div
-                  data-desktop-panel="git"
-                  className={`relative h-full min-h-0 min-w-0 shrink-0 overflow-visible ${desktopTransitionClassName}`}
-                  style={{ width: `${desktopSideWorkspaceWidth}px` }}
-                >
-                  {desktopGitPanelOpen ? (
-                    <AppShellDesktopResizeHandle
-                      agentId={agentPaneAgentId}
-                      label="Resize right sidebar"
-                      min={Math.min(
-                        SHELL_RIGHT_MIN_WIDTH,
-                        desktopSideWorkspaceMaxWidth
-                      )}
-                      max={desktopSideWorkspaceMaxWidth}
-                      size={desktopSideWorkspaceWidth}
-                      onResize={setDesktopSideWorkspaceWidth}
-                      onResizeStart={desktopResizeStart}
-                      onResizeEnd={desktopResizeEnd}
+          <aside
+            aria-label="Desktop side workspace"
+            aria-hidden={!desktopSideWorkspaceOpen}
+            data-state={desktopSideWorkspaceOpen ? "open" : "closed"}
+            data-desktop-panel="side-workspace"
+            className={`hidden h-full min-h-0 min-w-0 shrink-0 overflow-visible bg-background pt-[env(safe-area-inset-top)] data-[state=closed]:pointer-events-none md:flex ${desktopTransitionClassName}`}
+            style={{ width: `${desktopSideWorkspaceWidth}px` }}
+          >
+            {desktopSideWorkspaceRendered && desktopGitPanelRendered ? (
+              <div
+                data-desktop-panel="git"
+                className={`relative h-full min-h-0 min-w-0 shrink-0 overflow-visible ${desktopTransitionClassName}`}
+                style={{ width: `${desktopSideWorkspaceWidth}px` }}
+              >
+                {desktopGitPanelOpen ? (
+                  <AppShellDesktopResizeHandle
+                    agentId={agentPaneAgentId}
+                    label="Resize right sidebar"
+                    min={Math.min(
+                      SHELL_RIGHT_MIN_WIDTH,
+                      desktopSideWorkspaceMaxWidth
+                    )}
+                    max={desktopSideWorkspaceMaxWidth}
+                    size={desktopSideWorkspaceWidth}
+                    onResize={setDesktopSideWorkspaceWidth}
+                    onResizeStart={desktopResizeStart}
+                    onResizeEnd={desktopResizeEnd}
+                  />
+                ) : null}
+                <div className="h-full min-h-0 min-w-0 overflow-hidden">
+                  {desktopGitPanelRendered ? (
+                    <AppShellDesktopSidebar
+                      viewerContextId={viewerContextId}
+                      agentStore={agentStore}
+                      active={desktopGitPanelOpen}
+                      diffLineComments={diffLineComments}
+                      onAddDiffLineComment={onAddDiffLineComment}
+                      onChangeQuietly={onChangeSidebarQuietly}
+                      onCloseTabs={onCloseSidebarTabs}
+                      onHideTerminal={onHideTerminal}
+                      onOpenFile={onOpenFileViewTab}
+                      routeAgentId={routeAgentId}
+                      store={desktopSidebarStore}
                     />
                   ) : null}
-                  <div className="h-full min-h-0 min-w-0 overflow-hidden">
-                    {desktopGitPanelRendered ? (
-                      <AppShellDesktopGitPanel
-                        viewerContextId={viewerContextId}
-                        agentStore={agentStore}
-                        active={desktopGitPanelOpen}
-                        diffLineComments={diffLineComments}
-                        rightSidebarStore={rightSidebarStore}
-                        onAddDiffLineComment={onAddDiffLineComment}
-                        onCloseAllFiles={onCloseAllFileViewTabs}
-                        onCloseFile={onCloseFileViewTab}
-                        onCloseFilesToRight={onCloseFileViewTabsToRight}
-                        onCloseOtherFiles={onCloseOtherFileViewTabs}
-                        onOpenFile={onOpenFileViewTab}
-                        onReorderFiles={onReorderFileViewTabs}
-                      />
-                    ) : null}
-                  </div>
                 </div>
-              ) : null}
-            </aside>
-          </div>
-
-          {/* Always in the page, for the same reason as the side workspace. */}
-          <aside
-            aria-label="Terminal"
-            aria-hidden={!desktopTerminalOpen}
-            data-state={desktopTerminalOpen ? "open" : "closed"}
-            data-desktop-panel="terminal"
-            className={`relative hidden min-h-0 w-full shrink-0 overflow-visible border-t border-border/70 bg-background data-[state=closed]:pointer-events-none data-[state=closed]:border-transparent md:flex ${desktopTransitionClassName}`}
-            style={{ height: `${desktopTerminalVisibleHeight}px` }}
-          >
-            {desktopTerminalRendered && desktopTerminalOpen ? (
-              <AppShellDesktopVerticalResizeHandle
-                label="Resize terminal"
-                min={Math.min(
-                  DESKTOP_MIN_TERMINAL_PANEL_HEIGHT,
-                  desktopTerminalMaxHeight
-                )}
-                max={desktopTerminalMaxHeight}
-                size={desktopTerminalVisibleHeight}
-                onResize={setDesktopTerminalHeight}
-                onResizeStart={desktopTerminalResizeStart}
-                onResizeEnd={desktopTerminalResizeEnd}
-              />
-            ) : null}
-            {desktopTerminalRendered ? (
-              <div className="h-full min-h-0 w-full min-w-0 overflow-hidden">
-                <React.Suspense
-                  fallback={<PanelLoadingFallback label="Loading terminal…" />}
-                >
-                  <TerminalPanel
-                    active={desktopTerminalOpen}
-                    cwd={terminalAgent.cwd}
-                    onClose={onCloseTerminalPanel}
-                    agentId={terminalAgent.agentId}
-                    viewerContextId={viewerContextId}
-                  />
-                </React.Suspense>
               </div>
             ) : null}
           </aside>

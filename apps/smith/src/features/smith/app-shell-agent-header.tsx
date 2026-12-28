@@ -11,7 +11,6 @@ import {
   PanelRightIcon,
   PencilIcon,
   SquarePenIcon,
-  SquareTerminalIcon,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -81,12 +80,11 @@ type AppShellAgentHeaderProps = {
   defaultNewAgentProject: string
   displayAgentCwd?: string
   gitPanelOpen: boolean
-  terminalPanelOpen: boolean
   loadingDisplayAgentTitle: string
   displaySettingsStore: SmithStore<AppShellDisplaySettingsState>
   isAgentViewLoading: boolean
   onToggleGitPanel: () => void
-  onToggleTerminalPanel: () => void
+  onToggleTerminal: () => void
   agentStore: SmithStore<AgentState>
   sidebarStore: AppShellSidebarStore
   viewerContextId: string
@@ -97,12 +95,11 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
   defaultNewAgentProject,
   displayAgentCwd,
   gitPanelOpen,
-  terminalPanelOpen,
   loadingDisplayAgentTitle,
   displaySettingsStore,
   isAgentViewLoading,
   onToggleGitPanel,
-  onToggleTerminalPanel,
+  onToggleTerminal,
   agentStore,
   sidebarStore,
   viewerContextId,
@@ -398,7 +395,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               />
               <DropdownMenuItem
                 className={cn("md:hidden", !terminalsAvailable && "hidden")}
-                onClick={onToggleTerminalPanel}
+                onClick={onToggleTerminal}
               >
                 <span>Terminal</span>
                 <DropdownMenuShortcut>
@@ -407,21 +404,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <TitleTooltip
-            title="Toggle terminal"
-            kbd={formatShortcutLabel(appShortcut("J"))}
-          >
-            <Button
-              size="icon"
-              variant="ghost"
-              className={cn("hidden", terminalsAvailable && "md:inline-flex")}
-              aria-pressed={terminalPanelOpen}
-              aria-label="Toggle terminal panel"
-              onClick={onToggleTerminalPanel}
-            >
-              <SquareTerminalIcon />
-            </Button>
-          </TitleTooltip>
           <TitleTooltip
             title="Toggle right sidebar"
             kbd={formatShortcutLabel(appShortcut("\\"))}

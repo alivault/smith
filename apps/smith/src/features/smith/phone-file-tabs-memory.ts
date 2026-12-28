@@ -1,21 +1,19 @@
 /**
- * Each desktop agent has its own file tabs, including its unpinned preview.
- * Otherwise opening a file replaces the selected tab of another agent in
- * the same folder. Drafts and mobile still use the folder's tabs. The
- * open state and selected tab are restored separately
- * (use-right-sidebar-agent-state.ts).
+ * The phone layout keeps the file tabs of the sidebar for each folder,
+ * including the unpinned preview, and the folders of the file tree. (On the
+ * desktop, each agent keeps its tabs in its layout, see
+ * right-sidebar-layout-storage.ts.)
  *
- * The folder that the file tree shows and its Back and Forward history
- * are saved with the tabs. When a file opens that is not in the tree's
- * folder, the tree moves to the file's folder.
- *
- * The folder and desktop snapshots have separate storage limits.
+ * When a file opens that is not in the tree's folder, the tree moves to the
+ * file's folder.
  */
 import * as React from "react"
 
-import type { AppShellRightSidebarState } from "@/features/smith/app-shell-right-sidebar-state"
+import {
+  rememberLastTab,
+  type PhoneSidebarState,
+} from "@/features/smith/phone-sidebar-state"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { AGENT_LIMIT } from "./right-sidebar-agent-state"
 import {
   setStoreState,
   type SmithStore,
@@ -28,25 +26,12 @@ import { cleanFileTreeHistory, followFile } from "@/lib/smith/file-tree-nav"
 
 const PROJECT_LIMIT = 30
 
-const runChange = (change: () => void) => change()
-
 export type FileTabsSnapshot = Pick<
-  AppShellRightSidebarState,
-  | "fileTabs"
-  | "fileActivePath"
-  | "filePreviewPath"
-  | "fileTreeCollapsed"
-  | "fileTreeHistory"
+  PhoneSidebarState,
+  "fileTabs" | "fileActivePath" | "filePreviewPath" | "fileTreeHistory"
 >
 
-/**
- * As stored: `fileTreeShown` replaces `fileTreeCollapsed`, which older
- * versions saved as false when the tree opened by itself with a file.
- */
-type StoredSnapshot = Omit<FileTabsSnapshot, "fileTreeCollapsed"> & {
-  fileTreeShown?: boolean
-  at: number
-}
+type StoredSnapshot = FileTabsSnapshot & { at: number }
 
 type StoredFileTabs = Record<string, StoredSnapshot>
 
@@ -54,20 +39,17 @@ const EMPTY_FILE_TABS: FileTabsSnapshot = {
   fileTabs: [],
   fileActivePath: "",
   filePreviewPath: "",
-  fileTreeCollapsed: true,
   fileTreeHistory: null,
 }
 
-function fileTabsKey(machineId: string, agentId?: string) {
-  return agentId
-    ? `smith-agent-file-tabs:${machineId}`
-    : `smith-file-tabs:${machineId}`
+function fileTabsKey(machineId: string) {
+  return `smith-file-tabs:${machineId}`
 }
 
-function readStored(machineId: string, agentId?: string): StoredFileTabs {
+function readStored(machineId: string): StoredFileTabs {
   try {
     const value = JSON.parse(
-      safeLocalStorageGetItem(fileTabsKey(machineId, agentId)) ?? "{}"
+      safeLocalStorageGetItem(fileTabsKey(machineId)) ?? "{}"
     ) as unknown
     return value && typeof value === "object" ? (value as StoredFileTabs) : {}
   } catch {
@@ -92,59 +74,42 @@ function cleanSnapshot(value: unknown): FileTabsSnapshot {
     fileTabs,
     filePreviewPath,
     fileActivePath: visible.includes(active) ? active : (visible[0] ?? ""),
-    // Hidden unless the user showed it.
-    fileTreeCollapsed: entry.fileTreeShown !== true,
     fileTreeHistory: cleanFileTreeHistory(entry.fileTreeHistory),
   }
 }
 
-/** Start with the folder's tabs for existing installations and new drafts. */
-export function readFileTabs(machineId: string, cwd: string, agentId?: string) {
-  const own = agentId
-    ? readStored(machineId, agentId)[JSON.stringify([agentId, cwd])]
-    : undefined
-  return cleanSnapshot(own ?? readStored(machineId)[cwd])
+export function readFileTabs(machineId: string, cwd: string) {
+  return cleanSnapshot(readStored(machineId)[cwd])
 }
 
 /** Save the file tabs of a folder. Keeps the newest folders. */
 export function saveFileTabs(
   machineId: string,
   cwd: string,
-  snapshot: FileTabsSnapshot,
-  agentId?: string
+  snapshot: FileTabsSnapshot
 ) {
-  const stored = readStored(machineId, agentId)
-  const key = agentId ? JSON.stringify([agentId, cwd]) : cwd
-  const empty =
+  const stored = readStored(machineId)
+  if (
     snapshot.fileTabs.length === 0 &&
     !snapshot.filePreviewPath &&
-    snapshot.fileTreeCollapsed &&
     !snapshot.fileTreeHistory
-  // An empty desktop snapshot means the user closed even the inherited tabs.
-  if (empty && !agentId) delete stored[key]
-  else {
-    const { fileTreeCollapsed, ...rest } = snapshot
-    stored[key] = {
-      ...rest,
-      ...(fileTreeCollapsed ? {} : { fileTreeShown: true }),
-      at: Date.now(),
-    }
-  }
+  )
+    delete stored[cwd]
+  else stored[cwd] = { ...snapshot, at: Date.now() }
   const kept = Object.entries(stored)
     .sort(([, left], [, right]) => (right.at ?? 0) - (left.at ?? 0))
-    .slice(0, agentId ? AGENT_LIMIT : PROJECT_LIMIT)
+    .slice(0, PROJECT_LIMIT)
   safeLocalStorageSetItem(
-    fileTabsKey(machineId, agentId),
+    fileTabsKey(machineId),
     JSON.stringify(Object.fromEntries(kept))
   )
 }
 
-function pickFileTabs(state: AppShellRightSidebarState): FileTabsSnapshot {
+function pickFileTabs(state: PhoneSidebarState): FileTabsSnapshot {
   return {
     fileTabs: state.fileTabs,
     fileActivePath: state.fileActivePath,
     filePreviewPath: state.filePreviewPath,
-    fileTreeCollapsed: state.fileTreeCollapsed,
     fileTreeHistory: state.fileTreeHistory,
   }
 }
@@ -175,34 +140,38 @@ function tabPaths(snapshot: FileTabsSnapshot) {
 }
 
 /**
- * Keep the file tabs of the right sidebar for each folder: save them as
- * they change, and show the saved tabs of a folder when `cwd` changes.
- * Tabs of files that are gone close, after one check on the server.
+ * Keep the phone sidebar: save its tab and the file tabs of the folder as
+ * they change, and show the saved tabs of a folder when `cwd` changes. Tabs
+ * of files that are gone close, after one check on the server.
  */
-export function useRememberedFileTabs({
+export function useRememberedPhoneSidebar({
   store,
   machineId,
   viewerContextId,
   cwd,
-  agentId,
-  restore = runChange,
+  enabled,
 }: {
-  store: SmithStore<AppShellRightSidebarState>
+  store: SmithStore<PhoneSidebarState>
   machineId: string
   viewerContextId: string
   cwd: string
-  agentId?: string
-  /**
-   * Runs the changes of a restore. They are not choices of the user: the
-   * agent's shown tab shows again after them.
-   */
-  restore?: (change: () => void) => void
+  /** The phone layout shows. */
+  enabled: boolean
 }) {
-  // Detach the previous writer before the new agent's layout effects run.
   React.useLayoutEffect(() => {
-    if (!cwd) return
-    const restored = readFileTabs(machineId, cwd, agentId)
-    restore(() => setStoreState(store, (state) => ({ ...state, ...restored })))
+    if (!enabled) return
+    const subscription = store.subscribe(rememberLastTab)
+    return () => subscription.unsubscribe()
+  }, [enabled, store])
+
+  React.useLayoutEffect(() => {
+    if (!enabled) return
+    if (!cwd) {
+      setStoreState(store, (state) => ({ ...state, ...EMPTY_FILE_TABS }))
+      return
+    }
+    const restored = readFileTabs(machineId, cwd)
+    setStoreState(store, (state) => ({ ...state, ...restored }))
     let lastSaved = ""
     let followed = store.state.fileActivePath
     const save = () => {
@@ -220,22 +189,16 @@ export function useRememberedFileTabs({
       const text = JSON.stringify(snapshot)
       if (text === lastSaved) return
       lastSaved = text
-      saveFileTabs(machineId, cwd, snapshot, agentId)
+      saveFileTabs(machineId, cwd, snapshot)
     }
-    if (agentId) save()
     const subscription = store.subscribe(save)
     return () => subscription.unsubscribe()
-  }, [agentId, cwd, machineId, restore, store])
+  }, [cwd, enabled, machineId, store])
 
   React.useLayoutEffect(() => {
-    if (!cwd) {
-      restore(() =>
-        setStoreState(store, (state) => ({ ...state, ...EMPTY_FILE_TABS }))
-      )
-      return
-    }
+    if (!enabled || !cwd || !viewerContextId) return
     const paths = tabPaths(pickFileTabs(store.state))
-    if (paths.length === 0 || !viewerContextId) return
+    if (paths.length === 0) return
     let cancelled = false
     void fetchJson<{ files: Record<string, string | null> }>(
       buildRequestUrl("/api/files/exists", {
@@ -254,12 +217,10 @@ export function useRememberedFileTabs({
           paths.slice(0, 200).filter((path) => !response.files[path])
         )
         if (missing.size === 0) return
-        restore(() =>
-          setStoreState(store, (state) => ({
-            ...state,
-            ...withoutFiles(pickFileTabs(state), missing),
-          }))
-        )
+        setStoreState(store, (state) => ({
+          ...state,
+          ...withoutFiles(pickFileTabs(state), missing),
+        }))
       })
       .catch(() => {
         // An offline machine keeps the tabs; the viewer shows the error.
@@ -267,5 +228,5 @@ export function useRememberedFileTabs({
     return () => {
       cancelled = true
     }
-  }, [agentId, cwd, machineId, restore, store, viewerContextId])
+  }, [cwd, enabled, machineId, store, viewerContextId])
 }

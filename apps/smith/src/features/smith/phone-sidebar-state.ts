@@ -1,87 +1,85 @@
+/**
+ * The state of the sidebar in the phone (compact) layout: one shown tab, and
+ * the file tabs of the folder. The desktop layout has its own state
+ * (right-sidebar-layout-state.ts).
+ */
 import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
 import {
   setStoreField,
   setStoreState,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
+import { isPluginRightSidebarTab } from "@/features/smith/right-sidebar-types"
+import { isSidebarTabItem, selectedSidebarItem } from "@/features/smith/tab-row"
 import {
-  paneOfTab,
-  readLastRightSidebarChoice,
-} from "@/features/smith/right-sidebar-agent-state"
-import { followFile, type FileTreeHistory } from "@/lib/smith/file-tree-nav"
+  RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
+  safeLocalStorageGetItem,
+  safeLocalStorageSetItem,
+} from "@/lib/smith/storage"
+import type { FileTreeHistory } from "@/lib/smith/file-tree-nav"
 
 export type OpenFileViewTabOptions = { pin?: boolean }
 
-export type AppShellRightSidebarState = {
+export type PhoneSidebarState = {
   activeTab: RightSidebarTabValue
   /** The shown commit diff tab (the tabs are in the right sidebar). */
   activeCommitDiffKey: string
   fileActivePath: string
   filePreviewPath: string
   fileTabs: Array<string>
-  fileTreeCollapsed: boolean
   /** The folders of the file tree; null while it shows the agent's folder. */
   fileTreeHistory: FileTreeHistory | null
-  /** Goes up by one when the tree must scroll to the open file. */
-  fileTreeReveal: number
 }
 
 export function setRightSidebarActiveTab(
-  store: SmithStore<AppShellRightSidebarState>,
+  store: SmithStore<PhoneSidebarState>,
   tab: RightSidebarTabValue
 ) {
   setStoreField(store, "activeTab", tab)
 }
 
-/**
- * The sidebar of the last choice. On the desktop, the agent's choice
- * replaces it before the first paint (use-right-sidebar-agent-state.ts).
- */
-export function createInitialRightSidebarState(): AppShellRightSidebarState {
-  const pane = paneOfTab(readLastRightSidebarChoice().tab)
+/** The sidebar of the phone layout starts on its last tab. */
+function readLastTab(): RightSidebarTabValue {
+  const item = safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY)
+  if (!isSidebarTabItem(item)) return "review"
+  if (item.startsWith("file:")) return "files"
+  // A commit diff tab does not last after a reload.
+  if (item === "terminal" || item.startsWith("commit-diff:")) return "review"
+  return isPluginRightSidebarTab(item) ? item : (item as RightSidebarTabValue)
+}
+
+/** Keep the shown tab for the next start of the phone layout. */
+export function rememberLastTab(state: PhoneSidebarState) {
+  safeLocalStorageSetItem(
+    RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
+    selectedSidebarItem({
+      sidebarTab: state.activeTab,
+      activeFilePath: state.fileActivePath,
+      activeCommitDiffKey: state.activeCommitDiffKey,
+    })
+  )
+}
+
+export function createPhoneSidebarState(): PhoneSidebarState {
   return {
-    // A commit diff tab does not last after a reload.
-    activeTab: pane === "commit-diff" ? "review" : pane,
+    activeTab: readLastTab(),
     activeCommitDiffKey: "",
     fileActivePath: "",
     filePreviewPath: "",
     fileTabs: [],
-    // The tree next to an open file shows only when the user asks for it.
-    fileTreeCollapsed: true,
     fileTreeHistory: null,
-    fileTreeReveal: 0,
   }
 }
 
 /** Set the folder history of the file tree. */
 export function setRightSidebarFileTreeHistory(
-  store: SmithStore<AppShellRightSidebarState>,
+  store: SmithStore<PhoneSidebarState>,
   history: FileTreeHistory | null
 ) {
   setStoreField(store, "fileTreeHistory", history)
 }
 
-/**
- * Show a file in the tree: the tree moves to the file's folder when the
- * file is not in the tree's folder, shows, and scrolls to the file.
- */
-export function revealRightSidebarFileInTree(
-  store: SmithStore<AppShellRightSidebarState>,
-  cwd: string,
-  path: string
-) {
-  if (!path) return
-  setStoreState(store, (state) => ({
-    ...state,
-    fileTreeHistory: followFile(state.fileTreeHistory, cwd, path),
-    fileTreeCollapsed: false,
-    fileTreeReveal: state.fileTreeReveal + 1,
-  }))
-}
-
-export function selectRightSidebarVisibleFileTabs(
-  state: AppShellRightSidebarState
-) {
+export function selectRightSidebarVisibleFileTabs(state: PhoneSidebarState) {
   return state.filePreviewPath &&
     !state.fileTabs.includes(state.filePreviewPath)
     ? [...state.fileTabs, state.filePreviewPath]
@@ -89,7 +87,7 @@ export function selectRightSidebarVisibleFileTabs(
 }
 
 export function openRightSidebarFile(
-  store: SmithStore<AppShellRightSidebarState>,
+  store: SmithStore<PhoneSidebarState>,
   path: string,
   options?: OpenFileViewTabOptions
 ) {
@@ -122,7 +120,7 @@ export function openRightSidebarFile(
 
 /** Make the preview tab of `path` a pinned tab. Do not change the shown tab. */
 export function pinRightSidebarFile(
-  store: SmithStore<AppShellRightSidebarState>,
+  store: SmithStore<PhoneSidebarState>,
   path: string
 ) {
   setStoreState(store, (state) =>
@@ -139,7 +137,7 @@ export function pinRightSidebarFile(
 }
 
 export function closeRightSidebarFile(
-  store: SmithStore<AppShellRightSidebarState>,
+  store: SmithStore<PhoneSidebarState>,
   path: string
 ) {
   setStoreState(store, (state) => {
@@ -167,7 +165,7 @@ export function closeRightSidebarFile(
 }
 
 export function closeOtherRightSidebarFiles(
-  store: SmithStore<AppShellRightSidebarState>,
+  store: SmithStore<PhoneSidebarState>,
   path: string
 ) {
   setStoreState(store, (state) => {
@@ -182,7 +180,7 @@ export function closeOtherRightSidebarFiles(
 }
 
 export function closeRightSidebarFilesToRight(
-  store: SmithStore<AppShellRightSidebarState>,
+  store: SmithStore<PhoneSidebarState>,
   path: string
 ) {
   setStoreState(store, (state) => {
@@ -212,31 +210,12 @@ export function closeRightSidebarFilesToRight(
 }
 
 export function closeAllRightSidebarFiles(
-  store: SmithStore<AppShellRightSidebarState>
+  store: SmithStore<PhoneSidebarState>
 ) {
   setStoreState(store, (state) => ({
     ...state,
     fileActivePath: "",
     filePreviewPath: "",
     fileTabs: [],
-  }))
-}
-
-export function reorderRightSidebarFiles(
-  store: SmithStore<AppShellRightSidebarState>,
-  paths: Array<string>
-) {
-  const uniquePaths = paths.filter(
-    (path, index) => path && paths.indexOf(path) === index
-  )
-  if (uniquePaths.length === 0) return
-
-  setStoreState(store, (state) => ({
-    ...state,
-    fileActivePath: uniquePaths.includes(state.fileActivePath)
-      ? state.fileActivePath
-      : uniquePaths[0] || "",
-    filePreviewPath: "",
-    fileTabs: uniquePaths,
   }))
 }

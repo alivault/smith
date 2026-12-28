@@ -50,7 +50,7 @@ type ShortcutActions = {
   scrollConversationToBottom: () => void
   toggleGitPanel: () => void
   toggleRightSidebarPane: (pane: RightSidebarShortcutPane) => void
-  toggleTerminalPanel: () => void
+  toggleTerminal: () => void
   toggleHideThinking: () => void | Promise<unknown>
   toggleHideToolBlocks: () => void
   cycleThinkingLevel: (direction: -1 | 1) => void | Promise<unknown>
@@ -484,7 +484,7 @@ export function useAppShellShortcuts({
     if (key === "j") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
-      shortcutActionsRef.current.toggleTerminalPanel()
+      shortcutActionsRef.current.toggleTerminal()
       return
     }
 

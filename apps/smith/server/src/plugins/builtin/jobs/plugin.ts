@@ -1567,7 +1567,7 @@ export function createJobsExtension(smith: SmithPluginServices) {
     name: "job_start",
     executionMode: "sequential",
     description: [
-      "Start a long command in the background and return at once: dev servers, watchers, long builds and tests. The user sees it live in the terminal panel. Use the terminal tool to read, wait on, type into, or stop it.",
+      "Start a long command in the background and return at once: dev servers, watchers, long builds and tests. The user sees it live in the Terminal tab. Use the terminal tool to read, wait on, type into, or stop it.",
       "notify_on_exit (default true): when it ends, you get a message with the exit code and the last output. wait_on_exit: set it when you continue after the job ends (a build, tests); until then you show as waiting. Not for a server or a watcher.",
       "To wait for the job to end, end your turn, also when you have nothing else to do: the exit message starts a new turn. Use terminal wait only for output that comes soon (e.g. 'ready').",
       "interactive: the command shows as a live terminal in the chat, where the user types (a login, a password, the user's choice); the call returns when it exits.",

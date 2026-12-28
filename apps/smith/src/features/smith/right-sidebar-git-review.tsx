@@ -503,11 +503,19 @@ function gitFileShouldPreviewPatch(file: GitChangeFile) {
   )
 }
 
-type FileReviewContentProps = GitScopedProps & {
-  onMaximizeHistory?: () => void
-  onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
-  showEmbeddedHistory?: boolean
+type ReviewCommentProps = {
+  diffLineComments: Array<ComposerDiffLineComment>
+  onAddDiffLineComment: (
+    comment: Omit<ComposerDiffLineComment, "cwd" | "id">
+  ) => void
 }
+
+type FileReviewContentProps = GitScopedProps &
+  ReviewCommentProps & {
+    onMaximizeHistory?: () => void
+    onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
+    showEmbeddedHistory?: boolean
+  }
 
 export function FileReviewContent(props: FileReviewContentProps) {
   return useFileReviewContentView(props)
@@ -517,7 +525,7 @@ function useFileReviewContentView({
   viewerContextId,
   cwd,
   active,
-  diffLineComments = [],
+  diffLineComments,
   onAddDiffLineComment,
   onMaximizeHistory,
   onOpenCommitDiff,
@@ -1116,19 +1124,20 @@ function ReviewFileAccordionItem({
   viewerContextId,
   cwd,
   active,
-  diffLineComments = [],
+  diffLineComments,
   diffStyle,
   file,
   open,
   stuck,
   onAddDiffLineComment,
   onOpenFile,
-}: GitScopedProps & {
-  diffStyle: ReviewDiffStyle
-  file: GitChangeFile
-  open: boolean
-  stuck: boolean
-}) {
+}: GitScopedProps &
+  ReviewCommentProps & {
+    diffStyle: ReviewDiffStyle
+    file: GitChangeFile
+    open: boolean
+    stuck: boolean
+  }) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const queryClient = useQueryClient()
@@ -1190,7 +1199,7 @@ function ReviewFileAccordionItem({
         kind: "pending",
         onCancel: () => setCommentTarget(null),
         onSubmit: (text) => {
-          onAddDiffLineComment?.({ ...commentTarget, text })
+          onAddDiffLineComment({ ...commentTarget, text })
           setCommentTarget(null)
         },
       }
@@ -1199,12 +1208,10 @@ function ReviewFileAccordionItem({
     comments: commentsForFile,
     pendingComment,
   })
-  const commentableOptions = onAddDiffLineComment
-    ? {
-        enableGutterUtility: true,
-        onGutterUtilityClick: startLineComment,
-      }
-    : {}
+  const commentableOptions = {
+    enableGutterUtility: true,
+    onGutterUtilityClick: startLineComment,
+  }
   const themeOptions = useSmithDiffThemeOptions()
   const canStage = gitFileCanStage(file)
   const canUnstage = gitFileCanUnstage(file)

@@ -188,6 +188,7 @@ const MACHINE_SCOPED_KEYS = new Set([
   "smith-sidebar-state-merged",
   "smith-preview-load-from",
   "smith-right-sidebar-agents",
+  "smith-right-sidebar-layouts",
   "smith-right-sidebar-agent-widths",
 ])
 

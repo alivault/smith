@@ -26,7 +26,6 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import {
-  ChevronDownIcon,
   CopyIcon,
   FileTextIcon,
   KeyboardIcon,
@@ -58,7 +57,6 @@ import {
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
-import { formatDisplayPath } from "@/features/smith/app-shell-common"
 import {
   appShortcut,
   matchesShortcutEvent,
@@ -148,15 +146,30 @@ type TerminalPanelProps = {
   active: boolean
   className?: string
   cwd?: string | undefined
+  /**
+   * The user asked for the terminal, so it takes the keyboard focus. When
+   * not given, it takes the focus each time it shows.
+   */
+  focusRequested?: boolean
+  /** The last terminal closed itself. */
   onClose?: (() => void) | undefined
+  onFocusTaken?: () => void
+  /** The shortcut inside the terminal (Control+`). */
+  onHide?: (() => void) | undefined
   agentId?: string | undefined
-  showCloseButton?: boolean | undefined
   viewerContextId: string
 }
 
 type TerminalTabPaneProps = {
   active: boolean
   cwd: string
+  /**
+   * The terminal takes the keyboard focus when it can, then calls
+   * `onFocusTaken`. When not given, it takes the focus each time it is
+   * active or connects.
+   */
+  focusRequested?: boolean
+  onFocusTaken?: () => void
   onStatusChange: (tabId: string, status: TerminalStatus) => void
   onTerminalIdChange: (
     tabId: string,
@@ -914,7 +927,7 @@ function startTerminalSession({
       terminal.open(terminalElement)
       terminalRef.current = terminal
       // Let the terminal toggle shortcut through to the app, so it also
-      // closes the panel while the terminal has focus.
+      // hides the terminal while it has focus.
       terminal.attachCustomKeyEventHandler(
         (event) => !matchesShortcutEvent(event, appShortcut("J"))
       )
@@ -1012,6 +1025,8 @@ function startTerminalSession({
 export function TerminalTabPane({
   active,
   cwd,
+  focusRequested,
+  onFocusTaken,
   onStatusChange,
   onTerminalIdChange,
   selected,
@@ -1096,6 +1111,13 @@ export function TerminalTabPane({
     return () => observer.disconnect()
   }, [])
 
+  const takeFocus = React.useEffectEvent(() => {
+    const terminal = terminalRef.current
+    // The terminal of a new tab is not there yet: a status change follows.
+    if (!terminal || focusRequested === false) return
+    terminal.focus()
+    onFocusTaken?.()
+  })
   React.useEffect(() => {
     if (!active) {
       terminalRef.current?.blur()
@@ -1104,10 +1126,10 @@ export function TerminalTabPane({
 
     const frame = window.requestAnimationFrame(() => {
       fitAndResizeRef.current()
-      terminalRef.current?.focus()
+      takeFocus()
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [active, status])
+  }, [active, focusRequested, status])
 
   return (
     <div
@@ -1362,9 +1384,11 @@ export function TerminalPanel({
   active,
   className,
   cwd,
+  focusRequested,
   onClose,
+  onFocusTaken,
+  onHide,
   agentId,
-  showCloseButton = true,
   viewerContextId,
 }: TerminalPanelProps) {
   const machineId = useMachineId()
@@ -1373,6 +1397,8 @@ export function TerminalPanel({
   const [tabsState, setTabsState] = React.useState<TerminalTabsState>(() =>
     createTerminalTabsState(machineId, scopeKey)
   )
+  // A choice of a tab in this panel asks for the focus too.
+  const [tabFocusRequested, setTabFocusRequested] = React.useState(false)
   const [statusDialogTabId, setStatusDialogTabId] = React.useState<
     string | null
   >(null)
@@ -1440,6 +1466,7 @@ export function TerminalPanel({
     if (!normalizedCwd) return
 
     const tab = createTerminalTab()
+    setTabFocusRequested(true)
     setTabsState((current) => {
       const base =
         current.scopeKey === scopeKey
@@ -1625,6 +1652,7 @@ export function TerminalPanel({
   }
 
   const selectTab = (tabId: string) => {
+    setTabFocusRequested(true)
     setTabsState((current) => {
       if (current.scopeKey !== scopeKey) return current
 
@@ -1683,25 +1711,15 @@ export function TerminalPanel({
         className
       )}
       onKeyDownCapture={(event) => {
-        if (!isTerminalToggleEvent(event) || !onClose) return
+        if (!isTerminalToggleEvent(event) || !onHide) return
 
         event.preventDefault()
         event.stopPropagation()
         event.nativeEvent.stopImmediatePropagation()
-        onClose()
+        onHide()
       }}
     >
-      <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border/70 px-2">
-        <div className="hidden max-w-56 min-w-0 flex-col gap-0 px-1 sm:flex">
-          <div className="truncate text-xs font-medium">Terminal</div>
-          <div className="flex min-w-0 items-center gap-1 truncate text-[11px] text-muted-foreground">
-            <TerminalStatusDot status={activeStatus} />
-            <span className="truncate">
-              {normalizedCwd ? formatDisplayPath(normalizedCwd) : "No cwd"}
-            </span>
-          </div>
-        </div>
-
+      <div className="@container flex min-h-10 shrink-0 items-center gap-2 border-b border-border/70 px-2">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1">
           <DndContext
             sensors={tabSensors}
@@ -1719,7 +1737,10 @@ export function TerminalPanel({
                   index={index}
                   selected={tab.id === selectedTabId}
                   tab={tab}
-                  onClose={() => closeTerminalTab(tab.id)}
+                  onClose={() => {
+                    setTabFocusRequested(true)
+                    closeTerminalTab(tab.id)
+                  }}
                   onRename={(name) => renameTab(tab.id, name)}
                   onSelect={() => selectTab(tab.id)}
                   onShowStatus={() => setStatusDialogTabId(tab.id)}
@@ -1745,22 +1766,9 @@ export function TerminalPanel({
 
         {activeError ? (
           <TitleTooltip title={activeError}>
-            <span className="hidden max-w-48 truncate text-[11px] text-destructive sm:inline">
+            <span className="hidden max-w-48 truncate text-[11px] text-destructive @lg:inline">
               {activeError}
             </span>
-          </TitleTooltip>
-        ) : null}
-        {onClose && showCloseButton ? (
-          <TitleTooltip title="Hide terminal">
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-8 shrink-0"
-              aria-label="Hide terminal"
-              onClick={onClose}
-            >
-              <ChevronDownIcon />
-            </Button>
           </TitleTooltip>
         ) : null}
       </div>
@@ -1801,6 +1809,15 @@ export function TerminalPanel({
                   key={tab.id}
                   active={active && selected}
                   cwd={normalizedCwd}
+                  focusRequested={
+                    focusRequested === undefined
+                      ? undefined
+                      : focusRequested || tabFocusRequested
+                  }
+                  onFocusTaken={() => {
+                    setTabFocusRequested(false)
+                    onFocusTaken?.()
+                  }}
                   onStatusChange={updateTabStatus}
                   onTerminalIdChange={updateTabTerminalId}
                   selected={selected}

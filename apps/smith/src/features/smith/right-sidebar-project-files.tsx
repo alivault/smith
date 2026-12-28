@@ -145,6 +145,8 @@ const PROJECT_FILE_QUERY_GC_TIME_MS = 1000 * 60 * 10
 const PROJECT_FILE_TREE_DEFAULT_WIDTH = 320
 const PROJECT_FILE_TREE_MIN_WIDTH = 220
 const PROJECT_FILE_TREE_MAX_WIDTH = 720
+/** The widest part of a pane that the tree next to a file takes. */
+const PROJECT_FILE_TREE_MAX_PART = "70%"
 
 type MarkdownFileViewMode = "preview" | "source"
 
@@ -520,6 +522,8 @@ function ProjectFileTree({
     onSelectionChange: (selectedPaths) => {
       const [path] = selectedPaths
       if (!path || !validPathsRef.current.has(path)) return
+      // The tree selected the active file itself: the user opened nothing.
+      if (path === shownPathRef.current) return
       onSelectFileRef.current(path)
     },
     search: true,
@@ -1505,6 +1509,16 @@ function FileTreeResizeHandle({
   )
 }
 
+/** The width of the tree next to a file, as CSS. */
+export function useProjectFileTreePaneWidth() {
+  const width = React.useSyncExternalStore(
+    subscribeProjectFileTreeWidth,
+    readStoredProjectFileTreeWidth,
+    readServerProjectFileTreeWidth
+  )
+  return `min(${width}px, ${PROJECT_FILE_TREE_MAX_PART})`
+}
+
 export function ProjectFileTreePane({
   viewerContextId,
   cwd,
@@ -1535,10 +1549,10 @@ export function ProjectFileTreePane({
 
   return (
     <div
-      className="relative min-h-0 shrink-0 overflow-visible border-l border-border/70"
+      className="pointer-events-auto relative min-h-0 shrink-0 overflow-visible border-l border-border/70"
       style={{
         width: `${fileTreeWidth}px`,
-        maxWidth: "70%",
+        maxWidth: PROJECT_FILE_TREE_MAX_PART,
       }}
     >
       <div className="h-full min-h-0 overflow-hidden">
@@ -1561,7 +1575,7 @@ export function ProjectFileTreePane({
   )
 }
 
-export function fileNameFromPath(path: string) {
+function fileNameFromPath(path: string) {
   const parts = path.split("/").filter(Boolean)
   return parts.at(-1) || path
 }

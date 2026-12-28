@@ -647,7 +647,7 @@ export class Terminals {
     return this.#terminals.get(id)?.process?.device
   }
 
-  /** The user's shell terminals of an agent (its terminal panel tabs). */
+  /** The user's shell terminals of an agent (the tabs in its Terminal tab). */
   agentShells(agentId: string) {
     return [...this.#terminals.values()]
       .filter(

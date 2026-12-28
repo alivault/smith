@@ -30,8 +30,10 @@ const TAB_ROW_END_COVER = 48
 const TAB_ROW_START_GAP = 8
 
 /** Scroll the row so that the tab shows, and the "+" does not cover it. */
-function revealTabInRow(tab: HTMLElement) {
-  const row = tab.closest<HTMLElement>(TAB_ROW_SELECTOR)
+export function revealTabInRow(
+  tab: HTMLElement,
+  row = tab.closest<HTMLElement>(TAB_ROW_SELECTOR)
+) {
   if (!row) return
   const rowRect = row.getBoundingClientRect()
   const tabRect = tab.getBoundingClientRect()

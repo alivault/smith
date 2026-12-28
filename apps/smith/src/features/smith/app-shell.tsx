@@ -2,6 +2,7 @@ import * as React from "react"
 import { getOpenAgentFiles } from "@/features/smith/agent-file-settings"
 import {
   emitSmithEvent,
+  hasPendingJobTerminal,
   openJobTerminal,
   useSmithEvent,
 } from "@/features/smith/agent/events"
@@ -29,9 +30,7 @@ import { AppShellSidebarController } from "@/features/smith/app-shell-sidebar-co
 import { AppShellWindowEffectsHost } from "@/features/smith/app-shell-window-effects"
 import { setBrowserMode } from "@/features/smith/agent/browser-preview"
 import { requestFileReveal } from "@/features/smith/file-reveal"
-import { useRememberedFileTabs } from "@/features/smith/app-shell-file-tabs-memory"
-import { readLastRightSidebarChoice } from "@/features/smith/right-sidebar-agent-state"
-import { useRightSidebarAgentState } from "@/features/smith/use-right-sidebar-agent-state"
+import { useRememberedPhoneSidebar } from "@/features/smith/phone-file-tabs-memory"
 import { formatFileReference } from "@/lib/smith/file-references"
 import { fileTabPath } from "@/lib/smith/file-paths"
 import type { AppShellAddProjectDialogHandle } from "@/features/smith/app-shell-add-project-dialog"
@@ -110,15 +109,30 @@ import {
   closeOtherRightSidebarFiles,
   closeRightSidebarFile,
   closeRightSidebarFilesToRight,
-  createInitialRightSidebarState,
+  createPhoneSidebarState,
   openRightSidebarFile,
   pinRightSidebarFile,
-  reorderRightSidebarFiles,
   selectRightSidebarVisibleFileTabs,
   setRightSidebarActiveTab,
-  type AppShellRightSidebarState,
-  type OpenFileViewTabOptions,
-} from "@/features/smith/app-shell-right-sidebar-state"
+  type PhoneSidebarState,
+} from "@/features/smith/phone-sidebar-state"
+import {
+  closeTabs,
+  focusedPane,
+  isItemShown,
+  openTab,
+  pinTab,
+} from "@/features/smith/right-sidebar-layout"
+import {
+  changeLayout,
+  createDesktopSidebarState,
+  isFileShown,
+  showTerminalTab,
+  toggleTerminalTab,
+  type DesktopSidebarStore,
+} from "@/features/smith/right-sidebar-layout-state"
+import { readLastSidebarOpen } from "@/features/smith/right-sidebar-layout-storage"
+import { useAgentSidebarLayout } from "@/features/smith/use-agent-sidebar-layout"
 import {
   endProjectFileEdits,
   getDirtyProjectFilePaths,
@@ -126,8 +140,11 @@ import {
 } from "@/features/smith/project-file-edits"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import {
+  filePathOfTabRowItem,
+  fileTabRowItem,
   selectedTabRowItem,
   selectTabRowItem,
+  type SidebarTabItem,
   type TabRowActions,
 } from "@/features/smith/tab-row"
 import {
@@ -182,6 +199,7 @@ import type {
   GitCommitDialogControllerHandle,
   GitRemoteAction,
   RightSidebarTabValue,
+  OpenProjectFileOptions,
 } from "@/features/smith/right-sidebar-types"
 import {
   getDesktopNotificationPermission,
@@ -220,7 +238,6 @@ import {
   HIDE_TOOL_BLOCKS_STORAGE_KEY,
   RECENT_PROJECTS_LIMIT,
   RECENT_PROJECTS_STORAGE_KEY,
-  TERMINAL_PANEL_OPEN_STORAGE_KEY,
   AGENT_DONE_DESKTOP_NOTIFICATIONS_ENABLED_STORAGE_KEY,
   AGENT_DONE_SOUND_ENABLED_STORAGE_KEY,
   SIDEBAR_PROJECTS_STORAGE_KEY,
@@ -236,7 +253,6 @@ import {
   readStoredHideToolBlocks,
   readStoredPinnedAgentKeys,
   readStoredRecentProjects,
-  readStoredTerminalPanelOpen,
   readStoredAgentDoneDesktopNotificationsEnabled,
   readStoredAgentDoneSoundEnabled,
   readStoredSidebarProjects,
@@ -362,19 +378,21 @@ function useAppShellAgentWorkspaceView({
     createSmithStore<AppShellUiState>(
       {
         currentTab: "conversation",
-        // On the desktop, the agent's choice replaces it before the first
-        // paint (use-right-sidebar-agent-state.ts).
-        gitPanelOpen: readLastRightSidebarChoice().open,
-        terminalPanelOpen: false,
+        // On the desktop, the agent's sidebar replaces it before the first
+        // paint (use-agent-sidebar-layout.ts).
+        gitPanelOpen: readLastSidebarOpen(),
         initialLoadingAgentId: agentId || null,
         loadingAgentId: null,
       },
       shallowRecordEqual
     )
   )
-  const [rightSidebarStore] = React.useState<
-    SmithStore<AppShellRightSidebarState>
-  >(() => createSmithStore(createInitialRightSidebarState()))
+  const [desktopSidebarStore] = React.useState<DesktopSidebarStore>(() =>
+    createSmithStore(createDesktopSidebarState())
+  )
+  const [phoneSidebarStore] = React.useState<SmithStore<PhoneSidebarState>>(
+    () => createSmithStore(createPhoneSidebarState())
+  )
   const setCurrentTab: React.Dispatch<React.SetStateAction<string>> = (
     action
   ) => {
@@ -387,19 +405,9 @@ function useAppShellAgentWorkspaceView({
     // A sidebar that the user opens gets priority over the left sidebar.
     if (nextOpen) focusShellSide("right")
     setStoreField(appUiStore, "gitPanelOpen", nextOpen)
-  }
-  const setTerminalPanelOpen: React.Dispatch<React.SetStateAction<boolean>> = (
-    action
-  ) => {
-    const nextOpen = applyStoreAction(
-      appUiStore.state.terminalPanelOpen,
-      action
-    )
-    setStoreField(appUiStore, "terminalPanelOpen", nextOpen)
-    safeLocalStorageSetItem(
-      TERMINAL_PANEL_OPEN_STORAGE_KEY,
-      nextOpen ? "1" : "0"
-    )
+    // Now it is not the terminal's shortcut that opened the sidebar
+    // (`toggleTerminalTab` sets this after it opens it).
+    setStoreField(desktopSidebarStore, "terminalOpenedSidebar", false)
   }
   const setLoadingAgentId: React.Dispatch<
     React.SetStateAction<string | null>
@@ -1172,22 +1180,22 @@ function useAppShellAgentWorkspaceView({
     { compare: shallowRecordEqual }
   )
   const gitPanelOpen = useSelector(appUiStore, (state) => state.gitPanelOpen)
-  const terminalPanelOpen = useSelector(
-    appUiStore,
-    (state) => state.terminalPanelOpen
-  )
 
-  const openFileViewTab = (path: string, options?: OpenFileViewTabOptions) => {
+  const isDesktopSidebarShown = () =>
+    appUiStore.state.gitPanelOpen && getShellLayout().rightShown
+
+  const openFileViewTab = (path: string, options?: OpenProjectFileOptions) => {
     if (!path) return
     batch(() => {
-      setGitPanelOpen(true)
       if (isMobile) {
         setCurrentTab("git")
+        openRightSidebarFile(phoneSidebarStore, path, { pin: true })
+        return
       }
-      openRightSidebarFile(rightSidebarStore, path, {
-        ...options,
-        pin: isMobile || options?.pin,
-      })
+      setGitPanelOpen(true)
+      changeLayout(desktopSidebarStore, (layout) =>
+        openTab(layout, fileTabRowItem(path), options)
+      )
     })
   }
 
@@ -1196,10 +1204,14 @@ function useAppShellAgentWorkspaceView({
 
   // A file with unsaved changes keeps its tab: a preview tab becomes pinned.
   React.useEffect(() => {
-    const previewPath = rightSidebarStore.state.filePreviewPath
-    if (previewPath && dirtyFileEditPaths.includes(previewPath))
-      pinRightSidebarFile(rightSidebarStore, previewPath)
-  }, [dirtyFileEditPaths, rightSidebarStore])
+    for (const path of dirtyFileEditPaths) {
+      if (isMobile) pinRightSidebarFile(phoneSidebarStore, path)
+      else
+        changeLayout(desktopSidebarStore, (layout) =>
+          pinTab(layout, fileTabRowItem(path))
+        )
+    }
+  }, [desktopSidebarStore, dirtyFileEditPaths, isMobile, phoneSidebarStore])
 
   /**
    * Before file tabs close, ask to discard their unsaved changes. Then end
@@ -1221,59 +1233,55 @@ function useAppShellAgentWorkspaceView({
     return true
   }
 
-  const visibleFileViewTabs = () =>
-    selectRightSidebarVisibleFileTabs(rightSidebarStore.state)
-
-  const closeFileViewTab = (path: string) => {
-    if (!discardFileEdits([path])) return
-    closeRightSidebarFile(rightSidebarStore, path)
+  const closeSidebarTabs = (items: Array<SidebarTabItem>) => {
+    const paths = items.map(filePathOfTabRowItem).filter(Boolean)
+    if (paths.length > 0 && !discardFileEdits(paths)) return false
+    changeLayout(desktopSidebarStore, (layout) => closeTabs(layout, items))
+    return true
   }
 
-  const closeOtherFileViewTabs = (path: string) => {
-    if (!discardFileEdits(visibleFileViewTabs().filter((tab) => tab !== path)))
-      return
-    closeOtherRightSidebarFiles(rightSidebarStore, path)
-  }
-
-  const closeFileViewTabsToRight = (path: string) => {
-    const tabs = visibleFileViewTabs()
-    const index = tabs.indexOf(path)
-    if (index >= 0 && !discardFileEdits(tabs.slice(index + 1))) return
-    closeRightSidebarFilesToRight(rightSidebarStore, path)
-  }
-
-  const closeAllFileViewTabs = () => {
-    if (!discardFileEdits(visibleFileViewTabs())) return
-    closeAllRightSidebarFiles(rightSidebarStore)
-  }
-
-  const reorderFileViewTabs = (paths: Array<string>) => {
-    reorderRightSidebarFiles(rightSidebarStore, paths)
+  const phoneFileTabs = () =>
+    selectRightSidebarVisibleFileTabs(phoneSidebarStore.state)
+  const phoneFileActions = {
+    onCloseFile: (path: string) => {
+      if (!discardFileEdits([path])) return
+      closeRightSidebarFile(phoneSidebarStore, path)
+    },
+    onCloseOtherFiles: (path: string) => {
+      if (!discardFileEdits(phoneFileTabs().filter((tab) => tab !== path)))
+        return
+      closeOtherRightSidebarFiles(phoneSidebarStore, path)
+    },
+    onCloseFilesToRight: (path: string) => {
+      const tabs = phoneFileTabs()
+      const index = tabs.indexOf(path)
+      if (index >= 0 && !discardFileEdits(tabs.slice(index + 1))) return
+      closeRightSidebarFilesToRight(phoneSidebarStore, path)
+    },
+    onCloseAllFiles: () => {
+      if (!discardFileEdits(phoneFileTabs())) return
+      closeAllRightSidebarFiles(phoneSidebarStore)
+    },
   }
 
   // The stores that a tab of the mobile tab row changes (see tab-row.ts).
   const mobileTabRowActions: TabRowActions = {
     setView: setCurrentTab,
-    setSidebarTab: (tab) => setRightSidebarActiveTab(rightSidebarStore, tab),
+    setSidebarTab: (tab) => setRightSidebarActiveTab(phoneSidebarStore, tab),
     setActiveFile: (path) =>
-      setStoreField(rightSidebarStore, "fileActivePath", path),
+      setStoreField(phoneSidebarStore, "fileActivePath", path),
   }
 
   const openRightSidebarTab = (
     tab: Exclude<RightSidebarTabValue, "commit-diff">
   ) => {
     if (isMobile) {
-      batch(() => {
-        // The desktop layout shows the sidebar after a change to it.
-        if (tab !== "browser") setGitPanelOpen(true)
-        selectTabRowItem(tab, mobileTabRowActions)
-      })
+      batch(() => selectTabRowItem(tab, mobileTabRowActions))
       return
     }
-    // The sidebar is open but hidden because the window is too narrow.
-    if (gitPanelOpen && !getShellLayout().rightShown) focusShellSide("right")
+    // This also shows a sidebar that hides because the window is too narrow.
     batch(() => {
-      setRightSidebarActiveTab(rightSidebarStore, tab)
+      changeLayout(desktopSidebarStore, (layout) => openTab(layout, tab))
       setGitPanelOpen(true)
     })
   }
@@ -1282,56 +1290,56 @@ function useAppShellAgentWorkspaceView({
     openRightSidebarTab(detail.tab)
   })
 
-  // Open the right sidebar on a pane. If the pane already shows, close the
-  // sidebar.
+  // Show a tab of the sidebar. When the focused pane already shows it, close
+  // the sidebar.
   const toggleRightSidebarPane = (pane: RightSidebarShortcutPane) => {
-    const activeTab = rightSidebarStore.state.activeTab
     if (isMobile) {
       // The pane is a tab of the mobile tab row.
       const shown =
         selectedTabRowItem({
           view: appUiStore.state.currentTab,
-          sidebarTab: activeTab,
-          activeFilePath: rightSidebarStore.state.fileActivePath,
+          sidebarTab: phoneSidebarStore.state.activeTab,
+          activeFilePath: phoneSidebarStore.state.fileActivePath,
           activeCommitDiffKey: "",
         }) === pane
       selectTabRowItem(shown ? "conversation" : pane, mobileTabRowActions)
       return
     }
 
-    if (gitPanelOpen && getShellLayout().rightShown && activeTab === pane) {
+    if (
+      isDesktopSidebarShown() &&
+      focusedPane(desktopSidebarStore.state.layout).shown === pane
+    )
       setGitPanelOpen(false)
-      return
-    }
-
-    batch(() => {
-      setRightSidebarActiveTab(rightSidebarStore, pane)
-      setGitPanelOpen(true)
-    })
+    else openRightSidebarTab(pane)
   }
 
   const toggleFileView = () => {
     toggleRightSidebarPane("review")
   }
 
-  // Each agent keeps its sidebar: open or closed, and the shown tab.
-  const restoreRightSidebarQuietly = useRightSidebarAgentState({
+  // Each agent keeps its sidebar: open or closed, its panes and its tabs.
+  const continuedAgentRef = React.useRef<string | undefined>(undefined)
+  const agentIsLoading = agentState.draft
+    ? Boolean(agentId)
+    : agentId !== agentState.agentId
+  const changeSidebarQuietly = useAgentSidebarLayout({
     machineId,
     agentId,
+    continuedAgentRef,
+    // Not the folder of the agent before.
+    cwd: agentIsLoading ? "" : fileEditCwd,
     isMobile,
+    viewerContextId,
     appUiStore,
-    rightSidebarStore,
+    sidebarStore: desktopSidebarStore,
   })
-  // Do not save a new route's tabs under the previous agent's folder.
-  const switchingDesktopAgent =
-    !isMobile && agentId && agentId !== agentState.agentId
-  useRememberedFileTabs({
-    agentId: isMobile || agentState.draft ? undefined : agentState.agentId,
-    store: rightSidebarStore,
+  useRememberedPhoneSidebar({
+    store: phoneSidebarStore,
     machineId,
     viewerContextId,
-    cwd: switchingDesktopAgent ? "" : normalizeCwd(agentState.cwd),
-    restore: restoreRightSidebarQuietly,
+    cwd: fileEditCwd,
+    enabled: isMobile,
   })
 
   const sidebarWorkspaceVersion = useAppShellSidebarValue(
@@ -1458,11 +1466,10 @@ function useAppShellAgentWorkspaceView({
     // A reconnect replays the events that this page already got.
     if (openedAgentFilesRef.current.has(detail.callId)) return
     openedAgentFilesRef.current.add(detail.callId)
-    const filesShown =
-      rightSidebarStore.state.activeTab === "files" &&
-      (isMobile
-        ? appUiStore.state.currentTab === "git"
-        : gitPanelOpen && getShellLayout().rightShown)
+    const filesShown = isMobile
+      ? phoneSidebarStore.state.activeTab === "files" &&
+        appUiStore.state.currentTab === "git"
+      : isDesktopSidebarShown() && isFileShown(desktopSidebarStore.state.layout)
     if (filesShown || (!isMobile && getOpenAgentFiles())) {
       showAgentFile(detail)
       return
@@ -1619,7 +1626,6 @@ function useAppShellAgentWorkspaceView({
 
   const applyStoredClientPreferences = () => {
     batch(() => {
-      setTerminalPanelOpen(readStoredTerminalPanelOpen())
       setStoredDraftProject(readStoredDraftProject(machineId) || "")
       setAgentDoneSoundEnabled(readStoredAgentDoneSoundEnabled())
       setAgentDoneDesktopNotificationsEnabled(
@@ -1858,13 +1864,30 @@ function useAppShellAgentWorkspaceView({
 
   const terminalsAvailable = useMachineFeature("native-pty")
 
-  useSmithEvent("smith:open-job-terminal", () => {
-    if (!terminalsAvailable) return
-    if (isMobile) setCurrentTab("terminal")
-    else setTerminalPanelOpen(true)
-  })
+  const showTerminal = () => {
+    if (isMobile) {
+      setCurrentTab("terminal")
+      return
+    }
+    batch(() => {
+      showTerminalTab(desktopSidebarStore)
+      setGitPanelOpen(true)
+    })
+  }
 
-  const toggleTerminalPanel = () => {
+  // The panel shows the job (`openJobTerminal`). A job of an agent that the
+  // page goes to waits for that agent's sidebar.
+  useSmithEvent("smith:open-job-terminal", () => {
+    if (terminalsAvailable && hasPendingJobTerminal(agentId)) showTerminal()
+  })
+  const showWaitingJob = React.useEffectEvent(() => {
+    if (terminalsAvailable && hasPendingJobTerminal(agentId)) showTerminal()
+  })
+  React.useEffect(() => {
+    showWaitingJob()
+  }, [agentId])
+
+  const toggleTerminal = () => {
     if (!terminalsAvailable) {
       toast.info("This machine has no terminals. Update Smith on it.")
       return
@@ -1874,16 +1897,12 @@ function useAppShellAgentWorkspaceView({
       return
     }
 
-    setTerminalPanelOpen((open) => !open)
-  }
-
-  const closeTerminalPanel = () => {
-    if (isMobile) {
-      setCurrentTab((tab) => (tab === "terminal" ? "conversation" : tab))
-      return
-    }
-
-    setTerminalPanelOpen(false)
+    batch(() =>
+      toggleTerminalTab(desktopSidebarStore, {
+        sidebarShown: isDesktopSidebarShown(),
+        setSidebarOpen: setGitPanelOpen,
+      })
+    )
   }
 
   const openRenameDialog = () => {
@@ -2226,6 +2245,8 @@ function useAppShellAgentWorkspaceView({
     options?: SelectAgentNavigationOptions
   ) => {
     setCurrentTab((tab) => (tab === "git" ? "conversation" : tab))
+    // The shown draft or agent goes on as this agent: it keeps its sidebar.
+    continuedAgentRef.current = options?.replace ? nextAgentId : undefined
     syncSidebarSelectionForAgent(nextAgentId, options)
     publishSidebarActiveAgent({
       draft: !nextAgentId,
@@ -2778,18 +2799,16 @@ function useAppShellAgentWorkspaceView({
           toast.info("This machine has no terminals. Update Smith on it.")
           return
         }
-        if (isMobile) setCurrentTab("terminal")
-        else setTerminalPanelOpen(true)
+        showTerminal()
         return
       case "open-job-terminal":
         if (!terminalsAvailable) {
           toast.info("This machine has no terminals. Update Smith on it.")
           return
         }
-        // The terminal panel shows the job's tab (`openJobTerminal`).
+        // The Terminal tab shows the job's terminal (`openJobTerminal`).
         openJobTerminal(action.jobId)
-        if (isMobile) setCurrentTab("terminal")
-        else setTerminalPanelOpen(true)
+        showTerminal()
         return
       case "open-resources":
         emitSmithEvent("smith:open-resources", {})
@@ -3497,7 +3516,6 @@ function useAppShellAgentWorkspaceView({
     isMobile,
     selectedSidebarAgents,
     agentFile: agentState.agentFile,
-    terminalPanelOpen,
   })
 
   const buildCommandPaletteCommands = () => {
@@ -3550,15 +3568,16 @@ function useAppShellAgentWorkspaceView({
         group: "Workspace",
         title: commandState.isMobile
           ? "Toggle terminal tab"
-          : commandState.terminalPanelOpen
-            ? "Close terminal"
+          : isDesktopSidebarShown() &&
+              isItemShown(desktopSidebarStore.state.layout, "terminal")
+            ? "Hide terminal"
             : "Open terminal",
         description: commandState.isMobile
           ? "Switch the mobile terminal tab on or off"
-          : "Toggle the bottom terminal panel",
+          : "Show or hide the Terminal tab of the right sidebar",
         shortcut: formatShortcutLabel(appShortcut("J")),
-        keywords: ["terminal", "shell", "console", "bottom", "panel"],
-        onSelect: toggleTerminalPanel,
+        keywords: ["terminal", "shell", "console", "sidebar", "tab"],
+        onSelect: toggleTerminal,
       },
       {
         id: "open-preview",
@@ -3868,7 +3887,7 @@ function useAppShellAgentWorkspaceView({
     },
     toggleGitPanel,
     toggleRightSidebarPane,
-    toggleTerminalPanel,
+    toggleTerminal,
     toggleHideThinking,
     toggleHideToolBlocks,
     cycleThinkingLevel,
@@ -4015,18 +4034,16 @@ function useAppShellAgentWorkspaceView({
                 defaultNewAgentProject={defaultNewAgentProject}
                 displayAgentCwd={displayAgentCwd}
                 gitPanelOpen={gitPanelOpen}
-                terminalPanelOpen={terminalPanelOpen}
                 loadingDisplayAgentTitle={loadingDisplayAgentTitle}
                 displaySettingsStore={displaySettingsStore}
                 isAgentViewLoading={isAgentViewLoading}
                 onToggleGitPanel={toggleGitPanel}
-                onToggleTerminalPanel={toggleTerminalPanel}
+                onToggleTerminal={toggleTerminal}
                 agentStore={agentStore}
                 sidebarStore={sidebarStore}
                 viewerContextId={viewerContextId}
               />
             }
-            terminalPanelOpen={terminalPanelOpen}
             historyLoad={historyLoad}
             isAgentViewLoading={isAgentViewLoading}
             isSubmitting={isSubmitting}
@@ -4039,15 +4056,20 @@ function useAppShellAgentWorkspaceView({
             onLoadHistory={loadHistory}
             onPrefetchHistoryHead={prefetchHistoryHead}
             onOpenAddProjectDialog={openAddProjectDialog}
-            onCloseAllFileViewTabs={closeAllFileViewTabs}
-            onCloseFileViewTab={closeFileViewTab}
-            onCloseFileViewTabsToRight={closeFileViewTabsToRight}
-            onCloseOtherFileViewTabs={closeOtherFileViewTabs}
+            desktopSidebarStore={desktopSidebarStore}
             onAddDiffLineComment={addComposerDiffLineComment}
+            onChangeSidebarQuietly={changeSidebarQuietly}
+            onClosePhoneTerminal={() =>
+              setCurrentTab((tab) =>
+                tab === "terminal" ? "conversation" : tab
+              )
+            }
+            onCloseSidebarTabs={closeSidebarTabs}
+            onHideTerminal={toggleTerminal}
             onOpenFileViewTab={openFileViewTab}
-            onReorderFileViewTabs={reorderFileViewTabs}
-            onCloseTerminalPanel={closeTerminalPanel}
-            rightSidebarStore={rightSidebarStore}
+            phoneFileActions={phoneFileActions}
+            phoneSidebarStore={phoneSidebarStore}
+            routeAgentId={agentId}
             agentStore={agentStore}
             store={composerStore}
             viewerContextId={viewerContextId}

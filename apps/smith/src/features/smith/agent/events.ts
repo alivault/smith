@@ -61,7 +61,7 @@ export type SmithEventMap = {
   }
   /** Open a pull request in the GitHub tab (see `right-sidebar-prs-data.ts`). */
   "smith:open-github-pr": { machineId: string; number: number }
-  /** Show a background job in the terminal panel. */
+  /** Show a background job in the Terminal tab. */
   "smith:open-job-terminal": { jobId: string }
   /** Show a job's row in the Background jobs tab. */
   "smith:reveal-job": { jobId: string }
@@ -116,7 +116,7 @@ export function emitSmithEvent<K extends keyof SmithEventMap>(
 const pendingJobTerminals: Array<{ jobId: string; agentId?: string }> = []
 
 /**
- * Show a job in the terminal panel. The panel may mount after this call, so
+ * Show a job in the Terminal tab. Its panel may mount after this call, so
  * the request also waits in a queue that the panel reads when it mounts.
  * With `agentId`, only the panel of that agent shows the job: use it when
  * the call also selects the agent, so the panel of the agent before does
@@ -126,6 +126,13 @@ export function openJobTerminal(jobId: string, agentId?: string) {
   if (!pendingJobTerminals.some((entry) => entry.jobId === jobId))
     pendingJobTerminals.push({ jobId, ...(agentId ? { agentId } : {}) })
   emitSmithEvent("smith:open-job-terminal", { jobId })
+}
+
+/** Whether a job waits for the panel of an agent. */
+export function hasPendingJobTerminal(agentId: string | undefined) {
+  return pendingJobTerminals.some(
+    (entry) => !entry.agentId || entry.agentId === agentId
+  )
 }
 
 /** The queued jobs for the panel of an agent. Others stay in the queue. */
