@@ -207,6 +207,8 @@ export type AppShellComposerActions = {
   savePendingDraftFollowUps: (
     rows: Array<PendingQueueSaveRow>
   ) => Array<PendingQueueSaveRow>
+  /** The agent got a message that waited: show it in the sidebar. */
+  noteDeliveredMessage: (text: string, imageCount: number) => void
   /** The queue of the shown agent, for the calls below. */
   pendingQueueTarget: () => PendingQueueTarget
   /** Resolves the queue of the server, or null when the save failed. */

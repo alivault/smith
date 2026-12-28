@@ -219,6 +219,7 @@ import {
   type DesktopNotificationPermission,
 } from "@/features/smith/agent-done-notifications"
 import {
+  promptSidebarPreview,
   useAppShellPromptMutations,
   type ProjectPathOptions,
 } from "@/features/smith/use-app-shell-prompt-mutations"
@@ -3525,6 +3526,11 @@ function useAppShellAgentWorkspaceView({
     },
     addToComposer,
     holdPendingQueue,
+    noteDeliveredMessage: (text, imageCount) => {
+      updateOptimisticSidebarAgentPreview({
+        preview: promptSidebarPreview(text, imageCount),
+      })
+    },
     pendingQueueTarget,
     savePendingDraftFollowUps,
     savePendingQueue,

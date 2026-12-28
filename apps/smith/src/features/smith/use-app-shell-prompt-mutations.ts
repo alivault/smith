@@ -289,7 +289,11 @@ function normalizeQueuedStreamingBehavior(
   return streamingBehavior === "followUp" ? "followUp" : "steer"
 }
 
-function promptSidebarPreview(message: string, images: Array<PromptImage>) {
+/** The text of a message as the sidebar shows it below its agent. */
+export function promptSidebarPreview(
+  message: string,
+  images: Array<PromptImage>
+) {
   const text = message.replace(/\s+/g, " ").trim()
   if (text) return text
   if (images.length === 0) return ""
@@ -757,15 +761,6 @@ export function useAppShellPromptMutations({
       const queuedStreamingBehavior =
         normalizeQueuedStreamingBehavior(streamingBehavior)
       const optimisticId = createLocalPendingId()
-      updateOptimisticSidebarAgentPreview({
-        ...(currentPendingPrompt.optimisticSidebarAgentId
-          ? {
-              optimisticSidebarAgentId:
-                currentPendingPrompt.optimisticSidebarAgentId,
-            }
-          : {}),
-        preview: sidebarPreview,
-      })
       const nextFollowUps = [
         ...pendingDraftFollowUpsRef.current,
         {
@@ -1006,10 +1001,14 @@ export function useAppShellPromptMutations({
           })
         : undefined)
 
-    updateOptimisticSidebarAgentPreview({
-      ...(optimisticSidebarAgentId ? { optimisticSidebarAgentId } : {}),
-      preview: sidebarPreview,
-    })
+    // A message that waits in the queue can still be edited or removed. The
+    // sidebar shows it when the agent gets it (see `noteDeliveredMessage`).
+    if (!treatAsQueuedPrompt) {
+      updateOptimisticSidebarAgentPreview({
+        ...(optimisticSidebarAgentId ? { optimisticSidebarAgentId } : {}),
+        preview: sidebarPreview,
+      })
+    }
 
     if (queuedPendingId && normalizedStreamingBehavior) {
       addOptimisticPendingMessage({
@@ -1051,6 +1050,14 @@ export function useAppShellPromptMutations({
         (!response.queued || response.canceled)
       ) {
         removeOptimisticPendingMessage(queuedPendingId)
+        // The agent was idle after all, and got the message at once.
+        if (
+          !response.canceled &&
+          smithAgentScopeKey(agentStateRef.current) ===
+            smithAgentScopeKey(currentAgentState)
+        ) {
+          updateOptimisticSidebarAgentPreview({ preview: sidebarPreview })
+        }
       }
       // The response names the agent that got the prompt. Move the
       // sidebar placeholder to it now. The state sync can come late or

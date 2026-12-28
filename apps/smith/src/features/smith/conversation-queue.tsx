@@ -82,7 +82,7 @@ function laneTitle(lane: QueueLane) {
 }
 
 /** A report of an agent, a job, a watch or a timer: not of the user. */
-function isNotice(row: QueueRow) {
+function isNotice(row: { text: string; images: ReadonlyArray<unknown> }) {
   return row.images.length === 0 && parseAgentNotice(row.text) !== null
 }
 
@@ -185,6 +185,10 @@ function createAgentQueue({
     onDelivered: ({ key, itemKey }) => {
       deliveredKeys.add(itemKey)
       keepNoticeOpen(machineId, key, itemKey)
+      const item = itemsStore.getItem(itemKey)
+      if (item?.kind === "user" && !isNotice(item)) {
+        actionsRef.current.noteDeliveredMessage(item.text, item.images.length)
+      }
     },
     onEditLost: ({ text, images }) => {
       actionsRef.current.addToComposer(text, images)
