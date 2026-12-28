@@ -532,8 +532,9 @@ const QueuedMessage = React.memo(function QueuedMessage({
   }
   const actions = canChange ? (
     <QueuedMessageActions
+      editable={editable}
       notice={notice}
-      onEdit={notice || !editable ? undefined : () => void onBeginEdit(row.key)}
+      onEdit={notice ? undefined : () => void onBeginEdit(row.key)}
       onRemove={(byKeyboard) => onRemove(row.key, byKeyboard)}
       onStep={(direction) => onStep(row.key, direction)}
     />
@@ -570,11 +571,13 @@ const QueuedMessage = React.memo(function QueuedMessage({
  * all of them show.
  */
 function QueuedMessageActions({
+  editable,
   notice,
   onEdit,
   onRemove,
   onStep,
 }: {
+  editable: boolean
   notice: boolean
   onEdit?: () => void
   onRemove: (byKeyboard: boolean) => void
@@ -619,6 +622,7 @@ function QueuedMessageActions({
             size="icon-xs"
             className={cn("text-muted-foreground", size)}
             aria-label="Edit queued message"
+            disabled={!editable}
             onClick={onEdit}
           >
             <PencilIcon />

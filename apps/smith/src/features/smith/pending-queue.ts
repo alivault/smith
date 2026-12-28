@@ -193,11 +193,13 @@ export function reconcileQueueRows({
     const identity = queueIdentity(row.pendingId)
     match(row, (message) => queueIdentity(message.pendingId) === identity)
   }
-  // The rows that still wait take a new ID before the ones that were sent.
-  for (const wasSent of [false, true]) {
+  // The rows that still wait take a new ID first. A removed row takes one too:
+  // its removal can still wait for the save of an earlier change.
+  const rank = (row: QueueRow) => (removed.has(row.key) ? 1 : row.sent ? 2 : 0)
+  for (const turn of [0, 1, 2]) {
     for (const anyLane of [false, true]) {
       for (const row of rows) {
-        if (removed.has(row.key) || Boolean(row.sent) !== wasSent) continue
+        if (rank(row) !== turn) continue
         match(
           row,
           (message) =>

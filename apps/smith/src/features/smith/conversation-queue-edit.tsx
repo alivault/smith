@@ -147,7 +147,7 @@ export function QueuedMessageEdit({
         rows={1}
         value={text}
         placeholder={images.length > 0 ? "Add text" : "Empty: Save removes it"}
-        className="block field-sizing-content max-h-[min(20rem,45dvh)] min-h-[1lh] w-full max-w-full min-w-[min(20rem,58vw)] resize-none bg-transparent p-0 text-[length:inherit] leading-[inherit] text-inherit caret-current outline-none placeholder:text-primary-foreground/60 pointer-coarse:text-base"
+        className="block field-sizing-content max-h-[min(20rem,45dvh)] min-h-[1lh] w-full max-w-full min-w-[min(20rem,58vw)] resize-none bg-transparent p-0 text-sm leading-6 text-inherit caret-current outline-none placeholder:text-primary-foreground/60 pointer-coarse:text-base"
         onChange={(event) => setText(event.target.value)}
         onPaste={(event) => {
           const files = getClipboardImageFiles(event.clipboardData)
@@ -169,7 +169,7 @@ export function QueuedMessageEdit({
           {images.map((image, index) => (
             <ImageAttachment
               key={`${promptImageKey(image)}:${index}`}
-              size="lg"
+              size="xl"
               src={image.previewUrl}
               onRemoveMouseDown={keepFocus}
               onRemove={() =>
@@ -190,9 +190,7 @@ export function QueuedMessageEdit({
       item={item}
       edit={field}
       actions={
-        // On the line of the buttons that it replaces, so the edit opens
-        // without a move.
-        <MessageFooter className="-mt-0.5 mr-7 h-6 gap-1 px-0">
+        <MessageFooter className="mt-1.5 mr-7 h-6 gap-1 px-0 pointer-coarse:h-9">
           <input
             ref={pickerRef}
             hidden
