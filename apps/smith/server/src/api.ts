@@ -33,7 +33,7 @@ import {
   type PendingEdit,
   type Agents,
 } from "./core/agents.ts"
-import type { Viewers } from "./core/viewers.ts"
+import type { PageCover, Viewers } from "./core/viewers.ts"
 import type { HostBridge } from "./extensions/host.ts"
 import { PluginCommandError } from "./plugins/contract.ts"
 import { eventMatches, type EventHub, type ServerEvent } from "./events.ts"
@@ -134,6 +134,20 @@ function target(request: Request): Target {
     contextId,
     ...(agent ? { agent } : {}),
     ...(key ? { agentKey: key } : {}),
+  }
+}
+
+/**
+ * What a browser page says about itself: its ID, and whether a page of the
+ * window (`?view=...`) covers its agent. An older client sends nothing.
+ */
+function pageCover(request: Request): PageCover {
+  const pageId = stringField(request.query.get("page"))
+  const at = queryNumber(request, "coverNonce")
+  return {
+    covered: request.query.get("covered") === "1",
+    ...(pageId ? { pageId } : {}),
+    ...(at !== undefined ? { at } : {}),
   }
 }
 
@@ -520,8 +534,19 @@ export function createApi(api: ApiContext) {
   router.post("/api/agent/select", async (request) => {
     const { contextId } = target(request)
     const id = requireAgent(request)
-    viewers.selectAgent(contextId, id)
+    viewers.selectAgent(contextId, id, pageCover(request))
     await agents.publishState(id)
+    return { ok: true }
+  })
+
+  // The inbox or another page of the window covers the agent of a browser
+  // page, or shows it again. `agent` is the one that shows now, if any.
+  router.post("/api/agent/cover", (request) => {
+    const { contextId, agent } = target(request)
+    const cover = pageCover(request)
+    viewers.setCovered(contextId, cover)
+    const shown = cover.covered ? undefined : agents.current(agent)
+    if (shown && agents.has(shown)) agents.setRead(shown, true)
     return { ok: true }
   })
 
@@ -3164,7 +3189,8 @@ function streamEvents(
     stream.send(payload, event.sequence)
   }
 
-  const detach = viewers.attach(contextId)
+  const cover = pageCover(request)
+  const detach = viewers.attach(contextId, cover)
   const unsubscribe = hub.subscribe((event) => {
     if (!ready) pending.push(event)
     else deliver(event)
@@ -3174,7 +3200,8 @@ function streamEvents(
     const viewer = viewers.connect(
       contextId,
       pinned ? agents.current(pinned) : undefined,
-      sidebarProjects
+      sidebarProjects,
+      { covered: cover.covered }
     )
     if (!pinned && !viewer.selectedAgent && queryKey?.startsWith("draft:")) {
       const cwd = draftCwdFromKey(queryKey) ?? homedir()

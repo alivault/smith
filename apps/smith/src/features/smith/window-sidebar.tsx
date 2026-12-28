@@ -1,4 +1,3 @@
-import * as React from "react"
 import { createPortal } from "react-dom"
 
 import {
@@ -12,6 +11,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { InboxFeed } from "@/features/smith/inbox-feed"
 import {
   SidebarMachineGroups,
   useSidebarMachines,
@@ -23,13 +23,9 @@ import {
   ProjectActions,
 } from "@/features/smith/sidebar"
 import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
-import {
-  CornerInbox,
-  InboxButton,
-  InboxFeed,
-} from "@/features/smith/sidebar-inbox"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
 import { SidebarStrip } from "@/features/smith/sidebar-strip"
+import { WindowPageButtons } from "@/features/smith/window-page-buttons"
 import { openMachine, queueMachineAction } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
@@ -53,18 +49,13 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   const { hasStrip, isMobile, state } = useSidebar()
   useSidebarSwipe()
   const machines = useSidebarMachines(shownMachineId)
-  const triggerRef = React.useRef<HTMLButtonElement>(null)
-  const inboxSlot = useSidebarSlot("inbox", shownMachineId)
-  const stripInboxSlot = useSidebarSlot("strip-inbox", shownMachineId)
+  const pagesSlot = useSidebarSlot("pages", shownMachineId)
+  const stripPagesSlot = useSidebarSlot("strip-pages", shownMachineId)
   const portalsSlot = useSidebarSlot("portals", shownMachineId)
   const portalContainer = usePortalContainer()
-  const collapsed = !isMobile && state === "collapsed"
   return (
     <>
       <InboxFeed machines={machines} />
-      {collapsed && !hasStrip ? (
-        <CornerInbox machines={machines} anchor={triggerRef} />
-      ) : null}
       {isMobile ? null : (
         // The background covers the sidebar that slides under the button.
         <div
@@ -73,7 +64,7 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             hasStrip || state === "expanded" ? "bg-sidebar" : "bg-background"
           )}
         >
-          <SidebarTrigger ref={triggerRef} />
+          <SidebarTrigger />
         </div>
       )}
       <Sidebar
@@ -81,27 +72,19 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
         strip={<SidebarStrip shownMachineId={shownMachineId} />}
         className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
       >
-        {/* The header (mark, Search, New agent, inbox) covers all machines. It
+        {/* The header (mark, Search, New agent, pages) covers all machines. It
           stays above their groups and does not scroll. */}
         <div
           key={`top:${shownMachineId}`}
           ref={sidebarSlotRef("top", shownMachineId)}
           className="contents"
         />
-        {/* The place of the inbox button is in that header. In the modal
-            sheet, its list renders in the sheet, as the menus of the rows. */}
+        {/* The places of these buttons are in that header and in the strip.
+            In the modal sheet, their tooltips render in the sheet. */}
         <PortalContainerProvider value={portalsSlot ?? portalContainer ?? null}>
-          {inboxSlot
-            ? createPortal(
-                <InboxButton machines={machines} shown={!collapsed} />,
-                inboxSlot
-              )
-            : null}
-          {stripInboxSlot
-            ? createPortal(
-                <InboxButton machines={machines} shown={collapsed} iconOnly />,
-                stripInboxSlot
-              )
+          {pagesSlot ? createPortal(<WindowPageButtons />, pagesSlot) : null}
+          {stripPagesSlot
+            ? createPortal(<WindowPageButtons iconOnly />, stripPagesSlot)
             : null}
         </PortalContainerProvider>
         <SidebarContent className="safe-scroll-end">
