@@ -15,6 +15,7 @@ import {
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
   TAB_CLOSE_BUTTON_CLASS,
+  tabStateClass,
   TAB_TOUCH_CLOSE_CLASS,
   TAB_TOUCH_SELECT_CLASS,
   useRevealTabInRow,
@@ -57,8 +58,8 @@ export function FileTab({
       {...rootProps}
       ref={revealRef as React.Ref<HTMLDivElement>}
       className={cn(
-        "group/file-tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        active && "bg-muted text-foreground",
+        "group/file-tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium transition-colors",
+        tabStateClass(active),
         touch && "select-none"
       )}
     >
@@ -135,8 +136,8 @@ export function DocumentTab({
       {...rootProps}
       ref={revealRef as React.Ref<HTMLDivElement>}
       className={cn(
-        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground",
-        active && "bg-muted text-foreground"
+        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium transition-colors select-none",
+        tabStateClass(active)
       )}
     >
       <button

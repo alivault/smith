@@ -13,6 +13,13 @@ import { cn } from "@/lib/utils"
 export const TAB_CLOSE_BUTTON_CLASS =
   "mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 group-hover/tab:opacity-100 group-hover/file-tab:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
 
+/** As the rows of the sidebar: a tab under the pointer is dimmer. */
+export function tabStateClass(active: boolean) {
+  return active
+    ? "bg-muted text-foreground"
+    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+}
+
 // In the mobile row, the pill stays 32 px high and the tap area is 44 px.
 // For a tab that is one button:
 const TAB_TOUCH_CLASS =
@@ -141,8 +148,8 @@ export function PaneTab({
         type="button"
         aria-pressed={active}
         className={cn(
-          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium text-muted-foreground transition-colors select-none hover:bg-muted hover:text-foreground [&_svg]:size-4 [&_svg]:shrink-0",
-          active && "bg-muted text-foreground",
+          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm font-medium transition-colors select-none [&_svg]:size-4 [&_svg]:shrink-0",
+          tabStateClass(active),
           touch && TAB_TOUCH_CLASS
         )}
         onClick={onSelect}
@@ -157,8 +164,8 @@ export function PaneTab({
       {...rootProps}
       ref={ref}
       className={cn(
-        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-        active && "bg-muted text-foreground",
+        "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium transition-colors",
+        tabStateClass(active),
         touch && "select-none",
         rootProps.className
       )}
