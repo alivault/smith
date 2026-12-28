@@ -41,6 +41,7 @@ type ShortcutActions = {
   openForkDialog: () => void | Promise<unknown>
   openRenameDialog: () => void
   openAgentsDialog: () => void
+  toggleInbox: () => void
   openSettingsDialog: () => void
   openTreeDialog: () => void | Promise<unknown>
   forcePushGitChanges: () => void | Promise<unknown>
@@ -527,6 +528,13 @@ export function useAppShellShortcuts({
       return
     }
 
+    if (key === "i") {
+      event.preventDefault()
+      closeCommandPaletteForShortcut(context.commandPaletteOpen)
+      shortcutActionsRef.current.toggleInbox()
+      return
+    }
+
     if (key === "e") {
       if (!context.agentHasFile) return
       event.preventDefault()
@@ -756,6 +764,7 @@ export function useAppShellShortcuts({
         { key: "P", shift: true },
         { key: "N" },
         { key: "S" },
+        { key: "I" },
         { key: "E" },
         { key: "F" },
         { key: "D" },

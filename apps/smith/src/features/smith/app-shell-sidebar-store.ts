@@ -588,6 +588,9 @@ function sameSidebarAgentStatus(
     left?.streaming === right.streaming &&
     left?.unread === right.unread &&
     left?.needsInput === right.needsInput &&
+    left?.question === right.question &&
+    left?.lastMessageAt === right.lastMessageAt &&
+    left?.lastMessagePreview === right.lastMessagePreview &&
     left?.waiting === right.waiting &&
     left?.jobs === right.jobs
   )
@@ -619,6 +622,14 @@ export function mergeSidebarAgentStatusMap(
         typeof event.needsInput === "boolean"
           ? event.needsInput
           : previous?.needsInput,
+      question:
+        typeof event.question === "string"
+          ? event.question
+          : previous?.question,
+      lastMessageAt: event.lastMessageAt ?? previous?.lastMessageAt,
+      lastMessagePreview: event.lastMessageAt
+        ? event.lastMessagePreview
+        : previous?.lastMessagePreview,
       waiting:
         typeof event.waiting === "string" ? event.waiting : previous?.waiting,
       jobs: Array.isArray(event.jobs) ? event.jobs : previous?.jobs,
@@ -658,6 +669,21 @@ function applySidebarAgentStatus(
     typeof status.needsInput === "boolean"
       ? status.needsInput
       : entry.needsInput
+  // An empty string: the agent asks nothing.
+  const nextQuestion =
+    (nextNeedsInput &&
+      (typeof status.question === "string"
+        ? status.question
+        : entry.question)) ||
+    undefined
+  // The list has the last message too, and it can be the newer one.
+  const newerMessage =
+    status.lastMessageAt && status.lastMessageAt > (entry.lastMessageAt ?? "")
+      ? {
+          lastMessageAt: status.lastMessageAt,
+          lastMessagePreview: status.lastMessagePreview,
+        }
+      : undefined
   // An empty string: the agent waits on nothing.
   const nextWaiting =
     (typeof status.waiting === "string" ? status.waiting : entry.waiting) ||
@@ -674,18 +700,22 @@ function applySidebarAgentStatus(
     Boolean(entry.streaming) === Boolean(nextStreaming) &&
     Boolean(entry.unread) === Boolean(nextUnread) &&
     Boolean(entry.needsInput) === Boolean(nextNeedsInput) &&
+    entry.question === nextQuestion &&
+    !newerMessage &&
     entry.waiting === nextWaiting &&
     entry.jobs === nextJobs
   ) {
     return entry
   }
 
-  const { waiting: _waiting, jobs: _jobs, ...rest } = entry
+  const { question: _question, waiting: _waiting, jobs: _jobs, ...rest } = entry
   return {
     ...rest,
+    ...newerMessage,
     streaming: nextStreaming,
     unread: nextUnread,
     needsInput: nextNeedsInput,
+    ...(nextQuestion ? { question: nextQuestion } : {}),
     ...(nextWaiting ? { waiting: nextWaiting } : {}),
     ...(nextJobs ? { jobs: nextJobs } : {}),
   }

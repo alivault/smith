@@ -44,6 +44,8 @@ export type MachineAgentSummary = {
   project: string
   busy: boolean
   needsInput: boolean
+  /** The start of what the agent asks the user. Not from older servers. */
+  question?: string
   /** What an idle agent waits on: timers, watches, or jobs. */
   waiting?: string
   /** The agent's jobs that the sidebar shows as dots. */

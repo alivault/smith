@@ -250,6 +250,7 @@ import {
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
+import { setInboxOpen, toggleInbox } from "@/features/smith/sidebar-inbox-state"
 import {
   AUTO_SCROLL_ENABLED_STORAGE_KEY,
   CENTER_MESSAGES_STORAGE_KEY,
@@ -1676,6 +1677,16 @@ function useAppShellAgentWorkspaceView({
 
   const closeCommandPalette = () => {
     commandPaletteRef.current?.close()
+  }
+
+  // The window draws the inbox; on a phone it is in the sidebar sheet.
+  const showInbox = () => {
+    if (isMobile && !openMobile) {
+      setOpenMobile(true)
+      setInboxOpen(true)
+      return
+    }
+    toggleInbox()
   }
 
   const openAgentsDialog = () => {
@@ -3213,7 +3224,10 @@ function useAppShellAgentWorkspaceView({
     return true
   }
 
-  const markAgentsRead = async (entries: Array<AgentListEntry>) => {
+  const markAgentsRead = async (
+    entries: Array<AgentListEntry>,
+    { quiet = false } = {}
+  ) => {
     if (!viewerContextId) return false
 
     const targets = entries.filter((entry) => entry.path && entry.unread)
@@ -3265,6 +3279,7 @@ function useAppShellAgentWorkspaceView({
       toast.error(`Failed to mark ${failed} of ${targets.length} agents read`)
       return false
     }
+    if (quiet) return true
     toast.success(
       targets.length === 1
         ? "Marked 1 agent read"
@@ -3576,6 +3591,15 @@ function useAppShellAgentWorkspaceView({
         shortcut: formatShortcutLabel(appShortcut("S")),
         keywords: ["agent", "search", "switch", "jump"],
         onSelect: openAgentsDialog,
+      },
+      {
+        id: "inbox",
+        group: "Agents",
+        title: "Inbox",
+        description: "Show the agents that need you",
+        shortcut: formatShortcutLabel(appShortcut("I")),
+        keywords: ["agent", "waiting", "question", "done", "unread"],
+        onSelect: showInbox,
       },
       {
         id: "open-git-view",
@@ -3950,6 +3974,7 @@ function useAppShellAgentWorkspaceView({
     openForkDialog,
     openRenameDialog,
     openAgentsDialog,
+    toggleInbox: showInbox,
     openSettingsDialog,
     openTreeDialog,
     pullGitChanges,

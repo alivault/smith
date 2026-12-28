@@ -4,7 +4,7 @@ import * as React from "react"
  * The left sidebar is window UI: the page draws it one time, with a heading
  * for each machine (see `window-sidebar.tsx`). The app shell of the machine
  * that shows puts its own parts into the sidebar through portals: the
- * header ("top"), its projects ("content") and, on the desktop, the bottom
+ * header ("top"), with a place for the inbox button of the window ("inbox"), its projects ("content") and, on the desktop, the bottom
  * row ("bottom"), and the buttons at the top and at the bottom of the icon
  * strip ("strip-top", "strip-bottom").
  *
@@ -19,6 +19,7 @@ import * as React from "react"
  */
 export type SidebarSlotKind =
   | "top"
+  | "inbox"
   | "content"
   | "bottom"
   | "portals"

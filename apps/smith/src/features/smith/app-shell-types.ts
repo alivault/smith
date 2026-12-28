@@ -32,7 +32,10 @@ export type AppShellAgentWorkspaceHandle = {
   openAgentsDialog: () => void
   openSettingsDialog: () => void
   setAgentUnread: (entry: AgentListEntry, unread: boolean) => Promise<boolean>
-  markAgentsRead: (entries: Array<AgentListEntry>) => Promise<boolean>
+  markAgentsRead: (
+    entries: Array<AgentListEntry>,
+    options?: { quiet?: boolean }
+  ) => Promise<boolean>
   selectAgent: (
     nextAgentId?: string,
     options?: SelectAgentNavigationOptions

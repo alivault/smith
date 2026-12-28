@@ -33,7 +33,8 @@ import type { AgentListEntry } from "@/lib/smith/api"
 import { settle } from "@/lib/settle"
 
 /**
- * Rename and archive for the agents of another machine in the sidebar.
+ * Rename, archive, and read state for the agents of another machine in the
+ * sidebar.
  * The requests go to that machine. The hub then sends a new summary of the
  * machine, which updates its sidebar group.
  */
@@ -54,6 +55,26 @@ async function postToMachine(
       body: JSON.stringify(body),
     }
   )
+}
+
+/** Gives false, and tells the user, when an agent did not change. */
+export async function setOtherMachineAgentsUnread(
+  machineId: string,
+  entries: Array<AgentListEntry>,
+  unread: boolean
+) {
+  const settled = await settle(
+    Promise.all(
+      entries.map((entry) =>
+        postToMachine(machineId, "/api/agent/read-state", {
+          path: entry.path,
+          unread,
+        })
+      )
+    )
+  )
+  if (!settled.ok) toast.error(errorText(settled.error))
+  return settled.ok
 }
 
 export function OtherMachineRenameDialog({

@@ -1,3 +1,10 @@
+import * as React from "react"
+import { createPortal } from "react-dom"
+
+import {
+  PortalContainerProvider,
+  usePortalContainer,
+} from "@/components/ui/portal-container"
 import {
   Sidebar,
   SidebarContent,
@@ -18,7 +25,12 @@ import {
 import { useSidebarLayout } from "@/features/smith/sidebar-display-settings"
 import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
 import { SplitSidebarBody } from "@/features/smith/sidebar-split-layout"
-import { sidebarSlotRef } from "@/features/smith/sidebar-slots"
+import {
+  CornerInbox,
+  InboxButton,
+  InboxFeed,
+} from "@/features/smith/sidebar-inbox"
+import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
 import { SidebarStrip } from "@/features/smith/sidebar-strip"
 import { openMachine, queueMachineAction } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
@@ -44,6 +56,11 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   useSidebarSwipe()
   const split = useSidebarLayout() === "split"
   const machines = useSidebarMachines(shownMachineId)
+  const triggerRef = React.useRef<HTMLButtonElement>(null)
+  const inboxSlot = useSidebarSlot("inbox", shownMachineId)
+  const portalsSlot = useSidebarSlot("portals", shownMachineId)
+  const portalContainer = usePortalContainer()
+  const collapsed = !isMobile && state === "collapsed"
   const machineGroups = (
     <SidebarMachineGroups
       shownMachineId={shownMachineId}
@@ -66,6 +83,10 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   )
   return (
     <>
+      <InboxFeed machines={machines} />
+      {collapsed && !hasStrip ? (
+        <CornerInbox machines={machines} anchor={triggerRef} />
+      ) : null}
       {isMobile ? null : (
         // The background covers the sidebar that slides under the button.
         <div
@@ -74,12 +95,19 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             hasStrip || state === "expanded" ? "bg-sidebar" : "bg-background"
           )}
         >
-          <SidebarTrigger />
+          <SidebarTrigger ref={triggerRef} />
         </div>
       )}
       <Sidebar
         collapsible="offcanvas"
-        strip={<SidebarStrip shownMachineId={shownMachineId} />}
+        strip={
+          <SidebarStrip
+            shownMachineId={shownMachineId}
+            inboxButton={
+              <InboxButton machines={machines} shown={collapsed} side="right" />
+            }
+          />
+        }
         className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
       >
         {/* In the split layout, its two parts scroll, not the whole sidebar. */}
@@ -90,6 +118,16 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
           ref={sidebarSlotRef("top", shownMachineId)}
           className="contents"
         />
+        {/* The place of the inbox button is in that header. In the modal
+            sheet, its list renders in the sheet, as the menus of the rows. */}
+        <PortalContainerProvider value={portalsSlot ?? portalContainer ?? null}>
+          {inboxSlot
+            ? createPortal(
+                <InboxButton machines={machines} shown={!collapsed} />,
+                inboxSlot
+              )
+            : null}
+        </PortalContainerProvider>
         <SidebarContent
           className={split ? "overflow-hidden pb-safe-0" : "safe-scroll-end"}
         >

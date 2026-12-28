@@ -366,12 +366,14 @@ function useAppShellSidebarControllerView({
             [PINNED_AGENT_STORE_PROJECT]: pinnedSidebarAgents,
           }
         : filteredProjectAgents,
-      projectIndexLoading
+      projectIndexLoading,
+      searchedProjectAgents
     )
   }, [
     projectIndexLoading,
     projectAgentsStore,
     filteredProjectAgents,
+    searchedProjectAgents,
     pinnedSidebarAgents,
   ])
 
@@ -992,9 +994,10 @@ function useAppShellSidebarControllerView({
         onDeleteOldAgentsInProject={(project) => {
           agentWorkspaceRef.current?.openDeleteOldProjectAgentsDialog(project)
         }}
-        onMarkAgentsRead={(entries) => {
-          void agentWorkspaceRef.current?.markAgentsRead(entries)
-        }}
+        onMarkAgentsRead={async (entries, options) =>
+          (await agentWorkspaceRef.current?.markAgentsRead(entries, options)) ??
+          false
+        }
         onRemoveProject={(project) => {
           sidebarStore.setSidebarProjects((current) => {
             const next = current.filter((entry) => entry !== project)

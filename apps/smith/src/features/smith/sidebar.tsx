@@ -148,6 +148,7 @@ import {
   archiveOtherMachineAgent,
   OtherMachineArchiveDialog,
   OtherMachineRenameDialog,
+  setOtherMachineAgentsUnread,
 } from "@/features/smith/other-machine-agent-dialogs"
 import {
   workingAgentsMessage,
@@ -187,7 +188,7 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import { cn } from "@/lib/utils"
 import { MachineProvider, useMachineId } from "@/lib/smith/machine-context"
-import { useSidebarSlot } from "@/features/smith/sidebar-slots"
+import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
 import {
   compareSidebarAgents,
   sortSidebarAgents,
@@ -394,7 +395,7 @@ function getSidebarAgentTimeRefreshDelay(timestamp: number, now = Date.now()) {
   return Math.max(SIDEBAR_TIME_MIN_DELAY_MS, delay)
 }
 
-function SidebarAgentTime({
+export function SidebarAgentTime({
   value,
   className,
   ...props
@@ -460,6 +461,12 @@ function useProjectCollapsed(
   )
 }
 
+/** Gives false when an agent is still unread. `quiet`: no message at the end. */
+type MarkAgentsRead = (
+  entries: Array<AgentListEntry>,
+  options?: { quiet?: boolean }
+) => Promise<boolean>
+
 type AppSidebarProps = {
   agentSearch: string
   onOpenAgentsDialog: () => void
@@ -486,7 +493,7 @@ type AppSidebarProps = {
   onTogglePinnedAgent?: (entry: AgentListEntry) => void
   onCreateAgentInProject?: (project: string) => void
   onDeleteOldAgentsInProject?: (project: string) => void
-  onMarkAgentsRead?: (entries: Array<AgentListEntry>) => void
+  onMarkAgentsRead?: MarkAgentsRead
   onRemoveProject?: (project: string) => void
   /** Move the project folder to a new path (`move-project-dialog.tsx`). */
   onMoveProject?: (project: string) => void
@@ -682,6 +689,46 @@ type SidebarAgentItemProps = {
   onTogglePinnedAgent?: (entry: AgentListEntry) => void
 }
 
+/** The state of an agent, in the status slot of its row (`agentTreeStyle`). */
+export function AgentStatusIcon({
+  entry,
+}: {
+  entry: Pick<AgentListEntry, "needsInput" | "streaming" | "waiting" | "unread">
+}) {
+  return entry.needsInput ? (
+    <TitleTooltip title="The agent waits for your answer" side="right">
+      <span className={AGENT_STATUS_ICON_CLASS}>
+        <MessageCircleQuestionIcon
+          className="size-3.5 text-amber-500"
+          aria-label="The agent waits for your answer"
+        />
+      </span>
+    </TitleTooltip>
+  ) : entry.streaming ? (
+    <span className={AGENT_STATUS_ICON_CLASS}>
+      <Spinner size="sm" aria-label="Agent working" />
+    </span>
+  ) : entry.waiting ? (
+    <TitleTooltip title={agentWaitingLabel(entry.waiting)} side="right">
+      <span className={AGENT_STATUS_ICON_CLASS}>
+        {/* A clock: the agent is not done. It goes on when the job
+            ends. The job's green dot is on this icon. */}
+        <ClockIcon
+          className="size-3.5 text-sidebar-foreground/70"
+          aria-label={agentWaitingLabel(entry.waiting)}
+        />
+      </span>
+    </TitleTooltip>
+  ) : entry.unread ? (
+    <span className={AGENT_STATUS_ICON_CLASS}>
+      <span
+        className="size-2 rounded-full bg-primary"
+        aria-label="Agent done"
+      />
+    </span>
+  ) : null
+}
+
 function SidebarAgentItem({
   entryKey,
   inProject = false,
@@ -822,38 +869,7 @@ function SidebarAgentItem({
           )}
         />
       ) : null}
-      {entry.needsInput ? (
-        <TitleTooltip title="The agent waits for your answer" side="right">
-          <span className={AGENT_STATUS_ICON_CLASS}>
-            <MessageCircleQuestionIcon
-              className="size-3.5 text-amber-500"
-              aria-label="The agent waits for your answer"
-            />
-          </span>
-        </TitleTooltip>
-      ) : entry.streaming ? (
-        <span className={AGENT_STATUS_ICON_CLASS}>
-          <Spinner size="sm" aria-label="Agent working" />
-        </span>
-      ) : entry.waiting ? (
-        <TitleTooltip title={agentWaitingLabel(entry.waiting)} side="right">
-          <span className={AGENT_STATUS_ICON_CLASS}>
-            {/* A clock: the agent is not done. It goes on when the job
-                ends. The job's green dot is on this icon. */}
-            <ClockIcon
-              className="size-3.5 text-sidebar-foreground/70"
-              aria-label={agentWaitingLabel(entry.waiting)}
-            />
-          </span>
-        </TitleTooltip>
-      ) : showUnread ? (
-        <span className={AGENT_STATUS_ICON_CLASS}>
-          <span
-            className="size-2 rounded-full bg-primary"
-            aria-label="Agent done"
-          />
-        </span>
-      ) : null}
+      <AgentStatusIcon entry={entry} />
       <span className="flex min-w-0 flex-1 items-start gap-2">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
@@ -1052,6 +1068,8 @@ type ProjectAgentsState = {
   /** All agents in groups by state; see `buildStatusAgentKeys`. */
   agentKeysByStatus: Record<AgentStatusGroup, Array<string>>
   entriesByKey: Map<string, AgentListEntry>
+  /** Also the agents that a state filter hides, for the inbox. */
+  allEntriesByKey: Map<string, AgentListEntry>
   /** Nesting depth per subagent; see `buildAgentDepths`. */
   depthByKey: Map<string, number>
   /** The subagents of each agent, for the Pinned group. */
@@ -1062,7 +1080,9 @@ type ProjectAgentsState = {
 export type ProjectAgentsStore = SmithStore<ProjectAgentsState> & {
   setData: (
     agentsByProject: Record<string, Array<AgentListEntry>>,
-    loadingByProject: Record<string, boolean>
+    loadingByProject: Record<string, boolean>,
+    /** The agents without the state filter, when one is on. */
+    allAgentsByProject?: Record<string, Array<AgentListEntry>>
   ) => void
 }
 
@@ -1090,6 +1110,7 @@ function sameProjectAgentEntry(
     Boolean(left.streaming) === Boolean(right.streaming) &&
     Boolean(left.unread) === Boolean(right.unread) &&
     Boolean(left.needsInput) === Boolean(right.needsInput) &&
+    left.question === right.question &&
     left.waiting === right.waiting &&
     sameAgentJobs(left.jobs, right.jobs) &&
     left.parent === right.parent &&
@@ -1214,7 +1235,7 @@ const AGENT_STATUS_ICON_CLASS =
  *   --agent-highlight-start  x where the highlight starts: just after the
  *                              row's innermost line
  */
-function agentTreeStyle(depth: number) {
+export function agentTreeStyle(depth: number) {
   return {
     "--agent-slot-left":
       depth === 0
@@ -1312,7 +1333,8 @@ function buildStatusAgentKeys(entriesByKey: Map<string, AgentListEntry>) {
 
 function buildProjectAgentsState(
   agentsByProject: Record<string, Array<AgentListEntry>>,
-  loadingByProject: Record<string, boolean>
+  loadingByProject: Record<string, boolean>,
+  allAgentsByProject = agentsByProject
 ): ProjectAgentsState {
   const entriesByKey = buildProjectAgentEntryMap(agentsByProject)
   const statusKeys = buildStatusAgentKeys(entriesByKey)
@@ -1320,6 +1342,10 @@ function buildProjectAgentsState(
     agentKeysByProject: buildProjectAgentKeys(agentsByProject),
     agentKeysByStatus: statusKeys,
     entriesByKey,
+    allEntriesByKey:
+      allAgentsByProject === agentsByProject
+        ? entriesByKey
+        : buildProjectAgentEntryMap(allAgentsByProject),
     depthByKey: buildAgentDepths(agentsByProject),
     agentTree: buildAgentTree(entriesByKey.values()),
     loadingByProject,
@@ -1386,22 +1412,21 @@ function sameProjectAgentsState(
       return false
   }
 
-  const entryKeys = new Set([
-    ...left.entriesByKey.keys(),
-    ...right.entriesByKey.keys(),
-  ])
+  return (
+    sameProjectAgentEntries(left.entriesByKey, right.entriesByKey) &&
+    ((left.allEntriesByKey === left.entriesByKey &&
+      right.allEntriesByKey === right.entriesByKey) ||
+      sameProjectAgentEntries(left.allEntriesByKey, right.allEntriesByKey))
+  )
+}
 
-  for (const entryKey of entryKeys) {
-    if (
-      !sameProjectAgentEntry(
-        left.entriesByKey.get(entryKey),
-        right.entriesByKey.get(entryKey)
-      )
-    ) {
-      return false
-    }
-  }
-
+function sameProjectAgentEntries(
+  left: Map<string, AgentListEntry>,
+  right: Map<string, AgentListEntry>
+) {
+  if (left.size !== right.size) return false
+  for (const [entryKey, entry] of left)
+    if (!sameProjectAgentEntry(entry, right.get(entryKey))) return false
   return true
 }
 
@@ -1415,10 +1440,14 @@ export function createProjectAgentsStore(
   ) as ProjectAgentsStore
 
   Object.assign(store, {
-    setData(nextAgentsByProject, nextLoadingByProject) {
+    setData(nextAgentsByProject, nextLoadingByProject, allAgentsByProject) {
       setStoreState(
         store,
-        buildProjectAgentsState(nextAgentsByProject, nextLoadingByProject)
+        buildProjectAgentsState(
+          nextAgentsByProject,
+          nextLoadingByProject,
+          allAgentsByProject
+        )
       )
     },
   } satisfies Omit<ProjectAgentsStore, keyof SmithStore<ProjectAgentsState>>)
@@ -1475,7 +1504,7 @@ type ProjectAgentGroupProps = {
   onTogglePinnedAgent?: (entry: AgentListEntry) => void
   onCreateAgentInProject?: (project: string) => void
   onDeleteOldAgentsInProject?: (project: string) => void
-  onMarkAgentsRead?: (entries: Array<AgentListEntry>) => void
+  onMarkAgentsRead?: MarkAgentsRead
   onRemoveProject?: (project: string) => void
   /** Move the project folder to a new path (`move-project-dialog.tsx`). */
   onMoveProject?: (project: string) => void
@@ -1876,7 +1905,9 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
     (state) => projectUnreadAgents(state, project).length > 0
   )
   const markAgentsRead = () => {
-    onMarkAgentsRead?.(projectUnreadAgents(projectAgentsStore.state, project))
+    void onMarkAgentsRead?.(
+      projectUnreadAgents(projectAgentsStore.state, project)
+    )
   }
   const pinnedAgentKeySet = usePinnedAgentTreeKeys(
     projectAgentsStore,
@@ -2575,6 +2606,7 @@ function AppSidebarHeader({
   onOpenArchivedAgents,
 }: AppSidebarHeaderProps) {
   const { isMobile } = useSidebar()
+  const machineId = useMachineId()
   return (
     // On the desktop, the window's sidebar button is over the start of the
     // row (see `WindowSidebar`).
@@ -2589,6 +2621,12 @@ function AppSidebarHeader({
           onOpenAgentsDialog={onOpenAgentsDialog}
         />
         <SidebarViewMenu />
+        {/* The window draws the inbox button here: it covers all machines. */}
+        <span
+          key={`inbox:${machineId}`}
+          ref={sidebarSlotRef("inbox", machineId)}
+          className="flex"
+        />
         {isMobile ? (
           <SidebarMoreMenu onOpenArchivedAgents={onOpenArchivedAgents} />
         ) : null}
@@ -2900,6 +2938,7 @@ function machineSummaryEntry(agent: MachineAgentSummary): AgentListEntry {
       : {}),
     streaming: agent.busy,
     needsInput: agent.needsInput,
+    ...(agent.question ? { question: agent.question } : {}),
     ...(agent.waiting ? { waiting: agent.waiting } : {}),
     ...(agent.jobs ? { jobs: agent.jobs } : {}),
     unread: isMachineAgentUnread(agent),
@@ -3089,8 +3128,12 @@ function useOtherMachineSidebar(machine: MachineInfo) {
   }))
 
   React.useEffect(() => {
-    stores.agents.setData(grouped.agentsByProject, {})
-  }, [grouped, stores])
+    stores.agents.setData(
+      grouped.agentsByProject,
+      {},
+      allGrouped.agentsByProject
+    )
+  }, [grouped, allGrouped, stores])
 
   const online = machine.state === "online"
   // Only the pins of agents in the summary: the summary does not have
@@ -3133,6 +3176,9 @@ function useOtherMachineSidebar(machine: MachineInfo) {
         onAgentClick: openAgent,
         onRenameAgent: setRenameEntry,
         onDeleteAgent: archiveAgent,
+        onSetAgentUnread: (entry, unread) => {
+          void setOtherMachineAgentsUnread(machine.id, [entry], unread)
+        },
         onTogglePinnedAgent: (entry: AgentListEntry) =>
           togglePinnedKey(agentListEntryKey(entry)),
       }
@@ -3164,6 +3210,8 @@ function useOtherMachineSidebar(machine: MachineInfo) {
   const projectActions: SidebarProjectActions = online
     ? {
         onCreateAgentInProject: createAgent,
+        onMarkAgentsRead: (entries) =>
+          setOtherMachineAgentsUnread(machine.id, entries, false),
         onRemoveProject: removeProject,
         onMoveProject: moveProject,
       }
@@ -3677,7 +3725,7 @@ function SplitProjectRow({
     onMoveProject,
   } = actions
   const markAgentsRead = () => {
-    onMarkAgentsRead?.(projectUnreadAgents(store.state, project))
+    void onMarkAgentsRead?.(projectUnreadAgents(store.state, project))
   }
   const hasActions =
     !overlay &&

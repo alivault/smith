@@ -952,6 +952,8 @@ export type AgentListEntry = {
   optimistic?: boolean
   /** The agent waits for an answer from the user. */
   needsInput?: boolean
+  /** The start of what the agent asks the user. */
+  question?: string
   /** What an idle agent waits on: timers, watches, or jobs. */
   waiting?: string
   /** The agent's jobs that the sidebar shows as dots. */
@@ -979,6 +981,14 @@ export type AgentStatusEvent = {
   streaming?: boolean
   unread?: boolean
   needsInput?: boolean
+  /** What the agent asks the user; an empty string when it asks nothing. */
+  question?: string
+  /**
+   * The last message of an agent that finished or asks the user. The agent
+   * list can be older: it does not load while the shown agent works.
+   */
+  lastMessageAt?: string
+  lastMessagePreview?: string
   /** What the agent waits on; an empty string when it waits on nothing. */
   waiting?: string
   /** The jobs that the sidebar shows; an empty list when there are none. */
