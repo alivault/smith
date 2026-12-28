@@ -1319,8 +1319,10 @@ function GitSearchHighlight({ text, query }: { text: string; query: string }) {
   )
 }
 
-/** How many branches and tags a row shows; an open commit shows them all. */
+/** How many branches and tags a row shows. */
 const GIT_COMMIT_ROW_REFS = 2
+/** A name of this length always fits in the label of a row. */
+const GIT_COMMIT_ROW_REF_LENGTH = 14
 
 function GitCommitRefLabel({
   gitRef,
@@ -1395,6 +1397,10 @@ function useGitCommitRowView({
     topHeight: commitBodyTopGradientHeight,
   } = useScrollGradients<HTMLDivElement>()
   const shownRefs = gitCommitRefsToShow(refs)
+  // An open commit repeats the names only when the row cuts some of them.
+  const rowCutsRefs =
+    shownRefs.length > GIT_COMMIT_ROW_REFS ||
+    shownRefs.some((ref) => ref.name.length > GIT_COMMIT_ROW_REF_LENGTH)
   const title = parsed.subject.trim()
   const time = formatGitCommitDetailTime(parsed.relativeDate)
   const fullTime = formatGitCommitFullDate(parsed.fullDate)
@@ -1851,7 +1857,7 @@ function useGitCommitRowView({
               ) : null}
               <GitCommitActionsMenu {...commitActionProps} />
             </div>
-            {shownRefs.length > 0 ? (
+            {rowCutsRefs ? (
               <div className="flex min-w-0 flex-wrap gap-1">
                 {shownRefs.map((ref) => (
                   <GitCommitRefLabel
