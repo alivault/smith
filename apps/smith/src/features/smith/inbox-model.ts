@@ -2,13 +2,14 @@ import type { AgentListEntry } from "@/lib/smith/api"
 import { agentStatusGroup } from "@/features/smith/agent-status-filter"
 
 /**
- * The pure part of the inbox (see `sidebar-inbox.tsx`): which agents of all
- * machines need the user now, in which order, and which of them is open.
+ * The pure part of the inbox (see `inbox-page.tsx`): which agents of all
+ * machines need the user now, and in which order.
  *
  * An agent leaves the inbox when the user has dealt with it, not when the
  * user looks at it. To open a finished agent marks it read, so the inbox
- * keeps it as the "opened" agent until the user goes to another agent,
- * sends a message to it (it works again), or presses Done.
+ * keeps it as the "opened" agent, also when the user comes back to the page,
+ * until the user goes to another agent, sends a message to it (it works
+ * again), or presses Done.
  */
 
 export type InboxGroup = "waiting" | "done"
@@ -19,8 +20,6 @@ export type InboxItem = {
   machineId: string
   agentKey: string
   group: InboxGroup
-  /** The page shows this agent now. */
-  open: boolean
   /** Nobody has read the last turn yet. */
   unread: boolean
   title: string
@@ -31,19 +30,24 @@ export type InboxItem = {
   time?: string
 }
 
-/** The agents of one machine, and the one that the page shows. */
+/** The agents of one machine, and the one that is on the screen. */
 export type InboxSource = {
   machineId: string
   entriesByKey: ReadonlyMap<string, AgentListEntry>
-  activeAgent: { agentId: string; agentKey: string }
+  activeAgent: {
+    agentId: string
+    agentKey: string
+    /** A page of the window, such as the inbox, is in front of the agent. */
+    covered?: boolean
+  }
 }
 
 export type Inbox = {
   /** The agents with a question, then the finished ones; newest first. */
   items: ReadonlyArray<InboxItem>
-  /** The items that are not open now. */
+  /** The items that are not on the screen now and that nobody has read. */
   count: number
-  /** The agent that the page shows, or "". */
+  /** The agent that is on the screen, or "". */
   shownId: string
   /** The finished agent that the user opened: read, but not dealt with. */
   openedId: string
@@ -113,13 +117,18 @@ function sameItem(left: InboxItem, right: InboxItem) {
   return (
     left.id === right.id &&
     left.group === right.group &&
-    left.open === right.open &&
     left.unread === right.unread &&
     left.title === right.title &&
     left.project === right.project &&
     left.text === right.text &&
     left.time === right.time
   )
+}
+
+function countItems(items: ReadonlyArray<InboxItem>, shownId: string) {
+  return items.filter(
+    (item) => item.id !== shownId && (item.group === "waiting" || item.unread)
+  ).length
 }
 
 /**
@@ -132,6 +141,7 @@ export function nextInbox(
   sources: ReadonlyArray<InboxSource>
 ): Inbox {
   let shownId = ""
+  const covered = sources.some((source) => source.activeAgent.covered)
   for (const source of sources) {
     const key = shownAgentKey(source)
     if (key) shownId = inboxItemId(source.machineId, key)
@@ -141,8 +151,12 @@ export function nextInbox(
   const unreadIds = new Set(previous.unreadIds)
   const dismissedIds = new Set(previous.dismissedIds)
   let openedId = ""
-  if (shownId && shownId === previous.shownId) openedId = previous.openedId
+  // The user looks at the inbox: the agent that was opened last stays.
+  if (covered) openedId = previous.openedId
+  else if (shownId && shownId === previous.shownId) openedId = previous.openedId
   else if (previous.unreadIds.has(shownId)) openedId = shownId
+  // The user goes back from the inbox to the agent.
+  else if (shownId === previous.openedId) openedId = shownId
 
   const items: Array<InboxItem> = []
   for (const { machineId, entriesByKey } of sources) {
@@ -165,7 +179,6 @@ export function nextInbox(
         machineId,
         agentKey,
         group,
-        open: id === shownId,
         unread,
         title: entry.title,
         project: entry.cwd?.trim() ?? "",
@@ -184,7 +197,7 @@ export function nextInbox(
     items.every((item, index) => sameItem(item, previous.items[index]))
   return {
     items: sameItems ? previous.items : items,
-    count: items.filter((item) => !item.open).length,
+    count: countItems(items, shownId),
     shownId,
     openedId,
     unreadIds,
@@ -214,7 +227,7 @@ export function dismissInboxItems(
   return {
     ...inbox,
     items,
-    count: items.filter((item) => !item.open).length,
+    count: countItems(items, inbox.shownId),
     openedId: ids.has(inbox.openedId) ? "" : inbox.openedId,
     unreadIds,
     dismissedIds,
@@ -230,12 +243,6 @@ export function undismissInboxItems(
     ...inbox,
     dismissedIds: new Set([...inbox.dismissedIds].filter((id) => !ids.has(id))),
   }
-}
-
-/** The number on the inbox button. Empty when nothing needs the user. */
-export function inboxCountLabel(count: number) {
-  if (count <= 0) return ""
-  return count > 99 ? "99+" : String(count)
 }
 
 /** The inbox button in words, for its label. */

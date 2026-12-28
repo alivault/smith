@@ -176,6 +176,7 @@ import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
+import { useWindowPage } from "@/features/smith/window-pages"
 import { sortSidebarAgents } from "@/features/smith/agent-order"
 import {
   buildAgentTree,
@@ -538,13 +539,20 @@ type SelectedAgentKeyStore = SmithStore<ReadonlySet<string>> & {
   setKeys: (keys: Array<string>) => void
 }
 
+/** The agent of the shown machine that is on the screen, if any. */
 type ActiveSidebarAgentState = {
   agentId: string
   agentKey: string
+  /** A page of the window is in front of the agent; the rest is empty. */
+  covered: boolean
 }
 
 type ActiveSidebarAgentStore = SmithStore<ActiveSidebarAgentState> & {
-  setActive: (active: { agentId?: string; agentKey?: string }) => void
+  setActive: (active: {
+    agentId?: string
+    agentKey?: string
+    covered?: boolean
+  }) => void
 }
 
 function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>) {
@@ -589,18 +597,24 @@ function createActiveSidebarAgentStore(): ActiveSidebarAgentStore {
   const store = createSmithStore<ActiveSidebarAgentState>({
     agentId: "",
     agentKey: "",
+    covered: false,
   }) as ActiveSidebarAgentStore
 
   Object.assign(store, {
     setActive(active) {
       const agentId = active.agentId || ""
       const agentKey = normalizeActiveSidebarAgentKey(active.agentKey)
+      const covered = active.covered ?? false
       setStoreState(store, (current) => {
-        if (current.agentId === agentId && current.agentKey === agentKey) {
+        if (
+          current.agentId === agentId &&
+          current.agentKey === agentKey &&
+          current.covered === covered
+        ) {
           return current
         }
 
-        return { agentId, agentKey }
+        return { agentId, agentKey, covered }
       })
     },
   } satisfies Omit<
@@ -2313,11 +2327,11 @@ type AppSidebarHeaderProps = {
 
 /**
  * The top of the sidebar: a row with the app's mark, its name and Search
- * agents, then New agent and the inbox, each as wide as the sidebar. On a
- * phone, the first row also has More, which is at the bottom on the desktop.
- * They cover all machines, so they are here, above the machines. The first
- * row has the height of the conversation header, so their bottom borders
- * meet. New agent and the inbox are at the same height as in the icon strip.
+ * agents, then New agent and the pages of the window, each as wide as the
+ * sidebar. On a phone, the first row also has More, which is at the bottom on
+ * the desktop. They cover all machines, so they are here, above the machines.
+ * The first row has the height of the conversation header, so their bottom
+ * borders meet. The rows are at the same height as in the icon strip.
  */
 function AppSidebarHeader({
   onCreateAgent,
@@ -2353,11 +2367,11 @@ function AppSidebarHeader({
             New agent
           </SidebarRowButton>
         </TitleTooltip>
-        {/* The window draws the inbox button here: it covers all machines. */}
-        <span
-          key={`inbox:${machineId}`}
-          ref={sidebarSlotRef("inbox", machineId)}
-          className="flex"
+        {/* The window draws the buttons of its pages here. */}
+        <div
+          key={`pages:${machineId}`}
+          ref={sidebarSlotRef("pages", machineId)}
+          className="flex flex-col gap-1"
         />
       </div>
     </>
@@ -2376,7 +2390,7 @@ export function SidebarRowButton({
     <Button
       variant="ghost"
       className={cn(
-        "h-(--sidebar-item-size) w-full justify-start gap-(--sidebar-gap) border-0 px-(--sidebar-item-pad) font-normal text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent",
+        "h-(--sidebar-item-size) w-full justify-start gap-(--sidebar-gap) border-0 px-(--sidebar-item-pad) font-normal text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground",
         className
       )}
       {...props}
@@ -2384,7 +2398,7 @@ export function SidebarRowButton({
   )
 }
 
-/** The top of the icon strip: New agent, the inbox, and Search agents. */
+/** The top of the icon strip: New agent, the pages, and Search agents. */
 function SidebarStripButtons({
   onCreateAgent,
   onOpenAgentsDialog,
@@ -2407,10 +2421,10 @@ function SidebarStripButtons({
           <SquarePenIcon />
         </Button>
       </TitleTooltip>
-      <span
-        key={`strip-inbox:${machineId}`}
-        ref={sidebarSlotRef("strip-inbox", machineId)}
-        className="flex"
+      <div
+        key={`strip-pages:${machineId}`}
+        ref={sidebarSlotRef("strip-pages", machineId)}
+        className="flex flex-col gap-1"
       />
       <SearchAgentsButton
         onOpenAgentsDialog={onOpenAgentsDialog}
@@ -3444,6 +3458,7 @@ function useAppSidebarView({
   const collapsedProjectStore = collapsedProjectStoreFor(machineId)
   const [selectedAgentKeyStore] = React.useState(createSelectedAgentKeyStore)
   const [activeAgentStore] = React.useState(createActiveSidebarAgentStore)
+  const covered = useWindowPage() !== undefined
   // With a group for each machine, the machine heading replaces the
   // "Projects" heading and takes its buttons, so all machine groups have
   // the same levels: machine, project, agent. A search still shows the
@@ -3460,15 +3475,20 @@ function useAppSidebarView({
   const collapseAllKeys = [PINNED_AGENT_GROUP_COLLAPSE_KEY, ...visibleProjects]
 
   React.useLayoutEffect(() => {
-    selectedAgentKeyStore.setKeys(selectedAgentKeys)
-  }, [selectedAgentKeyStore, selectedAgentKeys])
+    // One selected agent is the agent of the shell. Behind a page, its row
+    // is not the current one.
+    selectedAgentKeyStore.setKeys(
+      covered && selectedAgentKeys.length === 1 ? [] : selectedAgentKeys
+    )
+  }, [covered, selectedAgentKeyStore, selectedAgentKeys])
 
   React.useLayoutEffect(() => {
     activeAgentStore.setActive({
       agentId: activeAgentId,
       agentKey: activeAgentKey,
+      covered,
     })
-  }, [activeAgentId, activeAgentKey, activeAgentStore])
+  }, [activeAgentId, activeAgentKey, activeAgentStore, covered])
 
   const sensors = useSensors(
     useSensor(PointerSensor, {

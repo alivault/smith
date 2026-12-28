@@ -5,14 +5,13 @@ import type { AgentListEntry } from "@/lib/smith/api"
 import {
   dismissInboxItems,
   EMPTY_INBOX,
-  inboxCountLabel,
   inboxItemId,
   inboxLabel,
   nextInbox,
   undismissInboxItems,
   type Inbox,
   type InboxSource,
-} from "./sidebar-inbox-model"
+} from "./inbox-model"
 
 function agent(
   id: string,
@@ -32,7 +31,9 @@ function agent(
 function source(
   machineId: string,
   agents: Array<AgentListEntry>,
-  activeId = ""
+  activeId = "",
+  /** The inbox is in front of the agent of this machine. */
+  covered = false
 ): InboxSource {
   return {
     machineId,
@@ -40,6 +41,7 @@ function source(
     activeAgent: {
       agentId: activeId,
       agentKey: activeId ? `path:smith:${activeId}` : "",
+      covered,
     },
   }
 }
@@ -54,7 +56,7 @@ const after = (states: Array<Array<InboxSource>>, start: Inbox = EMPTY_INBOX) =>
 const shown = (inbox: Inbox) =>
   inbox.items.map(
     (item) =>
-      `${item.group}:${item.machineId}/${item.title}${item.open ? " open" : ""}`
+      `${item.group}:${item.machineId}/${item.title}${item.group === "done" && !item.unread ? " read" : ""}`
   )
 
 const done = { unread: true }
@@ -123,10 +125,9 @@ describe("the agent that the user opens", () => {
   const before = [source("local", [agent("a", 1, done), agent("b", 2)], "b")]
   const opened = [source("local", [agent("a", 1), agent("b", 2)], "a")]
 
-  test("stays, marked as open, and does not count", () => {
+  test("stays, read, and does not count", () => {
     const inbox = after([before, opened])
-    expect(shown(inbox)).toEqual(["done:local/a open"])
-    expect(inbox.items[0]?.unread).toBe(false)
+    expect(shown(inbox)).toEqual(["done:local/a read"])
     expect(inbox.count).toBe(0)
   })
   test("leaves when the user goes to another agent, or to a new one", () => {
@@ -167,19 +168,58 @@ describe("the agent that the user opens", () => {
       [source("local", [agent("b", 2)]), source("m_1", [], "a")],
       [source("local", [agent("b", 2)]), source("m_1", [agent("a", 1)], "a")],
     ])
-    expect(shown(inbox)).toEqual(["done:m_1/a open"])
+    expect(shown(inbox)).toEqual(["done:m_1/a read"])
   })
   test("a question of the open agent shows, but does not count", () => {
     const inbox = after([[source("local", [agent("a", 1, asks)], "a")]])
-    expect(shown(inbox)).toEqual(["waiting:local/a open"])
+    expect(shown(inbox)).toEqual(["waiting:local/a"])
     expect(inbox.count).toBe(0)
   })
   test("Mark as unread puts it back, and it counts after the user leaves", () => {
     const unread = [agent("a", 1, done), agent("b", 2)]
     expect(shown(after([[source("local", unread, "a")]]))).toEqual([
-      "done:local/a open",
+      "done:local/a",
     ])
     expect(after([[source("local", unread, "b")]]).count).toBe(1)
+  })
+})
+
+describe("with the inbox in front of the agent", () => {
+  const list = [agent("a", 1), agent("b", 2)]
+  const unread = [source("local", [agent("a", 1, done), agent("b", 2)], "b")]
+  const opened = [source("local", list, "a")]
+  const back = [source("local", list, "", true)]
+
+  test("the agent opened last is still in the list, read, and not counted", () => {
+    const inbox = after([unread, opened, back])
+    expect(shown(inbox)).toEqual(["done:local/a read"])
+    expect(inbox.count).toBe(0)
+    // To that agent and back again, as often as the user wants.
+    expect(shown(after([opened, back, opened, back], inbox))).toHaveLength(1)
+  })
+  test("it leaves when the user opens another agent, or a new one", () => {
+    const inbox = after([unread, opened, back])
+    expect(after([[source("local", list, "b")]], inbox).items).toHaveLength(0)
+    expect(after([[source("local", list)]], inbox).items).toHaveLength(0)
+  })
+  test("it leaves when it works again, and with Done", () => {
+    const inbox = after([unread, opened, back])
+    const works = [
+      source("local", [agent("a", 1, { streaming: true })], "", true),
+    ]
+    expect(after([works, back], inbox).items).toHaveLength(0)
+    const finished = dismissInboxItems(inbox, new Set([idOf("a")]))
+    expect(after([back], finished).items).toHaveLength(0)
+  })
+  test("the agent behind it counts: it finishes or asks", () => {
+    const ends = [
+      source("local", [agent("a", 1, done), agent("b", 2, asks)], "", true),
+    ]
+    const inbox = after([opened, back, ends])
+    expect(shown(inbox)).toEqual(["waiting:local/b", "done:local/a"])
+    expect(inbox.count).toBe(2)
+    // The page closes: the agent shows, but the user did not deal with it.
+    expect(shown(after([opened], inbox))).toEqual(["done:local/a read"])
   })
 })
 
@@ -217,8 +257,7 @@ test("the same items keep their list, so nothing draws again", () => {
   expect(after([list()], first).items).toBe(first.items)
 })
 
-test("the count is empty at 0 and stops at 99+", () => {
-  expect([0, 1, 99, 100].map(inboxCountLabel)).toEqual(["", "1", "99", "99+"])
+test("the label says how many agents need the user", () => {
   expect(inboxLabel(0)).toBe("Inbox")
   expect(inboxLabel(1)).toBe("Inbox, 1 agent needs you")
   expect(inboxLabel(3)).toBe("Inbox, 3 agents need you")

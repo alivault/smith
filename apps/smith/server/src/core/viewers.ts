@@ -79,13 +79,31 @@ export type ReadListener = (agentId: string, unread: boolean) => void
 
 const MAX_CONTEXTS = 200
 
+/**
+ * An open event stream of a browser page. `covered`: a page of the window,
+ * such as the inbox, is in front of the agent, so the user does not see it.
+ * The state is as old as the stream: a page that closes or crashes leaves
+ * nothing, and a page that connects again says it again.
+ */
+type AttachedStream = {
+  contextId: string
+  /** The page's own ID; one page can have an old stream that still closes. */
+  pageId?: string
+  covered: boolean
+  /** The time of the last word about `covered`, by the clock of the page. */
+  coveredAt: number
+}
+
+/** What a page says about itself with its stream and its requests. */
+export type PageCover = { pageId?: string; covered: boolean; at?: number }
+
 export class Viewers {
   readonly #file: string
   readonly #contexts = new Map<string, ViewerContext>()
   /** The agents with a finished turn that nobody has read. */
   readonly #unread = new Set<string>()
-  /** The number of open event streams of each context. */
-  readonly #attached = new Map<string, number>()
+  /** The open event streams. */
+  readonly #streams = new Set<AttachedStream>()
   readonly #listeners = new Set<() => void>()
   readonly #readListeners = new Set<ReadListener>()
   #saveTimer: NodeJS.Timeout | undefined
@@ -151,15 +169,19 @@ export class Viewers {
     return [...this.#contexts.entries()]
   }
 
-  /** A connecting event stream: remember the requested agent and sidebar. */
+  /**
+   * A connecting event stream: remember the requested agent and sidebar. A
+   * covered page does not show its agent, so the agent stays unread.
+   */
   connect(
     id: string,
     selectedAgent: string | undefined,
-    sidebarProjects: string[]
+    sidebarProjects: string[],
+    { covered = false } = {}
   ) {
     const context = this.#ensure(id)
     if (selectedAgent) {
-      this.#setUnread(selectedAgent, false)
+      if (!covered) this.#setUnread(selectedAgent, false)
       context.selectedAgent = selectedAgent
       delete context.activeDraft
     }
@@ -172,21 +194,39 @@ export class Viewers {
    * An event stream of a context is open. A finished turn is not unread while
    * an open tab shows it. Call the returned function when the stream closes.
    */
-  attach(id: string) {
-    this.#attached.set(id, (this.#attached.get(id) ?? 0) + 1)
-    let attached = true
+  attach(contextId: string, cover: PageCover = { covered: false }) {
+    const stream: AttachedStream = {
+      contextId,
+      ...(cover.pageId ? { pageId: cover.pageId } : {}),
+      covered: cover.covered,
+      coveredAt: cover.at ?? 0,
+    }
+    this.#streams.add(stream)
+    this.setCovered(contextId, cover)
     return () => {
-      if (!attached) return
-      attached = false
-      const count = (this.#attached.get(id) ?? 1) - 1
-      if (count > 0) this.#attached.set(id, count)
-      else this.#attached.delete(id)
+      this.#streams.delete(stream)
     }
   }
 
-  selectAgent(id: string, agentId: string) {
+  /**
+   * A page covers its agent, or shows it again. Requests can arrive in
+   * another order than the page sent them, so an older word does nothing.
+   */
+  setCovered(contextId: string, { pageId, covered, at = 0 }: PageCover) {
+    if (!pageId) return
+    for (const stream of this.#streams) {
+      if (stream.contextId !== contextId || stream.pageId !== pageId) continue
+      if (at < stream.coveredAt) continue
+      stream.covered = covered
+      stream.coveredAt = at
+    }
+  }
+
+  /** The user opened the agent; under a covered page it stays unread. */
+  selectAgent(id: string, agentId: string, cover?: PageCover) {
     const context = this.#ensure(id)
-    this.#setUnread(agentId, false)
+    if (cover) this.setCovered(id, cover)
+    if (!cover?.covered) this.#setUnread(agentId, false)
     context.selectedAgent = agentId
     delete context.activeDraft
     this.#save()
@@ -201,7 +241,8 @@ export class Viewers {
 
   /** The new agents that an open tab shows. */
   drafts(): Array<{ contextId: string; draft: DraftSelection }> {
-    return [...this.#attached.keys()].flatMap((contextId) => {
+    const contextIds = new Set([...this.#streams].map((s) => s.contextId))
+    return [...contextIds].flatMap((contextId) => {
       const draft = this.#contexts.get(contextId)?.activeDraft
       return draft ? [{ contextId, draft }] : []
     })
@@ -217,10 +258,11 @@ export class Viewers {
     this.#save()
   }
 
-  /** True when an open tab shows the agent. */
+  /** True when an open tab shows the agent, with nothing in front of it. */
   isOnScreen(agentId: string) {
-    for (const id of this.#attached.keys())
-      if (this.#contexts.get(id)?.selectedAgent === agentId) return true
+    for (const { contextId, covered } of this.#streams)
+      if (!covered && this.#contexts.get(contextId)?.selectedAgent === agentId)
+        return true
     return false
   }
 

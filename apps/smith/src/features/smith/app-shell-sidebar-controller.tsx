@@ -45,6 +45,7 @@ import {
   type ArchivedAgentsView,
 } from "@/features/smith/archived-agents-dialog"
 import { useSmithEvent } from "@/features/smith/agent/events"
+import { useWindowPage } from "@/features/smith/window-pages"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { onServerReconnect } from "@/lib/smith/server-connection"
 import {
@@ -277,9 +278,19 @@ function useAppShellSidebarControllerView({
     sidebarStore,
     (snapshot) => snapshot.state.agentsEvent
   )
-  const activeSidebarAgentId = sidebarAgentsEventSnapshot.activeAgentId
-  const activeSidebarAgentKey = sidebarAgentsEventSnapshot.activeAgentKey
-  const activeSidebarAgentPath = sidebarAgentsEventSnapshot.activeAgentPath
+  // The agent behind a page of the window is not on the screen: its row is
+  // not the current one, and its finished turn is unread. When the page
+  // closes, the agent is active again, and so read (the effects below).
+  const covered = useWindowPage() !== undefined
+  const activeSidebarAgentId = covered
+    ? ""
+    : sidebarAgentsEventSnapshot.activeAgentId
+  const activeSidebarAgentKey = covered
+    ? ""
+    : sidebarAgentsEventSnapshot.activeAgentKey
+  const activeSidebarAgentPath = covered
+    ? ""
+    : sidebarAgentsEventSnapshot.activeAgentPath
   const activeSidebarAgentStreaming = sidebarAgentsEventSnapshot.activeStreaming
   const matchingAgentCount = visibleProjects.reduce(
     (total, project) => total + (filteredProjectAgents[project]?.length ?? 0),
@@ -643,23 +654,27 @@ function useAppShellSidebarControllerView({
     sidebarStore,
   ])
 
+  // The selection follows the agent of the shell, also behind a page: the
+  // shell reads the selection, and a change of it renders the conversation.
+  const { activeAgentId, activeAgentKey, activeAgentPath } =
+    sidebarAgentsEventSnapshot
   React.useEffect(() => {
     const activeSignature = [
-      activeSidebarAgentId,
-      activeSidebarAgentPath,
-      activeSidebarAgentKey,
+      activeAgentId,
+      activeAgentPath,
+      activeAgentKey,
     ].join("\0")
     let nextKey = findSidebarAgentSelectionKey(sidebarAgentEntriesByKey, {
-      agentId: activeSidebarAgentId,
-      agentPath: activeSidebarAgentPath,
+      agentId: activeAgentId,
+      agentPath: activeAgentPath,
     })
 
     if (
       !nextKey &&
-      activeSidebarAgentKey &&
-      sidebarAgentEntriesByKey.has(activeSidebarAgentKey)
+      activeAgentKey &&
+      sidebarAgentEntriesByKey.has(activeAgentKey)
     ) {
-      nextKey = activeSidebarAgentKey
+      nextKey = activeAgentKey
     }
 
     const previous = lastActiveSidebarSelectionSyncRef.current
@@ -679,9 +694,9 @@ function useAppShellSidebarControllerView({
       current === nextKey ? current : nextKey
     )
   }, [
-    activeSidebarAgentId,
-    activeSidebarAgentKey,
-    activeSidebarAgentPath,
+    activeAgentId,
+    activeAgentKey,
+    activeAgentPath,
     sidebarAgentEntriesByKey,
     sidebarStore,
   ])

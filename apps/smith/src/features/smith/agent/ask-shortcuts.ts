@@ -189,11 +189,15 @@ function onKeyDown(event: KeyboardEvent) {
     event.target instanceof Element ? event.target : null
   )
   if (target === "editable" || isModalOpen()) return
-  // Not the cards of a machine's shell that is hidden.
+  // Not the cards of a machine's shell that is hidden, or behind a page of
+  // the window.
   const card = newestAskCard(
     handlers.keys(),
     isBeforeInPage,
-    (element) => element.isConnected && isInShownMachineShell(element)
+    (element) =>
+      element.isConnected &&
+      isInShownMachineShell(element) &&
+      !element.closest("[inert]")
   )
   const handler = card ? handlers.get(card)?.current : undefined
   if (!handler?.(action, { target })) return
