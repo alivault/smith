@@ -158,7 +158,7 @@ function releaseFollowOutput(viewport: HTMLElement) {
  * Whether a new turn holds the top of the view: the scroller shows its
  * spacer below the reply, so the turn can start at the top.
  */
-function newTurnHoldsTop(viewport: HTMLElement) {
+export function newTurnHoldsTop(viewport: HTMLElement) {
   const spacer = viewport.querySelector<HTMLElement>(
     "[data-message-scroller-spacer]"
   )

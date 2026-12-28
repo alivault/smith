@@ -317,12 +317,16 @@ export async function readFileAsPromptImage(file: File) {
   } satisfies PromptImage
 }
 
-function isLocalOnlyConversationItem(item: ConversationItem) {
+export function isLocalOnlyConversationItem(item: ConversationItem) {
   if (item.kind === "user") {
     return Boolean(item.pendingId) || Boolean(item.queued)
   }
 
-  return item.kind === "assistant" && item.streaming && item.blocks.length === 0
+  return (
+    item.kind === "assistant" &&
+    Boolean(item.streaming) &&
+    item.blocks.length === 0
+  )
 }
 
 function conversationPatchPrefixLength(

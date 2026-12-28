@@ -27,7 +27,7 @@ import {
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
-import type { AgentState } from "@/lib/smith"
+import type { AgentState, ConversationItem } from "@/lib/smith"
 import { cn } from "@/lib/utils"
 import {
   getDataTransferFiles,
@@ -57,6 +57,7 @@ export type AppShellAgentContentProps = {
   onCancelCompaction: () => void
   onCreateAgent: (cwdOverride?: string) => void
   onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
+  onUnloadHistory: (start: ConversationItem) => void
   /** Load the first page before a jump to the first message needs it. */
   onPrefetchHistoryHead: () => void
   onOpenAddProjectDialog: () => void
@@ -83,6 +84,7 @@ export function AppShellAgentContent({
   onCancelCompaction,
   onCreateAgent,
   onLoadHistory,
+  onUnloadHistory,
   onPrefetchHistoryHead,
   onOpenAddProjectDialog,
   agentStore,
@@ -179,6 +181,7 @@ export function AppShellAgentContent({
             onCancelCompaction={onCancelCompaction}
             onCreateAgent={onCreateAgent}
             onLoadHistory={onLoadHistory}
+            onUnloadHistory={onUnloadHistory}
             onPrefetchHistoryHead={onPrefetchHistoryHead}
             agentStore={agentStore}
             viewerContextId={viewerContextId}

@@ -64,7 +64,9 @@ import {
   type MutableAssistantMessagesStore,
   type RenderConversationGroupDescriptor,
 } from "@/features/smith/app-shell-conversation-store"
+import { isLocalOnlyConversationItem } from "@/features/smith/app-shell-utils"
 import {
+  newTurnHoldsTop,
   useAppShellMessageScroll,
   useMessageJumpValue,
   type MessageJumpStateStore,
@@ -75,7 +77,9 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { openConversationDevLink } from "./conversation-dev-link"
 import { normalizeCwd } from "./right-sidebar-shared"
 import {
+  hasItemsToUnload,
   historyGapCount,
+  unloadStarts,
   type HistoryLoadKind,
 } from "@/features/smith/conversation-history-window"
 import {
@@ -427,6 +431,101 @@ function ConversationEarlierMessages({
   )
 }
 
+/** How long the reader is at the end before old messages go. */
+const UNLOAD_DELAY_MS = 2000
+/**
+ * Old messages go in steps of this many user messages, with a pause between
+ * the steps: Safari needs about 2 ms for each row that leaves the page.
+ */
+const UNLOAD_STEP_MESSAGES = 5
+const UNLOAD_STEP_PAUSE_MS = 100
+
+/**
+ * Unload old messages when the reader is back at the end of the
+ * conversation, so that a long conversation stays as fast as a new one. It
+ * tries again while the reader does something that needs them.
+ */
+function ConversationHistoryUnloader({
+  agentState,
+  conversationItemsStore,
+  loading,
+  onUnload,
+  viewport,
+}: {
+  agentState: AppShellConversationAgentState
+  conversationItemsStore: ConversationItemsStore
+  loading: boolean
+  onUnload: (start: ConversationItem) => void
+  viewport: HTMLDivElement | null
+}) {
+  const scrollable = useMessageScrollerScrollable()
+  const waiting =
+    !loading &&
+    !agentState.draft &&
+    !scrollable.end &&
+    hasItemsToUnload(agentState)
+
+  /** Unload one step. The result tells whether messages went. */
+  const unload = React.useEffectEvent((view: HTMLElement) => {
+    // A hidden conversation has no positions to keep.
+    if (view.clientHeight === 0) return false
+    if (view.scrollHeight - view.clientHeight - view.scrollTop > 1) return false
+    if (newTurnHoldsTop(view)) return false
+    const selection = document.getSelection()
+    if (
+      selection &&
+      !selection.isCollapsed &&
+      view.contains(selection.anchorNode)
+    ) {
+      return false
+    }
+    // An open image can go to the images of older messages.
+    if (document.querySelector("[data-lightbox-slide]")) return false
+
+    // Enough stays above the view that its top is not near: near the top,
+    // older messages load by themselves.
+    const limit = view.getBoundingClientRect().top - view.clientHeight * 2
+    const { items } = conversationItemsStore.getSnapshot()
+    const starts = unloadStarts(items, isLocalOnlyConversationItem)
+    const rowOf = (start: ConversationItem | undefined) => {
+      const key = CSS.escape(start?.renderKey || start?.itemKey || "")
+      return view.querySelector<HTMLElement>(
+        `[data-slot="message-scroller-content"] [data-search-message="${key}"]`
+      )
+    }
+    const last = starts.findIndex((start) => {
+      const row = rowOf(start)
+      return row !== null && row.getBoundingClientRect().top <= limit
+    })
+    if (last < 0) return false
+    const start =
+      starts[Math.max(last, starts.length - 1 - UNLOAD_STEP_MESSAGES)]
+    const row = rowOf(start)
+    if (!start || !row) return false
+    if (start === items[0] && agentState.headCount === 0) return false
+    const top = row.getBoundingClientRect().top
+    flushSync(() => onUnload(start))
+    // Keep the rows where the reader sees them.
+    const moved = row.getBoundingClientRect().top - top
+    if (Math.abs(moved) >= 1) view.scrollTop += moved
+    return true
+  })
+
+  React.useEffect(() => {
+    if (!waiting || !viewport) return
+    let timer = 0
+    const next = (delay: number) => {
+      timer = window.setTimeout(() => {
+        next(unload(viewport) ? UNLOAD_STEP_PAUSE_MS : UNLOAD_DELAY_MS)
+      }, delay)
+    }
+    next(UNLOAD_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [waiting, viewport])
+
+  return null
+}
+
 /** How far outside the view the gap row starts to load. */
 const HISTORY_GAP_AUTOLOAD_MARGIN_PX = 300
 
@@ -547,6 +646,7 @@ type AppShellConversationFrameProps = {
   historyLoad: HistoryLoadKind | null
   isAgentViewLoading: boolean
   onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
+  onUnloadHistory: (start: ConversationItem) => void
   onPrefetchHistoryHead: () => void
   ref?: React.Ref<AppShellConversationFrameHandle>
   agentState: AppShellConversationAgentState
@@ -713,6 +813,7 @@ function AppShellConversationScroller({
   historyLoad,
   isAgentViewLoading,
   onLoadHistory,
+  onUnloadHistory,
   onPrefetchHistoryHead,
   ref,
   agentState,
@@ -1052,6 +1153,19 @@ function AppShellConversationScroller({
       </MessageScrollerViewport>
 
       {emptyState}
+
+      {isAgentViewLoading ? null : (
+        <ConversationHistoryUnloader
+          agentState={agentState}
+          conversationItemsStore={conversationItemsStore}
+          loading={historyLoad !== null}
+          onUnload={(start) => {
+            setSearch(undefined)
+            onUnloadHistory(start)
+          }}
+          viewport={viewport}
+        />
+      )}
 
       {!isAgentViewLoading ? (
         <ConversationJumpButtons
@@ -1744,6 +1858,7 @@ export const AppShellAgentConversation = React.memo(
     onCancelCompaction,
     onCreateAgent,
     onLoadHistory,
+    onUnloadHistory,
     onPrefetchHistoryHead,
     agentStore,
     queueRef,
@@ -1763,6 +1878,7 @@ export const AppShellAgentConversation = React.memo(
     onCancelCompaction: () => void
     onCreateAgent: () => void
     onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
+    onUnloadHistory: (start: ConversationItem) => void
     onPrefetchHistoryHead: () => void
     agentStore: SmithStore<AgentState>
     queueRef: React.RefObject<ConversationQueueHandle | null>
@@ -1826,6 +1942,7 @@ export const AppShellAgentConversation = React.memo(
           historyLoad={historyLoad}
           isAgentViewLoading={isAgentViewLoading}
           onLoadHistory={onLoadHistory}
+          onUnloadHistory={onUnloadHistory}
           onPrefetchHistoryHead={onPrefetchHistoryHead}
           agentState={agentState}
           emptyState={

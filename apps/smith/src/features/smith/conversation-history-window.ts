@@ -13,6 +13,13 @@ import type { ConversationItem } from "@/lib/smith"
 
 export const HISTORY_PAGE_SIZE = 50
 
+/**
+ * How many of the newest items stay when old ones are unloaded. This must be
+ * more than the items that the server sends (`INITIAL_HISTORY_ITEMS`): its
+ * patches change items in that part.
+ */
+export const UNLOAD_KEEP_ITEMS = 150
+
 /** A page load: back from the tail, the first page, or forward in the head. */
 export type HistoryLoadKind = "older" | "first" | "forward"
 
@@ -111,5 +118,57 @@ export function prependTailPage(
   return {
     items: [...items, ...window.items],
     historyOffset: page.offset + skip,
+  }
+}
+
+/** Whether so much is loaded that old items should go. */
+export function hasItemsToUnload(options: {
+  headCount: number
+  historyOffset: number
+  historyTotalCount: number
+}) {
+  return (
+    options.headCount > 0 ||
+    options.historyTotalCount - options.historyOffset >=
+      UNLOAD_KEEP_ITEMS + HISTORY_PAGE_SIZE
+  )
+}
+
+/** An item that the page adds itself and the server does not count. */
+type IsLocalItem = (item: ConversationItem) => boolean
+
+/**
+ * The user messages that the tail can start with after an unload, newest
+ * first. A user message starts a row, so no row is cut in two.
+ */
+export function unloadStarts(
+  items: Array<ConversationItem>,
+  isLocal: IsLocalItem
+) {
+  const starts: Array<ConversationItem> = []
+  let kept = 0
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]
+    if (!item || isLocal(item)) continue
+    kept += 1
+    if (kept >= UNLOAD_KEEP_ITEMS && item.kind === "user") starts.push(item)
+  }
+  return starts
+}
+
+/** The conversation without the head and without the items before `start`. */
+export function unloadBefore(
+  window: { items: Array<ConversationItem>; historyOffset: number },
+  start: ConversationItem,
+  isLocal: IsLocalItem
+) {
+  const index = window.items.indexOf(start)
+  if (index < 0) return undefined
+  const removed = window.items.slice(0, index)
+  return {
+    items: window.items.slice(index),
+    headItems: [] as Array<ConversationItem>,
+    historyOffset:
+      window.historyOffset + removed.filter((item) => !isLocal(item)).length,
   }
 }

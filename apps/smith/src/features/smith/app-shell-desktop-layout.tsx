@@ -475,6 +475,7 @@ function useAppShellTabsControllerView({
   onCancelCompaction,
   onCreateAgent,
   onLoadHistory,
+  onUnloadHistory,
   onPrefetchHistoryHead,
   onOpenAddProjectDialog,
   onAddDiffLineComment,
@@ -591,6 +592,7 @@ function useAppShellTabsControllerView({
           onCancelCompaction={onCancelCompaction}
           onCreateAgent={onCreateAgent}
           onLoadHistory={onLoadHistory}
+          onUnloadHistory={onUnloadHistory}
           onPrefetchHistoryHead={onPrefetchHistoryHead}
           onOpenAddProjectDialog={onOpenAddProjectDialog}
           agentStore={agentStore}

@@ -187,6 +187,7 @@ import {
   buildRequestUrl,
   fetchJson,
   isInlineImageFile,
+  isLocalOnlyConversationItem,
   readFileAsPromptImage,
 } from "@/features/smith/app-shell-utils"
 import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
@@ -295,6 +296,7 @@ import {
   nextHeadPageRequest,
   olderTailPageRequest,
   prependTailPage,
+  unloadBefore,
   type HistoryLoadKind,
   type HistoryPage,
 } from "@/features/smith/conversation-history-window"
@@ -978,6 +980,20 @@ function useAppShellAgentWorkspaceView({
     historyLoadRef.current = null
     setHistoryLoad(null)
     return applied
+  }
+  /**
+   * Remove the messages before `start` from the page. They load again when
+   * the reader scrolls up to them.
+   */
+  const unloadHistory = (start: ConversationItem) => {
+    const current = agentStateRef.current
+    if (historyLoadRef.current) return
+    // The page shows other items while a message edit cuts the conversation.
+    if (conversationItemsStore.getSnapshot().items !== current.items) return
+    const next = unloadBefore(current, start, isLocalOnlyConversationItem)
+    if (!next) return
+    conversationItemsStore.setItems(next.items)
+    setAgentState({ ...current, ...next })
   }
   // Load the head of a long conversation when the page is idle, so that a
   // jump to the first message does not wait for the server.
@@ -4099,6 +4115,7 @@ function useAppShellAgentWorkspaceView({
               void createAgent(cwdOverride)
             }}
             onLoadHistory={loadHistory}
+            onUnloadHistory={unloadHistory}
             onPrefetchHistoryHead={prefetchHistoryHead}
             onOpenAddProjectDialog={openAddProjectDialog}
             desktopSidebarStore={desktopSidebarStore}
