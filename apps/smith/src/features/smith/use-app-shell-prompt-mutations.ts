@@ -290,15 +290,12 @@ function normalizeQueuedStreamingBehavior(
 }
 
 /** The text of a message as the sidebar shows it below its agent. */
-export function promptSidebarPreview(
-  message: string,
-  images: Array<PromptImage>
-) {
+export function promptSidebarPreview(message: string, imageCount: number) {
   const text = message.replace(/\s+/g, " ").trim()
   if (text) return text
-  if (images.length === 0) return ""
+  if (imageCount === 0) return ""
 
-  return `${images.length.toLocaleString()} image${images.length === 1 ? "" : "s"}`
+  return `${imageCount.toLocaleString()} image${imageCount === 1 ? "" : "s"}`
 }
 
 function createLocalPendingId() {
@@ -733,7 +730,7 @@ export function useAppShellPromptMutations({
         ? pendingDraftPromptRef.current
         : null
 
-    const sidebarPreview = promptSidebarPreview(message, images)
+    const sidebarPreview = promptSidebarPreview(message, images.length)
 
     if (!currentPendingPrompt) {
       const optimisticId = addOptimisticUserMessage({
@@ -972,7 +969,7 @@ export function useAppShellPromptMutations({
       ...image,
     }))
     const shouldOptimisticallyClearComposer = true
-    const sidebarPreview = promptSidebarPreview(message, submittedImages)
+    const sidebarPreview = promptSidebarPreview(message, submittedImages.length)
     const queuedPendingId = treatAsQueuedPrompt
       ? createLocalPendingId()
       : undefined
