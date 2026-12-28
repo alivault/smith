@@ -124,8 +124,7 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             )}
           />
         </SidebarContent>
-        {/* The same place and size as in the icon strip, so its button does
-            not move when the sidebar collapses. */}
+        {/* As high as the bottom row of the icon strip. */}
         {isMobile ? null : (
           <div
             key={`bottom:${shownMachineId}`}

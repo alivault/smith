@@ -2453,12 +2453,13 @@ function SearchAgentsButton({
 /** Archived agents, Commands, Settings, Add Machine, and the version. */
 function SidebarMoreMenu({
   onOpenArchivedAgents,
+  hasSettings = true,
   side,
-  align = "end",
 }: Pick<AppSidebarHeaderProps, "onOpenArchivedAgents"> & {
+  /** False when Settings has its own button beside this menu. */
+  hasSettings?: boolean
   /** The side of the tooltip and the menu. */
   side?: "right" | "top"
-  align?: "start" | "end"
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const machineId = useMachineId()
@@ -2485,7 +2486,7 @@ function SidebarMoreMenu({
           ) : null}
         </DropdownMenuTrigger>
       </TitleTooltip>
-      <DropdownMenuContent side={side} align={align} className="w-56">
+      <DropdownMenuContent side={side} align="end" className="w-56">
         {onOpenArchivedAgents ? (
           <>
             <DropdownMenuItem
@@ -2512,18 +2513,20 @@ function SidebarMoreMenu({
             {formatShortcutLabel(commandPaletteShortcut)}
           </DropdownMenuShortcut>
         </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => {
-            if (isMobile) setOpenMobile(false)
-            queueMachineAction(machineId, { type: "open-settings" })
-          }}
-        >
-          <SettingsIcon />
-          Settings
-          <DropdownMenuShortcut>
-            {formatShortcutLabel(appShortcut(","))}
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {hasSettings ? (
+          <DropdownMenuItem
+            onClick={() => {
+              if (isMobile) setOpenMobile(false)
+              queueMachineAction(machineId, { type: "open-settings" })
+            }}
+          >
+            <SettingsIcon />
+            Settings
+            <DropdownMenuShortcut>
+              {formatShortcutLabel(appShortcut(","))}
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           onClick={() => {
             if (isMobile) setOpenMobile(false)
@@ -2536,6 +2539,52 @@ function SidebarMoreMenu({
         <SmithVersionMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * The bottom of the open sidebar on the desktop: the items of More that have
+ * room for a button, then More. In the icon strip and on a phone, these items
+ * are in More.
+ */
+function SidebarFooterButtons({
+  onOpenArchivedAgents,
+}: Pick<AppSidebarHeaderProps, "onOpenArchivedAgents">) {
+  const machineId = useMachineId()
+  return (
+    <span className="ml-auto flex items-center gap-1">
+      {onOpenArchivedAgents ? (
+        <TitleTooltip title="Archived agents" side="top">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+            aria-label="Archived agents"
+            onClick={onOpenArchivedAgents}
+          >
+            <ArchiveIcon />
+          </Button>
+        </TitleTooltip>
+      ) : null}
+      <TitleTooltip
+        title="Settings"
+        side="top"
+        kbd={formatShortcutLabel(appShortcut(","))}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+          aria-label="Settings"
+          onClick={() =>
+            queueMachineAction(machineId, { type: "open-settings" })
+          }
+        >
+          <SettingsIcon />
+        </Button>
+      </TitleTooltip>
+      <SidebarMoreMenu hasSettings={false} side="top" />
+    </span>
   )
 }
 
@@ -3658,10 +3707,8 @@ function useAppSidebarView({
         : null}
       {bottomSlot
         ? createPortal(
-            <SidebarMoreMenu
+            <SidebarFooterButtons
               onOpenArchivedAgents={onOpenArchivedAgents}
-              side="top"
-              align="start"
             />,
             bottomSlot
           )
