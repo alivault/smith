@@ -2,21 +2,24 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-/** A line stays for at least this long; lines that end sooner are skipped. */
-const LINE_MS = 500
 /** As long as the `line-in` and `line-out` animations in `styles.css`. */
 const ROLL_MS = 300
 
 /**
- * Which line shows, and which one rolls out. It follows `target`, but never
- * faster than one line each `LINE_MS`, and then goes to the newest one.
+ * Which line shows, and which one rolls out. A line stays for its hold time,
+ * and then the next one of that moment comes: lines in between are skipped.
  */
-function useRollingLine(target: string) {
+function useRollingLine(
+  nextLine: (shown?: string) => string,
+  holdMs: (shown: string) => number
+) {
   const [state, setState] = React.useState<{
     shown: string
     leaving?: string
-  }>({ shown: target })
+  }>(() => ({ shown: nextLine() }))
   const { shown, leaving } = state
+  const target = nextLine(shown)
+  const hold = holdMs(shown)
   const shownAtRef = React.useRef(0)
 
   React.useEffect(() => {
@@ -27,10 +30,10 @@ function useRollingLine(target: string) {
     if (shown === target) return
     const timer = window.setTimeout(
       () => setState({ shown: target, leaving: shown }),
-      Math.max(0, shownAtRef.current + LINE_MS - performance.now())
+      Math.max(0, shownAtRef.current + hold - performance.now())
     )
     return () => window.clearTimeout(timer)
-  }, [shown, target])
+  }, [shown, target, hold])
 
   React.useEffect(() => {
     if (leaving === undefined) return
@@ -48,17 +51,21 @@ function useRollingLine(target: string) {
 export function RollingLine({
   className,
   exists,
-  lineKey,
+  nextLine,
+  holdMs,
   renderLine,
 }: {
   className?: string
   /** Whether a line can still be drawn. One that cannot goes at once. */
   exists: (key: string) => boolean
-  lineKey: string
+  /** The line to show after `shown`, or the first line. */
+  nextLine: (shown?: string) => string
+  /** How long a line stays at least. */
+  holdMs: (shown: string) => number
   renderLine: (key: string) => React.ReactNode
 }) {
-  const state = useRollingLine(lineKey)
-  const shown = exists(state.shown) ? state.shown : lineKey
+  const state = useRollingLine(nextLine, holdMs)
+  const shown = exists(state.shown) ? state.shown : nextLine()
   const leaving =
     state.leaving !== undefined &&
     state.leaving !== shown &&

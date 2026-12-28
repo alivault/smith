@@ -58,6 +58,7 @@ import {
   type ToolRendererProps,
 } from "@/features/smith/tool-renderers/registry"
 import { traceStatus } from "@/components/ai-elements/status-icon"
+import { plainPreview } from "@/features/smith/plain-preview"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
@@ -129,15 +130,6 @@ function subagentStatusText(subagent: Subagent, now: number) {
     : "Idle"
 }
 
-/** The start of the last message, without the usual Markdown marks. */
-function previewText({ lastMessagePreview = "" }: Subagent) {
-  return lastMessagePreview
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*|`/g, "")
-    .replace(/^#{1,6} /, "")
-    .trim()
-}
-
 function SubagentRow({
   subagent,
   now,
@@ -176,7 +168,10 @@ function SubagentRow({
             {subagent.title}
           </ItemTitle>
           <ItemDescription className="line-clamp-1 break-all">
-            {[subagentStatusText(subagent, now), previewText(subagent)]
+            {[
+              subagentStatusText(subagent, now),
+              plainPreview(subagent.lastMessagePreview ?? ""),
+            ]
               .filter(Boolean)
               .join(" · ")}
           </ItemDescription>

@@ -76,6 +76,7 @@ import {
   ToolHeader,
   ToolLine,
 } from "@/components/ai-elements/tool"
+import { plainPreview } from "@/features/smith/plain-preview"
 import { RollingLine } from "@/features/smith/rolling-line"
 import { Badge } from "@/components/ui/badge"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -2576,10 +2577,30 @@ function StepLine({
   streaming: boolean
 }) {
   const block = store.getBlock(blockKey)
+  if (block?.type === "text")
+    return <TextStepLine blockKey={blockKey} store={store} />
   return block?.type === "thinking" ? (
     <ThinkingStepLine blockKey={blockKey} store={store} streaming={streaming} />
   ) : (
     <ToolStepLine blockKey={blockKey} store={store} />
+  )
+}
+
+/** What the agent says between two steps, in the color of its messages. */
+function TextStepLine({
+  blockKey,
+  store,
+}: {
+  blockKey: string
+  store: AssistantBlockStore
+}) {
+  const block = useAssistantBlock(store, blockKey)
+  return (
+    <TraceLine>
+      <TraceTitle className="text-foreground">
+        {block?.type === "text" ? plainPreview(block.text) : ""}
+      </TraceTitle>
+    </TraceLine>
   )
 }
 
@@ -2619,7 +2640,7 @@ function ToolStepLine({
 
 /**
  * The step that shows while the agent works: the newest one that runs, or the
- * last one. And how many more run at the same time.
+ * one that ended last. And how many more run at the same time.
  */
 function useCurrentStep(
   store: AssistantBlockStore,
@@ -2629,15 +2650,22 @@ function useCurrentStep(
   const getSnapshot = () => {
     let running = 0
     let current = ""
-    if (store.getBlock(lastKey)?.type !== "thinking")
-      for (let index = blocks.length - 1; index >= 0; index -= 1) {
-        const { key } = blocks[index]!
-        const block = store.getBlock(key)
-        if (block?.type !== "tool" || !block.running) continue
+    let ended = lastKey
+    let endedAt = 0
+    // Only the calls at the end: a call ends before the agent goes on.
+    for (let index = blocks.length - 1; index >= 0; index -= 1) {
+      const { key } = blocks[index]!
+      const block = store.getBlock(key)
+      if (block?.type !== "tool") break
+      if (block.running) {
         running += 1
         current ||= key
+      } else if ((block.endedAt ?? 0) > endedAt) {
+        ended = key
+        endedAt = block.endedAt ?? 0
       }
-    return `${Math.max(0, running - 1)} ${current || lastKey}`
+    }
+    return `${Math.max(0, running - 1)} ${current || ended}`
   }
   const snapshot = React.useSyncExternalStore(
     (listener) =>
@@ -2700,16 +2728,30 @@ function StepsSummary({
   )
 }
 
-function stepsLabel(blocks: Array<unknown>) {
-  return blocks.length === 1 ? "1 step" : `${blocks.length} steps`
+/** The steps without what the agent says between them. */
+function stepCount(blocks: Array<AssistantBlockDescriptor>) {
+  return blocks.filter((block) => block.blockType !== "text").length
+}
+
+function stepsLabel(blocks: Array<AssistantBlockDescriptor>) {
+  const count = stepCount(blocks)
+  return count === 1 ? "1 step" : `${count} steps`
 }
 
 const STEPS_SUMMARY = "summary"
+/** A step stays in the line for at least this long. */
+const STEP_MS = 500
+
+/** The time to read the start of a text in one line. */
+function textHoldMs(text: string) {
+  return Math.min(3500, Math.max(1500, text.length * 30))
+}
 
 /**
- * The steps between two messages of the agent, as one line. While the agent
- * works on them, the line shows the step of now, and each new step pushes the
- * previous one out. It opens to a line for each step.
+ * The steps of the agent, and what it says between them, as one line. While
+ * the agent works on them, the line shows the step of now, and each new step
+ * pushes the previous one out. A text never gets skipped and stays longer, so
+ * the user can read it. It opens to the texts and a line for each step.
  */
 function AssistantStepsGroup({
   blocks,
@@ -2733,6 +2775,20 @@ function AssistantStepsGroup({
   const { currentKey, moreRunning } = useCurrentStep(store, blocks)
   const lastKey = blocks.at(-1)!.key
   const rolls = live && !isOpen
+  const nextLine = (shown?: string) => {
+    if (!live) return STEPS_SUMMARY
+    // From the summary, all texts were on the screen.
+    if (shown === STEPS_SUMMARY) return currentKey
+    const text = blocks.findLast((block) => block.blockType === "text")
+    const isNew =
+      text &&
+      blocks.indexOf(text) > blocks.findIndex((block) => block.key === shown)
+    return isNew ? text.key : currentKey
+  }
+  const holdMs = (shown: string) => {
+    const block = live ? store.getBlock(shown) : undefined
+    return block?.type === "text" ? textHoldMs(block.text) : STEP_MS
+  }
   const summary = <StepsSummary blocks={blocks} live={live} store={store} />
 
   return (
@@ -2760,9 +2816,12 @@ function AssistantStepsGroup({
             <RollingLine
               className="flex-auto"
               exists={(key) =>
-                key === STEPS_SUMMARY || store.getBlock(key) !== undefined
+                // A text that opened out below is not a part of the line.
+                key === STEPS_SUMMARY ||
+                blocks.some((block) => block.key === key)
               }
-              lineKey={live ? currentKey : STEPS_SUMMARY}
+              nextLine={nextLine}
+              holdMs={holdMs}
               renderLine={(key) =>
                 key === STEPS_SUMMARY ? (
                   summary
@@ -2776,7 +2835,7 @@ function AssistantStepsGroup({
               }
             />
           )}
-          {rolls && blocks.length > 1 ? (
+          {rolls && stepCount(blocks) > 1 ? (
             <TraceDescription className="flex gap-2 pl-2 text-sm">
               {moreRunning > 0 ? (
                 <span className="@max-md:hidden">+{moreRunning} running</span>
@@ -2833,8 +2892,8 @@ function AssistantBlockGroupsView({
   const machineId = useMachineId()
   const renderedBlocks = useAssistantBlockGroups(store)
   const runs = React.useMemo(
-    () => assistantBlockRuns(renderedBlocks, hideThinking),
-    [renderedBlocks, hideThinking]
+    () => assistantBlockRuns(renderedBlocks, { hideThinking, working }),
+    [renderedBlocks, hideThinking, working]
   )
   const answerStart = workLabel ? finalAnswerStartIndex(renderedBlocks) : -1
   const workGroups = answerStart > 0 ? renderedBlocks.slice(0, answerStart) : []

@@ -89,30 +89,61 @@ describe("assistant block rows", () => {
 })
 
 describe("assistantBlockRuns", () => {
-  const blocks: Array<AssistantConversationBlock> = [
-    { type: "text", text: "I look at it." },
-    { type: "thinking", text: "Hm" },
-    tool("c1", "read", {}),
-    tool("c2", "ask_user", {}),
-    tool("c3", "bash", {}),
-    tool("c4", "bash", {}),
-    { type: "text", text: "Done." },
-  ]
-  const runs = (hideThinking: boolean) =>
+  const text = (value: string): AssistantConversationBlock => ({
+    type: "text",
+    text: value,
+  })
+  const thinking: AssistantConversationBlock = { type: "thinking", text: "Hm" }
+  /** Steps as "2+1" (steps and texts of a run), other blocks as "-". */
+  const runs = (
+    blocks: Array<AssistantConversationBlock>,
+    options: { hideThinking?: boolean; working?: boolean } = {}
+  ) =>
     assistantBlockRuns(
       assistantBlockDescriptors(
         blocks,
         assistantBlockRenderKeys(blocks),
         (block) => block.name === "ask_user"
       ),
-      hideThinking
-    ).map((run) => (run.steps ? run.blocks.length : "-"))
+      { hideThinking: true, working: true, ...options }
+    ).map((run) => {
+      if (!run.steps) return "-"
+      const texts = run.blocks.filter((block) => block.blockType === "text")
+      return `${run.blocks.length - texts.length}+${texts.length}`
+    })
+  const bash = (id: string) => tool(id, "bash", {})
 
-  test("joins the steps between texts and calls that stand out", () => {
-    expect(runs(true)).toEqual(["-", 2, "-", 2, "-"])
+  test("short texts between steps are in the run", () => {
+    const blocks = [text("I look."), thinking, bash("1"), text("Now this.")]
+    expect(runs(blocks)).toEqual(["2+2"])
+    expect(runs([...blocks, bash("2")])).toEqual(["3+2"])
+    expect(runs([...blocks, bash("2")], { working: false })).toEqual(["3+2"])
+  })
+
+  test("the text at the end is an answer when it is long or the turn ended", () => {
+    const steps = [bash("1"), bash("2")]
+    expect(runs([...steps, text("Done.")], { working: false })).toEqual([
+      "2+0",
+      "-",
+    ])
+    expect(runs([...steps, text("Done.\n\nIt")])).toEqual(["2+0", "-"])
+    expect(runs([...steps, text("a".repeat(241))])).toEqual(["2+0", "-"])
+    expect(runs([...steps, text("Done.\n\nIt"), bash("3")])).toEqual(["3+1"])
+  })
+
+  test("a text without steps shows", () => {
+    expect(runs([text("Hello.")])).toEqual(["-"])
+  })
+
+  test("the text before a question stays", () => {
+    expect(
+      runs([bash("1"), text("Two ways."), tool("2", "ask_user", {}), bash("3")])
+    ).toEqual(["1+0", "-", "-", "1+0"])
   })
 
   test("shown thinking is not a step", () => {
-    expect(runs(false)).toEqual(["-", "-", 1, "-", 2, "-"])
+    expect(
+      runs([bash("1"), thinking, bash("2")], { hideThinking: false })
+    ).toEqual(["1+0", "-", "1+0"])
   })
 })

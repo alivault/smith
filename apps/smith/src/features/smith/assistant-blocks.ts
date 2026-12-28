@@ -11,6 +11,16 @@ export type AssistantBlockDescriptor = {
   blockType: AssistantConversationBlock["type"]
   /** A tool call that the user must see or act on, as a question. */
   standsOut?: boolean
+  /** Text that is more than a short note between two steps. */
+  isLong?: boolean
+}
+
+/** The most text of a note that shows only in the line of the steps. */
+const NOTE_MAX_CHARS = 240
+
+function isLongText(text: string) {
+  const trimmed = text.trim()
+  return trimmed.length > NOTE_MAX_CHARS || trimmed.includes("\n")
 }
 
 function toolArgsKey(args: unknown) {
@@ -94,32 +104,56 @@ export function assistantBlockDescriptors(
   return blocks.map((block, index) => ({
     key: keys[index]!,
     blockType: block.type,
-    ...(block.type === "tool" && standsOut(block) ? { standsOut: true } : {}),
+    ...((block.type === "tool" && standsOut(block)) ||
+    (block.type === "text" && block.isError)
+      ? { standsOut: true }
+      : {}),
+    ...(block.type === "text" && isLongText(block.text)
+      ? { isLong: true }
+      : {}),
   }))
 }
 
+export type AssistantBlockRun = {
+  steps: boolean
+  blocks: Array<AssistantBlockDescriptor>
+}
+
 /**
- * The rows of an assistant message: each run of steps (tool calls and hidden
- * thinking) is one row, and each other block has its own.
+ * The rows of an assistant message. Each run of steps (tool calls, hidden
+ * thinking, and what the agent says between them) is one row, and each other
+ * block has its own. Text after the last step of a run is not a part of it: it
+ * can be the answer, or what a question is about. Only while the agent works,
+ * a short text at the end stays in the run, because more steps can follow.
  */
 export function assistantBlockRuns(
   blocks: Array<AssistantBlockDescriptor>,
-  hideThinking: boolean
-) {
-  const runs: Array<{
-    steps: boolean
-    blocks: Array<AssistantBlockDescriptor>
-  }> = []
+  { hideThinking, working }: { hideThinking: boolean; working: boolean }
+): Array<AssistantBlockRun> {
+  const runs: Array<AssistantBlockRun> = []
   for (const block of blocks) {
     const steps =
-      block.blockType === "tool"
+      block.blockType === "tool" || block.blockType === "text"
         ? !block.standsOut
         : block.blockType === "thinking" && hideThinking
     const last = runs.at(-1)
     if (steps && last?.steps) last.blocks.push(block)
     else runs.push({ steps, blocks: [block] })
   }
-  return runs
+  return runs.flatMap((run, index) => {
+    if (!run.steps) return [run]
+    const end = run.blocks.findLastIndex((block) => block.blockType !== "text")
+    const text = run.blocks.slice(end + 1)
+    const canContinue = working && index === runs.length - 1
+    if (end >= 0 && canContinue && !text.some((block) => block.isLong))
+      return [run]
+    return [
+      ...(end >= 0
+        ? [{ steps: true, blocks: run.blocks.slice(0, end + 1) }]
+        : []),
+      ...text.map((block) => ({ steps: false, blocks: [block] })),
+    ]
+  })
 }
 
 function sameAssistantBlockDescriptor(
@@ -129,7 +163,8 @@ function sameAssistantBlockDescriptor(
   return (
     left.key === right.key &&
     left.blockType === right.blockType &&
-    left.standsOut === right.standsOut
+    left.standsOut === right.standsOut &&
+    left.isLong === right.isLong
   )
 }
 
