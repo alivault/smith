@@ -107,6 +107,14 @@ import {
 } from "@/features/smith/conversation-image-gallery"
 import { collectConversationImages } from "@/features/smith/conversation-images"
 
+/**
+ * The column of the messages. The composer is 80ch wide with round corners of
+ * 18px. The messages keep 20px from its sides, so they scroll behind the
+ * straight part of its top edge. In a small window, the paddings do the same
+ * (`px-9` here, `px-4` at the composer).
+ */
+const CONVERSATION_COLUMN_CLASS = "mx-auto w-full max-w-[calc(80ch-2.5rem)]"
+
 type SearchJump = {
   agentId: string
   hit: SearchHit
@@ -619,7 +627,7 @@ function ConversationHistoryGap({
       data-conversation-history-gap="true"
       className={cn(
         "flex items-center justify-center gap-1 pt-4 text-sm text-muted-foreground",
-        centerMessages && "mx-auto w-full max-w-[80ch]"
+        centerMessages && CONVERSATION_COLUMN_CLASS
       )}
     >
       <span>
@@ -1581,7 +1589,7 @@ function AppShellConversationItemGroups({
   workingFooter: React.ReactNode
 }) {
   const conversationMessageColumnClassName = centerMessages
-    ? "mx-auto w-full max-w-[80ch]"
+    ? CONVERSATION_COLUMN_CLASS
     : "w-full"
   const conversationGroups = useConversationGroupDescriptors({
     store: conversationItemsStore,
@@ -1657,9 +1665,7 @@ function ConversationHistoryHead({
     if (shown) onShown()
   }, [shown, onShown])
   if (groups.length === 0) return null
-  const columnClassName = centerMessages
-    ? "mx-auto w-full max-w-[80ch]"
-    : "w-full"
+  const columnClassName = centerMessages ? CONVERSATION_COLUMN_CLASS : "w-full"
 
   return (
     <ConversationPlainRowsContext value>
@@ -1792,7 +1798,7 @@ function AppShellConversationWorkingFooter({
 }) {
   const hasMessages = useConversationHasMessages(conversationItemsStore)
   const conversationMessageColumnClassName = centerMessages
-    ? "mx-auto w-full max-w-[80ch]"
+    ? CONVERSATION_COLUMN_CLASS
     : "w-full"
   // "Working…" shows for the whole turn, also while a step runs, so the
   // long gaps between steps never look idle.
@@ -1993,9 +1999,7 @@ export const AppShellAgentConversation = React.memo(
             actionsRef={actionsRef}
             agentStore={agentStore}
             autoScroll={autoScrollEnabled}
-            className={
-              centerMessages ? "mx-auto w-full max-w-[80ch]" : "w-full"
-            }
+            className={centerMessages ? CONVERSATION_COLUMN_CLASS : "w-full"}
             composerPanelRef={composerPanelRef}
             composerStore={composerStore}
             deliveredKeys={deliveredKeys}
