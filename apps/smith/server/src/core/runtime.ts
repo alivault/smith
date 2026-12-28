@@ -231,6 +231,7 @@ export async function openRuntime(
     registry,
     settings: () => ({ ...settings.data }),
     dataDir: paths.dataDir,
+    database: paths.database,
     agentDir,
     host,
   })

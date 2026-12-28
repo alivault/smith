@@ -1469,6 +1469,33 @@ export class Agents implements HostAgents {
       .map(([subagentId]) => subagentId)
   }
 
+  /**
+   * Every agent that an agent, or one of its subagents, made: also the
+   * archived ones, but not those that an edit replaced.
+   */
+  descendants(id: string): Array<{ id: string; title: string }> {
+    const children = new Map<string, string[]>()
+    for (const [agentId, meta] of this.#metas) {
+      if (!meta.parent || meta.replacedBy) continue
+      const siblings = children.get(meta.parent)
+      if (siblings) siblings.push(agentId)
+      else children.set(meta.parent, [agentId])
+    }
+    const found = new Set<string>()
+    const add = (parent: string) => {
+      for (const child of children.get(parent) ?? []) {
+        if (found.has(child) || child === id) continue
+        found.add(child)
+        add(child)
+      }
+    }
+    add(id)
+    return [...found].map((agentId) => ({
+      id: agentId,
+      title: this.#title(agentId),
+    }))
+  }
+
   #markDirty(id: string, dirty: Dirty) {
     const current = this.#dirty.get(id) ?? {}
     this.#dirty.set(id, { ...current, ...dirty })

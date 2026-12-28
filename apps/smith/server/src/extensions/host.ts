@@ -85,6 +85,8 @@ export type HostAgents = {
   ): Promise<ToolLimits>
   /** Subagents that `spawn_subagent` made for an agent. */
   subagents(id: string): string[]
+  /** The agents below an agent at any depth, also archived ones. */
+  descendants(id: string): Array<{ id: string; title: string }>
   /** Agents for tools, newest activity first. */
   list(filter: { parent?: string; project?: string }): HostAgentSummary[]
   rename(id: string, name: string): string

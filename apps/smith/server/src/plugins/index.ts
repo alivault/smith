@@ -1,6 +1,7 @@
 import type { SmithPlugin } from "./contract.ts"
 import { browserPlugin } from "./builtin/browser.ts"
 import { gitPlugin } from "./builtin/git/plugin.ts"
+import { imagesPlugin } from "./builtin/images.ts"
 import { jobsPlugin } from "./builtin/jobs/plugin.ts"
 import { mcpPlugin } from "./builtin/mcp.ts"
 import { scratchpadPlugin } from "./builtin/scratchpad.ts"
@@ -15,6 +16,7 @@ export const smithPlugins: readonly SmithPlugin[] = [
   gitPlugin,
   todoPlugin,
   scratchpadPlugin,
+  imagesPlugin,
   timersPlugin,
   jobsPlugin,
   mcpPlugin,

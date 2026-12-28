@@ -58,6 +58,15 @@ export { formatBytes, jobResources } from "../services/resources.ts"
 export { loginShell } from "../services/terminal.ts"
 export type { JobHandlers } from "../services/terminal.ts"
 export type { PtyEnd } from "../services/pty-backend.ts"
+export {
+  ImageIndex,
+  imagesOf,
+  type IndexedImage,
+  type IndexedRequest,
+} from "../services/image-index.ts"
+// The client shows these user messages as notices, not as prompts. Both sides
+// use this one file; it has no imports.
+export { parseAgentNotice } from "../../../src/lib/smith/agent-notice.ts"
 export { badRequest, stringField } from "../http.ts"
 export {
   branchChanges,
