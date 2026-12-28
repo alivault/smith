@@ -62,13 +62,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-  createHoverCardHandle,
-  type HoverCardHandle,
-} from "@/components/ui/hover-card"
 import { Input } from "@/components/ui/input"
 import {
   InputGroup,
@@ -1354,9 +1347,6 @@ type GitCommitRowProps = {
   value: string
   /** Text to show in bold in the commit title (a message search). */
   highlight?: string
-  /** The card that shows the commit when the pointer rests on the row. */
-  hoverCard: HoverCardHandle<GitCommitHoverPayload>
-  unpushed: boolean
   refs?: ReadonlyArray<GitCommitRef>
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
 }
@@ -1372,8 +1362,6 @@ function useGitCommitRowView({
   line,
   value,
   highlight = "",
-  hoverCard,
-  unpushed,
   refs = [],
   onOpenCommitDiff,
 }: GitCommitRowProps) {
@@ -1793,15 +1781,7 @@ function useGitCommitRowView({
 
   return (
     <AccordionItem value={value} className="border-0">
-      <HoverCardTrigger
-        handle={hoverCard}
-        payload={{ line, unpushed }}
-        delay={GIT_COMMIT_HOVER_CARD_DELAY}
-        closeDelay={100}
-        render={<div className="group/commit-row relative min-w-0" />}
-        // A click opens the row or its menu: the card would cover them.
-        onPointerDown={() => hoverCard.close()}
-      >
+      <div className="min-w-0">
         <ContextMenu
           key={contextMenuKey}
           open={contextMenuOpen}
@@ -1816,7 +1796,7 @@ function useGitCommitRowView({
             runAction={runContextAction}
           />
         </ContextMenu>
-      </HoverCardTrigger>
+      </div>
       <AccordionContent className="relative h-[200px] border-b border-border/70 bg-muted/50 p-0">
         <div
           ref={setCommitBodyGradientElement}
@@ -2017,158 +1997,15 @@ function useGitCommitRowView({
   )
 }
 
-type GitCommitHoverPayload = { line: string; unpushed: boolean }
-
-const GIT_COMMIT_HOVER_CARD_DELAY = 400
-
-const gitCommitHoverDateFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-})
-
-function formatGitCommitHoverDate(value: string) {
-  const date = new Date(value.trim())
-  return value.trim() && !Number.isNaN(date.getTime())
-    ? gitCommitHoverDateFormatter.format(date)
-    : ""
-}
-
-/**
- * One card for all the rows of a list: the author, the date, the hash, and
- * the full message of the commit under the pointer.
- */
-function GitCommitHoverCard({
-  handle,
-  viewerContextId,
-  cwd,
-}: {
-  handle: HoverCardHandle<GitCommitHoverPayload>
-  viewerContextId: string
-  cwd: string
-}) {
-  return (
-    <HoverCard<GitCommitHoverPayload>
-      handle={handle}
-      onOpenChange={(open, details) => {
-        // Only the mouse opens it. Focus moves through the list with the
-        // keyboard, and a card for each row would get in the way.
-        if (open && details.reason !== "trigger-hover") details.cancel()
-      }}
-    >
-      {({ payload }) =>
-        payload ? (
-          <HoverCardContent
-            side="left"
-            align="start"
-            sideOffset={8}
-            className="w-80 p-3"
-          >
-            <GitCommitHoverCardBody
-              key={payload.line}
-              viewerContextId={viewerContextId}
-              cwd={cwd}
-              line={payload.line}
-              unpushed={payload.unpushed}
-            />
-          </HoverCardContent>
-        ) : null
-      }
-    </HoverCard>
-  )
-}
-
-function GitCommitHoverCardBody({
-  viewerContextId,
-  cwd,
-  line,
-  unpushed,
-}: {
-  viewerContextId: string
-  cwd: string
-  line: string
-  unpushed: boolean
-}) {
-  const parsed = parseGitCommitGraphLine(line)
-  const shortHash = parsed.hash || parsed.fullHash.slice(0, 7)
-  const [hashCopied, setHashCopied] = React.useState(false)
-  React.useEffect(() => {
-    if (!hashCopied) return
-    const timer = window.setTimeout(() => setHashCopied(false), 1200)
-    return () => window.clearTimeout(timer)
-  }, [hashCopied])
-
-  const date = formatGitCommitHoverDate(parsed.fullDate)
-  const relative = formatGitCommitDetailTime(parsed.relativeDate)
-
-  return (
-    <div className="grid min-w-0 gap-2.5 text-xs leading-4">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <GitAuthorAvatar name={parsed.author} email={parsed.email} size={32} />
-        <div className="grid min-w-0 gap-0.5">
-          <div className="truncate text-[13px] leading-5 font-medium text-foreground">
-            {parsed.author || "Unknown author"}
-          </div>
-          {parsed.email ? (
-            <div className="truncate text-muted-foreground">{parsed.email}</div>
-          ) : null}
-        </div>
-      </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
-        {date ? <span>{date}</span> : null}
-        {date && relative ? <span aria-hidden>·</span> : null}
-        {relative ? <span>{relative}</span> : null}
-        {parsed.fullHash ? (
-          <button
-            type="button"
-            aria-label={hashCopied ? "Copied" : "Copy full commit hash"}
-            className="ml-auto inline-flex items-center gap-1 rounded-sm px-1 py-0.5 font-mono text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            onClick={() => {
-              void copyGitCommitValue(parsed.fullHash).then((copied) => {
-                if (copied) setHashCopied(true)
-              })
-            }}
-          >
-            {shortHash}
-            {hashCopied ? (
-              <CheckIcon className="size-3 text-emerald-500" />
-            ) : (
-              <CopyIcon className="size-3" />
-            )}
-          </button>
-        ) : null}
-      </div>
-      {unpushed ? (
-        <div className="flex items-center gap-1.5 text-muted-foreground">
-          <span
-            className="size-2 rounded-full"
-            style={{ backgroundColor: "var(--warning)" }}
-          />
-          Not pushed yet
-        </div>
-      ) : null}
-      <div className="border-t border-border/70 pt-2.5">
-        <GitCommitMessage
-          viewerContextId={viewerContextId}
-          cwd={cwd}
-          parsed={parsed}
-          hover
-        />
-      </div>
-    </div>
-  )
-}
-
 function GitCommitMessage({
   viewerContextId,
   cwd,
   parsed,
-  hover,
   children,
 }: {
   viewerContextId: string
   cwd: string
   parsed: GitCommitGraphParsed
-  hover?: boolean
   children?: React.ReactNode
 }) {
   const machineId = useMachineId()
@@ -2201,22 +2038,12 @@ function GitCommitMessage({
   const body = newline < 0 ? "" : message.slice(newline + 1).trim()
   return (
     <div className="grid min-w-0 gap-1.5">
-      <div
-        className={cn(
-          "break-words text-foreground",
-          hover && "text-[13px] leading-5"
-        )}
-      >
+      <div className="break-words text-foreground">
         {title || "No commit message"}
         {children}
       </div>
       {body ? (
-        <div
-          className={cn(
-            "min-w-0 wrap-anywhere whitespace-pre-wrap text-muted-foreground",
-            hover && "max-h-48 overflow-y-auto"
-          )}
-        >
+        <div className="min-w-0 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
           {body}
         </div>
       ) : null}
@@ -2251,17 +2078,9 @@ function GitCommitRows({
     rowValues.includes(value)
   )
   const rowHeights = gitCommitGraphRowHeights(rows, visibleOpenCommitValues)
-  const [hoverCard] = React.useState(() =>
-    createHoverCardHandle<GitCommitHoverPayload>()
-  )
 
   return (
     <div className="relative min-w-0">
-      <GitCommitHoverCard
-        handle={hoverCard}
-        viewerContextId={viewerContextId}
-        cwd={cwd}
-      />
       <GitCommitPageGraph
         lines={lines}
         openCommitValues={visibleOpenCommitValues}
@@ -2290,10 +2109,6 @@ function GitCommitRows({
               line={line}
               value={rowValues[index] ?? `${index}`}
               highlight={highlight}
-              hoverCard={hoverCard}
-              unpushed={unpushedCommitHashes.has(
-                rows[index]?.parsed.fullHash ?? ""
-              )}
               refs={commitRefs?.[rows[index]?.parsed.fullHash ?? ""]}
               onOpenCommitDiff={onOpenCommitDiff}
             />

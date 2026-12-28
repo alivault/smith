@@ -5,18 +5,13 @@ import { usePortalContainer } from "@/components/ui/portal-container"
 
 /**
  * A card that opens when the pointer rests on its trigger (a mouse only, not
- * touch). One card can serve many triggers: give them the same handle
- * (`createHoverCardHandle`) and a payload.
+ * touch).
  */
-function HoverCard<Payload>({
-  ...props
-}: PreviewCardPrimitive.Root.Props<Payload>) {
+function HoverCard({ ...props }: PreviewCardPrimitive.Root.Props) {
   return <PreviewCardPrimitive.Root data-slot="hover-card" {...props} />
 }
 
-function HoverCardTrigger<Payload>({
-  ...props
-}: PreviewCardPrimitive.Trigger.Props<Payload>) {
+function HoverCardTrigger({ ...props }: PreviewCardPrimitive.Trigger.Props) {
   return (
     <PreviewCardPrimitive.Trigger data-slot="hover-card-trigger" {...props} />
   )
@@ -58,14 +53,4 @@ function HoverCardContent({
   )
 }
 
-const createHoverCardHandle = PreviewCardPrimitive.createHandle
-
-type HoverCardHandle<Payload> = PreviewCardPrimitive.Handle<Payload>
-
-export {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-  createHoverCardHandle,
-  type HoverCardHandle,
-}
+export { HoverCard, HoverCardContent, HoverCardTrigger }
