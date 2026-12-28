@@ -34,7 +34,7 @@ export function ProjectIcon({
   letterHue,
 }: {
   project: string
-  /** An OKLCH hue (see `projectHues`). */
+  /** An OKLCH hue (see `projectHue`). */
   letterHue?: number
   className?: string
 }) {
