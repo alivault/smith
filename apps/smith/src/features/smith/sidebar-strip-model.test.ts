@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vite-plus/test"
 
 import {
+  PROJECT_HUES,
+  projectHue,
   stripGroups,
   stripProjectStatus,
   stripStatusText,
@@ -47,4 +49,17 @@ describe("stripGroups", () => {
       stripGroups([local, { machineId: "m_1234", projects: [] }], labels)
     ).toEqual([{ source: local, machineLabel: "" }])
   })
+})
+
+test("projectHue uses each color about as often", () => {
+  const uses = new Map<number, number>()
+  for (let index = 0; index < 700; index += 1) {
+    const hue = projectHue("local", `/Users/me/code/project-${index}`)
+    uses.set(hue, (uses.get(hue) ?? 0) + 1)
+  }
+  for (const hue of PROJECT_HUES) {
+    expect(uses.get(hue)).toBeGreaterThan(60)
+    expect(uses.get(hue)).toBeLessThan(140)
+  }
+  expect(projectHue("local", "/work")).toBe(projectHue("local", "/work"))
 })

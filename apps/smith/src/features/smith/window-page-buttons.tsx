@@ -8,6 +8,7 @@ import {
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
 import { SidebarRowButton } from "@/features/smith/sidebar"
+import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import {
   useWindowPage,
   useWindowPages,
@@ -96,6 +97,7 @@ function WindowPageButton({
       title={attention ? `${page.title}: ${attention}` : page.title}
       side="right"
       kbd={formatShortcutLabel(appShortcut(page.shortcutKey))}
+      group={iconOnly ? stripTooltips : undefined}
     >
       {iconOnly ? (
         <Button

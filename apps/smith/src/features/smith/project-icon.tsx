@@ -2,6 +2,7 @@ import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { FolderIcon } from "lucide-react"
 
+import { formatFolderName } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -16,21 +17,31 @@ type ProjectFaviconResponse = {
 // A favicon changes seldom. The server keeps its answer for a minute too.
 const FAVICON_STALE_MS = 5 * 60_000
 
+/** The first letter or digit: "C" for ".config". */
+function firstLetter(name: string) {
+  return (/[\p{L}\p{N}]/u.exec(name)?.[0] ?? name.charAt(0)).toUpperCase()
+}
+
 /**
  * The icon of a project in the sidebar: its favicon when the project has
- * one (see `projectFavicon` on the server), or a folder.
+ * one (see `projectFavicon` on the server), or a folder. Where the name of
+ * the project does not show, `letterHue` gives its first letter on a tile of
+ * this color in place of the folder.
  */
 export function ProjectIcon({
   project,
   className,
+  letterHue,
 }: {
   project: string
+  /** An OKLCH hue (see `projectHue`). */
+  letterHue?: number
   className?: string
 }) {
   const machineId = useMachineId()
   const contextId = viewerContextIdForSummaries()
   const [failedSrc, setFailedSrc] = React.useState("")
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ["smith", "project-favicon", machineId, project] as const,
     queryFn: () =>
       fetchJson<ProjectFaviconResponse>(
@@ -57,6 +68,21 @@ export function ProjectIcon({
       })
     : ""
 
+  if (letterHue !== undefined && (!src || src === failedSrc))
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-[oklch(0.89_0.075_var(--hue))] text-[11px] leading-none font-semibold text-[oklch(0.4_0.12_var(--hue))] dark:bg-[oklch(0.4_0.09_var(--hue))] dark:text-[oklch(0.93_0.06_var(--hue))]",
+          // The letter does not flash before a favicon.
+          isLoading && "invisible",
+          className
+        )}
+        style={{ "--hue": letterHue } as React.CSSProperties}
+      >
+        {firstLetter(formatFolderName(project))}
+      </span>
+    )
   if (!src || src === failedSrc)
     return (
       <FolderIcon

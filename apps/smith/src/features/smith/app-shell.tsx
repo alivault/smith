@@ -1607,6 +1607,32 @@ function useAppShellAgentWorkspaceView({
     }))
   }, [appUiStore, publishSidebarActiveAgent, agentId, sidebarStore])
 
+  // A tab for an agent that opens (`open-agent-tab`). It waits for the route,
+  // because the panes belong to the agent that shows; this effect runs after
+  // the ones that put the agent's own view back.
+  const [agentTabRequest, setAgentTabRequest] = React.useState<{
+    agentId: string
+    tab: `plugin:${string}`
+    shownAgentId: string | undefined
+  }>()
+  /** The agent that opened with a tab. */
+  const agentWithRequestedTabRef = React.useRef<string | undefined>(undefined)
+  const showRequestedAgentTab = React.useEffectEvent(() => {
+    if (agentWithRequestedTabRef.current !== agentId)
+      agentWithRequestedTabRef.current = undefined
+    if (!agentTabRequest) return
+    if (agentId === agentTabRequest.agentId) {
+      agentWithRequestedTabRef.current = agentId
+      openRightSidebarTab(agentTabRequest.tab)
+    }
+    // The user went to another agent: the request is over.
+    else if (agentId === agentTabRequest.shownAgentId) return
+    setAgentTabRequest(undefined)
+  })
+  React.useEffect(() => {
+    showRequestedAgentTab()
+  }, [agentId, agentTabRequest])
+
   React.useEffect(() => {
     if (isMobile) return
     setCurrentTab((tab) =>
@@ -2084,6 +2110,15 @@ function useAppShellAgentWorkspaceView({
    */
   const focusPrompt = ({ byUser = true } = {}) => {
     if (!byUser && windowPages.current()) return
+    // On a phone, the focus shows the conversation. The agent opened with
+    // another tab, and that one stays.
+    if (
+      !byUser &&
+      isMobile &&
+      agentWithRequestedTabRef.current &&
+      appUiStore.state.currentTab !== "conversation"
+    )
+      return
     if (byUser || isMobile) showConversation()
     // Until the page is gone, nothing behind it can have the focus.
     if (windowPages.isCovered()) {
@@ -2919,11 +2954,14 @@ function useAppShellAgentWorkspaceView({
         composerPanelRef.current?.focusPrompt({ preventScroll: true })
         return
       }
+      case "open-agent-tab":
+        setAgentTabRequest({ ...action, shownAgentId: agentId })
+        return
       case "new-agent":
         showConversation()
         break
     }
-    const draft = action.draft
+    const { draft } = action
     void createAgent(action.project).then(() => {
       if (!draft) return
       // The prompt that the user wrote in another machine's composer before

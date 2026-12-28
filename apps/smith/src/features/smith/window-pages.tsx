@@ -1,7 +1,7 @@
 import * as React from "react"
 
 import type { LetterKey } from "@tanstack/react-hotkeys"
-import { InboxIcon, ServerIcon } from "lucide-react"
+import { FolderKanbanIcon, InboxIcon, ServerIcon } from "lucide-react"
 
 import { inboxLabel } from "@/features/smith/inbox-model"
 import { useInboxCount } from "@/features/smith/inbox-state"
@@ -49,7 +49,7 @@ export type WindowPage = {
   preload: () => Promise<unknown>
 }
 
-export type WindowPageId = "inbox" | "machines"
+export type WindowPageId = "inbox" | "projects" | "machines"
 
 export type WindowPageProps = {
   /** The machine of the shell behind the page. */
@@ -59,6 +59,11 @@ export type WindowPageProps = {
 const inboxPage = preloadableLazy(async () => {
   const module = await import("@/features/smith/inbox-page")
   return module.InboxPage
+})
+
+const projectsPage = preloadableLazy(async () => {
+  const module = await import("@/features/smith/projects-page")
+  return module.ProjectsPage
 })
 
 const machinesPage = preloadableLazy(async () => {
@@ -79,6 +84,16 @@ export const WINDOW_PAGES: ReadonlyArray<WindowPage> = [
     label: inboxLabel,
     Component: inboxPage.Component,
     preload: inboxPage.preload,
+  },
+  {
+    id: "projects",
+    title: "Projects",
+    icon: FolderKanbanIcon,
+    shortcutKey: "W",
+    description: "Show what goes on in each project",
+    keywords: ["project", "folder", "overview", "git", "branch", "changes"],
+    Component: projectsPage.Component,
+    preload: projectsPage.preload,
   },
   {
     id: "machines",
