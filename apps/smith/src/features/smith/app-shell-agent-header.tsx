@@ -46,11 +46,7 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState } from "@/lib/smith"
 import { cn } from "@/lib/utils"
-import {
-  useActiveMachine,
-  useMachineFeature,
-  useMachines,
-} from "@/features/smith/machine-store"
+import { useActiveMachine, useMachines } from "@/features/smith/machine-store"
 import { copyAgentId } from "@/features/smith/copy-agent-id"
 import {
   machineHasBusyAgents,
@@ -85,7 +81,6 @@ type AppShellAgentHeaderProps = {
   displaySettingsStore: SmithStore<AppShellDisplaySettingsState>
   isAgentViewLoading: boolean
   onToggleGitPanel: () => void
-  onToggleTerminal: () => void
   agentStore: SmithStore<AgentState>
   sidebarStore: AppShellSidebarStore
   viewerContextId: string
@@ -100,12 +95,10 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
   displaySettingsStore,
   isAgentViewLoading,
   onToggleGitPanel,
-  onToggleTerminal,
   agentStore,
   sidebarStore,
   viewerContextId,
 }: AppShellAgentHeaderProps) {
-  const terminalsAvailable = useMachineFeature("native-pty")
   const hasMachineGroups = useHasMachineGroups()
   const activeMachine = useActiveMachine()
   const sidebarAgentStatus = useSidebarAgentStatus(sidebarStore)
@@ -391,18 +384,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                   <span>Archive and remove worktree…</span>
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuSeparator
-                className={cn("md:hidden", !terminalsAvailable && "hidden")}
-              />
-              <DropdownMenuItem
-                className={cn("md:hidden", !terminalsAvailable && "hidden")}
-                onClick={onToggleTerminal}
-              >
-                <span>Terminal</span>
-                <DropdownMenuShortcut>
-                  {formatShortcutLabel(appShortcut("J"))}
-                </DropdownMenuShortcut>
-              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <TitleTooltip

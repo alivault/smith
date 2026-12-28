@@ -4084,7 +4084,6 @@ function useAppShellAgentWorkspaceView({
                 displaySettingsStore={displaySettingsStore}
                 isAgentViewLoading={isAgentViewLoading}
                 onToggleGitPanel={toggleGitPanel}
-                onToggleTerminal={toggleTerminal}
                 agentStore={agentStore}
                 sidebarStore={sidebarStore}
                 viewerContextId={viewerContextId}
