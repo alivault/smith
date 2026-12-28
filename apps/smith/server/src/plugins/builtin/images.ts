@@ -44,8 +44,9 @@ export const ImageStarsDoc = defineDoc<{ stars: Record<string, number> }>({
   initial: () => ({ stars: {} }),
 })
 
-const FILTERS = ["all", "agent", "user", "starred"] as const
-export type ImageFilter = (typeof FILTERS)[number]
+/** Who an image is from. Each image is from exactly one of them. */
+const ORIGINS = ["agent", "subagents", "user"] as const
+export type ImageOrigin = (typeof ORIGINS)[number]
 
 const PAGE_SIZE = 60
 const MAX_PAGE_SIZE = 2000
@@ -197,12 +198,20 @@ function absolutePath(
   return resolve(services.agents.meta(agentId).cwd, path)
 }
 
+function originOf(image: CatalogImage): ImageOrigin {
+  if (image.source === "user") return "user"
+  return image.subagent === undefined ? "agent" : "subagents"
+}
+
 function listCommand(index: ImageIndex): SmithPluginCommand {
   return {
     readOnly: true,
     async run({ agentId, body }, services, context) {
-      const filter = FILTERS.find((name) => name === (body.filter ?? "all"))
-      if (!filter) throw new PluginCommandError("Unknown filter")
+      const from = body.from ?? "all"
+      const origin = ORIGINS.find((name) => name === from)
+      if (!origin && from !== "all")
+        throw new PluginCommandError("Unknown from")
+      const starred = body.starred === "1"
       const limit = Math.min(
         MAX_PAGE_SIZE,
         Math.max(1, Math.floor(Number(body.limit)) || PAGE_SIZE)
@@ -213,17 +222,17 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
         agentId,
         context
       )
-      const shown =
-        body.subagents === "0"
-          ? images.filter((image) => image.subagent === undefined)
-          : images
-      const matching = shown.filter((image) =>
-        filter === "all"
-          ? true
-          : filter === "starred"
-            ? image.starred
-            : image.source === filter
-      )
+      const matching: CatalogImage[] = []
+      const counts = { all: 0, agent: 0, subagents: 0, user: 0, starred: 0 }
+      for (const image of images) {
+        const from = originOf(image)
+        const fromMatches = !origin || from === origin
+        if (fromMatches && image.starred) counts.starred += 1
+        if (starred && !image.starred) continue
+        counts.all += 1
+        counts[from] += 1
+        if (fromMatches) matching.push(image)
+      }
       const start = startAfter(matching, body.before)
       const page = matching.slice(start, start + limit)
       const named = new Set(page.map((image) => image.request))
@@ -234,10 +243,10 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
         requests: [...requests.values()].filter(({ id }) => named.has(id)),
         /** How many images the filter has, over all pages. */
         total: matching.length,
-        /** Whether there are images at all, and how many are of subagents. */
+        /** All images, without a filter. */
         all: images.length,
-        ofSubagents: images.filter((image) => image.subagent !== undefined)
-          .length,
+        /** How many images each choice of the filter would show. */
+        counts,
         ...(last && start + limit < matching.length ? { next: last.id } : {}),
       }
     },
