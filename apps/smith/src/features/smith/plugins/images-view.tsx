@@ -16,7 +16,7 @@ import {
   DownloadIcon,
   EllipsisIcon,
   ImageOffIcon,
-  ImagesIcon,
+  ListFilterIcon,
   MessageSquareIcon,
   PaperclipIcon,
   StarIcon,
@@ -26,10 +26,14 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuCheckboxItem,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { postAgentJson } from "@/features/smith/agent/agent-extensions"
 import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
@@ -71,22 +75,18 @@ const LOAD_MARGIN_PX = 1000
 /** Closer to the top than this, new images show at once. */
 const TOP_PX = 8
 
-const FILTERS: Array<{ value: ImageFilter; label: string; empty: string }> = [
-  { value: "all", label: "All", empty: "" },
-  { value: "agent", label: "Agent", empty: "No images from the agent yet." },
-  { value: "user", label: "You", empty: "You have not sent an image yet." },
-  {
-    value: "starred",
-    label: "Starred",
-    empty: "No starred images. Star the ones that you want to find again.",
-  },
+const ORIGINS: Array<{ value: ImageFilter["from"]; label: string }> = [
+  { value: "all", label: "All images" },
+  { value: "agent", label: "This agent" },
+  { value: "subagents", label: "Subagents" },
+  { value: "user", label: "You" },
 ]
+const NO_FILTER: ImageFilter = { from: "all", starred: false }
 
 type CatalogScope = {
   agentId: string
   viewerContextId: string
   filter: ImageFilter
-  withSubagents: boolean
 }
 
 /**
@@ -94,7 +94,7 @@ type CatalogScope = {
  * read) run one after the other, so an old answer never replaces a new one.
  */
 function useCatalog(
-  { agentId, viewerContextId, filter, withSubagents }: CatalogScope,
+  { agentId, viewerContextId, filter }: CatalogScope,
   active: boolean
 ) {
   const machineId = useMachineId()
@@ -104,8 +104,8 @@ function useCatalog(
     "images",
     viewerContextId,
     agentId,
-    filter,
-    withSubagents,
+    filter.from,
+    filter.starred,
   ]
   const load = (searchParams: { limit: number; before?: string }) =>
     fetchJson<Catalog>(
@@ -114,8 +114,8 @@ function useCatalog(
         contextId: viewerContextId,
         agentId,
         searchParams: {
-          filter,
-          ...(withSubagents ? {} : { subagents: "0" }),
+          from: filter.from,
+          ...(filter.starred ? { starred: "1" } : {}),
           ...searchParams,
         },
       })
@@ -208,8 +208,7 @@ export function ImagesTab({
   agentId,
   viewerContextId,
 }: RightSidebarPluginProps) {
-  const [filter, setFilter] = React.useState<ImageFilter>("all")
-  const [withSubagents, setWithSubagents] = React.useState(true)
+  const [filter, setFilter] = React.useState(NO_FILTER)
   if (!agentId) return null
   return (
     <ImagesPanel
@@ -218,10 +217,88 @@ export function ImagesTab({
       agentId={agentId}
       filter={filter}
       onFilterChange={setFilter}
-      onWithSubagentsChange={setWithSubagents}
       viewerContextId={viewerContextId}
-      withSubagents={withSubagents}
     />
+  )
+}
+
+/** How many images show, and why not all of them; the filter in one button. */
+function ImagesHeader({
+  catalog,
+  filter,
+  onFilterChange,
+}: {
+  catalog: Catalog | undefined
+  filter: ImageFilter
+  onFilterChange: (filter: ImageFilter) => void
+}) {
+  const origin = ORIGINS.find(({ value }) => value === filter.from)!
+  const active = [
+    filter.from === "all" ? null : origin.label,
+    filter.starred ? "Starred" : null,
+  ].filter((label) => label !== null)
+  const count = (value: keyof Catalog["counts"]) => (
+    <span className="ml-auto pl-4 text-xs text-muted-foreground tabular-nums">
+      {catalog?.counts[value].toLocaleString()}
+    </span>
+  )
+  return (
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 pr-1.5 pl-3 text-xs">
+      {active.length > 0 ? (
+        <span className="min-w-0 truncate font-medium">
+          {active.join(" · ")}
+        </span>
+      ) : null}
+      <span className="shrink-0 text-muted-foreground tabular-nums">
+        {catalog
+          ? `${catalog.total.toLocaleString()} ${catalog.total === 1 ? "image" : "images"}`
+          : null}
+      </span>
+      <DropdownMenu>
+        <TitleTooltip title="Filter">
+          <DropdownMenuTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Filter images"
+                className={cn(
+                  "ml-auto",
+                  active.length > 0 &&
+                    "bg-primary/10 text-primary hover:text-primary"
+                )}
+              >
+                <ListFilterIcon />
+              </Button>
+            }
+          />
+        </TitleTooltip>
+        <DropdownMenuContent align="end" className="min-w-52">
+          <DropdownMenuRadioGroup
+            value={filter.from}
+            onValueChange={(from) => onFilterChange({ ...filter, from })}
+          >
+            {ORIGINS.map(({ value, label }) => (
+              <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                {label}
+                {count(value)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            checked={filter.starred}
+            closeOnClick
+            onCheckedChange={(starred) =>
+              onFilterChange({ ...filter, starred })
+            }
+          >
+            Starred only
+            {count("starred")}
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </header>
   )
 }
 
@@ -236,17 +313,14 @@ function ImagesPanel({
   agentId,
   filter,
   onFilterChange,
-  onWithSubagentsChange,
   viewerContextId,
-  withSubagents,
 }: CatalogScope & {
   active: boolean
   onFilterChange: (filter: ImageFilter) => void
-  onWithSubagentsChange: (shown: boolean) => void
 }) {
   const machineId = useMachineId()
   const { query, loadMore, moreFailed, star } = useCatalog(
-    { agentId, viewerContextId, filter, withSubagents },
+    { agentId, viewerContextId, filter },
     active
   )
   const catalog = query.data
@@ -275,9 +349,9 @@ function ImagesPanel({
     scroller?.scrollTo({ top: 0 })
     setHeld(null)
   }
-  const changeFilter = (change: () => void) => {
+  const changeFilter = (next: ImageFilter) => {
     showNewest()
-    change()
+    onFilterChange(next)
   }
 
   const [openIndex, setOpenIndex] = React.useState<number | null>(null)
@@ -332,55 +406,16 @@ function ImagesPanel({
     onOpen: (image) => actionsRef.current.onOpen(image),
     onStar: (image) => actionsRef.current.onStar(image),
   }))
-  const filterText = FILTERS.find(({ value }) => value === filter)!
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-3 py-2">
-        <ImagesIcon
-          aria-hidden="true"
-          className="size-4 text-muted-foreground"
+      {catalog?.all === 0 ? null : (
+        <ImagesHeader
+          catalog={catalog}
+          filter={filter}
+          onFilterChange={changeFilter}
         />
-        <h2 className="text-sm font-medium">Images</h2>
-        {catalog && catalog.total > 0 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {catalog.total.toLocaleString()}
-          </span>
-        ) : null}
-        <div className="ml-auto flex items-center gap-1.5">
-          {catalog && catalog.ofSubagents > 0 ? (
-            <IconAction
-              label={
-                withSubagents
-                  ? "Hide the images of subagents"
-                  : "Show the images of subagents"
-              }
-              icon={<DiagramFlowVerticalIcon />}
-              pressed={withSubagents}
-              className="aria-pressed:bg-muted aria-pressed:text-foreground"
-              onClick={() =>
-                changeFilter(() => onWithSubagentsChange(!withSubagents))
-              }
-            />
-          ) : null}
-          <ToggleGroup
-            aria-label="Filter"
-            variant="outline"
-            size="sm"
-            value={[filter]}
-            onValueChange={(values) => {
-              const next = values[0] as ImageFilter | undefined
-              if (next) changeFilter(() => onFilterChange(next))
-            }}
-          >
-            {FILTERS.map(({ value, label }) => (
-              <ToggleGroupItem key={value} value={value} className="text-xs">
-                {label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-      </header>
+      )}
       <div className="relative min-h-0 flex-1">
         <div
           ref={setScroller}
@@ -409,13 +444,24 @@ function ImagesPanel({
               <Spinner />
             </div>
           ) : images.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-balance text-muted-foreground">
-              {catalog.all === 0
-                ? "No images yet. The screenshots that the agent looks at, and the images that you send, appear here."
-                : filter === "all"
-                  ? "All images are of subagents."
-                  : filterText.empty}
-            </p>
+            <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-balance text-muted-foreground">
+              {catalog.all === 0 ? (
+                "No images yet. The screenshots that the agent looks at, and the images that you send, appear here."
+              ) : (
+                <>
+                  {filter.starred
+                    ? "No starred images here. Star the ones that you want to find again."
+                    : "No images here."}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => changeFilter(NO_FILTER)}
+                  >
+                    Show all images
+                  </Button>
+                </>
+              )}
+            </div>
           ) : (
             <ImageGroups
               actions={actions}

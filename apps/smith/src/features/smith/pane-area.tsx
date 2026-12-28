@@ -288,12 +288,12 @@ export function PaneArea({
         ? "open"
         : undefined
       : alone
-        ? "shrink"
-        : "expand"
+        ? "minimize"
+        : "maximize"
   const setView = (view: PaneRow["view"], paneId: string) => {
     if (view === "open") openSide()
-    else if (view === "shrink") showOthers()
-    else if (view === "expand")
+    else if (view === "minimize") showOthers()
+    else if (view === "maximize")
       showPanes(store, (current) => expandPane(current, paneId))
   }
   React.useImperativeHandle(ref, () => ({

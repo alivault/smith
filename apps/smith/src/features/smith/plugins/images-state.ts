@@ -1,7 +1,11 @@
 /** The pure part of the Images tab: what the server answers, and what shows. */
 import { toolImageLabel } from "@/features/smith/conversation-images"
 
-export type ImageFilter = "all" | "agent" | "user" | "starred"
+/** Who the images are from, and whether only those with a star show. */
+export type ImageFilter = {
+  from: "all" | "agent" | "subagents" | "user"
+  starred: boolean
+}
 
 /** One image of the catalog (server: `CatalogImage` of the images plugin). */
 export type CatalogImage = {
@@ -32,9 +36,10 @@ export type Catalog = {
   requests: Array<CatalogRequest>
   /** The images of the filter, over all pages. */
   total: number
-  /** All images, without a filter, and those of subagents. */
+  /** All images, without a filter. */
   all: number
-  ofSubagents: number
+  /** How many images each choice of the filter would show. */
+  counts: Record<ImageFilter["from"] | "starred", number>
   /** The cursor for the images after it, when there are more. */
   next?: string
 }

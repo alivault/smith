@@ -190,7 +190,7 @@ type Page = {
   requests: CatalogRequest[]
   total: number
   all: number
-  ofSubagents: number
+  counts: Record<string, number>
   next?: string
 }
 
@@ -283,7 +283,13 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
     ])
     assert.equal(page.total, 11)
     assert.equal(page.all, 11)
-    assert.equal(page.ofSubagents, 2)
+    assert.deepEqual(page.counts, {
+      all: 11,
+      agent: 6,
+      subagents: 2,
+      user: 3,
+      starred: 0,
+    })
     assert.equal(page.next, undefined)
     assert.deepEqual(
       page.requests.map(({ id, text }) => [id, text]),
@@ -334,11 +340,11 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
       page.images.map(({ id }) => id)
     )
 
-    assert.equal((await list(url, main, "&filter=user")).total, 3)
-    assert.equal((await list(url, main, "&filter=agent")).total, 8)
-    assert.equal((await list(url, main, "&subagents=0")).total, 9)
+    assert.equal((await list(url, main, "&from=user")).total, 3)
+    assert.equal((await list(url, main, "&from=agent")).total, 6)
+    assert.equal((await list(url, main, "&from=subagents")).total, 2)
     assert.equal(
-      (await fetch(`${url}/api/plugins/images/list?agent=${main}&filter=x`))
+      (await fetch(`${url}/api/plugins/images/list?agent=${main}&from=x`))
         .status,
       400
     )
@@ -406,7 +412,7 @@ void test("stars stay after a restart and an edit; the edit drops the images aft
     })
   })
   await withServer(data, async (url) => {
-    assert.deepEqual(names(await list(url, main, "&filter=starred")), [
+    assert.deepEqual(names(await list(url, main, "&starred=1")), [
       "sub.png",
       "one.png",
     ])
