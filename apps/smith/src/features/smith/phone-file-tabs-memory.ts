@@ -26,7 +26,7 @@ import { cleanFileTreeHistory, followFile } from "@/lib/smith/file-tree-nav"
 
 const PROJECT_LIMIT = 30
 
-export type FileTabsSnapshot = Pick<
+type FileTabsSnapshot = Pick<
   PhoneSidebarState,
   "fileTabs" | "fileActivePath" | "filePreviewPath" | "fileTreeHistory"
 >
@@ -78,12 +78,12 @@ function cleanSnapshot(value: unknown): FileTabsSnapshot {
   }
 }
 
-export function readFileTabs(machineId: string, cwd: string) {
+function readFileTabs(machineId: string, cwd: string) {
   return cleanSnapshot(readStored(machineId)[cwd])
 }
 
 /** Save the file tabs of a folder. Keeps the newest folders. */
-export function saveFileTabs(
+function saveFileTabs(
   machineId: string,
   cwd: string,
   snapshot: FileTabsSnapshot
@@ -115,7 +115,7 @@ function pickFileTabs(state: PhoneSidebarState): FileTabsSnapshot {
 }
 
 /** The snapshot without the paths in `missing`. */
-export function withoutFiles(
+function withoutFiles(
   snapshot: FileTabsSnapshot,
   missing: Set<string>
 ): FileTabsSnapshot {

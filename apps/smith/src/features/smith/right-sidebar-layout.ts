@@ -29,8 +29,8 @@ import {
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
 
-export const MIN_PANE_WIDTH = 220
-export const MIN_PANE_HEIGHT = 160
+const MIN_PANE_WIDTH = 220
+const MIN_PANE_HEIGHT = 160
 /** The height of the tab strip of a pane. */
 export const PANE_STRIP_HEIGHT = 48
 
@@ -71,7 +71,7 @@ export type LayoutPane = {
   tree?: true
 }
 
-export type LayoutSplit = {
+type LayoutSplit = {
   type: "split"
   id: string
   direction: SplitDirection
@@ -118,7 +118,7 @@ export function layoutPanes(node: LayoutNode): Array<LayoutPane> {
   return node.type === "pane" ? [node] : node.children.flatMap(layoutPanes)
 }
 
-export function findPane(layout: SidebarLayout, paneId: string) {
+function findPane(layout: SidebarLayout, paneId: string) {
   return layoutPanes(layout.root).find((pane) => pane.id === paneId)
 }
 
