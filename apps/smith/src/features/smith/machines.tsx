@@ -16,7 +16,7 @@ import {
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
-import { CSS } from "@dnd-kit/utilities"
+import { CSS as DndCss } from "@dnd-kit/utilities"
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -613,6 +613,23 @@ export function expandMachineGroup(id: string) {
   if (getCollapsedSnapshot()[id]) setMachinesCollapsed([id], false)
 }
 
+/**
+ * Open the group of a machine in the sidebar and scroll to it. On a phone,
+ * the sheet with the group can draw a moment later.
+ */
+export function revealMachineGroup(id: string) {
+  expandMachineGroup(id)
+  const started = performance.now()
+  const look = () => {
+    const group = document.querySelector(
+      `[data-sidebar-machine-group="${CSS.escape(id)}"]`
+    )
+    if (group) group.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    else if (performance.now() - started < 1000) window.setTimeout(look, 100)
+  }
+  window.requestAnimationFrame(look)
+}
+
 function useMachineCollapsed(id: string) {
   return React.useSyncExternalStore(
     subscribeCollapsed,
@@ -676,7 +693,8 @@ function MachineGroup({
     useSortable({ id: machine.id, disabled: renaming })
   const sortable = {
     ref: setNodeRef,
-    style: { transform: CSS.Translate.toString(transform), transition },
+    "data-sidebar-machine-group": machine.id,
+    style: { transform: DndCss.Translate.toString(transform), transition },
     className: cn(isDragging && "opacity-0"),
   }
   // The content stays in the page (the shown machine's content is a slot

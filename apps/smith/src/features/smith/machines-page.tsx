@@ -70,10 +70,10 @@ import {
   agentCounts,
   copyMachineLink,
   copySshTarget,
-  expandMachineGroup,
   machineAction,
   MachineLabelField,
   machineStateLabel,
+  revealMachineGroup,
   MachineStateDot,
   setMachineHidden,
   swapMachines,
@@ -564,9 +564,9 @@ function AgentCountButton({
           toggleAgentStatusFilter(machine.id, filter)
           if (active) return
           setMachineHidden(machine.id, false)
-          expandMachineGroup(machine.id)
           if (isMobile) setOpenMobile(true)
           else setOpen(true)
+          revealMachineGroup(machine.id)
         }}
       >
         {icon}
@@ -869,7 +869,7 @@ function MachineMenu({
               }
             >
               <span>
-                Open dev servers at localhost there
+                Open dev servers at localhost on {machine.label}
                 {oldForward ? (
                   <span className="text-muted-foreground">
                     {" "}
