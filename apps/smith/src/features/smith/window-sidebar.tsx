@@ -55,6 +55,7 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   const machines = useSidebarMachines(shownMachineId)
   const triggerRef = React.useRef<HTMLButtonElement>(null)
   const inboxSlot = useSidebarSlot("inbox", shownMachineId)
+  const stripInboxSlot = useSidebarSlot("strip-inbox", shownMachineId)
   const portalsSlot = useSidebarSlot("portals", shownMachineId)
   const portalContainer = usePortalContainer()
   const collapsed = !isMobile && state === "collapsed"
@@ -77,17 +78,10 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
       )}
       <Sidebar
         collapsible="offcanvas"
-        strip={
-          <SidebarStrip
-            shownMachineId={shownMachineId}
-            inboxButton={
-              <InboxButton machines={machines} shown={collapsed} side="right" />
-            }
-          />
-        }
+        strip={<SidebarStrip shownMachineId={shownMachineId} />}
         className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
       >
-        {/* The header (mark, Search, inbox) covers all machines. It
+        {/* The header (mark, Search, New agent, inbox) covers all machines. It
           stays above their groups and does not scroll. */}
         <div
           key={`top:${shownMachineId}`}
@@ -101,6 +95,12 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             ? createPortal(
                 <InboxButton machines={machines} shown={!collapsed} />,
                 inboxSlot
+              )
+            : null}
+          {stripInboxSlot
+            ? createPortal(
+                <InboxButton machines={machines} shown={collapsed} iconOnly />,
+                stripInboxSlot
               )
             : null}
         </PortalContainerProvider>

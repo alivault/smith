@@ -4,9 +4,11 @@ import * as React from "react"
  * The left sidebar is window UI: the page draws it one time, with a heading
  * for each machine (see `window-sidebar.tsx`). The app shell of the machine
  * that shows puts its own parts into the sidebar through portals: the
- * header ("top"), with a place for the inbox button of the window ("inbox"), its projects ("content") and, on the desktop, the bottom
+ * header ("top"), its projects ("content") and, on the desktop, the bottom
  * row ("bottom"), and the buttons at the top and at the bottom of the icon
- * strip ("strip-top", "strip-bottom").
+ * strip ("strip-top", "strip-bottom"). The other way round, the shell keeps
+ * a place for the inbox button of the window in the header ("inbox") and in
+ * the strip ("strip-inbox").
  *
  * The window draws the slots of the shown machine only. The shell of a
  * hidden machine finds no slot and draws nothing, so the sidebar never has
@@ -24,6 +26,7 @@ export type SidebarSlotKind =
   | "bottom"
   | "portals"
   | "strip-top"
+  | "strip-inbox"
   | "strip-bottom"
 
 function slotKey(kind: SidebarSlotKind, machineId: string) {

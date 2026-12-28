@@ -2311,11 +2311,12 @@ type AppSidebarHeaderProps = {
 }
 
 /**
- * The top of the sidebar: the app's mark and name, then New agent, Search
- * agents and the sidebar view. On a phone also More, which is at the bottom
- * on the desktop. They cover all machines, so they are here, above the
- * machines. It has the height of the conversation header, so their bottom
- * borders meet.
+ * The top of the sidebar: a row with the app's mark, its name and Search
+ * agents, then New agent and the inbox, each as wide as the sidebar. On a
+ * phone, the first row also has More, which is at the bottom on the desktop.
+ * They cover all machines, so they are here, above the machines. The first
+ * row has the height of the conversation header, so their bottom borders
+ * meet. New agent and the inbox are at the same height as in the icon strip.
  */
 function AppSidebarHeader({
   onCreateAgent,
@@ -2325,47 +2326,74 @@ function AppSidebarHeader({
   const { isMobile } = useSidebar()
   const machineId = useMachineId()
   return (
-    // On the desktop, the window's sidebar button is over the start of the
-    // row (see `WindowSidebar`).
-    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/70 py-(--sidebar-gutter) pr-(--sidebar-gutter) pl-[calc(var(--sidebar-gutter)+var(--sidebar-item-pad))] md:pl-[calc(var(--sidebar-gutter)+2.5rem)]">
-      <SmithMark className="h-2.75 w-5 shrink-0 text-sidebar-foreground" />
-      <span className="ml-1.5 min-w-0 truncate text-sm font-semibold tracking-wide text-sidebar-foreground @max-[16.5rem]/sidebar:hidden">
-        Smith
-      </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1">
-        <SidebarMainButtons
-          onCreateAgent={onCreateAgent}
-          onOpenAgentsDialog={onOpenAgentsDialog}
-        />
+    <>
+      {/* On the desktop, the window's sidebar button is over the start of
+          the row (see `WindowSidebar`). */}
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/70 py-(--sidebar-gutter) pr-(--sidebar-gutter) pl-[calc(var(--sidebar-gutter)+var(--sidebar-item-pad))] md:pl-[calc(var(--sidebar-gutter)+2.5rem)]">
+        <SmithMark className="h-2.75 w-5 shrink-0 text-sidebar-foreground" />
+        <span className="ml-1.5 min-w-0 truncate text-sm font-semibold tracking-wide text-sidebar-foreground">
+          Smith
+        </span>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <SearchAgentsButton onOpenAgentsDialog={onOpenAgentsDialog} />
+          {isMobile ? (
+            <SidebarMoreMenu onOpenArchivedAgents={onOpenArchivedAgents} />
+          ) : null}
+        </span>
+      </div>
+      <div className="flex shrink-0 flex-col gap-1 border-b border-border/70 p-(--sidebar-gutter)">
+        <TitleTooltip
+          title="New agent"
+          side="right"
+          kbd={formatShortcutLabel(appShortcut("N"))}
+        >
+          <SidebarRowButton onClick={onCreateAgent}>
+            <SquarePenIcon />
+            New agent
+          </SidebarRowButton>
+        </TitleTooltip>
         {/* The window draws the inbox button here: it covers all machines. */}
         <span
           key={`inbox:${machineId}`}
           ref={sidebarSlotRef("inbox", machineId)}
           className="flex"
         />
-        {isMobile ? (
-          <SidebarMoreMenu onOpenArchivedAgents={onOpenArchivedAgents} />
-        ) : null}
-      </span>
-    </div>
+      </div>
+    </>
   )
 }
 
-/** New agent and Search agents, in the header and in the icon strip. */
-function SidebarMainButtons({
+/**
+ * A button as wide as the sidebar. Its icon and text are in line with those
+ * of the project rows.
+ */
+export function SidebarRowButton({
+  className,
+  ...props
+}: React.ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="ghost"
+      className={cn(
+        "h-(--sidebar-item-size) w-full justify-start gap-(--sidebar-gap) border-0 px-(--sidebar-item-pad) font-normal text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+/** The top of the icon strip: New agent, the inbox, and Search agents. */
+function SidebarStripButtons({
   onCreateAgent,
   onOpenAgentsDialog,
-  side,
-}: Pick<AppSidebarHeaderProps, "onCreateAgent" | "onOpenAgentsDialog"> & {
-  /** The side of the tooltips. */
-  side?: "right"
-}) {
-  const { isMobile, setOpenMobile } = useSidebar()
+}: Pick<AppSidebarHeaderProps, "onCreateAgent" | "onOpenAgentsDialog">) {
+  const machineId = useMachineId()
   return (
     <>
       <TitleTooltip
         title="New agent"
-        side={side}
+        side="right"
         kbd={formatShortcutLabel(appShortcut("N"))}
       >
         <Button
@@ -2378,26 +2406,47 @@ function SidebarMainButtons({
           <SquarePenIcon />
         </Button>
       </TitleTooltip>
-      <TitleTooltip
-        title="Search agents"
-        side={side}
-        kbd={formatShortcutLabel(appShortcut("S"))}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-          aria-label="Search agents"
-          onClick={() => {
-            // On mobile, the sidebar sheet covers the search dialog.
-            if (isMobile) setOpenMobile(false)
-            onOpenAgentsDialog()
-          }}
-        >
-          <SearchIcon />
-        </Button>
-      </TitleTooltip>
+      <span
+        key={`strip-inbox:${machineId}`}
+        ref={sidebarSlotRef("strip-inbox", machineId)}
+        className="flex"
+      />
+      <SearchAgentsButton
+        onOpenAgentsDialog={onOpenAgentsDialog}
+        side="right"
+      />
     </>
+  )
+}
+
+function SearchAgentsButton({
+  onOpenAgentsDialog,
+  side,
+}: Pick<AppSidebarHeaderProps, "onOpenAgentsDialog"> & {
+  /** The side of the tooltip. */
+  side?: "right"
+}) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  return (
+    <TitleTooltip
+      title="Search agents"
+      side={side}
+      kbd={formatShortcutLabel(appShortcut("S"))}
+    >
+      <Button
+        variant="ghost"
+        size="icon"
+        className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+        aria-label="Search agents"
+        onClick={() => {
+          // On mobile, the sidebar sheet covers the search dialog.
+          if (isMobile) setOpenMobile(false)
+          onOpenAgentsDialog()
+        }}
+      >
+        <SearchIcon />
+      </Button>
+    </TitleTooltip>
   )
 }
 
@@ -3619,10 +3668,9 @@ function useAppSidebarView({
         : null}
       {stripTopSlot
         ? createPortal(
-            <SidebarMainButtons
+            <SidebarStripButtons
               onCreateAgent={onCreateAgent}
               onOpenAgentsDialog={onOpenAgentsDialog}
-              side="right"
             />,
             stripTopSlot
           )

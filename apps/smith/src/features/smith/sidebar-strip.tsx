@@ -39,14 +39,7 @@ import { cn } from "@/lib/utils"
  * machines from the same agent sources. The shell of the shown machine
  * fills its button slots.
  */
-export function SidebarStrip({
-  shownMachineId,
-  inboxButton,
-}: {
-  shownMachineId: string
-  /** Under the buttons of the shell: it covers all machines. */
-  inboxButton: React.ReactNode
-}) {
+export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
   const machines = useSidebarMachines(shownMachineId)
   const groups = stripGroups(
     useOrderedAgentSources(machines),
@@ -60,19 +53,18 @@ export function SidebarStrip({
       <div
         key={`strip-top:${shownMachineId}`}
         ref={sidebarSlotRef("strip-top", shownMachineId)}
-        className="flex shrink-0 flex-col gap-1 pt-(--sidebar-gutter)"
+        className="flex w-full shrink-0 flex-col items-start gap-1 border-b border-border/70 py-(--sidebar-gutter) pl-(--sidebar-gutter)"
       />
-      <div className="shrink-0 pt-1">{inboxButton}</div>
       <nav
         aria-label="Projects"
-        className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto py-(--sidebar-gutter)"
+        className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-start gap-1 overflow-y-auto py-(--sidebar-gutter) pl-(--sidebar-gutter)"
       >
         {groups.map(({ source, machineLabel }, index) => (
           <React.Fragment key={source.machineId}>
             {index > 0 ? (
               <div
                 role="separator"
-                className="my-1 h-px w-6 shrink-0 bg-sidebar-border"
+                className="my-1 ml-1 h-px w-6 shrink-0 bg-sidebar-border"
               />
             ) : null}
             <MachineProvider machineId={source.machineId}>

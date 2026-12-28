@@ -21,6 +21,7 @@ import {
   AgentStatusIcon,
   agentTreeStyle,
   SidebarAgentTime,
+  SidebarRowButton,
   useOrderedAgentSources,
   type SidebarAgentSource,
 } from "@/features/smith/sidebar"
@@ -102,12 +103,14 @@ export function InboxFeed({ machines }: { machines: Array<MachineInfo> }) {
 export function InboxButton({
   machines,
   shown,
-  side = "bottom",
+  iconOnly = false,
 }: {
   machines: Array<MachineInfo>
   shown: boolean
-  side?: "bottom" | "right"
+  /** The button of the icon strip. */
+  iconOnly?: boolean
 }) {
+  const { isMobile } = useSidebar()
   const open = useInboxOpen() && shown
   const count = useInboxCount()
   const buttonRef = React.useRef<HTMLButtonElement>(null)
@@ -115,28 +118,40 @@ export function InboxButton({
     <Popover open={open} onOpenChange={setInboxOpen}>
       <TitleTooltip
         title="Inbox"
-        side={side === "right" ? "right" : undefined}
+        side="right"
         kbd={formatShortcutLabel(appShortcut("I"))}
         openWhen={(trigger) => !trigger.hasAttribute("data-popup-open")}
       >
         <PopoverTrigger
           render={
-            <Button
-              ref={buttonRef}
-              variant="ghost"
-              size="icon"
-              aria-label={inboxLabel(count)}
-              className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent"
-            />
+            iconOnly ? (
+              <Button
+                ref={buttonRef}
+                variant="ghost"
+                size="icon"
+                aria-label={inboxLabel(count)}
+                className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent"
+              />
+            ) : (
+              <SidebarRowButton
+                ref={buttonRef}
+                aria-label={inboxLabel(count)}
+              />
+            )
           }
         >
           <InboxIcon />
+          {iconOnly ? null : "Inbox"}
           {count > 0 ? (
-            // On top of the button, so the buttons beside it do not move.
             <span
               aria-hidden="true"
               data-inbox-count
-              className="pointer-events-none absolute top-0 right-0 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[9px] leading-none font-semibold text-primary-foreground tabular-nums ring-2 ring-sidebar"
+              className={cn(
+                "pointer-events-none flex items-center justify-center rounded-full bg-primary px-1 leading-none font-semibold text-primary-foreground tabular-nums",
+                iconOnly
+                  ? "absolute top-0 right-0 h-3.5 min-w-3.5 text-[9px] ring-2 ring-sidebar"
+                  : "ml-auto h-4 min-w-4 text-[10px]"
+              )}
             >
               {inboxCountLabel(count)}
             </span>
@@ -145,7 +160,7 @@ export function InboxButton({
       </TitleTooltip>
       <InboxContent
         machines={machines}
-        side={side}
+        side={isMobile ? "bottom" : "right"}
         focusAfter={() => buttonRef.current}
       />
     </Popover>
