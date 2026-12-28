@@ -170,9 +170,15 @@ function isOpeningToolCollapsibleTrigger(
   viewport: HTMLElement
 ) {
   if (!(target instanceof Element)) return false
-  const trigger = target.closest<HTMLElement>(
-    "[data-conversation-tool-collapsible-trigger='true']"
-  )
+  const selector = "[data-conversation-tool-collapsible-trigger='true']"
+  const trigger =
+    target.closest<HTMLElement>(selector) ??
+    // The whole line of a notice opens it, except the link to the agent.
+    (target.closest("button")
+      ? null
+      : target
+          .closest("[data-agent-notice-header]")
+          ?.querySelector<HTMLElement>(selector))
   if (!trigger || !viewport.contains(trigger)) return false
   return trigger.getAttribute("aria-expanded") !== "true"
 }

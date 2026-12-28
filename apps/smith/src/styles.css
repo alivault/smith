@@ -149,6 +149,44 @@
   display: none !important;
 }
 
+/* The waiting messages at the end of the conversation. The mouse drags the
+   message itself, so its text cannot be selected. */
+@media (hover: hover) and (pointer: fine) {
+  [data-queue-handle] {
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  [data-queue-handle] [data-slot="trace-collapsible-content"] {
+    cursor: auto;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
+/* In a drag the other rows make room; the dragged one follows the pointer. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-queue-drag]
+    :is([data-queue-row], [data-queue-line]):not([data-queue-dragged]) {
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+[data-queue-dragged] {
+  z-index: 1;
+}
+
+[data-queue-dragged] [data-queue-handle] {
+  opacity: 0.9;
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 22%));
+}
+
+[data-queue-drag],
+[data-queue-drag] * {
+  cursor: grabbing !important;
+}
+
 /* A spacer, not padding: WebKit does not always add the end padding of a
    flex or grid scroll container to its scroll area. */
 @utility safe-scroll-end {

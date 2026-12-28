@@ -31,6 +31,7 @@ import {
 import type { ComposerLineComment } from "@/features/smith/app-shell-composer-state"
 import {
   isHeldPendingId,
+  isOptimisticPendingId,
   type PendingQueueSaveRow,
 } from "@/features/smith/pending-queue"
 import { MachineOfflineError } from "@/lib/smith/machine"
@@ -45,6 +46,8 @@ import {
 } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { settle } from "@/lib/settle"
+import type { QueueSaveResult } from "@/features/smith/conversation-queue-state"
+import type { PendingQueueTarget } from "@/features/smith/app-shell-composer-state"
 
 type DirectoryResolveData = Extract<DirectoryResolveResponse, { ok: true }>
 
@@ -1386,160 +1389,144 @@ export function useAppShellPromptMutations({
     })
   }
 
-  const savePendingQueueMutation = useMutation({
-    mutationFn: async ({
-      rows,
-      removedPendingIds,
-      resume,
-    }: {
-      rows: Array<PendingQueueSaveRow>
-      removedPendingIds: Array<string>
-      resume: boolean
-    }) => {
-      if (!viewerContextId) {
-        throw new Error("Viewer context unavailable")
-      }
-
-      return await fetchJson<PendingMessagesResponse & { missed?: number }>(
-        buildCurrentAgentRequestUrl("/api/pending-messages/reorder", {
-          machineId,
-          contextId: viewerContextId,
-          agentState: agentStateRef.current,
-          fallbackAgentId: activeAgentId,
-        }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            pendingMessages: rows.map((row) =>
-              row.pendingId
-                ? {
-                    pendingId: row.pendingId,
-                    text: row.text,
-                    ...(row.imagesChanged
-                      ? {
-                          images: row.images.map(({ mimeType, data }) => ({
-                            mimeType,
-                            data,
-                          })),
-                        }
-                      : {}),
-                    streamingBehavior: row.streamingBehavior,
-                  }
-                : {
-                    text: row.text,
-                    images: row.images.map(({ mimeType, data }) => ({
-                      mimeType,
-                      data,
-                    })),
-                    streamingBehavior: row.streamingBehavior,
-                  }
-            ),
-            removedPendingIds,
-            resume,
-          }),
-        }
-      )
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: smithQueryKeys.agentTree(
-          viewerContextId,
-          smithAgentScopeKey(agentStateRef.current)
-        ),
-        refetchType: "active",
-      })
-    },
-  })
-
-  /** Save a whole queue edit: text, order, lanes, new rows, and removals. */
-  const savePendingQueue = async (
-    rows: Array<PendingQueueSaveRow>,
-    removedPendingIds: Array<string>,
-    resume: boolean | Promise<boolean>
-  ) => {
-    if (!viewerContextId) return
-    if (rows.length === 0 && removedPendingIds.length === 0 && !resume) {
-      return
-    }
-
-    const previous = pendingMessagesRef.current
-    updatePendingMessages(() =>
-      rows.map((row) => ({
-        pendingId: row.pendingId ?? createLocalPendingId(),
-        text: row.text,
-        images: row.images,
-        streamingBehavior: row.streamingBehavior,
-      }))
-    )
-
-    pendingQueueSaveCountRef.current += 1
-    const result = await settle(
-      // The hold can still run. The save must come after it.
-      Promise.resolve(resume).then((shouldResume) =>
-        savePendingQueueMutation.mutateAsync({
-          rows,
-          removedPendingIds,
-          resume: shouldResume,
-        })
-      )
-    )
-    pendingQueueSaveCountRef.current -= 1
-    if (!result.ok) {
-      updatePendingMessages(() => previous)
-      toast.error(
-        result.error instanceof Error
-          ? result.error.message
-          : "Failed to update the queue"
-      )
-      return
-    }
-    const response = result.value
-    const nextPendingMessages = pendingMessagesFromResponse(response)
-    if (nextPendingMessages) {
-      updatePendingMessages(() => nextPendingMessages)
-    }
-    const missed = "missed" in response ? (response.missed ?? 0) : 0
-    if (missed > 0) {
-      toast.warning(
-        missed === 1
-          ? "1 queued prompt was sent before the save."
-          : `${missed} queued prompts were sent before the save.`
-      )
-    }
-  }
-
   /**
-   * Hold the queue for an edit. Resolves a function that resumes the held
-   * agent, also after a switch to another agent, or null when the queue
-   * must stay paused.
+   * The queue of the shown agent, also after a switch to another agent: an
+   * edit that ends with the switch still resumes the queue that it held.
    */
-  const holdPendingQueue = async (): Promise<(() => void) | null> => {
-    if (!viewerContextId) return null
-    const startUrl = () =>
-      buildCurrentAgentRequestUrl("/api/pending-messages/start", {
+  const pendingQueueTarget = (): PendingQueueTarget => {
+    const url = (path: string) =>
+      buildCurrentAgentRequestUrl(path, {
         machineId,
         contextId: viewerContextId,
         agentState: agentStateRef.current,
         fallbackAgentId: activeAgentId,
       })
-    const heldStartUrl = startUrl()
+    const startUrl = url("/api/pending-messages/start")
+    return {
+      saveUrl: url("/api/pending-messages/reorder"),
+      holdUrl: url("/api/pending-messages/hold"),
+      startUrl,
+      isShown: () => url("/api/pending-messages/start") === startUrl,
+    }
+  }
+
+  const refreshAgentTree = () =>
+    queryClient.invalidateQueries({
+      queryKey: smithQueryKeys.agentTree(
+        viewerContextId,
+        smithAgentScopeKey(agentStateRef.current)
+      ),
+      refetchType: "active",
+    })
+
+  /**
+   * Save the queue after one change: text, order, lanes, and removals. The
+   * page shows the rows at once. Resolves the queue of the server, or null
+   * when the save failed; the old rows are then back.
+   */
+  const savePendingQueue = async (
+    target: PendingQueueTarget,
+    rows: Array<PendingQueueSaveRow>,
+    removedPendingIds: Array<string>,
+    resume: boolean
+  ): Promise<QueueSaveResult | null> => {
+    if (rows.length === 0 && removedPendingIds.length === 0 && !resume) {
+      return { messages: [], missed: 0 }
+    }
+
+    const previous = pendingMessagesRef.current
+    const showsTarget = target.isShown()
+    if (showsTarget) {
+      pendingQueueSaveCountRef.current += 1
+      updatePendingMessages(() =>
+        rows.map((row) => ({
+          pendingId: row.pendingId,
+          text: row.text,
+          images: row.images,
+          streamingBehavior: row.streamingBehavior,
+        }))
+      )
+    }
+    const result = await settle(
+      fetchJson<PendingMessagesResponse & { missed?: number }>(target.saveUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pendingMessages: rows.map((row) => ({
+            pendingId: row.pendingId,
+            text: row.text,
+            ...(row.imagesChanged
+              ? {
+                  images: row.images.map(({ mimeType, data }) => ({
+                    mimeType,
+                    data,
+                  })),
+                }
+              : {}),
+            streamingBehavior: row.streamingBehavior,
+          })),
+          removedPendingIds,
+          resume,
+        }),
+      })
+    )
+    if (showsTarget) pendingQueueSaveCountRef.current -= 1
+    const messages = result.ok
+      ? pendingMessagesFromResponse(result.value)
+      : undefined
+    if (!messages) {
+      if (showsTarget && target.isShown()) {
+        updatePendingMessages((current) => [
+          ...previous,
+          // A prompt queued during the save stays.
+          ...current.filter(
+            (message) =>
+              !previous.some((entry) => entry.pendingId === message.pendingId)
+          ),
+        ])
+      }
+      toast.error(
+        !result.ok && result.error instanceof Error
+          ? result.error.message
+          : "Failed to update the queue"
+      )
+      return null
+    }
+    if (target.isShown()) {
+      updatePendingMessages((current) => [
+        ...messages,
+        // A prompt that is on its way to the server is not in its answer.
+        ...current.filter(
+          (message) =>
+            isOptimisticPendingId(message.pendingId) &&
+            !rows.some((row) => row.pendingId === message.pendingId) &&
+            !messages.some((entry) => entry.text === message.text)
+        ),
+      ])
+      void refreshAgentTree()
+    }
+    const missed =
+      result.ok && "missed" in result.value ? (result.value.missed ?? 0) : 0
+    return { messages, missed }
+  }
+
+  /**
+   * Hold the queue for an edit. Resolves a function that resumes it, or null
+   * when the queue must stay paused.
+   */
+  const holdPendingQueue = async (
+    target: PendingQueueTarget
+  ): Promise<(() => Promise<void>) | null> => {
     const result = await settle(
       fetchJson<PendingMessagesResponse & { wasPaused?: boolean }>(
-        buildCurrentAgentRequestUrl("/api/pending-messages/hold", {
-          machineId,
-          contextId: viewerContextId,
-          agentState: agentStateRef.current,
-          fallbackAgentId: activeAgentId,
-        }),
+        target.holdUrl,
         { method: "POST" }
       )
     )
     if (!result.ok) return null
     const response = result.value
     const nextPendingMessages = pendingMessagesFromResponse(response)
-    // A save that waits for this hold shows its own rows.
-    if (nextPendingMessages && pendingQueueSaveCountRef.current === 0) {
+    if (nextPendingMessages && target.isShown()) {
       updatePendingMessages(() => nextPendingMessages)
     }
     const wasPaused = "wasPaused" in response && response.wasPaused === true
@@ -1548,21 +1535,23 @@ export function useAppShellPromptMutations({
         isHeldPendingId(message.pendingId)
       ) ?? false
     if (!held || wasPaused) return null
-    return () => {
-      void fetchJson<PendingMessagesResponse>(heldStartUrl, {
-        method: "POST",
-      })
-        .then((startResponse) => {
-          // Show the result only while the held agent is still shown.
-          if (startUrl() !== heldStartUrl) return
-          const startedMessages = pendingMessagesFromResponse(startResponse)
-          if (startedMessages) updatePendingMessages(() => startedMessages)
-        })
-        .catch((error: unknown) => {
-          toast.error(
-            error instanceof Error ? error.message : "Failed to start queue"
-          )
-        })
+    return async () => {
+      const started = await settle(
+        fetchJson<PendingMessagesResponse>(target.startUrl, { method: "POST" })
+      )
+      if (!started.ok) {
+        toast.error(
+          started.error instanceof Error
+            ? started.error.message
+            : "Failed to start queue"
+        )
+        return
+      }
+      // Show the result only while the held agent is still shown.
+      const startedMessages = pendingMessagesFromResponse(started.value)
+      if (startedMessages && target.isShown()) {
+        updatePendingMessages(() => startedMessages)
+      }
     }
   }
 
@@ -1620,6 +1609,7 @@ export function useAppShellPromptMutations({
     resolveProjectDirectory,
     createAgent,
     holdPendingQueue,
+    pendingQueueTarget,
     savePendingQueue,
     startPendingQueue,
     submitPrompt,

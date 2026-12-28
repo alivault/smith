@@ -54,10 +54,9 @@ describe("askShortcutAction", () => {
     expect(askShortcutAction(keys("ArrowDown"))).toBeNull()
   })
 
-  test("leaves plain Alt+1…9, Alt+ArrowUp and Alt+Q to the app", () => {
+  test("leaves plain Alt+1…9 and Alt+ArrowUp to the app", () => {
     expect(askShortcutAction(keys("Digit1", { shiftKey: false }))).toBeNull()
     expect(askShortcutAction(keys("ArrowUp", { shiftKey: false }))).toBeNull()
-    expect(askShortcutAction(keys("KeyQ", { shiftKey: false }))).toBeNull()
     expect(askShortcutAction(keys("KeyY", { shiftKey: false }))).toBeNull()
   })
 

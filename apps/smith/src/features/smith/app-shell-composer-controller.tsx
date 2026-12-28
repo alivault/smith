@@ -39,7 +39,7 @@ import {
 } from "@/features/smith/app-shell-common"
 import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-types"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import type { PendingQueueSaveRow } from "@/features/smith/pending-queue"
+import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import {
   useMachineReadOnly,
   useMachines,
@@ -528,6 +528,7 @@ export const AppShellComposerController = React.memo(
     displaySettingsStore,
     fileInputRef,
     agentStore,
+    queueRef,
     store,
     topContent,
   }: {
@@ -537,6 +538,8 @@ export const AppShellComposerController = React.memo(
     displaySettingsStore: SmithStore<AppShellDisplaySettingsState>
     fileInputRef: React.RefObject<HTMLInputElement | null>
     agentStore: SmithStore<AgentState>
+    /** The waiting messages, at the end of the conversation. */
+    queueRef?: React.RefObject<ConversationQueueHandle | null>
     store: SmithStore<AppShellComposerSnapshot>
     topContent?: React.ReactNode
   }) {
@@ -584,29 +587,6 @@ export const AppShellComposerController = React.memo(
     const onAbort = useStableEvent(() => {
       if (disabledRef.current) return
       void actionsRef.current.abortAgent()
-    })
-    const onSavePendingQueue = useStableEvent(
-      (
-        rows: Array<PendingQueueSaveRow>,
-        removedPendingIds: Array<string>,
-        resume: boolean | Promise<boolean>
-      ) => {
-        if (disabledRef.current) return
-        const serverRows = actionsRef.current.savePendingDraftFollowUps(rows)
-        void actionsRef.current.savePendingQueue(
-          serverRows,
-          removedPendingIds,
-          resume
-        )
-      }
-    )
-    const onHoldPendingQueue = useStableEvent(async () => {
-      if (disabledRef.current) return null
-      return await actionsRef.current.holdPendingQueue()
-    })
-    const onStartPendingQueue = useStableEvent(() => {
-      if (disabledRef.current) return
-      void actionsRef.current.startPendingQueue()
     })
     const onRunBuiltinSlashCommand = useStableEvent(
       (name: string, args: string) => {
@@ -665,13 +645,12 @@ export const AppShellComposerController = React.memo(
       <ComposerPanel
         ref={composerPanelRef}
         activeAgentId={snapshot.activeAgentId}
-        currentPendingMessages={snapshot.currentPendingMessages}
         composerLineComments={snapshot.composerLineComments}
         composerImages={snapshot.composerImages}
         composerText={snapshot.composerText}
         composerSkill={snapshot.composerSkill}
         composerSyncNonce={snapshot.composerSyncNonce}
-        canStartPendingQueue={snapshot.canStartPendingQueue}
+        queueRef={queueRef}
         centerMessages={centerMessages}
         contextUsageStore={contextUsageStore}
         displaySettingsStore={displaySettingsStore}
@@ -700,9 +679,6 @@ export const AppShellComposerController = React.memo(
         onRemoveComposerImage={onRemoveComposerImage}
         onSubmitPrompt={onSubmitPrompt}
         onAbort={onAbort}
-        onSavePendingQueue={onSavePendingQueue}
-        onHoldPendingQueue={onHoldPendingQueue}
-        onStartPendingQueue={onStartPendingQueue}
         onRunBuiltinSlashCommand={onRunBuiltinSlashCommand}
         onOpenModelDialog={onOpenModelDialog}
         onSelectThinkingLevel={onSelectThinkingLevel}

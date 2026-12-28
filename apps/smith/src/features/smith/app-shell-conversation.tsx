@@ -27,6 +27,15 @@ import {
   formatDisplayPath,
   shallowRecordEqual,
 } from "@/features/smith/app-shell-common"
+import type {
+  AppShellComposerActions,
+  AppShellComposerSnapshot,
+} from "@/features/smith/app-shell-composer-state"
+import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
+import {
+  ConversationQueue,
+  type ConversationQueueHandle,
+} from "@/features/smith/conversation-queue"
 import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-types"
 import {
   COMPACT_WORKING_LABEL,
@@ -1122,6 +1131,12 @@ function AppShellMessagesWorkingIndicator({
   )
 }
 
+/**
+ * The keys of the messages that waited in the queue. Such a message takes
+ * the place of its waiting row, so it does not go to the top of the view.
+ */
+const DeliveredKeysContext = React.createContext<ReadonlySet<string>>(new Set())
+
 // The head rows sit above the scroller content (see `ConversationHistoryHead`),
 // so they are plain elements: the scroller must not see them as its rows.
 const ConversationPlainRowsContext = React.createContext(false)
@@ -1305,7 +1320,8 @@ function ConversationQuestionGroupRow({
 /**
  * A user message is a scroll anchor: when the user sends it, the view
  * scrolls it to the top. A notice of an agent or a job is not, so it does
- * not move the view. The jumps between messages skip notices too.
+ * not move the view. A message from the queue is not either: the user sent it
+ * before, and it is in view or not, as it was while it waited.
  */
 function ConversationUserGroupRow({
   className,
@@ -1325,10 +1341,12 @@ function ConversationUserGroupRow({
   const notice = Boolean(
     userItem && userItem.images.length === 0 && parseAgentNotice(userItem.text)
   )
+  const deliveredKeys = React.useContext(DeliveredKeysContext)
+  const [waited] = React.useState(() => deliveredKeys.has(itemKey))
   return (
     <ConversationRow
       messageId={messageId}
-      scrollAnchor={!notice}
+      scrollAnchor={!notice && !waited}
       className={conversationItemClassName}
     >
       {userItem ? (
@@ -1709,7 +1727,10 @@ function AppShellConversationMessageStack({
 
 export const AppShellAgentConversation = React.memo(
   function AppShellAgentConversation({
+    actionsRef,
     awaitingFirstTurn,
+    composerPanelRef,
+    composerStore,
     conversationFrameRef,
     conversationItemsStore,
     displaySettingsStore,
@@ -1721,10 +1742,14 @@ export const AppShellAgentConversation = React.memo(
     onLoadHistory,
     onPrefetchHistoryHead,
     agentStore,
+    queueRef,
     viewerContextId,
     workingStateStore,
   }: {
+    actionsRef: React.RefObject<AppShellComposerActions>
     awaitingFirstTurn: boolean
+    composerPanelRef: React.RefObject<ComposerPanelHandle | null>
+    composerStore: SmithStore<AppShellComposerSnapshot>
     conversationFrameRef: React.RefObject<AppShellConversationFrameHandle | null>
     conversationItemsStore: ConversationItemsStore
     displaySettingsStore: SmithStore<AppShellDisplaySettingsState>
@@ -1736,6 +1761,7 @@ export const AppShellAgentConversation = React.memo(
     onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
     onPrefetchHistoryHead: () => void
     agentStore: SmithStore<AgentState>
+    queueRef: React.RefObject<ConversationQueueHandle | null>
     viewerContextId: string
     workingStateStore: SmithStore<AppShellWorkingState | null>
   }) {
@@ -1761,6 +1787,8 @@ export const AppShellAgentConversation = React.memo(
     React.useLayoutEffect(() => {
       headItemsStore.setItems(headItems)
     }, [headItems, headItemsStore, hideThinking, hideToolBlocks])
+
+    const [deliveredKeys] = React.useState(() => new Set<string>())
 
     // One image gallery for the conversation. It reads the items only when
     // it opens (and while it is open), not on each update.
@@ -1811,20 +1839,35 @@ export const AppShellAgentConversation = React.memo(
             />
           }
         >
-          <AppShellConversationMessageStack
-            centerMessages={centerMessages}
-            conversationItemsStore={conversationItemsStore}
-            hideToolBlocks={hideToolBlocks}
+          <DeliveredKeysContext value={deliveredKeys}>
+            <AppShellConversationMessageStack
+              centerMessages={centerMessages}
+              conversationItemsStore={conversationItemsStore}
+              hideToolBlocks={hideToolBlocks}
+              agentStore={agentStore}
+              workingFooter={
+                <AppShellConversationWorkingFooter
+                  centerMessages={centerMessages}
+                  conversationItemsStore={conversationItemsStore}
+                  onCancelCompaction={onCancelCompaction}
+                  workingStateStore={workingStateStore}
+                />
+              }
+              workingStateStore={workingStateStore}
+            />
+          </DeliveredKeysContext>
+          <ConversationQueue
+            ref={queueRef}
+            actionsRef={actionsRef}
             agentStore={agentStore}
-            workingFooter={
-              <AppShellConversationWorkingFooter
-                centerMessages={centerMessages}
-                conversationItemsStore={conversationItemsStore}
-                onCancelCompaction={onCancelCompaction}
-                workingStateStore={workingStateStore}
-              />
+            autoScroll={autoScrollEnabled}
+            className={
+              centerMessages ? "mx-auto w-full max-w-[80ch]" : "w-full"
             }
-            workingStateStore={workingStateStore}
+            composerPanelRef={composerPanelRef}
+            composerStore={composerStore}
+            deliveredKeys={deliveredKeys}
+            itemsStore={conversationItemsStore}
           />
         </AppShellConversationFrame>
         <ConversationImageGalleryView

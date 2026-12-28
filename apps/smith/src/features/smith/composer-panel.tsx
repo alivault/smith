@@ -37,11 +37,7 @@ import {
   ComposerModelControls,
 } from "@/features/smith/composer-model-controls"
 import type { ComposerContextUsageStore } from "@/features/smith/context-usage"
-import {
-  ComposerPendingMessages,
-  type ComposerPendingMessagesHandle,
-} from "@/features/smith/composer-pending-messages"
-import type { PendingQueueSaveRow } from "@/features/smith/pending-queue"
+import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import {
   appShortcut,
   enterAddsLine,
@@ -68,19 +64,10 @@ import {
   useComposerAssist,
 } from "@/features/smith/use-composer-assist"
 
-type PendingComposerMessage = {
-  pendingId: string
-  text: string
-  images: Array<PromptImage>
-  streamingBehavior: "steer" | "followUp"
-}
-
 export type ComposerPanelHandle = {
   focusPrompt: (options?: FocusOptions) => void
-  /** Alt+Up: edit the queue. False when there is nothing to edit. */
+  /** Alt+Up: edit the message queued last. False when there is none. */
   editQueue: () => boolean
-  /** Alt+Q: show or hide the queue. False when it cannot. */
-  toggleQueue: () => boolean
   /** Attach dropped files. False when the composer is disabled. */
   attachFiles: (files: Array<File>) => boolean
 }
@@ -97,13 +84,13 @@ type ComposerDisplaySettingsStore = SmithStore<{
 
 type ComposerPanelProps = {
   activeAgentId?: string
-  currentPendingMessages: Array<PendingComposerMessage>
   composerLineComments: Array<ComposerLineComment>
   composerImages: Array<PromptImage>
   composerText: string
   composerSkill?: string
   composerSyncNonce: number
-  canStartPendingQueue: boolean
+  /** The waiting messages, at the end of the conversation. */
+  queueRef?: React.RefObject<ConversationQueueHandle | null>
   centerMessages: boolean
   contextUsageStore: ComposerContextUsageStore
   displaySettingsStore: ComposerDisplaySettingsStore
@@ -125,13 +112,6 @@ type ComposerPanelProps = {
   onRemoveComposerImage: (index: number) => void
   onSubmitPrompt: (streamingBehavior?: StreamingBehavior) => void
   onAbort: () => void
-  onSavePendingQueue: (
-    rows: Array<PendingQueueSaveRow>,
-    removedPendingIds: Array<string>,
-    resume: boolean | Promise<boolean>
-  ) => void
-  onHoldPendingQueue: () => Promise<(() => void) | null>
-  onStartPendingQueue: () => void
   onRunBuiltinSlashCommand: (name: string, args: string) => void
   onOpenModelDialog: () => void
   onSelectThinkingLevel: (level: string) => void
@@ -161,7 +141,7 @@ type ComposerPromptEditorProps = {
   disabled?: boolean
   fileInputRef: React.RefObject<HTMLInputElement | null>
   promptRef: React.RefObject<HTMLTextAreaElement | null>
-  queueRef: React.RefObject<ComposerPendingMessagesHandle | null>
+  queueRef?: React.RefObject<ConversationQueueHandle | null>
   displaySettingsStore: ComposerDisplaySettingsStore
   agentStore: ComposerAgentStore
   onComposerTextChange: (value: string) => void
@@ -309,13 +289,12 @@ function useComposerSlashCommands({
 
 export function ComposerPanel({
   activeAgentId,
-  currentPendingMessages,
   composerLineComments,
   composerImages,
   composerText,
   composerSkill,
   composerSyncNonce,
-  canStartPendingQueue,
+  queueRef,
   centerMessages,
   contextUsageStore,
   displaySettingsStore,
@@ -336,9 +315,6 @@ export function ComposerPanel({
   onRemoveComposerImage,
   onSubmitPrompt,
   onAbort,
-  onSavePendingQueue,
-  onHoldPendingQueue,
-  onStartPendingQueue,
   onRunBuiltinSlashCommand,
   onOpenModelDialog,
   onSelectThinkingLevel,
@@ -351,18 +327,14 @@ export function ComposerPanel({
   const promptRef = React.useRef<HTMLTextAreaElement | null>(null)
   const disabledRef = useLatestRef(disabled)
   const onPickImagesRef = useLatestRef(onPickImages)
-  const queueRef = React.useRef<ComposerPendingMessagesHandle | null>(null)
-  const focusPrompt = () => {
-    promptRef.current?.focus()
-  }
+  const latestQueueRef = useLatestRef(queueRef)
   React.useImperativeHandle(
     ref,
     () => ({
       focusPrompt: (options) => {
         promptRef.current?.focus(options)
       },
-      editQueue: () => queueRef.current?.beginEditing() ?? false,
-      toggleQueue: () => queueRef.current?.toggleCollapsed() ?? false,
+      editQueue: () => latestQueueRef.current?.current?.beginEditing() ?? false,
       attachFiles: (files) => {
         if (disabledRef.current || files.length === 0) return false
         onPickImagesRef.current(files)
@@ -429,19 +401,6 @@ export function ComposerPanel({
           }`}
           {...dropHandlers}
         >
-          <ComposerPendingMessages
-            // An edit belongs to one agent. A switch ends it.
-            key={`${viewerContextId}:${activeAgentId ?? ""}`}
-            ref={queueRef}
-            currentPendingMessages={currentPendingMessages}
-            canStartQueue={canStartPendingQueue}
-            isStreaming={isStreaming}
-            onSavePendingQueue={onSavePendingQueue}
-            onHoldPendingQueue={onHoldPendingQueue}
-            onStartPendingQueue={onStartPendingQueue}
-            onExitEditing={focusPrompt}
-          />
-
           <ComposerPromptEditor
             composerLineComments={composerLineComments}
             composerImages={composerImages}
@@ -947,18 +906,15 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
       }
     }
 
-    // Use event.code because Alt+Q types "œ" on macOS.
     if (
-      (event.key === "ArrowUp" || event.code === "KeyQ") &&
+      event.key === "ArrowUp" &&
       !event.shiftKey &&
       event.altKey &&
       !event.metaKey &&
       !event.ctrlKey &&
       !visibleCompletion &&
       !slashMenuState &&
-      (event.code === "KeyQ"
-        ? queueRef.current?.toggleCollapsed()
-        : queueRef.current?.beginEditing())
+      queueRef?.current?.beginEditing()
     ) {
       event.preventDefault()
       event.stopPropagation()
@@ -985,7 +941,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
         !currentDraftSkill &&
         composerImages.length === 0 &&
         composerLineComments.length === 0 &&
-        queueRef.current?.runEmptyEnter()
+        queueRef?.current?.runEmptyEnter()
       ) {
         event.preventDefault()
         return

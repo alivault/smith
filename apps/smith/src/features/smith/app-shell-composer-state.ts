@@ -6,6 +6,7 @@ import {
   type StreamingBehavior,
 } from "@/lib/smith"
 import type { GitCommitDiffMode } from "@/lib/smith/api"
+import type { QueueSaveResult } from "@/features/smith/conversation-queue-state"
 import type { PendingQueueSaveRow } from "@/features/smith/pending-queue"
 
 export type PendingComposerMessage = {
@@ -13,6 +14,15 @@ export type PendingComposerMessage = {
   text: string
   images: Array<PromptImage>
   streamingBehavior: "steer" | "followUp"
+}
+
+/** Where to change the queue of one agent. */
+export type PendingQueueTarget = {
+  saveUrl: string
+  holdUrl: string
+  startUrl: string
+  /** False when the page shows another agent. */
+  isShown: () => boolean
 }
 
 export type PendingDraftFollowUp = {
@@ -135,7 +145,7 @@ function sameComposerPromptImages(
   return true
 }
 
-function sameComposerPendingMessages(
+export function sameComposerPendingMessages(
   left: Array<PendingComposerMessage>,
   right: Array<PendingComposerMessage>
 ) {
@@ -197,16 +207,24 @@ export type AppShellComposerActions = {
   savePendingDraftFollowUps: (
     rows: Array<PendingQueueSaveRow>
   ) => Array<PendingQueueSaveRow>
+  /** The queue of the shown agent, for the calls below. */
+  pendingQueueTarget: () => PendingQueueTarget
+  /** Resolves the queue of the server, or null when the save failed. */
   savePendingQueue: (
+    target: PendingQueueTarget,
     rows: Array<PendingQueueSaveRow>,
     removedPendingIds: Array<string>,
-    resume: boolean | Promise<boolean>
-  ) => void | Promise<unknown>
+    resume: boolean
+  ) => Promise<QueueSaveResult | null>
   /**
-   * Hold the queue for an edit. Resolves a function that resumes the held
-   * agent, or null when the queue must stay paused.
+   * Hold the queue for an edit. Resolves a function that resumes it, or null
+   * when the queue must stay paused.
    */
-  holdPendingQueue: () => Promise<(() => void) | null>
+  holdPendingQueue: (
+    target: PendingQueueTarget
+  ) => Promise<(() => Promise<void>) | null>
+  /** Add text and images to what the composer has. */
+  addToComposer: (text: string, images: Array<PromptImage>) => void
   startPendingQueue: () => void | Promise<unknown>
   runBuiltinSlashCommand: (
     name: string,

@@ -1545,6 +1545,21 @@ function rememberToolCollapsibleOpenKey(key: string, open: boolean) {
   }
 }
 
+/**
+ * A notice that the user opened in the queue stays open when it comes into
+ * the conversation, where it has another key.
+ */
+export function keepNoticeOpen(
+  machineId: string,
+  fromItemKey: string,
+  toItemKey: string
+) {
+  const key = (itemKey: string) => `${machineId}:notice:${itemKey}`
+  if (!rememberedToolCollapsibleOpenKeys.has(key(fromItemKey))) return
+  rememberToolCollapsibleOpenKey(key(fromItemKey), false)
+  rememberToolCollapsibleOpenKey(key(toItemKey), true)
+}
+
 function useRememberedToolCollapsibleOpen(toolStateKey: string) {
   // Tool call IDs come from each machine, so the key holds the machine too.
   const openStateKey = `${useMachineId()}:${toolStateKey}`
@@ -1733,17 +1748,44 @@ const CompactionBlockCard = React.memo(function CompactionBlockCard({
  * `lib/smith/agent-notice.ts`), which shows as a compact card.
  */
 export const UserMessageCard = React.memo(function UserMessageCard({
+  actions,
+  edit,
   item,
+  waiting = false,
 }: {
+  /** In place of the buttons of a sent message. */
+  actions?: React.ReactNode
+  /** The field of an edit, in place of the text and the images. */
+  edit?: React.ReactNode
   item: Extract<ConversationItem, { kind: "user" }>
+  /** It waits in the queue: faded, and a notice asks nothing yet. */
+  waiting?: boolean
 }) {
   const notice = React.useMemo(
     () => (item.images.length > 0 ? null : parseAgentNotice(item.text)),
     [item.images.length, item.text]
   )
-  if (notice) return <AgentNoticeCard item={item} notice={notice} />
-  return <PromptMessageCard item={item} />
+  if (notice)
+    return (
+      <AgentNoticeCard
+        actions={actions}
+        item={item}
+        notice={notice}
+        waiting={waiting}
+      />
+    )
+  return (
+    <PromptMessageCard
+      actions={actions}
+      edit={edit}
+      item={item}
+      waiting={waiting}
+    />
+  )
 })
+
+/** A message that waits in the queue. */
+const QUEUED_FADE_CLASS = "opacity-65"
 
 const NOTICE_TONE_CLASS: Record<AgentNoticeTone, string> = {
   default: "text-foreground/80",
@@ -1794,11 +1836,15 @@ function noticeIcon(notice: AgentNotice): {
  * the hint for the model.
  */
 function AgentNoticeCard({
+  actions,
   item,
   notice,
+  waiting,
 }: {
+  actions?: React.ReactNode
   item: Extract<ConversationItem, { kind: "user" }>
   notice: AgentNotice
+  waiting: boolean
 }) {
   const [isOpen, setIsOpen] = useRememberedToolCollapsibleOpen(
     `notice:${item.itemKey || item.forkEntryId || item.text.slice(0, 200)}`
@@ -1808,8 +1854,11 @@ function AgentNoticeCard({
   // A message from an agent needs no state word; a job or a timer does.
   const state = notice.state.startsWith("message") ? null : notice.state
   // The question of a subagent that still waits for it: its card, so the
-  // user can answer here.
+  // user can answer here. A report in the queue does not show it: the card
+  // comes with the report into the conversation, and an answer that the user
+  // began to write would be lost on the way.
   const asks =
+    !waiting &&
     notice.kind === "agent" &&
     notice.state === "question" &&
     agentId !== undefined &&
@@ -1822,14 +1871,19 @@ function AgentNoticeCard({
       data-agent-notice={notice.kind}
       open={isOpen}
       onOpenChange={setIsOpen}
+      data-queue-handle={waiting || undefined}
       className={cn(
         "max-w-full rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5",
-        isOpen ? "w-full" : "w-fit"
+        isOpen ? "w-full" : "w-fit",
+        // Open, it is there to read.
+        waiting && "min-w-0 transition-opacity",
+        waiting && !isOpen && QUEUED_FADE_CLASS
       )}
     >
       {/* The whole line is one hover and click target that opens the
           card. Only the agent link has its own hover. */}
       <div
+        data-agent-notice-header="true"
         className="group/notice-row flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
         onClick={(event) => {
           // The trigger and the agent link handle their own clicks.
@@ -1892,6 +1946,13 @@ function AgentNoticeCard({
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )
+  if (actions)
+    return (
+      <div className="flex min-w-0 items-start gap-1">
+        {card}
+        {actions}
+      </div>
+    )
   if (!asks) return card
   return (
     <>
@@ -1968,6 +2029,41 @@ function BubbleTail() {
 }
 
 function PromptMessageCard({
+  actions,
+  edit,
+  item,
+  waiting,
+}: {
+  actions?: React.ReactNode
+  edit?: React.ReactNode
+  item: Extract<ConversationItem, { kind: "user" }>
+  waiting: boolean
+}) {
+  return (
+    <Message align="end" className="group/user-message text-[length:inherit]">
+      <MessageContent className="gap-0">
+        <Bubble
+          data-queue-handle={(waiting && !edit) || undefined}
+          className={cn(
+            "mr-2 max-w-[calc(100%-0.5rem)] sm:max-w-[80%]",
+            waiting && "transition-opacity",
+            waiting && !edit && QUEUED_FADE_CLASS
+          )}
+        >
+          <BubbleContent className="overflow-visible rounded-[22px] border-0 px-5 py-2.5 text-[length:inherit] leading-[inherit] corner-round">
+            {edit ? edit : <PromptMessageBody item={item} />}
+          </BubbleContent>
+          <BubbleTail />
+        </Bubble>
+        {actions ?? (
+          <UserMessageFooter copyText={item.text} entryId={item.forkEntryId} />
+        )}
+      </MessageContent>
+    </Message>
+  )
+}
+
+function PromptMessageBody({
   item,
 }: {
   item: Extract<ConversationItem, { kind: "user" }>
@@ -1976,70 +2072,55 @@ function PromptMessageCard({
   const imageSrc = useConversationImageSrc()
   const openerProps = useConversationImageOpener()
   const imageKey = userItemImageKey(item)
-
   return (
-    <Message align="end" className="group/user-message text-[length:inherit]">
-      <MessageContent className="gap-0">
-        <Bubble className="mr-2 max-w-[calc(100%-0.5rem)] sm:max-w-[80%]">
-          <BubbleContent className="overflow-visible rounded-[22px] border-0 px-5 py-2.5 text-[length:inherit] leading-[inherit] corner-round">
-            {labelText ? (
-              <div className="mb-2 flex items-center gap-2">
-                <Badge
-                  variant="outline"
-                  className="border-primary-foreground/35 bg-primary-foreground/10 text-primary-foreground"
-                >
-                  {labelText}
-                </Badge>
-              </div>
-            ) : null}
-            {item.text ? (
-              <CollapsibleUserText>
-                <MarkdownBlock
-                  breaks
-                  text={item.text}
-                  className="user-markdown"
-                />
-              </CollapsibleUserText>
-            ) : (
-              <div className="text-sm text-primary-foreground/80">
-                Image prompt
-              </div>
-            )}
-            {item.images.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-3">
-                {item.images.map((image, index) => (
-                  <button
-                    key={`${image.url}:${index}`}
-                    type="button"
-                    className="max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-primary-foreground/20 bg-primary-foreground/10 p-0 transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary-foreground/70 focus-visible:ring-offset-2 focus-visible:ring-offset-primary focus-visible:outline-none"
-                    {...openerProps({
-                      // Without a key, the gallery finds it by its URL.
-                      id: imageKey
-                        ? userImageId(imageKey, index)
-                        : `url:${image.url}`,
-                      url: image.url,
-                      alt: "Prompt upload",
-                      label: "Your message",
-                    })}
-                  >
-                    <img
-                      src={imageSrc(image)}
-                      alt="Prompt upload"
-                      loading="lazy"
-                      decoding="async"
-                      className="block h-28 max-w-full object-cover"
-                    />
-                    <span className="sr-only">Open prompt upload</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </BubbleContent>
-          <BubbleTail />
-        </Bubble>
-        <UserMessageFooter copyText={item.text} entryId={item.forkEntryId} />
-      </MessageContent>
-    </Message>
+    <>
+      {labelText ? (
+        <div className="mb-2 flex items-center gap-2">
+          <Badge
+            variant="outline"
+            className="border-primary-foreground/35 bg-primary-foreground/10 text-primary-foreground"
+          >
+            {labelText}
+          </Badge>
+        </div>
+      ) : null}
+      {item.text ? (
+        <CollapsibleUserText>
+          <MarkdownBlock breaks text={item.text} className="user-markdown" />
+        </CollapsibleUserText>
+      ) : (
+        <div className="text-sm text-primary-foreground/80">Image prompt</div>
+      )}
+      {item.images.length > 0 ? (
+        <div className="mt-3 flex flex-wrap gap-3">
+          {item.images.map((image, index) => (
+            <button
+              key={`${image.url}:${index}`}
+              type="button"
+              className="max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-primary-foreground/20 bg-primary-foreground/10 p-0 transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary-foreground/70 focus-visible:ring-offset-2 focus-visible:ring-offset-primary focus-visible:outline-none"
+              {...openerProps({
+                // Without a key, the gallery finds it by its URL.
+                id: imageKey
+                  ? userImageId(imageKey, index)
+                  : `url:${image.url}`,
+                url: image.url,
+                alt: "Prompt upload",
+                label: "Your message",
+              })}
+            >
+              <img
+                src={imageSrc(image)}
+                alt="Prompt upload"
+                loading="lazy"
+                decoding="async"
+                className="block h-28 max-w-full object-cover"
+              />
+              <span className="sr-only">Open prompt upload</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </>
   )
 }
 

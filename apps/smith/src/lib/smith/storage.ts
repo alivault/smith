@@ -62,7 +62,6 @@ export const MOBILE_BROWSER_TAB_STORAGE_KEY = "smith-mobile-browser-tab"
 export const AGENT_SECTIONS_OPEN_STORAGE_KEY = "smith-agent-sections-open"
 export const TERMINAL_TABS_STORAGE_KEY = "smith-terminal-tabs"
 export const JOB_FOCUS_SEEN_STORAGE_KEY = "smith-job-focus-seen"
-export const QUEUE_COLLAPSED_STORAGE_KEY = "smith-queue-collapsed"
 const PROMPT_DRAFTS_STORAGE_KEY = "smith-prompt-drafts"
 export const VIEWER_CONTEXT_STORAGE_KEY = "smith-context-id"
 

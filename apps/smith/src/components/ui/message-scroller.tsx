@@ -63,6 +63,28 @@ function MessageScrollerContent({
   )
 }
 
+/**
+ * Content after the last row, for example the messages that wait. It counts
+ * for the end of the conversation, but it is not a row: the scroller does not
+ * take it for a new turn, and a new row before it is still the last one (the
+ * patch of `@shadcn/react` does this). Mount it always: the scroller looks
+ * for new turns when an element of the content comes or goes. Without
+ * children it is hidden.
+ */
+function MessageScrollerTail({
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="message-scroller-tail"
+      data-message-scroller-tail=""
+      className={cn("min-w-0 shrink-0 empty:hidden", className)}
+      {...props}
+    />
+  )
+}
+
 function MessageScrollerItem({
   className,
   scrollAnchor = false,
@@ -123,6 +145,7 @@ export {
   MessageScrollerViewport,
   MessageScrollerContent,
   MessageScrollerItem,
+  MessageScrollerTail,
   MessageScrollerButton,
   useMessageScroller,
   useMessageScrollerScrollable,

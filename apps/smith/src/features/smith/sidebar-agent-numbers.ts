@@ -19,7 +19,7 @@ export function getShownSidebarAgentItems(root: ParentNode = document) {
 }
 
 // How long Alt must be held before the numbers show. A quick
-// chord such as Alt+Q is shorter, so it does not make the numbers flash.
+// chord such as Alt+P is shorter, so it does not make the numbers flash.
 const SHOW_NUMBERS_DELAY_MS = 400
 
 // While the numbers show, the rows that Alt+1…9 open. Empty when they do

@@ -27,7 +27,6 @@ type ShortcutActions = {
   focusPrompt: () => void
   focusAgentSearch: () => void
   editQueue: () => boolean
-  toggleQueue: () => boolean
   jumpToNextMessage: () => void
   jumpToPreviousMessage: () => void
   openAddProjectDialog: () => void
@@ -363,9 +362,9 @@ export function useAppShellShortcuts({
     shortcutActionsRef.current.focusPrompt()
   }
 
-  // Alt+Up edits the queue, Alt+Q shows or hides it, also when the
-  // focus is not in the composer. The composer handles them first when it
-  // has the focus. Alt on all platforms, as in the composer.
+  // Alt+Up edits the message queued last, also when the focus is not in the
+  // composer. The composer handles it first when it has the focus. Alt on
+  // all platforms, as in the composer.
   const handleQueueShortcut = (event: KeyboardEvent) => {
     const context = getShortcutContext(event)
 
@@ -377,16 +376,10 @@ export function useAppShellShortcuts({
       return
     }
 
-    const actions = shortcutActionsRef.current
-    const edit = event.key === "ArrowUp"
     // Preserve native cursor movement in other text fields.
-    if (
-      edit &&
-      isEditableTarget(event.target) &&
-      !isPromptTextareaTarget(event.target)
-    )
+    if (isEditableTarget(event.target) && !isPromptTextareaTarget(event.target))
       return
-    if (edit ? actions.editQueue() : actions.toggleQueue()) {
+    if (shortcutActionsRef.current.editQueue()) {
       event.preventDefault()
     }
   }
@@ -661,19 +654,17 @@ export function useAppShellShortcuts({
         },
       },
     },
-    ...(["Q", "ArrowUp"] as const).map((key) => ({
-      hotkey: { key, alt: true } as const,
+    {
+      hotkey: { key: "ArrowUp", alt: true },
       callback: handleQueueShortcut,
       options: {
         meta: {
-          name: key === "Q" ? "Show or hide the queue" : "Edit the queue",
+          name: "Edit the last queued message",
           description:
-            key === "Q"
-              ? "Show or hide the queued prompts."
-              : "Edit the queued prompts.",
+            "Edit the message that you queued last, in the conversation.",
         },
       },
-    })),
+    },
     {
       hotkey: { key: "Enter", ...appModifierFlag },
       callback: handleFocusPrompt,

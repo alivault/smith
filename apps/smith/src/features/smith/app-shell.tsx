@@ -2678,6 +2678,7 @@ function useAppShellAgentWorkspaceView({
     resolveProjectDirectory,
     createAgent: requestCreateAgent,
     holdPendingQueue,
+    pendingQueueTarget,
     savePendingQueue,
     startPendingQueue,
     submitPrompt,
@@ -2802,6 +2803,23 @@ function useAppShellAgentWorkspaceView({
     setAgentState(previousState)
   }
 
+  /** Put text and images after what the composer has. */
+  const addToComposer = (text: string, images: Array<PromptImage>) => {
+    const current = composerTextRef.current
+    const separator = !current || !text || /\s$/.test(current) ? "" : "\n\n"
+    replaceComposerDraftRef.current(
+      serializeComposerDraft({
+        text: `${current}${separator}${text}`,
+        skillName: composerSkillRef.current,
+      }),
+      undefined,
+      { forceSync: true }
+    )
+    if (images.length > 0) {
+      setComposerImages((shown) => [...shown, ...images].slice(0, 8))
+    }
+  }
+
   // Actions from outside this shell: for example the sidebar group of this
   // machine, shown while another machine was open, or the project picker
   // of another machine's new-agent composer. The effect runs again when
@@ -2840,16 +2858,7 @@ function useAppShellAgentWorkspaceView({
         emitSmithEvent("smith:open-archived-agents", {})
         return
       case "insert-prompt": {
-        const current = composerTextRef.current
-        const separator = !current || /\s$/.test(current) ? "" : "\n\n"
-        replaceComposerDraftRef.current(
-          serializeComposerDraft({
-            text: `${current}${separator}${action.text}`,
-            skillName: composerSkillRef.current,
-          }),
-          undefined,
-          { forceSync: true }
-        )
+        addToComposer(action.text, [])
         if (isMobile) setCurrentTab("conversation")
         composerPanelRef.current?.focusPrompt({ preventScroll: true })
         return
@@ -3037,19 +3046,14 @@ function useAppShellAgentWorkspaceView({
         message,
       ])
     )
-    // New rows join the drafts only while no agent queue exists yet.
-    const draftOnly = pendingMessages.length === 0
-    const draftRows = rows.filter((row) =>
-      row.pendingId ? drafts.has(row.pendingId) : draftOnly
-    )
+    const draftRows = rows.filter((row) => drafts.has(row.pendingId))
 
     setPendingDraftFollowUps(
       draftRows.map((row) => {
-        const existing = row.pendingId ? drafts.get(row.pendingId) : undefined
         return {
-          ...existing,
+          ...drafts.get(row.pendingId),
           message: row.text,
-          images: existing?.images ?? row.images,
+          images: row.images,
           streamingBehavior: row.streamingBehavior,
         }
       })
@@ -3503,7 +3507,9 @@ function useAppShellAgentWorkspaceView({
         current.filter((_, imageIndex) => imageIndex !== index)
       )
     },
+    addToComposer,
     holdPendingQueue,
+    pendingQueueTarget,
     savePendingDraftFollowUps,
     savePendingQueue,
     startPendingQueue,
@@ -3904,7 +3910,6 @@ function useAppShellAgentWorkspaceView({
     focusPrompt,
     focusAgentSearch,
     editQueue: () => composerPanelRef.current?.editQueue() ?? false,
-    toggleQueue: () => composerPanelRef.current?.toggleQueue() ?? false,
     jumpToNextMessage: () => {
       conversationFrameRef.current?.jumpToNextMessage()
     },

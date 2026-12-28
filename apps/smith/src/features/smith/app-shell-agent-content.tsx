@@ -20,6 +20,7 @@ import {
 import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-types"
 import type { AppShellWorkingState } from "@/features/smith/app-shell-working-state"
 import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
+import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import type { ComposerContextUsageStore } from "@/features/smith/context-usage"
 import { shallowRecordEqual } from "@/features/smith/app-shell-common"
 import {
@@ -118,6 +119,7 @@ export function AppShellAgentContent({
       : undefined,
   }
   const fileDrop = useConversationFileDrop(composerPanelRef)
+  const queueRef = React.useRef<ConversationQueueHandle | null>(null)
   const showNewAgentComposer =
     agentState.draft && !hasMessages && !isAgentViewLoading
 
@@ -163,6 +165,10 @@ export function AppShellAgentContent({
       <ToolRenderContext.Provider value={toolRenderContext}>
         <UserMessageActionsContext.Provider value={userMessageActions}>
           <AppShellAgentConversation
+            actionsRef={actionsRef}
+            composerPanelRef={composerPanelRef}
+            composerStore={store}
+            queueRef={queueRef}
             awaitingFirstTurn={awaitingFirstTurn}
             conversationFrameRef={conversationFrameRef}
             conversationItemsStore={conversationItemsStore}
@@ -202,6 +208,7 @@ export function AppShellAgentContent({
           displaySettingsStore={displaySettingsStore}
           fileInputRef={fileInputRef}
           agentStore={agentStore}
+          queueRef={queueRef}
           store={store}
         />
       </ToolRenderContext.Provider>

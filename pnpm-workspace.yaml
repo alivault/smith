@@ -17,6 +17,10 @@ overrides:
 patchedDependencies:
   # The file tree keeps room after its last row (the phone home indicator).
   "@pierre/trees@1.0.0-beta.3": patches/@pierre__trees@1.0.0-beta.3.patch
+  # A tail after the rows: it counts for the end of the conversation, but is
+  # not a row (`MessageScrollerTail` in apps/smith). The package is minified,
+  # so the patch has two changes in one long line: `ee` and `Re`.
+  "@shadcn/react@0.3.1": patches/@shadcn__react@0.3.1.patch
 peerDependencyRules:
   allowAny:
     - vite
