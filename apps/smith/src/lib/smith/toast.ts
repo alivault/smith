@@ -17,6 +17,9 @@ import {
   serverConnectionState,
 } from "@/lib/smith/server-connection"
 
+/** The `className` of a toast whose action is what the user should do. */
+export const PRIMARY_ACTION_TOAST = "toast-primary-action"
+
 const SERVER_UNREACHABLE_TOAST_ID = "server-unreachable"
 
 // The pill replaces the toast; a reconnect makes the toast old news.

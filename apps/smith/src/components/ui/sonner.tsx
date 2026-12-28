@@ -61,11 +61,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: "cn-toast",
-          // Sonner draws the action button in the inverse of the toast text,
-          // so it is light in dark mode. A tint of the toast's own color
-          // fits both themes and every toast type.
+          // The shape of our small Button. Sonner draws the action button in
+          // the inverse of the toast text, so it is light in dark mode. A
+          // tint of the toast's own color fits both themes and every toast
+          // type; a toast with PRIMARY_ACTION_TOAST has a primary button.
           actionButton:
-            "!bg-current/15 !text-current !font-medium hover:!bg-current/25",
+            "!h-7 !rounded-[min(var(--radius-md),12px)] !bg-current/15 !px-2.5 !text-[0.8rem] !font-medium !text-current !transition-all hover:!bg-current/25 focus-visible:!ring-3 focus-visible:!ring-ring/50 in-[.toast-primary-action]:!bg-primary in-[.toast-primary-action]:!text-primary-foreground",
         },
       }}
       {...props}

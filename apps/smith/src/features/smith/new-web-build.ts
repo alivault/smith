@@ -5,7 +5,7 @@
  * user would lose nothing.
  */
 import { hasDirtyProjectFiles } from "@/features/smith/project-file-edits"
-import { toast } from "@/lib/smith/toast"
+import { PRIMARY_ACTION_TOAST, toast } from "@/lib/smith/toast"
 
 const CHECK_INTERVAL_MS = 60_000
 /** The page reloads by itself after this time in the background. */
@@ -112,6 +112,7 @@ export function watchForNewWebBuild(isBusy: () => boolean) {
     shown = build
     toast("A new version of Smith is ready", {
       id: TOAST_ID,
+      className: PRIMARY_ACTION_TOAST,
       duration: Number.POSITIVE_INFINITY,
       action: { label: "Reload", onClick: () => window.location.reload() },
     })
