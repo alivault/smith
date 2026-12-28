@@ -643,9 +643,10 @@ function useFileReviewContentView({
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
+        {/* Isolated, so the sticky file headers stay below the shadows. */}
         <div
           ref={setChangesScrollElement}
-          className="safe-scroll-end h-full overflow-auto"
+          className="isolate safe-scroll-end h-full overflow-auto"
           onScroll={(event) => {
             updateStickyReviewFileHeader(event.currentTarget)
             onChangesScrollGradientScroll(event)

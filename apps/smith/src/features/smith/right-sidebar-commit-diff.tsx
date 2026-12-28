@@ -798,9 +798,10 @@ export function CommitDiffContent({
         </ToggleGroup>
       </div>
       <div className="relative min-h-0 flex-1">
+        {/* Isolated, so the sticky file headers stay below the shadows. */}
         <div
           ref={setDiffScrollElement}
-          className="safe-scroll-end h-full overflow-auto"
+          className="isolate safe-scroll-end h-full overflow-auto"
           onScroll={(event) => {
             updateStickyCommitFileHeader(event.currentTarget)
             onDiffScrollGradientScroll(event)
