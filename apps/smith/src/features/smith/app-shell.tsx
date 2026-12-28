@@ -35,6 +35,7 @@ import {
   NewAgentButton,
   type AppShellAgentHeaderActions,
 } from "@/features/smith/app-shell-agent-header"
+import type { SearchHit } from "@/features/smith/conversation-search"
 import { AppShellSidebarController } from "@/features/smith/app-shell-sidebar-controller"
 import { AppShellWindowEffectsHost } from "@/features/smith/app-shell-window-effects"
 import { setBrowserMode } from "@/features/smith/agent/browser-preview"
@@ -4001,40 +4002,103 @@ function useAppShellAgentWorkspaceView({
     sidebarAgentEntriesByKey,
   })
 
+  /** Show a message of the conversation, and load the history around it. */
+  const showSearchHit: AppShellAgentHeaderActions["onSearchHit"] = async (
+    hit,
+    query,
+    signal
+  ) => {
+    const before = agentStateRef.current
+    const agentId = before.agentId
+    if (!agentId) throw new Error("No conversation")
+    const load = (after: number, limit: number, abort?: AbortSignal) =>
+      fetchJson<Extract<AgentHistoryResponse, { ok: true }>>(
+        historyPageUrl(agentId, { after, limit }),
+        { signal: abort }
+      )
+    const loaded = (state: AgentState) =>
+      state.headItems.find((item) => item.itemKey === hit.id) ??
+      state.items.find((item) => item.itemKey === hit.id)
+    const page = loaded(before)
+      ? undefined
+      : await load(Math.max(0, hit.index - 12), 25, signal)
+    signal.throwIfAborted()
+    const state = agentStateRef.current
+    const item = loaded(state) ?? page?.items[hit.index - page.offset]
+    if (state.agentKey !== before.agentKey || item?.itemKey !== hit.id)
+      throw new Error("Message changed")
+    showConversation()
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve())
+    )
+    signal.throwIfAborted()
+    const frame = conversationFrameRef.current
+    if (!frame || agentStateRef.current.agentKey !== before.agentKey)
+      throw new Error("Conversation changed")
+    frame.showSearchHit({ agentId, hit, query, item, page, load })
+  }
+
+  // The last request wins: the page of an earlier one can come later.
+  const shownMessageRef = React.useRef<AbortController | null>(null)
+  useSmithEvent("smith:show-message", (detail) => {
+    if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
+      return
+    shownMessageRef.current?.abort()
+    const controller = new AbortController()
+    shownMessageRef.current = controller
+    const show = async () => {
+      const place = await fetchJson<{
+        id: string
+        index: number
+        role: SearchHit["role"]
+        callId?: string
+      }>(
+        buildRequestUrl("/api/agent/locate", {
+          machineId,
+          contextId: viewerContextId,
+          agentId: detail.agentId,
+          searchParams: { entry: detail.entryId },
+        }),
+        { signal: controller.signal }
+      )
+      await showSearchHit(
+        {
+          id: place.id,
+          index: place.index,
+          role: place.callId ? "tool" : place.role,
+          snippet: "",
+          ...(place.callId ? { callId: place.callId } : {}),
+        },
+        "",
+        controller.signal
+      )
+    }
+    void show().catch((error: unknown) => {
+      if (controller.signal.aborted) return
+      toast.error("Could not show the message", {
+        description: error instanceof Error ? error.message : String(error),
+      })
+    })
+  })
+
+  useSmithEvent("smith:add-images", (detail) => {
+    if (detail.machineId !== machineId || detail.agentId !== activeAgentId)
+      return
+    if (agentStateRef.current.archived) {
+      toast.info("Restore the agent to send it a message.")
+      return
+    }
+    showConversation()
+    void onPickImages(detail.files).then(() =>
+      composerPanelRef.current?.focusPrompt({ preventScroll: true })
+    )
+  })
+
   const agentHeaderActionsRef = useLatestRef<AppShellAgentHeaderActions>({
     createAgent,
     onDeleteCurrentAgent: archiveCurrentAgent,
     onForkAgent: openForkDialog,
-    onSearchHit: async (hit, query, signal) => {
-      const before = agentStateRef.current
-      const agentId = before.agentId
-      if (!agentId) throw new Error("No conversation")
-      const load = (after: number, limit: number, abort?: AbortSignal) =>
-        fetchJson<Extract<AgentHistoryResponse, { ok: true }>>(
-          historyPageUrl(agentId, { after, limit }),
-          { signal: abort }
-        )
-      const loaded = (state: AgentState) =>
-        state.headItems.find((item) => item.itemKey === hit.id) ??
-        state.items.find((item) => item.itemKey === hit.id)
-      const page = loaded(before)
-        ? undefined
-        : await load(Math.max(0, hit.index - 12), 25, signal)
-      signal.throwIfAborted()
-      const state = agentStateRef.current
-      const item = loaded(state) ?? page?.items[hit.index - page.offset]
-      if (state.agentKey !== before.agentKey || item?.itemKey !== hit.id)
-        throw new Error("Message changed")
-      showConversation()
-      await new Promise<void>((resolve) =>
-        window.requestAnimationFrame(() => resolve())
-      )
-      signal.throwIfAborted()
-      const frame = conversationFrameRef.current
-      if (!frame || agentStateRef.current.agentKey !== before.agentKey)
-        throw new Error("Conversation changed")
-      frame.showSearchHit({ agentId, hit, query, item, page, load })
-    },
+    onSearchHit: showSearchHit,
     onOpenRightSidebarTab: openRightSidebarTab,
     onRenameAgent: openRenameDialog,
     onRestoreCurrentAgent: restoreCurrentAgent,

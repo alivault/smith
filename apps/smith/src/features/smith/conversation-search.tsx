@@ -19,6 +19,8 @@ export type SearchHit = {
   index: number
   role: "user" | "assistant" | "tool"
   snippet: string
+  /** The tool call to show, when it is known; else the text finds it. */
+  callId?: string
 }
 type Results = { items: SearchHit[]; total: number }
 

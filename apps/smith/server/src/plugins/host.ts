@@ -6,6 +6,8 @@
  * receive exposes registries and scoped services, never the Harness or the
  * server's service locator.
  */
+import { join } from "node:path"
+
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import type { Context } from "@earendil-works/chord/context"
 import type {
@@ -52,6 +54,8 @@ type HostOptions = {
   registry: Registry
   settings: () => Readonly<Record<string, unknown>>
   dataDir: string
+  /** The durable database; default the one in `dataDir`. */
+  database?: string
   /** Pi's agent directory, for plugins that read Pi's configuration. */
   agentDir?: string
   /**
@@ -362,6 +366,7 @@ export function createPluginServices(
   ) as unknown as SmithPluginServices["terminals"]
   const services: SmithPluginServices = {
     dataDir: options.dataDir,
+    database: options.database ?? join(options.dataDir, "smith.sqlite"),
     agentDir: options.agentDir ?? "",
     settings: {
       get: (key) => options.settings()[key],
@@ -378,6 +383,22 @@ export function createPluginServices(
     },
     conversations: {
       ids: () => conversationIds(harness),
+      onEntry: (listener) => {
+        const observation = harness.observeCommits({
+          advance: (publication) => {
+            for (const change of publication.changes) {
+              if (change.type !== "entry") continue
+              try {
+                listener(change.value)
+              } catch (error) {
+                console.warn(`[smith] plugin ${pluginId}:`, error)
+              }
+            }
+          },
+          end: () => {},
+        })
+        return () => observation.detach()
+      },
     },
     ready: async (context) => {
       if (host) await host.ready(context?.abortSignal)
@@ -407,6 +428,9 @@ export function createPluginServices(
       isBusy: (id) => host?.current?.agents.isBusy(id) ?? false,
       list: (filter) => host?.current?.agents.list(filter) ?? [],
       subagents: (id) => host?.current?.agents.subagents(id) ?? [],
+      descendants: (id) => host?.current?.agents.descendants(id) ?? [],
+      stateChanged: (id) =>
+        host?.current?.agents.extensionStateChanged(id, pluginId),
       archivedAgents: () => host?.current?.agents.archivedAgents() ?? [],
       notify: async (conversationId, text, requestId, context) => {
         if (!host) throw new Error("This plugin host cannot message agents")

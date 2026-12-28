@@ -290,6 +290,7 @@ export function useAppShellShortcuts({
 
     if (
       context.modalOpen ||
+      event.defaultPrevented ||
       (isEditableTarget(event.target) && !context.targetIsAgentSearch) ||
       context.activeElementIsConversationViewport
     ) {

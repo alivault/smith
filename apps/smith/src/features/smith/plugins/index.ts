@@ -1,5 +1,6 @@
 import { installSmithWebPlugin } from "./registry"
 import { gitWebPlugin } from "./git"
+import { imagesWebPlugin } from "./images"
 import { instructionsWebPlugin } from "./instructions"
 import { jobsWebPlugin } from "./jobs"
 import { scratchpadWebPlugin } from "./scratchpad"
@@ -11,6 +12,7 @@ import { todoWebPlugin } from "./todo"
 installSmithWebPlugin(gitWebPlugin)
 installSmithWebPlugin(todoWebPlugin)
 installSmithWebPlugin(scratchpadWebPlugin)
+installSmithWebPlugin(imagesWebPlugin)
 installSmithWebPlugin(timersWebPlugin)
 installSmithWebPlugin(jobsWebPlugin)
 installSmithWebPlugin(subagentsWebPlugin)

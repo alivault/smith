@@ -11,6 +11,7 @@ import type { JsonValue } from "@earendil-works/chord/json"
 import type {
   ConversationDocToken,
   ConversationId,
+  EntryRecord,
   Extension,
   JsonObject,
   SessionDocToken,
@@ -69,6 +70,8 @@ export type SmithPluginDocs = {
 export type SmithPluginServices = {
   /** Smith's data directory. Built-in plugins are trusted with it. */
   readonly dataDir: string
+  /** The durable database, for an index that a plugin builds from it. Only read it. */
+  readonly database: string
   /** Pi's agent directory, for plugins that read Pi's configuration. */
   readonly agentDir: string
   /** Read one of Smith's live settings. */
@@ -82,6 +85,11 @@ export type SmithPluginServices = {
   /** The conversations that exist now, for cleanup and discovery. */
   conversations: {
     ids(): Promise<ReadonlySet<string>>
+    /**
+     * Hear of each entry after it is stored. The listener runs for every
+     * entry of every agent, so it must be cheap. Returns how to stop.
+     */
+    onEntry(listener: (entry: EntryRecord) => void): SmithPluginDisposer
   }
   /** Wait until Smith's host services are bound, then return these services. */
   ready(context?: Context): Promise<SmithPluginServices>
@@ -101,6 +109,10 @@ export type SmithPluginServices = {
     list(filter: { parent?: string; project?: string }): HostAgentSummary[]
     /** Direct subagents of an agent. */
     subagents(id: string): string[]
+    /** The agents below an agent at any depth, also archived ones. */
+    descendants(id: string): Array<{ id: string; title: string }>
+    /** Tell the clients that this plugin has new state for an agent. */
+    stateChanged(id: string): void
     archivedAgents(): ReturnType<HostAgents["archivedAgents"]>
     /**
      * Send a background message to the agent that owns a conversation, or to

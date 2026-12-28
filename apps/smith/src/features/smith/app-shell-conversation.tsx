@@ -885,8 +885,10 @@ function AppShellConversationScroller({
         result.item.blocks.find(
           (part) =>
             part.type === "tool" &&
-            (part.output.toLowerCase().includes(query) ||
-              part.name?.toLowerCase().includes(query))
+            (result.hit.callId
+              ? part.callId === result.hit.callId
+              : part.output.toLowerCase().includes(query) ||
+                part.name?.toLowerCase().includes(query))
         )
       const tool =
         result.hit.role === "tool" &&
@@ -915,7 +917,9 @@ function AppShellConversationScroller({
         )
         return
       }
-      if (result.hit.role === "tool") expand(target)
+      // A text match can be in the details of the call; what a known call
+      // shows is outside of them.
+      if (result.hit.role === "tool" && !result.hit.callId) expand(target)
       jumpToElement(target)
       // The scroller compensates for changes above the live tail, including
       // the height animation of a work group. Keep the match anchored through
