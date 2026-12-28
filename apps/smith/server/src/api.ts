@@ -1102,7 +1102,8 @@ export function createApi(api: ApiContext) {
   // An image of a saved message (`imagePath` in core/items.ts). History
   // entries do not change, so the browser can keep the image for good.
   // `?size=full` answers with the full-size original that Smith kept when
-  // it shrank the image for the model, else with the image itself.
+  // it shrank the image for the model, and `?size=thumb` with a small
+  // version for a grid; else the answer is the image itself.
   router.get(
     "/api/agent-image/:agent/:entry/:index",
     async (request, response) => {
@@ -1116,16 +1117,21 @@ export function createApi(api: ApiContext) {
         (index !== "details" && (!Number.isInteger(index) || index < 0))
       )
         throw notFound("Unknown image")
-      const full = request.query.get("size") === "full"
-      const image = await agents.image(agent, entry!, index, { full })
+      const size = request.query.get("size")
+      const image = await agents.image(
+        agent,
+        entry!,
+        index,
+        size === "full" || size === "thumb" ? { size } : {}
+      )
       if (!image) throw notFound("Unknown image")
-      const size = "bytes" in image ? image.bytes.length : image.size
+      const length = "bytes" in image ? image.bytes.length : image.size
       response.writeHead(200, {
         // Only raster types: an SVG opened from this origin could run script.
         "content-type": INLINE_IMAGE_TYPES.has(image.mimeType)
           ? image.mimeType
           : "application/octet-stream",
-        "content-length": size,
+        "content-length": length,
         "cache-control": "private, max-age=31536000, immutable",
         "x-content-type-options": "nosniff",
       })
@@ -2088,6 +2094,16 @@ export function createApi(api: ApiContext) {
       Math.max(1, queryNumber(request, "limit") ?? 50)
     )
     return agents.history(id, { before, after }, limit)
+  })
+
+  // Where a history entry is in the conversation, to go to its message.
+  router.get("/api/agent/locate", async (request) => {
+    const id = requireAgent(request)
+    const entry = stringField(request.query.get("entry"))
+    if (!entry) throw badRequest("entry is required")
+    const place = await agents.locate(id, entry)
+    if (!place) throw notFound("The message is not in this conversation")
+    return { ok: true, ...place }
   })
 
   router.get("/api/agent/search", async (request) => {

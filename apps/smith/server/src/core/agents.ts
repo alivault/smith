@@ -43,6 +43,7 @@ import {
 } from "@earendil-works/pi-durable"
 import { resizeImage } from "@earendil-works/pi-coding-agent"
 import type { OriginalImages } from "../services/original-images.ts"
+import type { ImageAnswer } from "../services/thumbnails.ts"
 
 import {
   cleanupCandidate,
@@ -3321,21 +3322,68 @@ export class Agents implements HostAgents {
   }
 
   /**
-   * Image `index` of history entry `entryId`, for `imagePath` URLs. With
-   * `full`, its full-size original when Smith kept one (see
-   * `services/original-images.ts`), else the image itself.
+   * One entry of an agent's history. It loads only that entry, not the
+   * transcript: a client can show images of many subagents at once.
+   */
+  async #historyEntry(id: string, entryId: string) {
+    const loaded = this.#transcripts.get(id)
+    if (loaded)
+      return loaded.entries.find((entry) => String(entry.id) === entryId)
+    if (!/^\d+$/.test(entryId)) return undefined
+    const only = Number(entryId) as never
+    const conversation = await this.conversation(id)
+    const page = await conversation.entries(
+      { minEntryId: only, maxEntryId: only },
+      1,
+      undefined,
+      ctx
+    )
+    return page.items[0]
+  }
+
+  /**
+   * Where the message of a history entry is: the key and the position of its
+   * item, as in `history()`. The entry of a tool result is in the message
+   * that called the tool; `callId` names the call.
+   */
+  async locate(id: string, entryId: string) {
+    const entry = await this.#historyEntry(id, entryId)
+    if (!entry) return undefined
+    const callId =
+      entry.kind === "pi.tool-result"
+        ? (entry.model?.[0] as { toolCallId?: string } | undefined)?.toolCallId
+        : undefined
+    const { committed } = await this.items(id)
+    const index = committed.findIndex((item) =>
+      callId === undefined
+        ? item.itemKey === `entry:${entryId}`
+        : item.kind === "assistant" &&
+          item.blocks.some(
+            (block) => block.type === "tool" && block.callId === callId
+          )
+    )
+    if (index < 0) return undefined
+    return {
+      id: committed[index]!.itemKey,
+      index,
+      role: committed[index]!.kind,
+      ...(callId === undefined ? {} : { callId }),
+    }
+  }
+
+  /**
+   * Image `index` of history entry `entryId`, for `imagePath` URLs. `size`
+   * `full` is its full-size original when Smith kept one (see
+   * `services/original-images.ts`), `thumb` its small version (see
+   * `services/thumbnails.ts`). Without one, it is the image itself.
    */
   async image(
     id: string,
     entryId: string,
     index: number | "details",
-    options: { full?: boolean } = {}
-  ): Promise<
-    | { mimeType: string; bytes: Buffer }
-    | { mimeType: string; path: string; size: number }
-    | undefined
-  > {
-    const { entry } = await this.#entry(id, entryId)
+    options: { size?: "full" | "thumb" } = {}
+  ): Promise<ImageAnswer | undefined> {
+    const entry = await this.#historyEntry(id, entryId)
     const message = entry?.model?.[0] as { details?: unknown } | undefined
     const image =
       index === "details"
@@ -3343,11 +3391,12 @@ export class Agents implements HostAgents {
         : messageImages(message as never)[index]
     if (!image) return undefined
     const bytes = Buffer.from(image.data, "base64")
-    if (options.full) {
-      const original = await this.#runtime.originals?.find(bytes)
-      if (original) return original
-    }
-    return { mimeType: image.mimeType, bytes }
+    const model = { mimeType: image.mimeType, bytes }
+    if (options.size === "full")
+      return (await this.#runtime.originals?.find(bytes)) ?? model
+    if (options.size === "thumb")
+      return (await this.#runtime.thumbnails?.of(model)) ?? model
+    return model
   }
 
   async #entry(id: string, entryId: string) {

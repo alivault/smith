@@ -45,6 +45,7 @@ import {
   keepingOriginals,
   OriginalImages,
 } from "../services/original-images.ts"
+import { Thumbnails } from "../services/thumbnails.ts"
 
 /**
  * Tokens of tool declarations in the `codemode` prompt section. Zero: the
@@ -70,6 +71,8 @@ export type Runtime = {
   readonly pluginErrors: ReadonlyMap<string, string>
   /** Full-size originals of the images that the model gets smaller. */
   readonly originals?: OriginalImages
+  /** Small versions of images; absent without an image processor. */
+  readonly thumbnails?: Thumbnails
   /** Pi's global settings: default model, thinking level, compaction, retry. */
   piSettings(): SettingsManager
   /** The compaction policy that the harness uses for a model. */
@@ -267,6 +270,11 @@ export async function openRuntime(
     pluginCatalog,
     pluginErrors,
     originals,
+    ...(images
+      ? {
+          thumbnails: new Thumbnails(images, join(paths.dataDir, "thumbnails")),
+        }
+      : {}),
     piSettings: currentPiSettings,
     compactionPolicy: (model) =>
       modelCompactionPolicy(currentCompaction(), model),
