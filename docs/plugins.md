@@ -40,11 +40,30 @@ contributes through `contract.ts` there:
   A tab opens one with `onOpenDocument`.
 - `toolRenderer`: how a tool call looks in the conversation.
 
+A view asks the app for things outside its tab with events
+(`agent/events.ts`), and does not reach into the app shell:
+
+- `smith:show-message`: show the message of a history entry, also when it is
+  not loaded. For an entry of a tool result, this is the tool call.
+- `smith:add-images`: attach image files to the message that the user writes.
+- `smith:open-agent`: show another agent.
+
 A view shows only when the server names its feature (by default the plugin
 ID). The features are in the manifest and in the machine list, also for the
 hub's own machine. A view that Smith had before it was a plugin also has a
 `featureMarker`: a feature that each server with the plugin names, also while
 the plugin is off. A server without the marker is older, so the view shows.
+
+### The Images plugin
+
+The Images tab lists the images of an agent and its subagents, by the message
+that they were made for. The server part (`server/src/plugins/builtin/images.ts`)
+answers `GET /api/plugins/images/list` in pages and `POST /api/plugins/images/star`.
+The list comes from an index of metadata (`<data>/image-index.sqlite`,
+`services/image-index.ts`), which fills when a conversation is first listed. You
+can delete it: Smith makes it again. Stars are a document of the conversation.
+Thumbnails come from the image route (`?size=thumb`, `services/thumbnails.ts`)
+and stay in `<data>/thumbnails` (at most 128 MB).
 
 ### The Git plugin
 
