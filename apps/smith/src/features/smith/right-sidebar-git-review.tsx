@@ -12,7 +12,6 @@ import {
   ArrowUpRightIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  Maximize2Icon,
   MinusIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -54,7 +53,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -66,7 +64,6 @@ import {
   ProjectFileIconSprite,
   ProjectFileTypeIcon,
 } from "@/features/smith/right-sidebar-file-icons"
-import { GitCommitsSection } from "@/features/smith/right-sidebar-git-commits"
 import {
   GIT_REVIEW_FULL_CONTEXT_CHANGED_LINE_THRESHOLD,
   GIT_REVIEW_FULL_CONTEXT_SIZE_THRESHOLD_BYTES,
@@ -83,38 +80,27 @@ import {
   selectGitFiles,
 } from "@/features/smith/right-sidebar-git-data"
 import { ChangesPrCard } from "@/features/smith/changes-pr-card"
-import { GitPanelToolbar } from "@/features/smith/right-sidebar-git-toolbar"
+import {
+  GitChangesErrorToast,
+  GitPanelToolbar,
+} from "@/features/smith/right-sidebar-git-toolbar"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import {
   getErrorMessage,
   normalizeCwd,
 } from "@/features/smith/right-sidebar-shared"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
-import type {
-  GitCommitDiffTabRequest,
-  GitScopedProps,
-} from "@/features/smith/right-sidebar-types"
+import type { GitScopedProps } from "@/features/smith/right-sidebar-types"
 import {
   getStuckScrollTriggerValue,
-  hasScrolledContent,
   setDerivedScrollState,
 } from "@/features/smith/scroll-shadow-utils"
 import {
   ScrollGradientOverlays,
   useScrollGradients,
 } from "@/features/smith/scroll-gradient-utils"
-import {
-  RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY,
-  safeLocalStorageGetItem,
-  safeLocalStorageSetItem,
-} from "@/lib/smith"
 import type { GitActionResponse, GitChangeFile } from "@/lib/smith/api"
 import { useIsMobile } from "@/hooks/use-mobile"
-import {
-  getSidebarVerticalResizeCursor,
-  installGlobalResizeCursor,
-  type SidebarVerticalResizeCursor,
-} from "@/hooks/use-sidebar-resize"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { isAltChange } from "@/features/smith/machines"
@@ -321,78 +307,25 @@ function ReviewDiffLineAnnotation({
   )
 }
 
-const GIT_HISTORY_PANEL_MIN_HEIGHT = 160
-const GIT_HISTORY_PANEL_MAX_STORED_HEIGHT = 1600
-
-function clampStoredGitHistoryPanelHeight(height: number) {
-  if (!Number.isFinite(height)) return undefined
-
-  return Math.round(
-    Math.min(
-      GIT_HISTORY_PANEL_MAX_STORED_HEIGHT,
-      Math.max(GIT_HISTORY_PANEL_MIN_HEIGHT, height)
-    )
-  )
-}
-
-function readStoredGitHistoryPanelHeight() {
-  const storedHeight = safeLocalStorageGetItem(
-    RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY
-  )
-  if (storedHeight == null) return undefined
-
-  return clampStoredGitHistoryPanelHeight(Number(storedHeight))
-}
-
-function storeGitHistoryPanelHeight(height: number) {
-  const nextHeight = clampStoredGitHistoryPanelHeight(height)
-  if (typeof nextHeight !== "number") return
-
-  safeLocalStorageSetItem(
-    RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY,
-    String(nextHeight)
-  )
-}
-
 type FileReviewState = {
   diffStyle: ReviewDiffStyle
-  historyOpen: boolean
-  historyPanelHeight?: number
-  defaultHistoryPanelHeight?: number
   openFiles: Array<string>
   stickyReviewFileValue: string
-  historyHeaderShadowed: boolean
 }
 
 type FileReviewAction =
   | { type: "diffStyleChanged"; diffStyle: ReviewDiffStyle }
-  | { type: "historyOpenToggled" }
-  | { type: "historyPanelHeightChanged"; height: number }
-  | {
-      type: "historyPanelLayoutChanged"
-      defaultHeight?: number
-      maxHeight: number
-      minHeight: number
-    }
   | { type: "openFilesChanged"; openFiles: Array<string> }
-  | { type: "cwdChanged"; historyPanelHeight?: number }
+  | { type: "cwdChanged" }
   | {
       type: "stickyReviewFileValueChanged"
       value: React.SetStateAction<string>
     }
-  | {
-      type: "historyHeaderShadowedChanged"
-      value: React.SetStateAction<boolean>
-    }
 
 const initialFileReviewState: FileReviewState = {
   diffStyle: "unified",
-  historyOpen: true,
-  historyPanelHeight: undefined,
-  defaultHistoryPanelHeight: undefined,
   openFiles: [],
   stickyReviewFileValue: "",
-  historyHeaderShadowed: false,
 }
 
 function applyStateAction<T>(current: T, value: React.SetStateAction<T>) {
@@ -410,48 +343,12 @@ function fileReviewReducer(
       return state.diffStyle === action.diffStyle
         ? state
         : { ...state, diffStyle: action.diffStyle }
-    case "historyOpenToggled":
-      return { ...state, historyOpen: !state.historyOpen }
-    case "historyPanelHeightChanged":
-      return Object.is(state.historyPanelHeight, action.height)
-        ? state
-        : { ...state, historyPanelHeight: action.height }
-    case "historyPanelLayoutChanged": {
-      const historyPanelHeight =
-        typeof state.historyPanelHeight === "number"
-          ? Math.min(
-              action.maxHeight,
-              Math.max(action.minHeight, state.historyPanelHeight)
-            )
-          : state.historyPanelHeight
-
-      if (
-        Object.is(state.defaultHistoryPanelHeight, action.defaultHeight) &&
-        Object.is(state.historyPanelHeight, historyPanelHeight)
-      ) {
-        return state
-      }
-
-      return {
-        ...state,
-        defaultHistoryPanelHeight: action.defaultHeight,
-        historyPanelHeight,
-      }
-    }
     case "openFilesChanged":
       return state.openFiles === action.openFiles
         ? state
         : { ...state, openFiles: action.openFiles }
     case "cwdChanged":
-      return {
-        ...state,
-        historyOpen: true,
-        historyPanelHeight: action.historyPanelHeight,
-        defaultHistoryPanelHeight: undefined,
-        openFiles: [],
-        stickyReviewFileValue: "",
-        historyHeaderShadowed: false,
-      }
+      return { ...state, openFiles: [], stickyReviewFileValue: "" }
     case "stickyReviewFileValueChanged": {
       const stickyReviewFileValue = applyStateAction(
         state.stickyReviewFileValue,
@@ -461,26 +358,9 @@ function fileReviewReducer(
         ? state
         : { ...state, stickyReviewFileValue }
     }
-    case "historyHeaderShadowedChanged": {
-      const historyHeaderShadowed = applyStateAction(
-        state.historyHeaderShadowed,
-        action.value
-      )
-      return Object.is(state.historyHeaderShadowed, historyHeaderShadowed)
-        ? state
-        : { ...state, historyHeaderShadowed }
-    }
     default:
       return state
   }
-}
-
-function subscribeSidebarVerticalResizeCursor() {
-  return () => {}
-}
-
-function getServerSidebarVerticalResizeCursor(): SidebarVerticalResizeCursor {
-  return "row-resize"
 }
 
 function reviewFileValue(file: GitChangeFile) {
@@ -510,12 +390,7 @@ type ReviewCommentProps = {
   ) => void
 }
 
-type FileReviewContentProps = GitScopedProps &
-  ReviewCommentProps & {
-    onMaximizeHistory?: () => void
-    onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
-    showEmbeddedHistory?: boolean
-  }
+type FileReviewContentProps = GitScopedProps & ReviewCommentProps
 
 export function FileReviewContent(props: FileReviewContentProps) {
   return useFileReviewContentView(props)
@@ -527,10 +402,7 @@ function useFileReviewContentView({
   active,
   diffLineComments,
   onAddDiffLineComment,
-  onMaximizeHistory,
-  onOpenCommitDiff,
   onOpenFile,
-  showEmbeddedHistory = true,
 }: FileReviewContentProps) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
@@ -538,36 +410,13 @@ function useFileReviewContentView({
   const isMobile = useIsMobile()
   const [state, dispatch] = React.useReducer(
     fileReviewReducer,
-    initialFileReviewState,
-    (initialState) => ({
-      ...initialState,
-      historyPanelHeight: readStoredGitHistoryPanelHeight(),
-    })
+    initialFileReviewState
   )
-  const {
-    diffStyle,
-    historyOpen,
-    historyPanelHeight,
-    defaultHistoryPanelHeight,
-    openFiles,
-    stickyReviewFileValue,
-    historyHeaderShadowed,
-  } = state
-  const verticalResizeCursor = React.useSyncExternalStore(
-    subscribeSidebarVerticalResizeCursor,
-    getSidebarVerticalResizeCursor,
-    getServerSidebarVerticalResizeCursor
-  )
+  const { diffStyle, openFiles, stickyReviewFileValue } = state
   const setStickyReviewFileValue: React.Dispatch<
     React.SetStateAction<string>
   > = (value) => {
     dispatch({ type: "stickyReviewFileValueChanged", value })
-  }
-  const [historyMeta, setHistoryMeta] = React.useState("")
-  const setHistoryHeaderShadowed: React.Dispatch<
-    React.SetStateAction<boolean>
-  > = (value) => {
-    dispatch({ type: "historyHeaderShadowedChanged", value })
   }
   const changesScrollRef = React.useRef<HTMLDivElement>(null)
   const {
@@ -580,10 +429,7 @@ function useFileReviewContentView({
     changesScrollRef.current = element
     setChangesScrollGradientElement(element)
   }
-  const reviewContentRef = React.useRef<HTMLDivElement>(null)
   const machineReadOnly = useMachineReadOnly()
-  const historyPanelRef = React.useRef<HTMLDivElement>(null)
-  const historyScrollRef = React.useRef<HTMLDivElement>(null)
   const previousNormalizedCwdRef = React.useRef(normalizedCwd)
   const filesQuery = useQuery({
     ...gitChangesQueryOptions({
@@ -640,10 +486,7 @@ function useFileReviewContentView({
     if (previousNormalizedCwdRef.current === normalizedCwd) return
     previousNormalizedCwdRef.current = normalizedCwd
 
-    dispatch({
-      type: "cwdChanged",
-      historyPanelHeight: readStoredGitHistoryPanelHeight(),
-    })
+    dispatch({ type: "cwdChanged" })
   }, [normalizedCwd])
 
   const updateStickyReviewFileHeader = (
@@ -659,130 +502,10 @@ function useFileReviewContentView({
     )
   }
 
-  const updateHistoryHeaderShadow = (scrollElement: HTMLDivElement | null) => {
-    setDerivedScrollState(
-      setHistoryHeaderShadowed,
-      hasScrolledContent(scrollElement)
-    )
-  }
-
   React.useEffect(() => {
     updateStickyReviewFileHeader(changesScrollRef.current)
   }, [openFiles])
 
-  React.useEffect(() => {
-    if (!historyOpen) {
-      setDerivedScrollState<boolean>(setHistoryHeaderShadowed, false)
-      return
-    }
-    updateHistoryHeaderShadow(historyScrollRef.current)
-  }, [historyOpen])
-
-  const getHistoryPanelHeightBounds = () => {
-    const containerHeight =
-      reviewContentRef.current?.getBoundingClientRect().height || 0
-    if (containerHeight <= 0) {
-      return {
-        minHeight: GIT_HISTORY_PANEL_MIN_HEIGHT,
-        maxHeight: Number.POSITIVE_INFINITY,
-      }
-    }
-
-    const minHeight = Math.min(
-      GIT_HISTORY_PANEL_MIN_HEIGHT,
-      containerHeight / 2
-    )
-    return {
-      minHeight,
-      maxHeight: Math.max(minHeight, containerHeight - minHeight),
-    }
-  }
-
-  const startHistoryResize = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isMobile || event.button !== 0) return
-    event.preventDefault()
-
-    const { maxHeight, minHeight } = getHistoryPanelHeightBounds()
-    const startHeight =
-      historyPanelRef.current?.getBoundingClientRect().height || minHeight
-    const startY = event.clientY
-    const previousCursor = document.body.style.cursor
-    const previousUserSelect = document.body.style.userSelect
-    const cursor = getSidebarVerticalResizeCursor()
-    const cleanupGlobalResizeCursor = installGlobalResizeCursor(cursor)
-    let latestHeight = Math.min(maxHeight, Math.max(minHeight, startHeight))
-
-    Object.assign(document.body.style, {
-      cursor,
-      userSelect: "none",
-    })
-
-    const handlePointerMove = (moveEvent: PointerEvent) => {
-      const nextHeight = startHeight - (moveEvent.clientY - startY)
-      latestHeight = Math.min(maxHeight, Math.max(minHeight, nextHeight))
-      dispatch({ type: "historyPanelHeightChanged", height: latestHeight })
-    }
-    const handlePointerUp = () => {
-      storeGitHistoryPanelHeight(latestHeight)
-      cleanupGlobalResizeCursor()
-      Object.assign(document.body.style, {
-        cursor: previousCursor,
-        userSelect: previousUserSelect,
-      })
-      document.removeEventListener("pointermove", handlePointerMove)
-      document.removeEventListener("pointerup", handlePointerUp)
-      document.removeEventListener("pointercancel", handlePointerUp)
-    }
-
-    document.addEventListener("pointermove", handlePointerMove)
-    document.addEventListener("pointerup", handlePointerUp)
-    document.addEventListener("pointercancel", handlePointerUp)
-  }
-
-  React.useEffect(() => {
-    if (isMobile || !historyOpen) return
-
-    const updateDefaultHistoryPanelHeight = () => {
-      const containerHeight =
-        reviewContentRef.current?.getBoundingClientRect().height || 0
-      const { maxHeight, minHeight } = getHistoryPanelHeightBounds()
-      const defaultHeight = containerHeight > 0 ? containerHeight * 0.5 : 0
-
-      dispatch({
-        type: "historyPanelLayoutChanged",
-        defaultHeight:
-          defaultHeight > 0
-            ? Math.min(maxHeight, Math.max(minHeight, defaultHeight))
-            : undefined,
-        maxHeight,
-        minHeight,
-      })
-    }
-
-    updateDefaultHistoryPanelHeight()
-    // Watch the container, not the window: the panel can mount while it is
-    // hidden (height 0), and then show without a window resize.
-    const container = reviewContentRef.current
-    if (!container || typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", updateDefaultHistoryPanelHeight)
-      return () => {
-        window.removeEventListener("resize", updateDefaultHistoryPanelHeight)
-      }
-    }
-    const observer = new ResizeObserver(updateDefaultHistoryPanelHeight)
-    observer.observe(container)
-    return () => {
-      observer.disconnect()
-    }
-  }, [historyOpen, isMobile, normalizedCwd])
-
-  const showHistoryPanel = Boolean(
-    showEmbeddedHistory &&
-    normalizedCwd &&
-    viewerContextId &&
-    files !== null &&
-    !filesQuery.error
-  )
   const bulkActionPending = bulkGitActionMutation.isPending
   const bulkActionDisabled =
     bulkActionPending ||
@@ -815,10 +538,12 @@ function useFileReviewContentView({
   }
 
   return (
-    <div
-      ref={reviewContentRef}
-      className="flex h-full min-h-0 flex-col bg-background"
-    >
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <GitChangesErrorToast
+        viewerContextId={viewerContextId}
+        cwd={normalizedCwd}
+        active={active}
+      />
       <ProjectFileIconSprite />
       <div className="flex min-h-12 shrink-0 flex-col justify-center gap-2 border-b border-border/70 bg-background p-2">
         <fieldset disabled={machineReadOnly} className="contents">
@@ -917,13 +642,7 @@ function useFileReviewContentView({
           </ToggleGroup>
         </div>
       </div>
-      <div
-        className={cn(
-          "relative min-h-0 flex-1",
-          // The history panel is below it, at the bottom edge.
-          showHistoryPanel && "safe-bottom-none"
-        )}
-      >
+      <div className="relative min-h-0 flex-1">
         <div
           ref={setChangesScrollElement}
           className="safe-scroll-end h-full overflow-auto"
@@ -995,99 +714,6 @@ function useFileReviewContentView({
           topHeight={changesScrollTopGradientHeight}
         />
       </div>
-      {showHistoryPanel ? (
-        <div
-          ref={historyPanelRef}
-          className={cn(
-            "relative flex max-h-[50%] min-h-0 shrink-0 flex-col overflow-hidden border-t border-border/70 bg-card/50 md:max-h-none",
-            // Closed, its header is the bar at the bottom edge.
-            !historyOpen && "pb-safe-0"
-          )}
-          style={
-            !isMobile && historyOpen
-              ? { height: historyPanelHeight ?? defaultHistoryPanelHeight }
-              : undefined
-          }
-        >
-          {historyOpen ? (
-            <div
-              role="separator"
-              aria-label="Resize history panel"
-              aria-orientation="horizontal"
-              style={{ cursor: verticalResizeCursor }}
-              className={cn(
-                "absolute inset-x-0 top-0 z-10 hidden h-2 -translate-y-1/2 touch-none bg-transparent after:absolute after:inset-x-0 after:top-1/2 after:h-px after:bg-transparent md:block",
-                resizeRailPrimaryInteractiveClass,
-                verticalResizeCursor === "ns-resize"
-                  ? "cursor-ns-resize"
-                  : "cursor-row-resize"
-              )}
-              onPointerDown={startHistoryResize}
-            />
-          ) : null}
-          <div
-            className={cn(
-              "flex min-h-10 shrink-0 items-center bg-background transition-shadow",
-              historyHeaderShadowed && "shadow-sm"
-            )}
-          >
-            <button
-              type="button"
-              aria-expanded={historyOpen}
-              className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/60"
-              onClick={() => {
-                dispatch({ type: "historyOpenToggled" })
-              }}
-            >
-              <span className="flex min-w-0 items-center">
-                <span className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-                  History
-                </span>
-                {historyMeta ? (
-                  <span className="ml-3 min-w-0 truncate text-xs text-muted-foreground/80">
-                    {historyMeta}
-                  </span>
-                ) : null}
-              </span>
-              {historyOpen ? (
-                <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
-              ) : (
-                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-              )}
-            </button>
-            {onMaximizeHistory ? (
-              <TitleTooltip title="Open history tab">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="mr-1 size-8 shrink-0"
-                  aria-label="Open history tab"
-                  onClick={onMaximizeHistory}
-                >
-                  <Maximize2Icon className="size-4" />
-                </Button>
-              </TitleTooltip>
-            ) : null}
-          </div>
-          {historyOpen ? (
-            <div className="flex min-h-0 flex-1 flex-col border-t border-border/70">
-              <GitCommitsSection
-                viewerContextId={viewerContextId}
-                cwd={normalizedCwd}
-                active={active && historyOpen}
-                embedded
-                scrollRef={historyScrollRef}
-                onScroll={(event) => {
-                  updateHistoryHeaderShadow(event.currentTarget)
-                }}
-                onMetaChange={setHistoryMeta}
-                onOpenCommitDiff={onOpenCommitDiff}
-              />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
       <AlertDialog
         open={confirmNukeWorkingTreeOpen}
         onOpenChange={setConfirmNukeWorkingTreeOpen}

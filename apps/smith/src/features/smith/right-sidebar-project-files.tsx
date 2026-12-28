@@ -69,6 +69,7 @@ import {
   ProjectFileIconSprite,
   ProjectFileTypeIcon,
 } from "@/features/smith/right-sidebar-file-icons"
+import { useGitAvailable } from "@/features/smith/machine-store"
 import { gitChangesQueryOptions } from "@/features/smith/right-sidebar-git-data"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import {
@@ -774,6 +775,7 @@ export function ProjectFilesWorkspace({
     select: (data) => data.paths,
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
+  const gitAvailable = useGitAvailable()
   const gitFilesQuery = useQuery({
     ...gitChangesQueryOptions({
       machineId,
@@ -781,7 +783,9 @@ export function ProjectFilesWorkspace({
       cwd: normalizedCwd,
       scope: "files",
     }),
-    enabled: Boolean(active && viewerContextId && normalizedCwd && !browsing),
+    enabled: Boolean(
+      gitAvailable && active && viewerContextId && normalizedCwd && !browsing
+    ),
     select: (data) => data.files ?? [],
     notifyOnChangeProps: ["data"],
   })
@@ -791,7 +795,8 @@ export function ProjectFilesWorkspace({
     notifyOnChangeProps: ["data"],
   })
   const projectPaths = fileTreeQuery.data ?? EMPTY_PROJECT_FILE_PATHS
-  const gitFiles = gitFilesQuery.data ?? EMPTY_GIT_CHANGE_FILES
+  const gitFiles =
+    (gitAvailable && gitFilesQuery.data) || EMPTY_GIT_CHANGE_FILES
   const paths = React.useMemo(
     () => getProjectFileTreePaths(projectPaths, gitFiles),
     [projectPaths, gitFiles]

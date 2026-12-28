@@ -6,7 +6,16 @@ import {
   openJobTerminal,
   useSmithEvent,
 } from "@/features/smith/agent/events"
-import { useMachineFeature } from "@/features/smith/machine-store"
+import {
+  useGitAvailable,
+  useMachineFeature,
+  useMachineFeatureCheck,
+} from "@/features/smith/machine-store"
+import {
+  GIT_CHANGES_TAB,
+  GIT_HISTORY_TAB,
+} from "@/features/smith/plugins/git-tabs"
+import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
 import { startSidebarSync } from "@/features/smith/sidebar-sync"
 import { focusShellSide, getShellLayout } from "@/hooks/use-shell-layout"
 import {
@@ -195,11 +204,12 @@ import {
   type RightSidebarShortcutPane,
 } from "@/features/smith/keyboard-shortcuts"
 import { smithQueryKeys } from "@/features/smith/query-keys"
-import type {
-  GitCommitDialogControllerHandle,
-  GitRemoteAction,
-  RightSidebarTabValue,
-  OpenProjectFileOptions,
+import {
+  isPluginRightSidebarTab,
+  type GitCommitDialogControllerHandle,
+  type GitRemoteAction,
+  type RightSidebarTabValue,
+  type OpenProjectFileOptions,
 } from "@/features/smith/right-sidebar-types"
 import {
   getDesktopNotificationPermission,
@@ -1272,9 +1282,20 @@ function useAppShellAgentWorkspaceView({
       setStoreField(phoneSidebarStore, "fileActivePath", path),
   }
 
+  // The tab of a plugin that is off does not open.
+  const hasFeature = useMachineFeatureCheck()
+  const isSidebarTabAvailable = (tab: RightSidebarTabValue) => {
+    if (!isPluginRightSidebarTab(tab)) return true
+    const plugin = rightSidebarPluginTabs().find(({ id }) => id === tab)
+    return (
+      plugin !== undefined && hasFeature(plugin.feature, plugin.featureMarker)
+    )
+  }
+
   const openRightSidebarTab = (
-    tab: Exclude<RightSidebarTabValue, "commit-diff">
+    tab: Exclude<RightSidebarTabValue, "document">
   ) => {
+    if (!isSidebarTabAvailable(tab)) return
     if (isMobile) {
       batch(() => selectTabRowItem(tab, mobileTabRowActions))
       return
@@ -1293,6 +1314,7 @@ function useAppShellAgentWorkspaceView({
   // Show a tab of the sidebar. When the focused pane already shows it, close
   // the sidebar.
   const toggleRightSidebarPane = (pane: RightSidebarShortcutPane) => {
+    if (!isSidebarTabAvailable(pane)) return
     if (isMobile) {
       // The pane is a tab of the mobile tab row.
       const shown =
@@ -1300,7 +1322,7 @@ function useAppShellAgentWorkspaceView({
           view: appUiStore.state.currentTab,
           sidebarTab: phoneSidebarStore.state.activeTab,
           activeFilePath: phoneSidebarStore.state.fileActivePath,
-          activeCommitDiffKey: "",
+          activeDocumentId: "",
         }) === pane
       selectTabRowItem(shown ? "conversation" : pane, mobileTabRowActions)
       return
@@ -1312,10 +1334,6 @@ function useAppShellAgentWorkspaceView({
     )
       setGitPanelOpen(false)
     else openRightSidebarTab(pane)
-  }
-
-  const toggleFileView = () => {
-    toggleRightSidebarPane("review")
   }
 
   // Each agent keeps its sidebar: open or closed, its panes and its tabs.
@@ -1665,7 +1683,11 @@ function useAppShellAgentWorkspaceView({
     settingsDialogRef.current?.open()
   }
 
+  // Without the Git plugin, its shortcuts and commands do nothing.
+  const gitAvailable = useGitAvailable()
+
   const openCommitDialog = () => {
+    if (!gitAvailable) return
     commandPaletteRef.current?.close()
     agentsDialogRef.current?.close()
     settingsDialogRef.current?.close()
@@ -1810,6 +1832,7 @@ function useAppShellAgentWorkspaceView({
   })
 
   const runGitRemoteAction = async (action: GitRemoteAction) => {
+    if (!gitAvailable) return
     const cwd = agentStateRef.current.cwd?.trim() || ""
     if (!cwd) {
       toast.error("Open an agent in a repository before running Git actions.")
@@ -3511,6 +3534,7 @@ function useAppShellAgentWorkspaceView({
   })
 
   const commandPaletteStateRef = useLatestRef({
+    gitAvailable,
     gitPanelOpen,
     hasAvailableModels: agentStore.state.availableModels.length > 0,
     isMobile,
@@ -3590,50 +3614,55 @@ function useAppShellAgentWorkspaceView({
           openRightSidebarTab("browser")
         },
       },
-      {
-        id: "commit-changes",
-        group: "Git",
-        title: "Commit changes",
-        description: "Open the Git commit dialog",
-        shortcut: formatShortcutLabel(appShortcut("C")),
-        keywords: ["git", "commit", "changes", "stage"],
-        onSelect: openCommitDialog,
-      },
-      {
-        id: "push-changes",
-        group: "Git",
-        title: "Push changes",
-        description: "Push local commits to the remote",
-        shortcut: formatShortcutLabel(appShortcut("P")),
-        keywords: ["git", "push", "remote", "upstream"],
-        onSelect: pushGitChanges,
-      },
-      {
-        id: "force-push-changes",
-        group: "Git",
-        title: "Force push changes",
-        description: "Force push local commits with --force-with-lease",
-        shortcut: formatShortcutLabel(appShortcut("Shift+P")),
-        keywords: ["git", "force", "push", "remote", "upstream", "lease"],
-        onSelect: forcePushGitChanges,
-      },
-      {
-        id: "fetch-changes",
-        group: "Git",
-        title: "Fetch changes",
-        description: "Check for incoming commits without merging",
-        keywords: ["git", "fetch", "remote", "upstream", "pull"],
-        onSelect: () => fetchChanges(agentStateRef.current.cwd?.trim() || ""),
-      },
-      {
-        id: "pull-changes",
-        group: "Git",
-        title: "Pull changes",
-        description: "Pull remote changes into the current branch",
-        shortcut: formatShortcutLabel(pullShortcut),
-        keywords: ["git", "pull", "remote", "upstream"],
-        onSelect: pullGitChanges,
-      },
+      ...(commandPaletteStateRef.current.gitAvailable
+        ? [
+            {
+              id: "commit-changes",
+              group: "Git",
+              title: "Commit changes",
+              description: "Open the Git commit dialog",
+              shortcut: formatShortcutLabel(appShortcut("C")),
+              keywords: ["git", "commit", "changes", "stage"],
+              onSelect: openCommitDialog,
+            },
+            {
+              id: "push-changes",
+              group: "Git",
+              title: "Push changes",
+              description: "Push local commits to the remote",
+              shortcut: formatShortcutLabel(appShortcut("P")),
+              keywords: ["git", "push", "remote", "upstream"],
+              onSelect: pushGitChanges,
+            },
+            {
+              id: "force-push-changes",
+              group: "Git",
+              title: "Force push changes",
+              description: "Force push local commits with --force-with-lease",
+              shortcut: formatShortcutLabel(appShortcut("Shift+P")),
+              keywords: ["git", "force", "push", "remote", "upstream", "lease"],
+              onSelect: forcePushGitChanges,
+            },
+            {
+              id: "fetch-changes",
+              group: "Git",
+              title: "Fetch changes",
+              description: "Check for incoming commits without merging",
+              keywords: ["git", "fetch", "remote", "upstream", "pull"],
+              onSelect: () =>
+                fetchChanges(agentStateRef.current.cwd?.trim() || ""),
+            },
+            {
+              id: "pull-changes",
+              group: "Git",
+              title: "Pull changes",
+              description: "Pull remote changes into the current branch",
+              shortcut: formatShortcutLabel(pullShortcut),
+              keywords: ["git", "pull", "remote", "upstream"],
+              onSelect: pullGitChanges,
+            },
+          ]
+        : []),
       {
         id: "focus-prompt",
         group: "Assistant",
@@ -3731,15 +3760,21 @@ function useAppShellAgentWorkspaceView({
           void cycleThinkingLevel(-1)
         },
       },
-      {
-        id: "toggle-review-pane",
-        group: "Git",
-        title: "Toggle Git Pane",
-        description: "Toggle the Git pane for changed files",
-        shortcut: formatShortcutLabel(rightSidebarPaneShortcut("review")),
-        keywords: ["review", "diff", "file", "changes", "pane"],
-        onSelect: toggleFileView,
-      },
+      ...(commandPaletteStateRef.current.gitAvailable
+        ? [
+            {
+              id: "toggle-review-pane",
+              group: "Git",
+              title: "Toggle Git Pane",
+              description: "Toggle the Git pane for changed files",
+              shortcut: formatShortcutLabel(
+                rightSidebarPaneShortcut(GIT_CHANGES_TAB)
+              ),
+              keywords: ["review", "diff", "file", "changes", "pane"],
+              onSelect: () => toggleRightSidebarPane(GIT_CHANGES_TAB),
+            },
+          ]
+        : []),
       {
         id: "toggle-files-pane",
         group: "Workspace",
@@ -3749,15 +3784,21 @@ function useAppShellAgentWorkspaceView({
         keywords: ["files", "tree", "explorer", "project", "pane"],
         onSelect: () => toggleRightSidebarPane("files"),
       },
-      {
-        id: "toggle-history-pane",
-        group: "Git",
-        title: "Toggle History Pane",
-        description: "Toggle the commit history pane",
-        shortcut: formatShortcutLabel(rightSidebarPaneShortcut("history")),
-        keywords: ["history", "commits", "log", "git", "pane"],
-        onSelect: () => toggleRightSidebarPane("history"),
-      },
+      ...(commandPaletteStateRef.current.gitAvailable
+        ? [
+            {
+              id: "toggle-history-pane",
+              group: "Git",
+              title: "Toggle History Pane",
+              description: "Toggle the commit history pane",
+              shortcut: formatShortcutLabel(
+                rightSidebarPaneShortcut(GIT_HISTORY_TAB)
+              ),
+              keywords: [GIT_HISTORY_TAB, "commits", "log", "git", "pane"],
+              onSelect: () => toggleRightSidebarPane(GIT_HISTORY_TAB),
+            },
+          ]
+        : []),
       {
         id: "login-provider",
         group: "App",

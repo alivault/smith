@@ -21,20 +21,16 @@ import {
 } from "@dnd-kit/core"
 import { arrayMove } from "@dnd-kit/sortable"
 import { useQuery } from "@tanstack/react-query"
+import { FileIcon, PanelRightIcon } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { BrowserPanel } from "@/features/smith/agent/browser-panel"
 import { usePreviewAddress } from "@/features/smith/agent/browser-preview"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
-import {
-  CommitDiffContent,
-  createGitCommitDiffTab,
-} from "@/features/smith/right-sidebar-commit-diff"
 import { ProjectFileIconSprite } from "@/features/smith/right-sidebar-file-icons"
-import { GitCommitsSection } from "@/features/smith/right-sidebar-git-commits"
-import { FileReviewContent } from "@/features/smith/right-sidebar-git-review"
-import { GitPanelErrorToasts } from "@/features/smith/right-sidebar-git-toolbar"
 import { GitHubPanel } from "@/features/smith/right-sidebar-github"
+import { EmptyState } from "@/features/smith/right-sidebar-issues"
 import {
   activeFileOf,
   arriveTab,
@@ -48,7 +44,7 @@ import {
   layoutRects,
   moveTab,
   nextPane,
-  openCommitDiffTab,
+  openDocumentTab,
   openTab,
   paneOfItem,
   PANE_STRIP_HEIGHT,
@@ -86,7 +82,7 @@ import {
 } from "@/features/smith/right-sidebar-project-files"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import {
-  ADDABLE_TOOL_TABS,
+  addableSidebarTabs,
   TOOL_TABS,
   useSidebarTabSupport,
   type SidebarTabSupport,
@@ -94,13 +90,13 @@ import {
 } from "@/features/smith/right-sidebar-tabs"
 import {
   isPluginRightSidebarTab,
-  type GitCommitDiffTabRequest,
   type OpenProjectFileOptions,
-  type RightSidebarPluginTabId,
 } from "@/features/smith/right-sidebar-types"
+import type { AddableTab } from "@/features/smith/sidebar-document-tabs"
 import {
-  commitDiffKeyOfTabRowItem,
+  documentIdOfTabRowItem,
   filePathOfTabRowItem,
+  sidebarDocumentId,
   type SidebarTabItem,
 } from "@/features/smith/tab-row"
 import {
@@ -164,6 +160,8 @@ function isTabVisible(
 ) {
   if (isPluginRightSidebarTab(item))
     return support.plugins.some((tab) => tab.id === item)
+  const kind = documentIdOfTabRowItem(item).split(":")[0]
+  if (kind) return support.documentKinds.has(kind)
   if (!(item in TOOL_TABS)) return true
   // The view of a shown tool tells why it has nothing to show. The terminal
   // has no such view.
@@ -191,7 +189,7 @@ function useMountedTabs(layout: SidebarLayout, agentId: string | undefined) {
     items: Array<SidebarTabItem>
   }>({ agentId, items: [] })
   const panes = layoutPanes(layout.root)
-  const shown = panes.map((pane) => pane.shown)
+  const shown = panes.flatMap((pane) => pane.shown ?? [])
   const open = new Set(panes.flatMap((pane) => pane.tabs))
   // A tab mounts when it first shows. A hidden tab stays, without work,
   // until it closes. The terminals of another agent wait until they show.
@@ -420,36 +418,18 @@ export function RightSidebar({
     notifyOnChangeProps: ["data"],
   }).data
 
-  const openCommitDiff = (request: GitCommitDiffTabRequest) => {
-    if (!request.commit) return
-    change((current) =>
-      openCommitDiffTab(current, createGitCommitDiffTab(request))
-    )
-  }
   const select = (item: SidebarTabItem) => {
     change((current) => selectTab(current, item))
     if (item === "terminal")
       setStoreField(store, "terminalFocusRequested", true)
   }
 
-  const addableTabs = [
-    ...ADDABLE_TOOL_TABS.filter(
-      (tool) => support.tools[tool] && !paneOfItem(visible, tool)
-    ).map((tool) => ({
-      item: tool as SidebarTabItem,
-      ...TOOL_TABS[tool],
-    })),
-    ...support.plugins
-      .filter((tab) => !paneOfItem(visible, tab.id))
-      .map((tab) => ({
-        item: tab.id as SidebarTabItem,
-        icon: tab.icon,
-        label: tab.title,
-      })),
-  ]
+  const addableTabs = addableSidebarTabs(support, (item) =>
+    Boolean(paneOfItem(visible, item))
+  )
   const tabContext = {
     cwd: normalizedCwd,
-    diffs: layout.diffs,
+    documents: layout.documents,
     support,
     viewerContextId,
   }
@@ -519,65 +499,41 @@ export function RightSidebar({
           viewerContextId={viewerContextId}
         />
       ) : null
-    const diffKey = commitDiffKeyOfTabRowItem(item)
-    if (diffKey)
-      return filesReady ? (
-        <CommitDiffContent
-          active={shown}
-          cwd={normalizedCwd}
-          diffLineComments={diffLineComments}
-          onAddDiffLineComment={onAddDiffLineComment}
-          tab={layout.diffs.find((diff) => diff.key === diffKey)}
-          viewerContextId={viewerContextId}
+    const viewProps = {
+      active: shown,
+      cwd: normalizedCwd,
+      diffLineComments,
+      onAddDiffLineComment,
+      viewerContextId,
+    }
+    const documentId = documentIdOfTabRowItem(item)
+    if (documentId) {
+      const document = layout.documents.find(
+        (other) => sidebarDocumentId(other) === documentId
+      )
+      const View =
+        document && support.documentKinds.get(document.kind)?.Component
+      return filesReady && View ? (
+        <View {...viewProps} document={document} />
+      ) : null
+    }
+    if (isPluginRightSidebarTab(item)) {
+      const View = support.plugins.find((tab) => tab.id === item)?.Component
+      return View ? (
+        <View
+          {...viewProps}
+          agentId={agentId}
+          draftModel={draftModel}
+          onOpenDocument={(document) =>
+            change((current) => openDocumentTab(current, document))
+          }
+          onOpenFile={(file, options = { pin: true }) =>
+            onOpenFile(file, options)
+          }
         />
       ) : null
-    if (isPluginRightSidebarTab(item))
-      return (
-        <PluginBody
-          active={shown}
-          agentId={agentId}
-          cwd={normalizedCwd}
-          draftModel={draftModel}
-          id={item}
-          onOpenFile={(file) => onOpenFile(file, { pin: true })}
-          support={support}
-          viewerContextId={viewerContextId}
-        />
-      )
+    }
     switch (item as ToolTab) {
-      case "review":
-        return (
-          <FileReviewContent
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            active={shown}
-            diffLineComments={diffLineComments}
-            onMaximizeHistory={() =>
-              change((current) =>
-                openTab(current, "history", { paneId: pane.id })
-              )
-            }
-            onAddDiffLineComment={onAddDiffLineComment}
-            onOpenCommitDiff={openCommitDiff}
-            onOpenFile={onOpenFile}
-            showEmbeddedHistory={!paneOfItem(layout, "history")}
-          />
-        )
-      case "history":
-        return (
-          <GitCommitsSection
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            active={shown}
-            flush
-            onOpenCommitDiff={openCommitDiff}
-            onRestoreEmbedded={() =>
-              change((current) =>
-                selectTab(closeTabs(current, ["history"]), "review")
-              )
-            }
-          />
-        )
       case "issues":
         return (
           <GitHubPanel
@@ -651,11 +607,6 @@ export function RightSidebar({
 
   return (
     <div className="h-full min-h-0 w-full min-w-0 bg-card/50">
-      <GitPanelErrorToasts
-        viewerContextId={viewerContextId}
-        cwd={normalizedCwd}
-        active={active}
-      />
       <ProjectFileIconSprite />
       <div
         ref={areaRef}
@@ -730,12 +681,28 @@ export function RightSidebar({
           )
         })}
 
+        {panes.map(({ pane, rect }) =>
+          pane.shown ? null : (
+            <div
+              key={pane.id}
+              className="absolute min-h-0 overflow-auto bg-background"
+              style={placeOf(rect, "body")}
+            >
+              <NoTabs
+                onAdd={paneActions(pane).onAdd}
+                onOpenFileDialog={paneActions(pane).onOpenFileDialog}
+                tabs={addableTabs}
+              />
+            </div>
+          )
+        )}
+
         {stablePanes.map(({ pane, rect }) =>
           pane.tree && pane.tabs.some(filePathOfTabRowItem) ? (
             <PaneFileTree
               key={pane.id}
-              active={active && filePathOfTabRowItem(pane.shown) !== ""}
-              hidden={filePathOfTabRowItem(pane.shown) === ""}
+              active={active && filePathOfTabRowItem(pane.shown ?? "") !== ""}
+              hidden={filePathOfTabRowItem(pane.shown ?? "") === ""}
               paneId={pane.id}
               style={placeOf(rect, "body")}
               {...focusOnUse(pane.id)}
@@ -746,7 +713,7 @@ export function RightSidebar({
                   cwd={normalizedCwd}
                   active={treeActive}
                   activeFilePath={
-                    filesReady ? filePathOfTabRowItem(pane.shown) : ""
+                    filesReady ? filePathOfTabRowItem(pane.shown ?? "") : ""
                   }
                   onOpenFile={(path, options) =>
                     onOpenFile(path, { ...options, paneId: pane.id })
@@ -915,20 +882,46 @@ function PaneFileTree({
   )
 }
 
-function PluginBody({
-  id,
-  support,
-  ...props
+/** The body of the empty pane: the user closed all tabs. */
+function NoTabs({
+  onAdd,
+  onOpenFileDialog,
+  tabs,
 }: {
-  active: boolean
-  agentId: string | undefined
-  cwd: string
-  draftModel: string | undefined
-  id: RightSidebarPluginTabId
-  onOpenFile: (path: string) => void
-  support: SidebarTabSupport
-  viewerContextId: string
+  onAdd: (item: SidebarTabItem) => void
+  onOpenFileDialog: () => void
+  tabs: ReadonlyArray<AddableTab>
 }) {
-  const Panel = support.plugins.find((tab) => tab.id === id)?.Component
-  return Panel ? <Panel {...props} /> : null
+  return (
+    <EmptyState
+      icon={<PanelRightIcon />}
+      title="No open tabs"
+      description="Add a tab to show it here."
+      action={
+        <div className="mt-2 flex w-44 flex-col">
+          {tabs.map((tab) => (
+            <Button
+              key={tab.item}
+              variant="ghost"
+              size="sm"
+              className="justify-start"
+              onClick={() => onAdd(tab.item)}
+            >
+              {tab.icon}
+              {tab.label}
+            </Button>
+          ))}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-start"
+            onClick={onOpenFileDialog}
+          >
+            <FileIcon />
+            Open File…
+          </Button>
+        </div>
+      }
+    />
+  )
 }

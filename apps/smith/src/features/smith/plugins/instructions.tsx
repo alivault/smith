@@ -915,7 +915,7 @@ function InstructionsPanel({
     viewerContextId,
     cwd,
     ...(draft ? { draft } : {}),
-    ...(onOpenFile ? { onOpenFile } : {}),
+    onOpenFile,
   }
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">

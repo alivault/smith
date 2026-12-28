@@ -3,6 +3,8 @@ import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vite-plus/test"
 
+import { GIT_CHANGES_TAB, GIT_HISTORY_TAB } from "./plugins/git-tabs"
+import { installSmithWebPlugin } from "./plugins/registry"
 import {
   arriveTab,
   closeTabs,
@@ -17,6 +19,19 @@ import {
 } from "./right-sidebar-layout-state"
 import { createSmithStore, setStoreField } from "./tanstack-store-utils"
 import { useAgentSidebarLayout } from "./use-agent-sidebar-layout"
+
+// Changes goes before Smith's own tools; the other plugins are not needed.
+installSmithWebPlugin({
+  id: "git",
+  contribute: (contributions) =>
+    contributions.rightSidebarTab({
+      id: GIT_CHANGES_TAB,
+      title: "Changes",
+      icon: null,
+      leading: true,
+      Component: () => null,
+    }),
+})
 
 const folder = "/project"
 
@@ -59,7 +74,9 @@ function mount() {
     visit: (props: Props) =>
       act(async () => root.render(createElement(Sidebar, props))),
     tabs: () =>
-      layoutPanes(store.state.layout.root).map((pane) => pane.tabs.join(" ")),
+      layoutPanes(store.state.layout.root).map((pane) =>
+        pane.tabs.join(" ").replaceAll("plugin:git:", "")
+      ),
     unmount: () => act(() => root.unmount()),
   }
 }
@@ -74,26 +91,31 @@ test("the layout survives agent switches, a delayed folder and a reload", async 
   await first.visit({ agentId: "a" })
   setStoreField(first.appUiStore, "gitPanelOpen", true)
   changeLayout(first.store, (layout) =>
-    splitWithTab(openTab(layout, "history"), "history", "p1", "right")
+    splitWithTab(
+      openTab(layout, GIT_HISTORY_TAB),
+      GIT_HISTORY_TAB,
+      "p1",
+      "right"
+    )
   )
   changeLayout(first.store, (layout) => openTab(layout, "file:a.png"))
   await first.visit({ agentId: "b", cwd: "" })
-  expect(first.tabs()).toEqual(["review", "history"])
+  expect(first.tabs()).toEqual(["changes", "history"])
   await first.visit({ agentId: "b" })
-  changeLayout(first.store, (layout) => closeTabs(layout, ["history"]))
+  changeLayout(first.store, (layout) => closeTabs(layout, [GIT_HISTORY_TAB]))
   setStoreField(first.appUiStore, "gitPanelOpen", false)
   await first.visit({ agentId: "a", cwd: "" })
   await first.visit({ agentId: "a" })
-  expect(first.tabs()).toEqual(["review", "history file:a.png"])
+  expect(first.tabs()).toEqual(["changes", "history file:a.png"])
   expect(first.appUiStore.state.gitPanelOpen).toBe(true)
   first.unmount()
 
   const next = mount()
   await next.visit({ agentId: "b" })
-  expect(next.tabs()).toEqual(["review"])
+  expect(next.tabs()).toEqual(["changes"])
   expect(next.appUiStore.state.gitPanelOpen).toBe(false)
   await next.visit({ agentId: "a" })
-  expect(next.tabs()).toEqual(["review", "history file:a.png"])
+  expect(next.tabs()).toEqual(["changes", "history file:a.png"])
   next.unmount()
 })
 
@@ -103,13 +125,13 @@ test("the agent of a draft continues its files", async () => {
   changeLayout(page.store, (layout) => openTab(layout, "file:a.ts"))
   page.continuedAgentRef.current = "new"
   await page.visit({ agentId: "new" })
-  expect(page.tabs()).toEqual(["review file:a.ts"])
+  expect(page.tabs()).toEqual(["changes file:a.ts"])
   await page.visit({})
-  expect(page.tabs()).toEqual(["review"])
+  expect(page.tabs()).toEqual(["changes"])
   await page.visit({ agentId: "other" })
-  expect(page.tabs()).toEqual(["review"])
+  expect(page.tabs()).toEqual(["changes"])
   await page.visit({ agentId: "new" })
-  expect(page.tabs()).toEqual(["review file:a.ts"])
+  expect(page.tabs()).toEqual(["changes file:a.ts"])
   page.unmount()
 })
 
@@ -121,7 +143,7 @@ test("the phone layout does not change the desktop layout", async () => {
   await page.visit({ agentId: "a", isMobile: true })
   setStoreField(page.appUiStore, "gitPanelOpen", false)
   await page.visit({ agentId: "a" })
-  expect(page.tabs()).toEqual(["review files"])
+  expect(page.tabs()).toEqual(["changes files"])
   expect(page.appUiStore.state.gitPanelOpen).toBe(true)
   page.unmount()
 })
@@ -139,10 +161,10 @@ test("a quiet change stays with its agent; files that are gone close", async () 
     changeLayout(page.store, (layout) => openTab(layout, file, { pin: true }))
   await page.visit({ agentId: "a", viewerContextId: "c" })
   await vi.waitFor(() =>
-    expect(page.tabs()).toEqual(["review browser file:kept.ts"])
+    expect(page.tabs()).toEqual(["changes browser file:kept.ts"])
   )
   await page.visit({ agentId: "b" })
-  expect(page.tabs()).toEqual(["review"])
+  expect(page.tabs()).toEqual(["changes"])
   page.unmount()
 })
 
@@ -164,9 +186,9 @@ test("the terminal shortcut: opens and closes the sidebar, or goes back", () => 
   expect(open).toBe(false)
   // The sidebar was open: the pane goes back to its tab.
   open = true
-  changeLayout(store, (layout) => openTab(layout, "review"))
+  changeLayout(store, (layout) => openTab(layout, GIT_CHANGES_TAB))
   press()
   expect([open, shown()]).toEqual([true, "terminal"])
   press()
-  expect([open, shown()]).toEqual([true, "review"])
+  expect([open, shown()]).toEqual([true, GIT_CHANGES_TAB])
 })

@@ -19,13 +19,7 @@ import {
   PhoneSidebarTabStrip,
   type PhoneToolTab,
 } from "@/features/smith/phone-sidebar-tab-strip"
-import {
-  CommitDiffContent,
-  createGitCommitDiffTab,
-} from "@/features/smith/right-sidebar-commit-diff"
-import { GitCommitsSection } from "@/features/smith/right-sidebar-git-commits"
-import { FileReviewContent } from "@/features/smith/right-sidebar-git-review"
-import { GitPanelErrorToasts } from "@/features/smith/right-sidebar-git-toolbar"
+import { phoneHomeTab } from "@/features/smith/plugins/registry"
 import { GitHubPanel } from "@/features/smith/right-sidebar-github"
 import {
   readClosedPluginTabs,
@@ -41,23 +35,22 @@ import {
 } from "@/features/smith/right-sidebar-project-files"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import {
-  ADDABLE_TOOL_TABS,
+  addableSidebarTabs,
   TOOL_TABS,
   useSidebarTabSupport,
   type ToolTab,
 } from "@/features/smith/right-sidebar-tabs"
 import {
   isPluginRightSidebarTab,
-  type GitCommitDiffTab,
-  type GitCommitDiffTabRequest,
   type OpenProjectFileOptions,
   type RightSidebarPluginTabId,
   type RightSidebarTabValue,
+  type SidebarDocument,
 } from "@/features/smith/right-sidebar-types"
 import {
   applyTabRowChange,
-  mobileSidebarTab,
   selectedTabRowItem,
+  sidebarDocumentId,
   tabRowItemChange,
   type MobileView,
   type SidebarTabItem,
@@ -74,7 +67,6 @@ import {
   RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY,
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
-  RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
@@ -137,15 +129,9 @@ export function PhoneSidebar({
 }: PhoneSidebarProps) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
-  // The browser is a view of the page here, not a tab of the sidebar.
-  const activeTab = useSelector(store, (state) =>
-    mobileSidebarTab(state.activeTab)
-  )
+  const activeTab = useSelector(store, (state) => state.activeTab)
   const activeFilePath = useSelector(store, (state) => state.fileActivePath)
-  const activeCommitDiffKey = useSelector(
-    store,
-    (state) => state.activeCommitDiffKey
-  )
+  const activeDocumentId = useSelector(store, (state) => state.activeDocumentId)
   const filePreviewPath = useSelector(store, (state) => state.filePreviewPath)
   const fileTabs = useSelector(store, selectRightSidebarVisibleFileTabs, {
     compare: sameStringArray,
@@ -172,9 +158,6 @@ export function PhoneSidebar({
   const [browserTabOpen, setBrowserTabOpen] = useStoredFlag(
     MOBILE_BROWSER_TAB_STORAGE_KEY
   )
-  const [historyAsTab, setHistoryAsTab] = useStoredFlag(
-    RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY
-  )
   const [closedPlugins, setClosedPlugins] = React.useState(readClosedPluginTabs)
   const setPluginClosed = (id: RightSidebarPluginTabId, closed: boolean) => {
     const others = closedPlugins.filter((other) => other !== id)
@@ -186,17 +169,20 @@ export function PhoneSidebar({
     )
   }
   const [openFileDialogOpen, setOpenFileDialogOpen] = React.useState(false)
-  const [commitDiffTabs, setCommitDiffTabs] = React.useState<
-    Array<GitCommitDiffTab>
-  >([])
+  const [openDocuments, setDocuments] = React.useState<Array<SidebarDocument>>(
+    []
+  )
   React.useEffect(() => {
-    setCommitDiffTabs([])
+    setDocuments([])
   }, [normalizedCwd])
+  const documents = openDocuments.filter(({ kind }) =>
+    support.documentKinds.has(kind)
+  )
 
   const setActiveTab = (tab: RightSidebarTabValue) =>
     setRightSidebarActiveTab(store, tab)
-  const setActiveCommitDiff = (key: string) =>
-    setStoreField(store, "activeCommitDiffKey", key)
+  const setActiveDocument = (id: string) =>
+    setStoreField(store, "activeDocumentId", id)
   const setActiveFile = (path: string) =>
     setStoreField(store, "fileActivePath", path)
 
@@ -210,18 +196,28 @@ export function PhoneSidebar({
     if (shownPluginClosed) reopenPlugin()
   }, [shownPluginClosed])
 
-  // A commit diff that closed, or that another folder had, and a plugin tab
-  // that this agent does not have, cannot stay the shown tab.
-  const activeCommitDiffTab = commitDiffTabs.find(
-    (tab) => tab.key === activeCommitDiffKey
+  const hasPluginTab = (tab: RightSidebarTabValue) =>
+    support.plugins.some((plugin) => plugin.id === tab)
+  const homeTab = phoneHomeTab()
+  const homeAvailable =
+    !isPluginRightSidebarTab(homeTab) || hasPluginTab(homeTab)
+
+  // A document that closed, or that another folder had, and a plugin tab
+  // that this agent does not have, cannot stay the shown tab. Without a home
+  // tab (its plugin is off), the page shows the conversation.
+  const activeDocument = documents.find(
+    (document) => sidebarDocumentId(document) === activeDocumentId
   )
   const shownTabGone =
-    (activeTab === "commit-diff" && !activeCommitDiffTab) ||
-    (isPluginRightSidebarTab(activeTab) &&
-      !support.plugins.some((tab) => tab.id === activeTab))
+    (activeTab === "document" && !activeDocument) ||
+    (isPluginRightSidebarTab(activeTab) && !hasPluginTab(activeTab))
+  const showOtherTab = React.useEffectEvent(() => {
+    setRightSidebarActiveTab(store, homeTab)
+    if (!homeAvailable && view === "git") onViewChange("conversation")
+  })
   React.useLayoutEffect(() => {
-    if (shownTabGone) setRightSidebarActiveTab(store, "review")
-  }, [shownTabGone, store])
+    if (shownTabGone) showOtherTab()
+  }, [shownTabGone, view])
 
   const fileDialogTreeQuery = useQuery({
     ...projectFileTreeQueryOptions({
@@ -245,28 +241,28 @@ export function PhoneSidebar({
     setActiveFile(path)
   }
 
-  const openCommitDiff = (request: GitCommitDiffTabRequest) => {
-    if (!request.commit) return
-    const tab = createGitCommitDiffTab(request)
-    setCommitDiffTabs((tabs) =>
-      tabs.some((existing) => existing.key === tab.key)
-        ? tabs.map((existing) => (existing.key === tab.key ? tab : existing))
-        : [...tabs, tab]
+  const openDocument = (document: SidebarDocument) => {
+    const id = sidebarDocumentId(document)
+    setDocuments((current) =>
+      current.some((other) => sidebarDocumentId(other) === id)
+        ? current.map((other) =>
+            sidebarDocumentId(other) === id ? document : other
+          )
+        : [...current, document]
     )
-    setActiveCommitDiff(tab.key)
-    setActiveTab("commit-diff")
+    setActiveDocument(id)
+    setActiveTab("document")
   }
 
-  const closeCommitDiffs = (keys: Array<string>) => {
-    const nextTabs = commitDiffTabs.filter((tab) => !keys.includes(tab.key))
-    setCommitDiffTabs(nextTabs)
-    if (!keys.includes(activeCommitDiffKey)) return
-    const firstClosed = commitDiffTabs.findIndex((tab) =>
-      keys.includes(tab.key)
-    )
-    const next = nextTabs[Math.max(0, firstClosed - 1)] ?? nextTabs[0]
-    setActiveCommitDiff(next?.key ?? "")
-    if (!next) setActiveTab("review")
+  const closeDocuments = (ids: Array<string>) => {
+    const closes = (document: SidebarDocument) =>
+      ids.includes(sidebarDocumentId(document))
+    const rest = documents.filter((document) => !closes(document))
+    setDocuments(rest)
+    if (!ids.includes(activeDocumentId)) return
+    const next = rest[Math.max(0, documents.findIndex(closes) - 1)] ?? rest[0]
+    setActiveDocument(next ? sidebarDocumentId(next) : "")
+    if (!next) setActiveTab(homeTab)
   }
 
   // A tab of the sidebar is selected only while the page shows the sidebar,
@@ -275,14 +271,14 @@ export function PhoneSidebar({
     view,
     sidebarTab: activeTab,
     activeFilePath,
-    activeCommitDiffKey: activeCommitDiffTab?.key || "",
+    activeDocumentId: activeDocument ? activeDocumentId : "",
   })
   const selectTab = (item: TabRowItem) => {
     applyTabRowChange(tabRowItemChange(item), {
       setView: onViewChange,
       setSidebarTab: setActiveTab,
       setActiveFile,
-      setActiveCommitDiff,
+      setActiveDocument,
     })
   }
   // After its tab closes, the page shows the first tab.
@@ -295,8 +291,6 @@ export function PhoneSidebar({
   // the user in it.
   const treeShown = activeTab === "files" && !activeFilePath
   const open: Record<ToolTab, boolean> = {
-    review: false,
-    history: historyAsTab || activeTab === "history",
     issues: activeTab === "issues" || (support.tools.issues && githubTabOpen),
     linear: activeTab === "linear" || (support.tools.linear && linearTabOpen),
     browser:
@@ -318,13 +312,15 @@ export function PhoneSidebar({
     setToolOpen[tool]?.(false)
     if (tool === "issues" || tool === "files") {
       if (tool === "files" ? treeShown : activeTab === tool)
-        setActiveTab("review")
+        setActiveTab(homeTab)
     } else leaveClosedTab(tool)
   }
 
+  // The page draws the fixed tabs itself.
   const plugins = support.plugins.filter(
-    (tab) => !closedPlugins.includes(tab.id)
+    (tab) => tab.fixedOnPhone || !closedPlugins.includes(tab.id)
   )
+  const rowPlugins = plugins.filter((tab) => !tab.fixedOnPhone)
   const toolTab = (tool: ToolTab): PhoneToolTab => ({
     item: tool,
     ...TOOL_TABS[tool],
@@ -336,12 +332,15 @@ export function PhoneSidebar({
             : undefined,
         }
       : {}),
-    onClose: tool === "history" ? undefined : () => closeTool(tool),
+    onClose: () => closeTool(tool),
   })
   const pluginTab = (tab: (typeof plugins)[number]): PhoneToolTab => ({
     item: tab.id,
     icon: tab.icon,
     label: tab.title,
+    extra: tab.Extra ? (
+      <tab.Extra cwd={normalizedCwd} viewerContextId={viewerContextId} />
+    ) : undefined,
     indicator: support.pluginIndicators.get(tab.id),
     onClose: () => {
       setPluginClosed(tab.id, true)
@@ -355,38 +354,41 @@ export function PhoneSidebar({
       "browser",
       "terminal",
       ...readToolTabOrder(),
-      ...plugins.map((tab) => tab.id),
+      ...rowPlugins.map((tab) => tab.id),
     ]),
   ]
   const toolTabs = order.flatMap((item) => {
     if (isPluginRightSidebarTab(item)) {
-      const tab = plugins.find((plugin) => plugin.id === item)
+      const tab = rowPlugins.find((plugin) => plugin.id === item)
       return tab ? [pluginTab(tab)] : []
     }
     return open[item as ToolTab] ? [toolTab(item as ToolTab)] : []
   })
-  const addableTabs = [
-    ...ADDABLE_TOOL_TABS.filter(
-      (tool) => !open[tool] && (tool === "terminal" || support.tools[tool])
-    ).map((tool) => ({ item: tool, ...TOOL_TABS[tool] })),
-    ...support.plugins
-      .filter((tab) => closedPlugins.includes(tab.id))
-      .map((tab) => ({ item: tab.id, icon: tab.icon, label: tab.title })),
-  ]
+  const addableTabs = addableSidebarTabs(support, (item) =>
+    isPluginRightSidebarTab(item)
+      ? plugins.some((tab) => tab.id === item)
+      : open[item as ToolTab]
+  )
+  const viewProps = {
+    cwd: normalizedCwd,
+    diffLineComments,
+    onAddDiffLineComment,
+    viewerContextId,
+  }
+  const DocumentView =
+    activeDocument && support.documentKinds.get(activeDocument.kind)?.Component
   const paneClassName = (tab: RightSidebarTabValue) =>
     activeTab === tab ? "min-h-0 flex-1 overflow-hidden" : "hidden"
 
   return (
     <div className="h-full min-h-[520px] w-full min-w-0">
-      <GitPanelErrorToasts
-        viewerContextId={viewerContextId}
-        cwd={normalizedCwd}
-        active={active}
-      />
       <div className="flex h-full min-h-[520px] min-w-0 flex-col overflow-hidden bg-card/50">
         <PhoneSidebarTabStrip
           addableTabs={addableTabs}
-          commitDiffTabs={commitDiffTabs}
+          documentIcon={(document) =>
+            support.documentKinds.get(document.kind)?.icon(document)
+          }
+          documents={documents}
           cwd={normalizedCwd}
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
@@ -395,23 +397,23 @@ export function PhoneSidebar({
             else setToolOpen[item as ToolTab]?.(true)
             selectTab(item)
           }}
-          onCloseAllCommitDiffs={() =>
-            closeCommitDiffs(commitDiffTabs.map((tab) => tab.key))
+          onCloseAllDocuments={() =>
+            closeDocuments(documents.map(sidebarDocumentId))
           }
           onCloseAllFiles={onCloseAllFiles}
-          onCloseCommitDiff={(key) => closeCommitDiffs([key])}
-          onCloseCommitDiffsToRight={(key) => {
-            const index = commitDiffTabs.findIndex((tab) => tab.key === key)
-            closeCommitDiffs(
-              commitDiffTabs.slice(index + 1).map((tab) => tab.key)
-            )
+          onCloseDocument={(id) => closeDocuments([id])}
+          onCloseDocumentsToRight={(id) => {
+            const ids = documents.map(sidebarDocumentId)
+            closeDocuments(ids.slice(ids.indexOf(id) + 1))
           }}
           onCloseFile={onCloseFile}
           onCloseFilesToRight={onCloseFilesToRight}
-          onCloseOtherCommitDiffs={(key) => {
-            setCommitDiffTabs((tabs) => tabs.filter((tab) => tab.key === key))
-            setActiveCommitDiff(key)
-            setActiveTab("commit-diff")
+          onCloseOtherDocuments={(id) => {
+            setDocuments(
+              documents.filter((document) => sidebarDocumentId(document) === id)
+            )
+            setActiveDocument(id)
+            setActiveTab("document")
           }}
           onCloseOtherFiles={onCloseOtherFiles}
           onOpenFileDialog={() => setOpenFileDialogOpen(true)}
@@ -435,45 +437,15 @@ export function PhoneSidebar({
             <LinearPanel viewerContextId={viewerContextId} active={active} />
           </div>
         ) : null}
-        <div className={paneClassName("review")}>
-          <FileReviewContent
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            active={active && activeTab === "review"}
-            diffLineComments={diffLineComments}
-            onMaximizeHistory={() => {
-              setHistoryAsTab(true)
-              setActiveTab("history")
-            }}
-            onAddDiffLineComment={onAddDiffLineComment}
-            onOpenCommitDiff={openCommitDiff}
-            onOpenFile={openFile}
-            showEmbeddedHistory={!historyAsTab}
-          />
-        </div>
-        <div className={paneClassName("history")}>
-          <GitCommitsSection
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            active={active && activeTab === "history"}
-            flush
-            onOpenCommitDiff={openCommitDiff}
-            onRestoreEmbedded={() => {
-              setHistoryAsTab(false)
-              setActiveTab("review")
-            }}
-          />
-        </div>
-        <div className={paneClassName("commit-diff")}>
-          <CommitDiffContent
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            active={active && activeTab === "commit-diff"}
-            diffLineComments={diffLineComments}
-            onAddDiffLineComment={onAddDiffLineComment}
-            tab={activeCommitDiffTab}
-          />
-        </div>
+        {activeDocument && DocumentView ? (
+          <div className={paneClassName("document")}>
+            <DocumentView
+              {...viewProps}
+              active={active && activeTab === "document"}
+              document={activeDocument}
+            />
+          </div>
+        ) : null}
         <div className={paneClassName("files")}>
           {activeFilePath ? (
             <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
@@ -513,12 +485,14 @@ export function PhoneSidebar({
               }
             >
               <Panel
+                {...viewProps}
                 active={active && activeTab === tab.id}
                 agentId={agentId}
-                cwd={normalizedCwd}
                 draftModel={draftModel}
-                onOpenFile={(path) => openFile(path, { pin: true })}
-                viewerContextId={viewerContextId}
+                onOpenDocument={openDocument}
+                onOpenFile={(path, options = { pin: true }) =>
+                  openFile(path, options)
+                }
               />
             </div>
           )

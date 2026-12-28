@@ -37,6 +37,7 @@ import {
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
 import { HeaderGitStatusText } from "@/features/smith/right-sidebar-git-header-actions"
+import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
 import { HeaderPrChip } from "@/features/smith/header-pr-chip"
 import { HeaderLinearChip } from "@/features/smith/linear-issue-link"
 import {
@@ -66,7 +67,7 @@ export type AppShellAgentHeaderActions = {
     query: string,
     signal: AbortSignal
   ) => Promise<void>
-  onOpenRightSidebarTab: (tab: "review" | "history") => void
+  onOpenRightSidebarTab: (tab: RightSidebarPluginTabId) => void
   onRenameAgent: () => void
   onRestoreCurrentAgent: () => void
   onRunCompact: () => void | Promise<unknown>

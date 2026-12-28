@@ -8,7 +8,13 @@ import {
   gitStatusQueryOptions,
   selectGitStatusSummary,
 } from "@/features/smith/right-sidebar-git-data"
+import { useGitAvailable } from "@/features/smith/machine-store"
+import {
+  GIT_CHANGES_TAB,
+  GIT_HISTORY_TAB,
+} from "@/features/smith/plugins/git-tabs"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
+import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
 import { useMachineId } from "@/lib/smith/machine-context"
 
 function useGitChangedFileCount(viewerContextId: string, cwd?: string) {
@@ -69,8 +75,9 @@ function plural(count: number, word: string) {
 
 /**
  * The branch and the git state of the header, for example
- * "main · 4 changes · ↑2 ↓1". The changes open the Review tab, and the
- * commits ahead and behind open the History tab.
+ * "main · 4 changes · ↑2 ↓1". The changes open the Changes tab, and the
+ * commits ahead and behind open the History tab. Without the Git plugin, it
+ * is only the branch.
  */
 export function HeaderGitStatusText({
   viewerContextId,
@@ -81,9 +88,10 @@ export function HeaderGitStatusText({
   viewerContextId: string
   cwd?: string
   className?: string
-  onOpenTab: (tab: "review" | "history") => void
+  onOpenTab: (tab: RightSidebarPluginTabId) => void
 }) {
   const machineId = useMachineId()
+  const gitAvailable = useGitAvailable()
   const normalizedCwd = normalizeCwd(cwd)
   const statusQuery = useQuery({
     ...gitStatusQueryOptions({
@@ -99,8 +107,8 @@ export function HeaderGitStatusText({
   if (!gitStatus) return null
   const label = gitStatus.label || formatHeaderGitStatusText(gitStatus)
   if (!label) return null
-  const changed = gitStatus.changedFileCount
-  const { ahead, behind } = gitStatus
+  const changed = gitAvailable ? gitStatus.changedFileCount : 0
+  const { ahead, behind } = gitAvailable ? gitStatus : { ahead: 0, behind: 0 }
   const commitsTitle = [
     ahead > 0 ? `${plural(ahead, "commit")} ahead` : "",
     behind > 0 ? `${plural(behind, "commit")} behind` : "",
@@ -122,7 +130,7 @@ export function HeaderGitStatusText({
             <button
               type="button"
               className={`shrink-0 ${headerGitLinkClassName}`}
-              onClick={() => onOpenTab("review")}
+              onClick={() => onOpenTab(GIT_CHANGES_TAB)}
             >
               {plural(changed, "change")}
             </button>
@@ -136,7 +144,7 @@ export function HeaderGitStatusText({
             <button
               type="button"
               className={`shrink-0 tabular-nums ${headerGitLinkClassName}`}
-              onClick={() => onOpenTab("history")}
+              onClick={() => onOpenTab(GIT_HISTORY_TAB)}
             >
               {[ahead > 0 ? `↑${ahead}` : "", behind > 0 ? `↓${behind}` : ""]
                 .filter(Boolean)

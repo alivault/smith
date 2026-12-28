@@ -9,8 +9,13 @@ import {
   setStoreState,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
-import { isPluginRightSidebarTab } from "@/features/smith/right-sidebar-types"
-import { isSidebarTabItem, selectedSidebarItem } from "@/features/smith/tab-row"
+import { phoneHomeTab } from "@/features/smith/plugins/registry"
+import { currentTabItem } from "@/features/smith/right-sidebar-layout-migration"
+import {
+  documentIdOfTabRowItem,
+  isSidebarTabItem,
+  selectedSidebarItem,
+} from "@/features/smith/tab-row"
 import {
   RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
   safeLocalStorageGetItem,
@@ -22,8 +27,8 @@ export type OpenFileViewTabOptions = { pin?: boolean }
 
 export type PhoneSidebarState = {
   activeTab: RightSidebarTabValue
-  /** The shown commit diff tab (the tabs are in the right sidebar). */
-  activeCommitDiffKey: string
+  /** The shown document tab (the tabs are in the phone sidebar). */
+  activeDocumentId: string
   fileActivePath: string
   filePreviewPath: string
   fileTabs: Array<string>
@@ -40,12 +45,16 @@ export function setRightSidebarActiveTab(
 
 /** The sidebar of the phone layout starts on its last tab. */
 function readLastTab(): RightSidebarTabValue {
-  const item = safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY)
-  if (!isSidebarTabItem(item)) return "review"
+  const item = currentTabItem(
+    safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY)
+  )
+  if (!isSidebarTabItem(item)) return phoneHomeTab()
   if (item.startsWith("file:")) return "files"
-  // A commit diff tab does not last after a reload.
-  if (item === "terminal" || item.startsWith("commit-diff:")) return "review"
-  return isPluginRightSidebarTab(item) ? item : (item as RightSidebarTabValue)
+  // The browser and the terminal are views of the page here, and a document
+  // tab does not last after a reload.
+  if (item === "browser" || item === "terminal" || documentIdOfTabRowItem(item))
+    return phoneHomeTab()
+  return item as RightSidebarTabValue
 }
 
 /** Keep the shown tab for the next start of the phone layout. */
@@ -55,7 +64,7 @@ export function rememberLastTab(state: PhoneSidebarState) {
     selectedSidebarItem({
       sidebarTab: state.activeTab,
       activeFilePath: state.fileActivePath,
-      activeCommitDiffKey: state.activeCommitDiffKey,
+      activeDocumentId: state.activeDocumentId,
     })
   )
 }
@@ -63,7 +72,7 @@ export function rememberLastTab(state: PhoneSidebarState) {
 export function createPhoneSidebarState(): PhoneSidebarState {
   return {
     activeTab: readLastTab(),
-    activeCommitDiffKey: "",
+    activeDocumentId: "",
     fileActivePath: "",
     filePreviewPath: "",
     fileTabs: [],

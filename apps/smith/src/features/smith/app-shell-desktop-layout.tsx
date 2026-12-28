@@ -2,7 +2,7 @@ import * as React from "react"
 
 import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
 import { Spinner } from "@/components/ui/spinner"
-import { DiffIcon, MessageSquareIcon } from "lucide-react"
+import { MessageSquareIcon } from "lucide-react"
 
 import { useLatestRef } from "@/features/smith/app-shell-common"
 import {
@@ -11,7 +11,12 @@ import {
 } from "@/features/smith/app-shell-agent-content"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import type { AppShellUiState } from "@/features/smith/app-shell-types"
-import { GitChangesTabCount } from "@/features/smith/right-sidebar-git-header-actions"
+import "@/features/smith/plugins"
+import { useMachineFeatureCheck } from "@/features/smith/machine-store"
+import {
+  preloadPluginTabs,
+  rightSidebarPluginTabs,
+} from "@/features/smith/plugins/registry"
 import { PaneTab } from "@/features/smith/pane-tab"
 import {
   selectedTabRowItem,
@@ -50,7 +55,14 @@ import {
 import type { AgentState } from "@/lib/smith"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
-const loadRightSidebar = () => import("@/features/smith/right-sidebar")
+// The tabs of the plugins load with the sidebar, not when they first show.
+const loadRightSidebar = async () => {
+  const [module] = await Promise.all([
+    import("@/features/smith/right-sidebar"),
+    preloadPluginTabs(),
+  ])
+  return module
+}
 const rightSidebar = preloadableLazy(async () => {
   const module = await loadRightSidebar()
   return module.RightSidebar
@@ -88,7 +100,10 @@ function preloadRightSidebarWhenIdle() {
 }
 
 const PhoneSidebar = React.lazy(async () => {
-  const module = await import("@/features/smith/phone-sidebar")
+  const [module] = await Promise.all([
+    import("@/features/smith/phone-sidebar"),
+    preloadPluginTabs(),
+  ])
   return { default: module.PhoneSidebar }
 })
 
@@ -126,10 +141,11 @@ function draftModelOf(agentState: AgentState) {
 
 /**
  * The one tab row of the mobile layout. It draws the fixed tabs itself
- * (Conversation, Agent, Changes), so they show on the first paint. The
- * strip of the right sidebar (a lazy component) draws the tabs that close
- * and the "+" button into the slot at the end: Browser, Terminal, Files,
- * GitHub, History, the file tabs and the commit diff tabs.
+ * (Conversation, and the `fixedOnPhone` tabs of plugins: Changes), so they
+ * show on the first paint. The strip of the right sidebar (a lazy component)
+ * draws the tabs that close and the "+" button into the slot at the end:
+ * Browser, Terminal, Files, GitHub, the other plugin tabs, the file tabs and
+ * the document tabs.
  */
 function AppShellMobileTabRow({
   agentStore,
@@ -147,14 +163,18 @@ function AppShellMobileTabRow({
   viewerContextId: string
 }) {
   const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
-  // The row knows the fixed tabs only. Of the sidebar's tabs, that is
-  // Changes: no file or commit diff is needed to know if it is selected.
+  const hasFeature = useMachineFeatureCheck()
+  const fixedTabs = rightSidebarPluginTabs().filter(
+    (tab) => tab.fixedOnPhone && hasFeature(tab.feature, tab.featureMarker)
+  )
+  // The row knows the fixed tabs only: no file or document is needed to know
+  // if one of them is selected.
   const selected = useSelector(phoneSidebarStore, (state) =>
     selectedTabRowItem({
       view: currentTab,
       sidebarTab: state.activeTab,
       activeFilePath: state.fileActivePath,
-      activeCommitDiffKey: "",
+      activeDocumentId: "",
     })
   )
   const tab = (
@@ -181,13 +201,17 @@ function AppShellMobileTabRow({
         icon: <MessageSquareIcon />,
         label: "Conversation",
       })}
-      {tab("review", {
-        extra: (
-          <GitChangesTabCount viewerContextId={viewerContextId} cwd={cwd} />
-        ),
-        icon: <DiffIcon />,
-        label: "Changes",
-      })}
+      {fixedTabs.map(({ Extra, icon, id, title }) => (
+        <React.Fragment key={id}>
+          {tab(id, {
+            extra: Extra ? (
+              <Extra cwd={cwd ?? ""} viewerContextId={viewerContextId} />
+            ) : undefined,
+            icon,
+            label: title,
+          })}
+        </React.Fragment>
+      ))}
       {/* The sidebar's strip draws the tabs that close (Browser, Terminal,
           Files, …) and the "+" button here. */}
       <div ref={slotRef} className="contents" />

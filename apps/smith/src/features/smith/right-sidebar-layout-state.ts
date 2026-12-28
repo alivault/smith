@@ -136,6 +136,6 @@ export function toggleTerminalTab(
 /** Whether a pane shows a file or the file tree. */
 export function isFileShown(layout: SidebarLayout) {
   return layoutPanes(layout.root).some(
-    ({ shown }) => shown === "files" || shown.startsWith("file:")
+    ({ shown }) => shown === "files" || shown?.startsWith("file:")
   )
 }

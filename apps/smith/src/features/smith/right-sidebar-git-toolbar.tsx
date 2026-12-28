@@ -21,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useGitErrorToast } from "./use-git-error-toast"
 import { useGitFetch } from "./use-git-fetch"
 import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
 import {
@@ -80,77 +81,33 @@ function useNarrowerThan(px: number) {
   return [ref, narrow] as const
 }
 
-export function GitPanelErrorToasts({
+/** The Changes tab: tell why its data does not load. */
+export function GitChangesErrorToast({
   viewerContextId,
   cwd,
   active,
 }: GitScopedProps) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
+  const options = { machineId, viewerContextId, cwd: normalizedCwd }
   const enabled = Boolean(active && viewerContextId && normalizedCwd)
-  const statusErrorQuery = useQuery({
-    ...gitStatusQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-    }),
+  const status = useQuery({
+    ...gitStatusQueryOptions(options),
     enabled,
     notifyOnChangeProps: ["error", "errorUpdatedAt"],
   })
-  const filesErrorQuery = useQuery({
-    ...gitChangesQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-      scope: "files",
-    }),
+  const files = useQuery({
+    ...gitChangesQueryOptions({ ...options, scope: "files" }),
     enabled,
     notifyOnChangeProps: ["error", "errorUpdatedAt"],
   })
-  const branchesErrorQuery = useQuery({
-    ...gitChangesQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-      scope: "branches",
-    }),
+  const branches = useQuery({
+    ...gitChangesQueryOptions({ ...options, scope: "branches" }),
     enabled,
     notifyOnChangeProps: ["error", "errorUpdatedAt"],
   })
-  const commitsErrorQuery = useQuery({
-    ...gitChangesQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-      scope: "commits",
-    }),
-    enabled,
-    notifyOnChangeProps: ["error", "errorUpdatedAt"],
-  })
-
-  React.useEffect(() => {
-    if (!active) return
-
-    const error =
-      filesErrorQuery.error ||
-      branchesErrorQuery.error ||
-      commitsErrorQuery.error ||
-      statusErrorQuery.error
-    if (!error) return
-
-    toast.error(getErrorMessage(error, "Failed to load git view"))
-  }, [
-    active,
-    branchesErrorQuery.error,
-    branchesErrorQuery.errorUpdatedAt,
-    commitsErrorQuery.error,
-    commitsErrorQuery.errorUpdatedAt,
-    filesErrorQuery.error,
-    filesErrorQuery.errorUpdatedAt,
-    statusErrorQuery.error,
-    statusErrorQuery.errorUpdatedAt,
-  ])
-
+  const failed = [files, branches, status].find((query) => query.error)
+  useGitErrorToast(active, failed?.error ?? null, failed?.errorUpdatedAt)
   return null
 }
 

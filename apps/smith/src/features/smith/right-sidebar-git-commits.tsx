@@ -8,7 +8,6 @@ import {
   ExternalLinkIcon,
   FileDiffIcon,
   GitBranchIcon,
-  Minimize2Icon,
   MoreHorizontalIcon,
   SearchIcon,
   TagIcon,
@@ -79,12 +78,7 @@ import {
 } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  TitleTooltip,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
@@ -117,8 +111,8 @@ import {
 import { EmptyState } from "@/features/smith/right-sidebar-issues"
 import { GitAuthorAvatar } from "@/features/smith/git-author-avatar"
 import { useMachineFeature } from "@/features/smith/machine-store"
+import { useGitErrorToast } from "@/features/smith/use-git-error-toast"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { GitSection } from "@/features/smith/right-sidebar-git-section"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import {
   getErrorMessage,
@@ -2265,40 +2259,6 @@ function GitCommitRows({
   )
 }
 
-function RestoreHistoryAccordionButton({
-  onRestoreEmbedded,
-}: {
-  onRestoreEmbedded: () => void
-}) {
-  const [tooltipOpen, setTooltipOpen] = React.useState(false)
-
-  const closeTooltip = () => setTooltipOpen(false)
-
-  return (
-    <Tooltip open={tooltipOpen} onOpenChange={(open) => setTooltipOpen(open)}>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0"
-            aria-label="Restore history accordion"
-            onPointerDown={closeTooltip}
-            onClick={() => {
-              closeTooltip()
-              onRestoreEmbedded()
-            }}
-          >
-            <Minimize2Icon className="size-4" />
-          </Button>
-        }
-      />
-      <TooltipContent>Restore history accordion</TooltipContent>
-    </Tooltip>
-  )
-}
-
 function GitCommitSearchBar({
   mode,
   input,
@@ -2435,22 +2395,8 @@ export function GitCommitsSection({
   cwd,
   active,
   onOpenCommitDiff,
-  onRestoreEmbedded,
-  embedded = false,
-  flush = false,
-  onMetaChange,
-  scrollRef,
-  onScroll,
 }: GitScopedProps & {
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
-  onRestoreEmbedded?: () => void
-  embedded?: boolean
-  flush?: boolean
-  /** The count text, for a header outside the section. */
-  onMetaChange?: (meta: string) => void
-  /** The list's own scroll area, when the section fills its parent. */
-  scrollRef?: React.Ref<HTMLDivElement>
-  onScroll?: React.UIEventHandler<HTMLDivElement>
 }) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
@@ -2508,7 +2454,13 @@ export function GitCommitsSection({
         commitsScopeQueryKey.every((part, index) => previousKey[index] === part)
       return sameCommitScope ? previousData : undefined
     },
-    notifyOnChangeProps: ["data", "isFetching", "isPending", "error"],
+    notifyOnChangeProps: [
+      "data",
+      "isFetching",
+      "isPending",
+      "error",
+      "errorUpdatedAt",
+    ],
   })
   const searchQuery = useQuery({
     ...gitCommitsSearchQueryOptions({
@@ -2556,9 +2508,7 @@ export function GitCommitsSection({
     Array.isArray(listLines) && !(searching && searchStale)
       ? gitCommitsSummaryText(listLines, listTotal, searching)
       : ""
-  React.useEffect(() => {
-    onMetaChange?.(meta)
-  }, [meta, onMetaChange])
+  useGitErrorToast(active, commitsQuery.error, commitsQuery.errorUpdatedAt)
   const unpushedCommitHashes = new Set(
     (searching ? searchData : commitsData)?.unpushedCommitHashes ?? []
   )
@@ -2718,62 +2668,25 @@ export function GitCommitsSection({
     </GitSectionNote>
   )
 
-  // The search stays above the list, outside its scroll area, as in the
-  // History tab.
-  const scrollArea = (
-    <div
-      ref={scrollRef}
-      onScroll={onScroll}
-      className="safe-scroll-end min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain"
-    >
-      <div className="grid min-w-0 gap-2">{content}</div>
-    </div>
-  )
-
-  if (embedded) {
-    return (
-      <div className="flex h-full min-h-0 min-w-0 flex-col">
-        {searchBar}
-        {scrollArea}
-      </div>
-    )
-  }
-
-  if (flush) {
-    return (
-      <section className="flex h-full min-h-0 flex-col bg-background">
-        <div className="flex min-h-10 items-center justify-between gap-3 border-b border-border/70 bg-background px-3 py-1.5">
-          <div className="flex min-w-0 items-baseline gap-3">
-            <div className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-              History
-            </div>
-            {meta ? (
-              <div className="min-w-0 truncate text-xs text-muted-foreground/80">
-                {meta}
-              </div>
-            ) : null}
+  return (
+    <section className="flex h-full min-h-0 flex-col bg-background">
+      <div className="flex min-h-10 items-center gap-3 border-b border-border/70 bg-background px-3 py-1.5">
+        <div className="flex min-w-0 items-baseline gap-3">
+          <div className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
+            History
           </div>
-          {onRestoreEmbedded ? (
-            <RestoreHistoryAccordionButton
-              onRestoreEmbedded={onRestoreEmbedded}
-            />
+          {meta ? (
+            <div className="min-w-0 truncate text-xs text-muted-foreground/80">
+              {meta}
+            </div>
           ) : null}
         </div>
-        {searchBar}
-        {scrollArea}
-      </section>
-    )
-  }
-
-  return (
-    <GitSection
-      title="Commits"
-      meta={meta}
-      className="overflow-x-hidden"
-      bodyClassName="min-w-0 overflow-x-hidden p-0"
-    >
+      </div>
+      {/* The search stays above the list, outside its scroll area. */}
       {searchBar}
-      {content}
-    </GitSection>
+      <div className="safe-scroll-end min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain">
+        <div className="grid min-w-0 gap-2">{content}</div>
+      </div>
+    </section>
   )
 }

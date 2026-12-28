@@ -4,23 +4,29 @@
  *
  * A layout is a tree. A split puts its children in a row or a column, with
  * a size for each child (fractions, together 1). A pane has tabs in order
- * and shows one of them. A tab is in exactly one pane, and Changes always
- * has a tab, so a layout always has a pane.
+ * and shows one of them. A tab is in exactly one pane. A pane without a tab
+ * closes; only a layout that has no tab at all has one empty pane.
  *
  * A layout keeps each tab that the user opened, also a tab that cannot show
  * now (the feature of a machine that is away, an agent tab in a draft).
  * `visibleLayout` leaves these tabs out for the screen; a change always
  * applies to the full layout. Both use the same pane and split IDs.
  */
+import { leadingPluginTabIds } from "@/features/smith/plugins/registry"
+import {
+  currentDocuments,
+  currentTabItem,
+} from "@/features/smith/right-sidebar-layout-migration"
 import type {
-  GitCommitDiffTab,
   RightSidebarPluginTabId,
+  SidebarDocument,
 } from "@/features/smith/right-sidebar-types"
 import {
-  commitDiffKeyOfTabRowItem,
-  commitDiffTabRowItem,
+  documentIdOfTabRowItem,
+  documentTabRowItem,
   filePathOfTabRowItem,
   isSidebarTabItem,
+  sidebarDocumentId,
   type SidebarTabItem,
 } from "@/features/smith/tab-row"
 import { isPluginRightSidebarTab } from "@/features/smith/right-sidebar-types"
@@ -39,13 +45,11 @@ const SPLIT_ZONE = 0.3
 const RECENT_LIMIT = 20
 const MAX_DEPTH = 12
 
-/** The tab that never closes. */
-const HOME_TAB: SidebarTabItem = "review"
-
-/** The place of a tool tab among the others when it opens. */
+/**
+ * The place of a tool tab among the others when it opens. The leading tabs
+ * of plugins go before them, and the other tabs of plugins after them.
+ */
 const TOOL_ORDER: ReadonlyArray<SidebarTabItem> = [
-  "review",
-  "history",
   "issues",
   "linear",
   "browser",
@@ -62,7 +66,8 @@ export type LayoutPane = {
   type: "pane"
   id: string
   tabs: Array<SidebarTabItem>
-  shown: SidebarTabItem
+  /** Null only in the empty pane of a layout without a tab. */
+  shown: SidebarTabItem | null
   /** The tabs that the pane showed before, newest first. */
   recent: Array<SidebarTabItem>
   /** The file tab that the next opened file replaces. */
@@ -86,10 +91,10 @@ export type SidebarLayout = {
   root: LayoutNode
   /** The pane IDs, the last focused pane first. */
   focus: Array<string>
-  /** The folder of the file and commit diff tabs. */
+  /** The folder of the file and document tabs. */
   cwd: string
-  /** What the commit diff tabs show. */
-  diffs: Array<GitCommitDiffTab>
+  /** What the document tabs show. */
+  documents: Array<SidebarDocument>
   /**
    * The Browser tab comes by itself when the agent has a page to show,
    * unless the user closed it. A tab that the user opened also goes to the
@@ -161,7 +166,8 @@ export function activeFileOf(layout: SidebarLayout) {
     panesByFocus(layout)
       .map(({ recent, shown }) =>
         filePathOfTabRowItem(
-          (shown === "files" && recent.find(filePathOfTabRowItem)) || shown
+          (shown === "files" && recent.find(filePathOfTabRowItem)) ||
+            (shown ?? "")
         )
       )
       .find(Boolean) ?? ""
@@ -176,33 +182,29 @@ export function nextPane(layout: SidebarLayout, paneId: string) {
   return panes[(index + 1) % panes.length]
 }
 
-/** A file or a commit diff: a tab of the agent's folder, not a tool. */
+/** A file or a document of a plugin: a tab of the agent's folder, not a tool. */
 export function isDocument(item: SidebarTabItem) {
-  return item.startsWith("file:") || item.startsWith("commit-diff:")
-}
-
-export function canCloseTab(item: SidebarTabItem) {
-  return item !== HOME_TAB
+  return item.startsWith("file:") || item.startsWith("document:")
 }
 
 // Building.
 
 export function createLayout(
-  tabs: ReadonlyArray<SidebarTabItem> = [HOME_TAB],
-  shown: SidebarTabItem = HOME_TAB
+  tabs: ReadonlyArray<SidebarTabItem> = [],
+  shown: SidebarTabItem | null = null
 ): SidebarLayout {
-  const all = [...new Set(tabs.includes(HOME_TAB) ? tabs : [HOME_TAB, ...tabs])]
+  const all = [...new Set(tabs)]
   return {
     root: {
       type: "pane",
       id: "p1",
       tabs: all,
-      shown: all.includes(shown) ? shown : HOME_TAB,
+      shown: shown && all.includes(shown) ? shown : (all[0] ?? null),
       recent: [],
     },
     focus: ["p1"],
     cwd: "",
-    diffs: [],
+    documents: [],
     closedPlugins: [],
     treeHistory: null,
   }
@@ -340,7 +342,7 @@ function showInPane(pane: LayoutPane, item: SidebarTabItem): LayoutPane {
     ...pane,
     shown: item,
     recent: [
-      pane.shown,
+      ...(pane.shown ? [pane.shown] : []),
       ...pane.recent.filter((other) => other !== pane.shown && other !== item),
     ].slice(0, RECENT_LIMIT),
   }
@@ -350,14 +352,14 @@ function showInPane(pane: LayoutPane, item: SidebarTabItem): LayoutPane {
 function fallbackTab(
   pane: LayoutPane,
   tabs: ReadonlyArray<SidebarTabItem>
-): SidebarTabItem {
+): SidebarTabItem | null {
   const recent = pane.recent.find((item) => tabs.includes(item))
   if (recent) return recent
-  const index = pane.tabs.indexOf(pane.shown)
+  const index = pane.shown ? pane.tabs.indexOf(pane.shown) : 0
   const left = pane.tabs
     .slice(0, Math.max(0, index))
     .findLast((item) => tabs.includes(item))
-  return left ?? tabs[0] ?? pane.shown
+  return left ?? tabs[0] ?? null
 }
 
 function withoutTabs(
@@ -370,7 +372,10 @@ function withoutTabs(
   return {
     ...rest,
     tabs,
-    shown: tabs.includes(pane.shown) ? pane.shown : fallbackTab(pane, tabs),
+    shown:
+      pane.shown && tabs.includes(pane.shown)
+        ? pane.shown
+        : fallbackTab(pane, tabs),
     recent: pane.recent.filter((item) => tabs.includes(item)),
     ...(preview && tabs.includes(preview) ? { preview } : {}),
   }
@@ -386,15 +391,21 @@ function withTab(
 
 function toolRank(item: SidebarTabItem) {
   if (isDocument(item)) return Number.POSITIVE_INFINITY
-  const index = TOOL_ORDER.indexOf(item)
-  return index < 0 ? TOOL_ORDER.length : index
+  if (isPluginRightSidebarTab(item)) {
+    const leading = leadingPluginTabIds()
+    const index = leading.indexOf(item)
+    return index < 0 ? TOOL_ORDER.length : index - leading.length
+  }
+  return TOOL_ORDER.indexOf(item)
 }
 
-/** Where a tab goes in a pane when the user does not choose the place. */
+/**
+ * Where a tab goes in a pane when the user does not choose the place: after
+ * the tabs that belong before it.
+ */
 function newTabIndex(pane: LayoutPane, item: SidebarTabItem) {
   const rank = toolRank(item)
-  const index = pane.tabs.findIndex((other) => toolRank(other) > rank)
-  return index < 0 ? pane.tabs.length : index
+  return pane.tabs.findLastIndex((other) => toolRank(other) <= rank) + 1
 }
 
 // Changes.
@@ -458,9 +469,9 @@ export type OpenTabOptions = {
 }
 
 /**
- * Show a tab. An open tab is selected where it is. A new file or commit
- * diff goes to the last used pane that has one, another new tab to the
- * focused pane.
+ * Show a tab. An open tab is selected where it is. A new file or document
+ * goes to the last used pane that has one, another new tab to the focused
+ * pane.
  */
 export function openTab(
   layout: SidebarLayout,
@@ -495,52 +506,60 @@ export function openTab(
   return focusPane(markTab(next, item, "opened"), target.id)
 }
 
-export function openCommitDiffTab(
+export function openDocumentTab(
   layout: SidebarLayout,
-  diff: GitCommitDiffTab,
+  document: SidebarDocument,
   options?: OpenTabOptions
 ): SidebarLayout {
+  const id = sidebarDocumentId(document)
   return openTab(
     {
       ...layout,
-      diffs: [...layout.diffs.filter((tab) => tab.key !== diff.key), diff],
+      documents: [
+        ...layout.documents.filter((other) => sidebarDocumentId(other) !== id),
+        document,
+      ],
     },
-    commitDiffTabRowItem(diff.key),
+    documentTabRowItem(id),
     options
   )
 }
 
 /**
- * Add a tab that comes by itself, next to Changes. It does not show, and it
- * does not take the focus.
+ * Add a tab that comes by itself, to the pane of the first tool (Changes,
+ * unless the user closed it). It does not take the focus, and it shows only
+ * in an empty pane.
  */
 export function arriveTab(
   layout: SidebarLayout,
   item: SidebarTabItem
 ): SidebarLayout {
-  const home = paneOfItem(layout, HOME_TAB)
-  if (!home || paneOfItem(layout, item)) return layout
-  return withPane(layout, home.id, (pane) =>
-    withTab(pane, item, newTabIndex(pane, item))
-  )
+  if (paneOfItem(layout, item)) return layout
+  const [first] = layoutPanes(layout.root)
+    .flatMap((pane) => pane.tabs)
+    .sort((left, right) => toolRank(left) - toolRank(right))
+  const target =
+    (first ? paneOfItem(layout, first) : undefined) ?? focusedPane(layout)
+  return withPane(layout, target.id, (pane) => {
+    const added = withTab(pane, item, newTabIndex(pane, item))
+    return pane.shown ? added : showInPane(added, item)
+  })
 }
 
-/** Close tabs. A pane without a tab closes too. Changes does not close. */
+/** Close tabs. A pane without a tab closes too. */
 export function closeTabs(
   layout: SidebarLayout,
   items: ReadonlyArray<SidebarTabItem>
 ): SidebarLayout {
-  const gone = new Set(
-    items.filter((item) => canCloseTab(item) && paneOfItem(layout, item))
-  )
+  const gone = new Set(items.filter((item) => paneOfItem(layout, item)))
   if (gone.size === 0) return layout
   let next: SidebarLayout = {
     ...(gone.has("terminal") ? withoutTerminalPlace(layout) : layout),
     root: mapPanes(layout.root, (pane) =>
       withoutTabs(pane, (item) => gone.has(item))
     ),
-    diffs: layout.diffs.filter(
-      (diff) => !gone.has(commitDiffTabRowItem(diff.key))
+    documents: layout.documents.filter(
+      (document) => !gone.has(documentTabRowItem(sidebarDocumentId(document)))
     ),
   }
   for (const item of gone) next = markTab(next, item, "closed")
@@ -690,9 +709,10 @@ export function hideTerminal(layout: SidebarLayout): SidebarLayout {
   if (!pane) return layout
   if (pane.tabs.length > 1) {
     const others = pane.tabs.filter((item) => item !== "terminal")
-    return withPane(layout, pane.id, (current) =>
-      showInPane(current, fallbackTab(current, others))
-    )
+    const next = fallbackTab(pane, others)
+    return next
+      ? withPane(layout, pane.id, (current) => showInPane(current, next))
+      : layout
   }
   const place = terminalPlace(layout.root, pane.id)
   const next = closeTabs(layout, ["terminal"])
@@ -741,7 +761,7 @@ function withoutDocuments(layout: SidebarLayout): SidebarLayout {
 
 /**
  * The layout that an agent takes from the last used one: without its file
- * and commit diff tabs, and without a Browser that came by itself.
+ * and document tabs, and without a Browser that came by itself.
  */
 export function inheritedLayout(layout: SidebarLayout): SidebarLayout {
   const next = withoutDocuments(layout)
@@ -754,8 +774,9 @@ export function inheritedLayout(layout: SidebarLayout): SidebarLayout {
 
 /**
  * The layout without the tabs that cannot show now, and without the panes
- * that have no other tab. `isVisible` also gets whether the pane shows the
- * tab. Sizes keep their proportions.
+ * that have no other tab. When no tab can show, it is one empty pane.
+ * `isVisible` also gets whether the pane shows the tab. Sizes keep their
+ * proportions.
  */
 export function visibleLayout(
   layout: SidebarLayout,
@@ -764,7 +785,7 @@ export function visibleLayout(
   const visit = (node: LayoutNode): LayoutNode | null => {
     if (node.type === "pane") {
       const hidden = node.tabs.filter(
-        (item) => item !== HOME_TAB && !isVisible(item, item === node.shown)
+        (item) => !isVisible(item, item === node.shown)
       )
       if (hidden.length === 0) return node
       return hidden.length === node.tabs.length
@@ -1009,25 +1030,28 @@ function list(value: unknown): Array<unknown> {
   return Array.isArray(value) ? value : []
 }
 
-function parseDiff(value: unknown): GitCommitDiffTab | null {
+function parseDocument(value: unknown): SidebarDocument | null {
   const entry = record(value)
-  if (!entry) return null
-  const { key, commit, shortHash, title, mode } = entry
-  return [key, commit, shortHash, title, mode].every(
-    (field) => typeof field === "string" && field !== ""
-  )
-    ? (entry as GitCommitDiffTab)
+  const data = record(entry?.data)
+  if (!entry || !data) return null
+  const { kind, key, title } = entry
+  const text = (field: unknown): field is string =>
+    typeof field === "string" && field !== ""
+  return text(kind) && text(key) && text(title)
+    ? { kind, key, title, data }
     : null
 }
 
 /**
- * A layout from storage. It repairs what it can: unknown and double tabs
- * go, a pane without a tab closes, and Changes comes back.
+ * A layout from storage, also from an older version. It repairs what it can:
+ * unknown and double tabs go, and a pane without a tab closes.
  */
 export function parseLayout(value: unknown): SidebarLayout | null {
   const stored = record(value)
   if (!stored) return null
-  const diffs = list(stored.diffs).flatMap((entry) => parseDiff(entry) ?? [])
+  const documents = currentDocuments(stored).flatMap(
+    (entry) => parseDocument(entry) ?? []
+  )
   const seen = new Set<string>()
   const ids = new Set<string>()
   const takeId = (id: unknown) => {
@@ -1038,28 +1062,37 @@ export function parseLayout(value: unknown): SidebarLayout | null {
   }
   const known = (item: unknown): item is SidebarTabItem => {
     if (!isSidebarTabItem(item)) return false
-    const key = commitDiffKeyOfTabRowItem(item)
-    return !key || diffs.some((diff) => diff.key === key)
+    const id = documentIdOfTabRowItem(item)
+    return (
+      !id || documents.some((document) => sidebarDocumentId(document) === id)
+    )
   }
   const visit = (raw: unknown, depth: number): LayoutNode | null => {
     const node = record(raw)
     if (!node || depth > MAX_DEPTH || !takeId(node.id)) return null
     const id = node.id as string
     if (node.type === "pane") {
-      const tabs = list(node.tabs).filter((item): item is SidebarTabItem => {
-        if (!known(item) || seen.has(item)) return false
-        seen.add(item)
-        return true
-      })
-      if (tabs.length === 0) return null
+      const tabs = list(node.tabs)
+        .map(currentTabItem)
+        .filter((item): item is SidebarTabItem => {
+          if (!known(item) || seen.has(item)) return false
+          seen.add(item)
+          return true
+        })
+      const [first] = tabs
+      if (!first) return null
+      const shown = currentTabItem(node.shown)
       const has = (item: unknown): item is SidebarTabItem =>
         (tabs as Array<unknown>).includes(item)
       return {
         type: "pane",
         id,
         tabs,
-        shown: has(node.shown) ? node.shown : tabs[0],
-        recent: list(node.recent).filter(has).slice(0, RECENT_LIMIT),
+        shown: has(shown) ? shown : first,
+        recent: list(node.recent)
+          .map(currentTabItem)
+          .filter(has)
+          .slice(0, RECENT_LIMIT),
         ...(has(node.preview) && filePathOfTabRowItem(node.preview)
           ? { preview: node.preview }
           : {}),
@@ -1087,16 +1120,20 @@ export function parseLayout(value: unknown): SidebarLayout | null {
       sizes: sizes.map((size) => size / total),
     }
   }
-  const root = visit(stored.root, 0)
+  // The user closed all tabs.
+  const empty = Array.isArray(record(stored.root)?.tabs)
+  const root = visit(stored.root, 0) ?? (empty ? createLayout().root : null)
   if (!root) return null
   const place = record(stored.terminalPlace)
-  const layout = collapse({
+  return collapse({
     root,
     focus: list(stored.focus).filter(
       (id): id is string => typeof id === "string"
     ),
     cwd: typeof stored.cwd === "string" ? stored.cwd : "",
-    diffs: diffs.filter((diff) => seen.has(commitDiffTabRowItem(diff.key))),
+    documents: documents.filter((document) =>
+      seen.has(documentTabRowItem(sidebarDocumentId(document)))
+    ),
     ...(stored.browser === "opened" || stored.browser === "closed"
       ? { browser: stored.browser }
       : {}),
@@ -1111,8 +1148,4 @@ export function parseLayout(value: unknown): SidebarLayout | null {
       ? { terminalPlace: place as TerminalPlace }
       : {}),
   })
-  if (paneOfItem(layout, HOME_TAB)) return layout
-  return withPane(layout, layoutPanes(layout.root)[0].id, (pane) =>
-    withTab(pane, HOME_TAB, 0)
-  )
 }

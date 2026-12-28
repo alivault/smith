@@ -5,6 +5,11 @@ import {
   type Hotkey,
 } from "@tanstack/react-hotkeys"
 
+import {
+  GIT_CHANGES_TAB,
+  GIT_HISTORY_TAB,
+} from "@/features/smith/plugins/git-tabs"
+
 export const isMacPlatform = detectPlatform() === "mac"
 
 // True on a phone or a tablet with no mouse or trackpad. There, the Return key
@@ -87,8 +92,8 @@ export const pullShortcut = isMacPlatform ? "Alt+P" : "Alt+L"
 // Keys that open a right sidebar pane, with the app modifier and Shift.
 export const rightSidebarPaneShortcutKeys = {
   files: "F",
-  review: "G",
-  history: "H",
+  [GIT_CHANGES_TAB]: "G",
+  [GIT_HISTORY_TAB]: "H",
 } as const
 
 export type RightSidebarShortcutPane = keyof typeof rightSidebarPaneShortcutKeys

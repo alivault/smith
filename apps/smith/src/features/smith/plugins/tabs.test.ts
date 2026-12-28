@@ -1,7 +1,17 @@
 import { expect, test } from "vite-plus/test"
 
 import "./index"
-import { rightSidebarPluginTabs } from "./registry"
+import {
+  GIT_CHANGES_TAB,
+  GIT_COMMIT_DIFF_KIND,
+  GIT_HISTORY_TAB,
+} from "./git-tabs"
+import {
+  leadingPluginTabIds,
+  phoneHomeTab,
+  rightSidebarDocumentKinds,
+  rightSidebarPluginTabs,
+} from "./registry"
 
 test("the web plugins add their right sidebar tabs", () => {
   const tabs = rightSidebarPluginTabs()
@@ -38,4 +48,16 @@ test("Jobs and Subagents keep their live-work indicators", () => {
   expect(subagents?.indicator?.({ subagents: [{ busy: false }] })).toBe(
     undefined
   )
+})
+
+test("the Git plugin adds Changes, History and the commit diffs", () => {
+  expect(leadingPluginTabIds()).toEqual([GIT_CHANGES_TAB, GIT_HISTORY_TAB])
+  expect(phoneHomeTab()).toBe(GIT_CHANGES_TAB)
+  const [changes, history] = rightSidebarPluginTabs()
+  expect([changes?.title, history?.title]).toEqual(["Changes", "History"])
+  const kinds = rightSidebarDocumentKinds()
+  expect(kinds.map(({ kind }) => kind)).toEqual([GIT_COMMIT_DIFF_KIND])
+  // All of them show on a server that is older than the plugin.
+  for (const view of [changes, history, ...kinds])
+    expect(view).toMatchObject({ feature: "git", featureMarker: "git-plugin" })
 })

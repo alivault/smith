@@ -11,17 +11,18 @@ import {
 import { PaneTab } from "@/features/smith/pane-tab"
 import { useDirtyProjectFilePaths } from "@/features/smith/project-file-edits"
 import { ProjectFileIconSprite } from "@/features/smith/right-sidebar-file-icons"
-import type { GitCommitDiffTab } from "@/features/smith/right-sidebar-types"
+import type { SidebarDocument } from "@/features/smith/right-sidebar-types"
 import {
   AddTabButton,
-  CommitDiffTab,
+  DocumentTab,
   FileTab,
   TabSeparator,
   type AddableTab,
 } from "@/features/smith/sidebar-document-tabs"
 import {
-  commitDiffTabRowItem,
+  documentTabRowItem,
   fileTabRowItem,
+  sidebarDocumentId,
   type SidebarTabItem,
   type TabRowItem,
 } from "@/features/smith/tab-row"
@@ -29,6 +30,8 @@ import { useMachineId } from "@/lib/smith/machine-context"
 
 export type PhoneToolTab = {
   item: SidebarTabItem
+  /** A live value after the label. */
+  extra?: React.ReactNode
   icon: React.ReactNode
   /** A dot on the tab. The text is for screen readers. */
   indicator?: string
@@ -80,18 +83,19 @@ function WithCloseMenu({
  */
 export function PhoneSidebarTabStrip({
   addableTabs,
-  commitDiffTabs,
+  documentIcon,
+  documents,
   cwd,
   filePreviewPath,
   fileTabs,
   onAdd,
-  onCloseAllCommitDiffs,
+  onCloseAllDocuments,
   onCloseAllFiles,
-  onCloseCommitDiff,
-  onCloseCommitDiffsToRight,
+  onCloseDocument,
+  onCloseDocumentsToRight,
   onCloseFile,
   onCloseFilesToRight,
-  onCloseOtherCommitDiffs,
+  onCloseOtherDocuments,
   onCloseOtherFiles,
   onOpenFileDialog,
   onPinFile,
@@ -101,19 +105,20 @@ export function PhoneSidebarTabStrip({
   toolTabs,
 }: {
   addableTabs: ReadonlyArray<AddableTab>
-  commitDiffTabs: Array<GitCommitDiffTab>
+  documents: Array<SidebarDocument>
+  documentIcon: (document: SidebarDocument) => React.ReactNode
   /** The directory of the file tabs. It finds files with unsaved changes. */
   cwd: string
   filePreviewPath: string
   fileTabs: Array<string>
   onAdd: (item: SidebarTabItem) => void
-  onCloseAllCommitDiffs: () => void
+  onCloseAllDocuments: () => void
   onCloseAllFiles: () => void
-  onCloseCommitDiff: (key: string) => void
-  onCloseCommitDiffsToRight: (key: string) => void
+  onCloseDocument: (id: string) => void
+  onCloseDocumentsToRight: (id: string) => void
   onCloseFile: (path: string) => void
   onCloseFilesToRight: (path: string) => void
-  onCloseOtherCommitDiffs: (key: string) => void
+  onCloseOtherDocuments: (id: string) => void
   onCloseOtherFiles: (path: string) => void
   onOpenFileDialog: () => void
   onPinFile: (path: string) => void
@@ -127,14 +132,14 @@ export function PhoneSidebarTabStrip({
   if (!rowSlot) return null
 
   // "Others" of a tool are the other tools that close, the files and the
-  // commit diffs.
+  // documents.
   const closeOtherTools = (keep?: SidebarTabItem) => {
     for (const tab of toolTabs) if (tab.item !== keep) tab.onClose?.()
     if (fileTabs.length > 0) onCloseAllFiles()
-    if (commitDiffTabs.length > 0) onCloseAllCommitDiffs()
+    if (documents.length > 0) onCloseAllDocuments()
     if (keep) onSelect(keep)
   }
-  const hasDocuments = fileTabs.length > 0 || commitDiffTabs.length > 0
+  const hasDocuments = fileTabs.length > 0 || documents.length > 0
 
   return createPortal(
     <>
@@ -194,30 +199,30 @@ export function PhoneSidebarTabStrip({
           </WithCloseMenu>
         )
       })}
-      {commitDiffTabs.map((tab, index) => {
-        const item = commitDiffTabRowItem(tab.key)
+      {documents.map((document, index) => {
+        const id = sidebarDocumentId(document)
+        const item = documentTabRowItem(id)
         return (
           <WithCloseMenu
             key={item}
-            onClose={() => onCloseCommitDiff(tab.key)}
-            onCloseAll={onCloseAllCommitDiffs}
+            onClose={() => onCloseDocument(id)}
+            onCloseAll={onCloseAllDocuments}
             onCloseOthers={
-              commitDiffTabs.length > 1
-                ? () => onCloseOtherCommitDiffs(tab.key)
-                : undefined
+              documents.length > 1 ? () => onCloseOtherDocuments(id) : undefined
             }
             onCloseToRight={
-              index < commitDiffTabs.length - 1
-                ? () => onCloseCommitDiffsToRight(tab.key)
+              index < documents.length - 1
+                ? () => onCloseDocumentsToRight(id)
                 : undefined
             }
             withRight
           >
-            <CommitDiffTab
+            <DocumentTab
               active={selected === item}
-              onClose={() => onCloseCommitDiff(tab.key)}
+              document={document}
+              icon={documentIcon(document)}
+              onClose={() => onCloseDocument(id)}
               onSelect={() => onSelect(item)}
-              tab={tab}
               touch
             />
           </WithCloseMenu>

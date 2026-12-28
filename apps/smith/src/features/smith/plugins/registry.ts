@@ -1,13 +1,16 @@
 import { registerToolRenderer } from "@/features/smith/tool-renderers/registry"
 import type {
+  RightSidebarDocumentKind,
   RightSidebarPluginTab,
   SmithWebPlugin,
 } from "@/features/smith/plugins/contract"
+import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
 
 const PLUGIN_ID = /^[a-z][a-z0-9-]*$/
 
 const installed = new Set<string>()
 const tabs = new Map<RightSidebarPluginTab["id"], RightSidebarPluginTab>()
+const documentKinds = new Map<string, RightSidebarDocumentKind>()
 
 /** Install one of the web plugins compiled into Smith. */
 export function installSmithWebPlugin(plugin: SmithWebPlugin) {
@@ -31,10 +34,42 @@ export function installSmithWebPlugin(plugin: SmithWebPlugin) {
         throw new Error(`Duplicate right sidebar plugin tab: ${tab.id}`)
       tabs.set(tab.id, { ...tab, feature: tab.feature ?? plugin.id })
     },
+    rightSidebarDocument: (kind) => {
+      if (!PLUGIN_ID.test(kind.kind))
+        throw new Error(`Invalid document kind: ${kind.kind}`)
+      if (documentKinds.has(kind.kind))
+        throw new Error(`Duplicate document kind: ${kind.kind}`)
+      documentKinds.set(kind.kind, {
+        ...kind,
+        feature: kind.feature ?? plugin.id,
+      })
+    },
   })
 }
 
 /** The tabs that available web plugins add to the right sidebar. */
 export function rightSidebarPluginTabs(): ReadonlyArray<RightSidebarPluginTab> {
   return [...tabs.values()]
+}
+
+/** The kinds of document tabs that web plugins add to the right sidebar. */
+export function rightSidebarDocumentKinds(): ReadonlyArray<RightSidebarDocumentKind> {
+  return [...documentKinds.values()]
+}
+
+/** The tabs that go before Smith's own tools, in order. */
+export function leadingPluginTabIds() {
+  return rightSidebarPluginTabs().flatMap((tab) => (tab.leading ? tab.id : []))
+}
+
+/** Load the code of the lazy tabs. */
+export function preloadPluginTabs() {
+  return Promise.all(
+    rightSidebarPluginTabs().map(async (tab) => tab.preload?.())
+  )
+}
+
+/** The tab that the sidebar of the phone shows when no other tab does. */
+export function phoneHomeTab(): RightSidebarTabValue {
+  return rightSidebarPluginTabs().find((tab) => tab.fixedOnPhone)?.id ?? "files"
 }

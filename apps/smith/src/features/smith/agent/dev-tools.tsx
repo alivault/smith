@@ -14,6 +14,8 @@ import {
   toolDetails,
   type ToolRendererProps,
 } from "@/features/smith/tool-renderers/registry"
+import { useGitAvailable } from "@/features/smith/machine-store"
+import { GIT_CHANGES_TAB } from "@/features/smith/plugins/git-tabs"
 import { DiffView } from "@/features/smith/tool-renderers/show"
 import { cn } from "@/lib/utils"
 
@@ -48,6 +50,21 @@ registerToolRenderer("git_status", {
   },
 })
 
+function OpenChangesButton() {
+  if (!useGitAvailable()) return null
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() =>
+        emitSmithEvent("smith:open-sidebar-tab", { tab: GIT_CHANGES_TAB })
+      }
+    >
+      <GitCompareIcon /> Open Changes
+    </Button>
+  )
+}
+
 registerToolRenderer("git_diff", {
   summary(block) {
     const args = toolArgs(block)
@@ -72,15 +89,7 @@ registerToolRenderer("git_diff", {
         <DiffView patch={details.patch} />
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {details.truncated ? <span>The diff is cut.</span> : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              emitSmithEvent("smith:open-sidebar-tab", { tab: "review" })
-            }
-          >
-            <GitCompareIcon /> Open Changes
-          </Button>
+          <OpenChangesButton />
         </div>
       </div>
     )

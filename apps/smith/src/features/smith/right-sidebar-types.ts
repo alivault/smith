@@ -9,6 +9,19 @@ export type OpenProjectFileOptions = {
   paneId?: string
 }
 
+/**
+ * A document tab that a plugin opens in the sidebar, next to the files. The
+ * layout keeps it as it is; the plugin's kind draws it (`plugins/contract.ts`).
+ */
+export type SidebarDocument = {
+  kind: string
+  /** One for each document of a kind. */
+  key: string
+  title: string
+  /** JSON of the plugin. */
+  data: Readonly<Record<string, unknown>>
+}
+
 export type GitCommitDiffTab = {
   key: string
   commit: string
@@ -45,9 +58,7 @@ export function isPluginRightSidebarTab(
 
 export type RightSidebarTabValue =
   | "files"
-  | "review"
-  | "history"
-  | "commit-diff"
+  | "document"
   | "browser"
   | "issues"
   | "linear"

@@ -57,7 +57,7 @@ export type SmithEventMap = {
   }
   /** Show a right sidebar tab. */
   "smith:open-sidebar-tab": {
-    tab: Exclude<RightSidebarTabValue, "commit-diff">
+    tab: Exclude<RightSidebarTabValue, "document">
   }
   /** Open a pull request in the GitHub tab (see `right-sidebar-prs-data.ts`). */
   "smith:open-github-pr": { machineId: string; number: number }

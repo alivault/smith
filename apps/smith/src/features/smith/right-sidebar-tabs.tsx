@@ -3,22 +3,23 @@
  * which tabs can show now, and what their state is.
  */
 import type * as React from "react"
-import {
-  DiffIcon,
-  FolderTreeIcon,
-  GlobeIcon,
-  HistoryIcon,
-  SquareTerminalIcon,
-} from "lucide-react"
+import { FolderTreeIcon, GlobeIcon, SquareTerminalIcon } from "lucide-react"
 
 import "@/features/smith/agent/register"
 import { useAgentExtensions } from "@/features/smith/agent/agent-extensions"
 import { useAgentBrowserUse } from "@/features/smith/agent/browser-use"
 import { useMachineFeatureCheck } from "@/features/smith/machine-store"
-import type { RightSidebarPluginTab } from "@/features/smith/plugins/contract"
-import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
+import type {
+  RightSidebarDocumentKind,
+  RightSidebarPluginTab,
+} from "@/features/smith/plugins/contract"
+import {
+  rightSidebarDocumentKinds,
+  rightSidebarPluginTabs,
+} from "@/features/smith/plugins/registry"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import { LinearMarkIcon } from "@/features/smith/linear-icons"
+import type { AddableTab } from "@/features/smith/sidebar-document-tabs"
 import type { SidebarTabItem } from "@/features/smith/tab-row"
 
 /** The GitHub mark (Lucide has no brand icons). */
@@ -32,8 +33,6 @@ export function GitHubMarkIcon() {
 
 /** The icon and the name of each built-in tool tab. */
 export const TOOL_TABS = {
-  review: { icon: <DiffIcon />, label: "Changes" },
-  history: { icon: <HistoryIcon />, label: "History" },
   issues: { icon: <GitHubMarkIcon />, label: "GitHub" },
   linear: { icon: <LinearMarkIcon />, label: "Linear" },
   browser: { icon: <GlobeIcon />, label: "Browser" },
@@ -45,7 +44,7 @@ export const TOOL_TABS = {
 
 export type ToolTab = keyof typeof TOOL_TABS
 
-/** The tools of the "+" menu, in order. Changes and History open elsewhere. */
+/** The tools of the "+" menu, in order. */
 export const ADDABLE_TOOL_TABS: ReadonlyArray<ToolTab> = [
   "issues",
   "linear",
@@ -54,11 +53,29 @@ export const ADDABLE_TOOL_TABS: ReadonlyArray<ToolTab> = [
   "files",
 ]
 
+/** What the "+" menu of a sidebar offers: the tabs that can show and are not open. */
+export function addableSidebarTabs(
+  support: SidebarTabSupport,
+  isOpen: (item: SidebarTabItem) => boolean
+): Array<AddableTab> {
+  const [leading, plugins] = [true, false].map((first) =>
+    support.plugins
+      .filter((tab) => Boolean(tab.leading) === first && !isOpen(tab.id))
+      .map((tab) => ({ item: tab.id, icon: tab.icon, label: tab.title }))
+  ) as [Array<AddableTab>, Array<AddableTab>]
+  const tools = ADDABLE_TOOL_TABS.filter(
+    (tool) => support.tools[tool] && !isOpen(tool)
+  ).map((tool) => ({ item: tool, ...TOOL_TABS[tool] }))
+  return [...leading, ...tools, ...plugins]
+}
+
 export type SidebarTabSupport = {
   /** Whether a tool can open on this machine and in this folder. */
   tools: Record<ToolTab, boolean>
   /** The plugin tabs of this agent and machine. */
   plugins: Array<RightSidebarPluginTab>
+  /** The document tabs that can show on this machine, by kind. */
+  documentKinds: ReadonlyMap<string, RightSidebarDocumentKind>
   /** A dot on a plugin tab that has live work. */
   pluginIndicators: ReadonlyMap<string, string>
   browser: ReturnType<typeof useAgentBrowserUse>
@@ -93,12 +110,10 @@ export function useSidebarTabSupport({
     (tab) =>
       (!tab.requiresAgent || Boolean(agentId)) &&
       (!tab.preview || Boolean(agentId) || Boolean(cwd)) &&
-      (!tab.feature || hasFeature(tab.feature))
+      hasFeature(tab.feature, tab.featureMarker)
   )
   return {
     tools: {
-      review: true,
-      history: true,
       files: true,
       issues: issuesAvailable && githubRepo.data?.available === true,
       linear: hasFeature("linear"),
@@ -106,6 +121,11 @@ export function useSidebarTabSupport({
       terminal: hasFeature("native-pty"),
     },
     plugins,
+    documentKinds: new Map(
+      rightSidebarDocumentKinds()
+        .filter((kind) => hasFeature(kind.feature, kind.featureMarker))
+        .map((kind) => [kind.kind, kind])
+    ),
     pluginIndicators: new Map(
       plugins.flatMap((tab) => {
         const indicator = tab.indicator?.(pluginState ?? {})

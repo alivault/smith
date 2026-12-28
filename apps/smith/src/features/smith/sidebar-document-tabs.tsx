@@ -1,10 +1,10 @@
 /**
  * The parts that the tab strips of the desktop panes and the tab row of the
- * phone layout share: the file and commit diff tabs, and the "+" menu. The
+ * phone layout share: the file and document tabs, and the "+" menu. The
  * other props of a tab go to its root element (a context menu uses them).
  */
 import type * as React from "react"
-import { FileDiffIcon, FileIcon, XIcon } from "lucide-react"
+import { FileIcon, XIcon } from "lucide-react"
 
 import {
   DropdownMenu,
@@ -20,7 +20,7 @@ import {
   useRevealTabInRow,
 } from "@/features/smith/pane-tab"
 import { ProjectFileTypeIcon } from "@/features/smith/right-sidebar-file-icons"
-import type { GitCommitDiffTab } from "@/features/smith/right-sidebar-types"
+import type { SidebarDocument } from "@/features/smith/right-sidebar-types"
 import type { SidebarTabItem } from "@/features/smith/tab-row"
 import { displayFilePath } from "@/lib/smith/file-paths"
 import { cn } from "@/lib/utils"
@@ -119,14 +119,16 @@ export function FileTab({
   )
 }
 
-export function CommitDiffTab({
+/** A document of a plugin, with the icon of its kind. */
+export function DocumentTab({
   active,
+  document,
+  icon,
   onClose,
   onSelect,
-  tab,
   touch = false,
   ...rootProps
-}: DocumentTabProps & { tab: GitCommitDiffTab }) {
+}: DocumentTabProps & { document: SidebarDocument; icon: React.ReactNode }) {
   const revealRef = useRevealTabInRow(active, touch)
   return (
     <div
@@ -140,24 +142,20 @@ export function CommitDiffTab({
       <button
         type="button"
         aria-pressed={active}
-        title={tab.title}
+        title={document.title}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left",
           touch && TAB_TOUCH_SELECT_CLASS
         )}
         onClick={onSelect}
       >
-        {tab.path ? (
-          <ProjectFileTypeIcon path={tab.path} />
-        ) : (
-          <FileDiffIcon className="size-4 shrink-0 text-muted-foreground" />
-        )}
-        <span className="block min-w-0 truncate">{tab.title}</span>
+        {icon}
+        <span className="block min-w-0 truncate">{document.title}</span>
       </button>
       {touch && !active ? null : (
         <button
           type="button"
-          aria-label={`Close ${tab.title}`}
+          aria-label={`Close ${document.title}`}
           className={cn(TAB_CLOSE_BUTTON_CLASS, touch && TAB_TOUCH_CLOSE_CLASS)}
           onClick={onClose}
         >

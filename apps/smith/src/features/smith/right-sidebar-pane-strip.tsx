@@ -19,9 +19,7 @@ import {
   revealTabInRow,
 } from "@/features/smith/pane-tab"
 import { useDirtyProjectFilePaths } from "@/features/smith/project-file-edits"
-import { GitChangesTabCount } from "@/features/smith/right-sidebar-git-header-actions"
 import {
-  canCloseTab,
   isDocument,
   type LayoutPane,
   type PaneSide,
@@ -33,18 +31,19 @@ import {
 } from "@/features/smith/right-sidebar-tabs"
 import {
   isPluginRightSidebarTab,
-  type GitCommitDiffTab,
+  type SidebarDocument,
 } from "@/features/smith/right-sidebar-types"
 import {
   AddTabButton,
-  CommitDiffTab,
+  DocumentTab,
   FileTab,
   TabSeparator,
   type AddableTab,
 } from "@/features/smith/sidebar-document-tabs"
 import {
-  commitDiffKeyOfTabRowItem,
+  documentIdOfTabRowItem,
   filePathOfTabRowItem,
+  sidebarDocumentId,
   type SidebarTabItem,
 } from "@/features/smith/tab-row"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -52,7 +51,7 @@ import { cn } from "@/lib/utils"
 
 type TabViewContext = {
   cwd: string
-  diffs: ReadonlyArray<GitCommitDiffTab>
+  documents: ReadonlyArray<SidebarDocument>
   support: SidebarTabSupport
   viewerContextId: string
 }
@@ -60,7 +59,7 @@ type TabViewContext = {
 /** One tab as the strip and the drag preview draw it. */
 export function SidebarTab({
   active,
-  context: { cwd, diffs, support, viewerContextId },
+  context: { cwd, documents, support, viewerContextId },
   item,
   onClose,
   onPin,
@@ -90,21 +89,24 @@ export function SidebarTab({
         preview={preview}
       />
     )
-  const diffKey = commitDiffKeyOfTabRowItem(item)
-  if (diffKey) {
-    const tab = diffs.find((diff) => diff.key === diffKey)
-    return tab ? (
-      <CommitDiffTab
+  const documentId = documentIdOfTabRowItem(item)
+  if (documentId) {
+    const document = documents.find(
+      (other) => sidebarDocumentId(other) === documentId
+    )
+    return document ? (
+      <DocumentTab
         active={active}
+        document={document}
+        icon={support.documentKinds.get(document.kind)?.icon(document)}
         onClose={onClose}
         onSelect={onSelect}
-        tab={tab}
       />
     ) : null
   }
   const common = {
     active,
-    onClose: canCloseTab(item) ? (onClose ?? (() => {})) : undefined,
+    onClose: onClose ?? (() => {}),
     onSelect,
   }
   if (isPluginRightSidebarTab(item)) {
@@ -112,6 +114,11 @@ export function SidebarTab({
     return plugin ? (
       <PaneTab
         {...common}
+        extra={
+          plugin.Extra ? (
+            <plugin.Extra cwd={cwd} viewerContextId={viewerContextId} />
+          ) : undefined
+        }
         icon={plugin.icon}
         indicator={support.pluginIndicators.get(item)}
         label={plugin.title}
@@ -132,18 +139,7 @@ export function SidebarTab({
         label={tool.label}
       />
     )
-  return (
-    <PaneTab
-      {...common}
-      extra={
-        item === "review" ? (
-          <GitChangesTabCount viewerContextId={viewerContextId} cwd={cwd} />
-        ) : undefined
-      }
-      icon={tool.icon}
-      label={tool.label}
-    />
-  )
+  return <PaneTab {...common} icon={tool.icon} label={tool.label} />
 }
 
 export type PaneActions = {
@@ -178,9 +174,8 @@ function PaneStripTab({
     useSortable({ id: item })
   const [splits, setSplits] = React.useState({ right: false, bottom: false })
   const index = pane.tabs.indexOf(item)
-  const others = pane.tabs.filter((tab) => tab !== item && canCloseTab(tab))
-  const toRight = pane.tabs.slice(index + 1).filter(canCloseTab)
-  const all = pane.tabs.filter(canCloseTab)
+  const others = pane.tabs.filter((tab) => tab !== item)
+  const toRight = pane.tabs.slice(index + 1)
   const path = filePathOfTabRowItem(item)
   const close = () => actions.onClose([item])
 
@@ -223,9 +218,7 @@ function PaneStripTab({
         />
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48">
-        {canCloseTab(item) ? (
-          <ContextMenuItem onClick={close}>Close</ContextMenuItem>
-        ) : null}
+        <ContextMenuItem onClick={close}>Close</ContextMenuItem>
         <ContextMenuItem
           disabled={others.length === 0}
           onClick={() => actions.onClose(others, item)}
@@ -238,10 +231,7 @@ function PaneStripTab({
         >
           Close to the right
         </ContextMenuItem>
-        <ContextMenuItem
-          disabled={all.length === 0}
-          onClick={() => actions.onClose(all)}
-        >
+        <ContextMenuItem onClick={() => actions.onClose(pane.tabs)}>
           Close all
         </ContextMenuItem>
         <ContextMenuSeparator />

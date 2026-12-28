@@ -6,6 +6,11 @@ import { notifyForwardsChanged } from "@/features/smith/forwarded-ports"
 import { firstUiShow, parseUiShowEvent } from "@/features/smith/ui-show"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
+  MACHINE_FEATURES_STORAGE_KEY,
+  safeLocalStorageGetItem,
+  safeLocalStorageSetItem,
+} from "@/lib/smith/storage"
+import {
   hubUrl,
   isRemoteMachine,
   setMachineOfflineLabels,
@@ -83,7 +88,11 @@ export type MachineInfo = {
   }
   retryAt?: number
   version?: string
-  /** The features of the remote server, from its manifest. */
+  /**
+   * What the server can do (`core/server-features.ts`). Absent for a remote
+   * machine that did not connect yet, and for the hub's own machine when the
+   * hub is older than this list.
+   */
   features?: Array<string>
   summary?: {
     hostname: string
@@ -122,6 +131,10 @@ type MachinesSnapshot = {
   machines: Array<MachineInfo>
   fileError?: string
 }
+
+/** The Git plugin, and the name that tells that a server has the plugin. */
+export const GIT_FEATURE = "git"
+export const GIT_FEATURE_MARKER = "git-plugin"
 
 let snapshot: MachinesSnapshot = { loaded: false, machines: [] }
 const listeners = new Set<() => void>()
@@ -169,6 +182,7 @@ function connect() {
       machines: data.machines,
       ...(data.fileError ? { fileError: data.fileError } : {}),
     }
+    rememberFeatures()
     syncMachineOffline()
     for (const listener of listeners) listener()
   }
@@ -229,42 +243,98 @@ export function useMachineReadOnly() {
   return machine?.state !== "online"
 }
 
+// The last known features of each machine. A page that starts, and a remote
+// machine that connects, use them until the hub sends the real ones: a tab
+// of a plugin that is off does not flash, and nothing asks for its data.
+let lastFeatures: Readonly<Record<string, Array<string>>> = readFeatures()
+
+function readFeatures(): Record<string, Array<string>> {
+  try {
+    const stored = JSON.parse(
+      safeLocalStorageGetItem(MACHINE_FEATURES_STORAGE_KEY) ?? "null"
+    ) as unknown
+    if (!stored || typeof stored !== "object") return {}
+    return Object.fromEntries(
+      Object.entries(stored).filter(
+        (entry): entry is [string, Array<string>] =>
+          Array.isArray(entry[1]) &&
+          entry[1].every((feature) => typeof feature === "string")
+      )
+    )
+  } catch {
+    return {}
+  }
+}
+
+function rememberFeatures() {
+  const next = Object.fromEntries(
+    snapshot.machines.flatMap((machine) => {
+      const features = featuresOf(snapshot, lastFeatures, machine.id)
+      return features ? [[machine.id, features] as const] : []
+    })
+  )
+  const text = JSON.stringify(next)
+  if (text === JSON.stringify(lastFeatures)) return
+  lastFeatures = next
+  safeLocalStorageSetItem(MACHINE_FEATURES_STORAGE_KEY, text)
+}
+
 /**
- * Whether the server of the page has a feature of its manifest. The local
- * server is the same version as this client. A remote server can be older:
- * the client then hides the controls of features that it does not have.
+ * The features of a machine, or undefined when nobody knows them. A hub that
+ * lists its own machine without features is older than this client: what
+ * this page remembers of it is then from another version.
  */
-export function useMachineFeature(feature: string) {
-  const { machines } = useMachines()
-  const machineId = useMachineId()
-  if (!isRemoteMachine(machineId)) return true
-  const features = machines.find(
-    (machine) => machine.id === machineId
-  )?.features
-  return !features || features.includes(feature)
+export function featuresOf(
+  { loaded, machines }: Pick<MachinesSnapshot, "loaded" | "machines">,
+  last: Readonly<Record<string, Array<string>>>,
+  machineId: string
+) {
+  const machine = machines.find((entry) => entry.id === machineId)
+  if (machine?.features) return machine.features
+  return loaded && !isRemoteMachine(machineId) ? undefined : last[machineId]
+}
+
+/**
+ * Whether a server has a feature. The client of a hub can be newer or older
+ * than the server, and a server names only the plugins that are on.
+ *
+ * `marker` is for a view that Smith had before it was a plugin: each server
+ * that has the plugin names the marker, also while the plugin is off. A
+ * server without the marker is older, so it has the view.
+ */
+export function hasServerFeature(
+  features: ReadonlyArray<string> | undefined,
+  feature: string | undefined,
+  marker?: string
+) {
+  return (
+    !feature ||
+    !features ||
+    features.includes(feature) ||
+    (marker !== undefined && !features.includes(marker))
+  )
 }
 
 /** A function that tells whether the server of the page has a feature. */
 export function useMachineFeatureCheck() {
-  const { machines } = useMachines()
-  const machineId = useMachineId()
-  const features = isRemoteMachine(machineId)
-    ? machines.find((machine) => machine.id === machineId)?.features
-    : undefined
-  return (feature: string | undefined) =>
-    !feature || !features || features.includes(feature)
+  const machinesSnapshot = useMachines()
+  const features = featuresOf(machinesSnapshot, lastFeatures, useMachineId())
+  return (feature: string | undefined, marker?: string) =>
+    hasServerFeature(features, feature, marker)
 }
 
-/** Render `children` only when the server of the page has `feature`. */
-export function MachineFeatureGate({
-  feature,
-  children,
-}: {
-  feature: string | undefined
-  children: React.ReactNode
-}) {
-  const available = useMachineFeature(feature ?? "")
-  return !feature || available ? children : null
+/**
+ * Whether the server of the page has a feature: the client hides the
+ * controls of features that an older server, or a server without the plugin,
+ * does not have.
+ */
+export function useMachineFeature(feature: string, marker?: string) {
+  return useMachineFeatureCheck()(feature, marker)
+}
+
+/** Whether the Git plugin of the machine is on (`plugins/git.tsx`). */
+export function useGitAvailable() {
+  return useMachineFeature(GIT_FEATURE, GIT_FEATURE_MARKER)
 }
 
 /** The viewer context of this browser; the same on every machine. */

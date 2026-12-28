@@ -6,7 +6,7 @@
  * - One key of the agent's machine keeps the layouts of the newest
  *   `AGENT_LIMIT` agents, so the entries of deleted agents go.
  * - One global key keeps the last used layout. An agent takes it on its
- *   first visit, without the file and commit diff tabs. A draft uses it, and
+ *   first visit, without the file and document tabs. A draft uses it, and
  *   keeps its own files, so the agent that it becomes starts the same way.
  *
  * Older versions kept only a selected tab for each agent, and which tabs are
@@ -17,9 +17,15 @@ import {
   arriveTab,
   createLayout,
   inheritedLayout,
+  isDocument,
   parseLayout,
   type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
+import { currentTabItem } from "@/features/smith/right-sidebar-layout-migration"
+import {
+  GIT_CHANGES_TAB,
+  GIT_HISTORY_TAB,
+} from "@/features/smith/plugins/git-tabs"
 import {
   isPluginRightSidebarTab,
   type RightSidebarPluginTabId,
@@ -203,8 +209,8 @@ export function rememberAgentSidebar(
 // The keys of older versions.
 
 const LEGACY_TOOL_ORDER: ReadonlyArray<SidebarTabItem> = [
-  "review",
-  "history",
+  GIT_CHANGES_TAB,
+  GIT_HISTORY_TAB,
   "issues",
   "linear",
   "browser",
@@ -226,27 +232,29 @@ export function readToolTabOrder(): Array<SidebarTabItem> {
   )
   return [
     ...new Set([
-      ...(Array.isArray(stored) ? stored.filter(isSidebarTabItem) : []),
+      ...(Array.isArray(stored)
+        ? stored.map(currentTabItem).filter(isSidebarTabItem)
+        : []),
       ...LEGACY_TOOL_ORDER,
     ]),
   ]
 }
 
-/** One pane with the tabs that the window had. */
-function legacyLayout(shown: unknown): SidebarLayout {
+/**
+ * One pane with the tabs that the window had. Changes was always open, and
+ * the history was a tab only by choice.
+ */
+function legacyLayout(storedTab: unknown): SidebarLayout {
+  const shown = currentTabItem(storedTab)
   const on = (key: string) => safeLocalStorageGetItem(key) === "1"
-  const open = new Set<SidebarTabItem>(["review"])
-  if (on(RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY)) open.add("history")
+  const open = new Set<SidebarTabItem>([GIT_CHANGES_TAB])
+  if (on(RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY)) open.add(GIT_HISTORY_TAB)
   if (on(RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY)) open.add("issues")
   if (on(RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY)) open.add("linear")
   if (on(RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY)) open.add("files")
   const closedPlugins = readClosedPluginTabs()
   const shownTool =
-    isSidebarTabItem(shown) &&
-    !shown.startsWith("file:") &&
-    !shown.startsWith("commit-diff:")
-      ? shown
-      : "review"
+    isSidebarTabItem(shown) && !isDocument(shown) ? shown : GIT_CHANGES_TAB
   open.add(shownTool)
   const order = [...readToolTabOrder(), shownTool]
   return {
@@ -254,7 +262,10 @@ function legacyLayout(shown: unknown): SidebarLayout {
       order.filter(
         (item) =>
           open.has(item) ||
-          (isPluginRightSidebarTab(item) && !closedPlugins.includes(item))
+          // The history was in Changes: its tab comes next to it.
+          (item !== GIT_HISTORY_TAB &&
+            isPluginRightSidebarTab(item) &&
+            !closedPlugins.includes(item))
       ),
       shownTool
     ),
