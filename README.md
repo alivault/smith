@@ -235,8 +235,9 @@ credentials to other machines.
 
 `machine update <machine>` (or `--all`) installs the hub's version of Smith on
 the machine and restarts it; `--version V` picks a version, and `--latest`
-the newest one on the machine's update channel. The machines dialog has an
-**Update** button for each machine that is behind the hub.
+the newest one on the machine's update channel. The **Machines** page (in the
+sidebar) has an **Update** button for each machine that is behind the hub. It
+also shows how each machine does, repairs connections, and adds machines.
 
 Tailscale works: use a MagicDNS name or a `100.x` address as the target,
 with OpenSSH or Tailscale SSH.

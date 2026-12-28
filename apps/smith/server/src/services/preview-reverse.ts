@@ -410,7 +410,7 @@ export class ReverseForwards {
       : (this.#machines.get(machineId)?.profile.label ?? machineId)
   }
 
-  /** The forwards now, for the Machines dialog and tests. */
+  /** The forwards now, for the Machines page and tests. */
   list(): (ReverseForwardInfo & { open: number })[] {
     return [...this.#forwards.values()].map(
       ({ clientId, targetId, port, open, openedAt, lastUsed }) => ({

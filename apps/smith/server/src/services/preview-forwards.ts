@@ -1,5 +1,5 @@
 /**
- * The hub's list of forwarded ports, for the Machines dialog
+ * The hub's list of forwarded ports, for the Machines page
  * (`GET /api/preview/forwards`): the reverse forwards to client machines
  * (`preview-reverse.ts`) and the open tunnels of `smith forward`
  * (`preview-tunnel.ts`). It tells its listeners about a change, at most

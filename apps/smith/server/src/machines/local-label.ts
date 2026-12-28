@@ -7,7 +7,7 @@
  * other systems it is the hostname without `.local` or `.lan`.
  *
  * The user can give the hub its own label (`smith machine rename local`, or
- * the Machines dialog). It is stored in `<data>/hub.json` as `{ "label" }`,
+ * the Machines page). It is stored in `<data>/hub.json` as `{ "label" }`,
  * not in `machines.json`, which lists only the SSH machines. An empty label
  * goes back to the default.
  *
