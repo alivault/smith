@@ -2,7 +2,10 @@ import * as React from "react"
 import { MessageSquareIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { ImageLightbox } from "@/features/smith/image-lightbox"
+import {
+  ImageLightbox,
+  type LightboxImage,
+} from "@/features/smith/image-lightbox"
 import {
   findConversationImageIndex,
   fullImageUrl,
@@ -198,35 +201,31 @@ export function ConversationImageGalleryView({
     }
   }, [agentStore, isOpen, store])
 
-  // Load and decode the previous and next images, so an arrow shows them
-  // at once. Keep the elements, so the browser keeps the decoded images.
-  const preloadedRef = React.useRef(new Map<string, HTMLImageElement>())
+  // The lightbox loads the images beside the one that shows. Fetch one more
+  // on each side, so a second quick swipe finds its image in the cache.
   React.useEffect(() => {
-    if (!state) {
-      preloadedRef.current.clear()
-      return
-    }
-    const next = new Map<string, HTMLImageElement>()
-    for (const offset of [0, 1, -1]) {
+    if (!state) return
+    for (const offset of [2, -2]) {
       const url = state.entries[state.index + offset]?.url
-      if (!url) continue
-      const src = machineApiUrl(machineId, url)
-      let image = preloadedRef.current.get(src)
-      if (!image) {
-        image = new Image()
-        image.decoding = "async"
-        image.src = src
-        if (offset !== 0) void image.decode().catch(() => {})
-      }
-      next.set(src, image)
+      if (url) new Image().src = machineApiUrl(machineId, url)
     }
-    preloadedRef.current = next
   }, [machineId, state])
 
   if (!state) return null
   const entry = state.entries[state.index]
   if (!entry) return null
-  const fullUrl = entry.url ? fullImageUrl(entry.url) : undefined
+  const imageAt = (index: number): LightboxImage | null => {
+    const image = state.entries[index]
+    if (!image) return null
+    const fullUrl = image.url ? fullImageUrl(image.url) : undefined
+    return {
+      key: image.id,
+      src: image.url ? machineApiUrl(machineId, image.url) : null,
+      fullSrc: fullUrl ? machineApiUrl(machineId, fullUrl) : null,
+      alt: image.alt,
+    }
+  }
+  const shown = imageAt(state.index)
 
   const showInChat = () => {
     const root = store.root() ?? document
@@ -243,8 +242,8 @@ export function ConversationImageGalleryView({
       onOpenChange={(open) => {
         if (!open) store.close()
       }}
-      imageSrc={entry.url ? machineApiUrl(machineId, entry.url) : null}
-      fullImageSrc={fullUrl ? machineApiUrl(machineId, fullUrl) : null}
+      imageSrc={shown?.src ?? null}
+      fullImageSrc={shown?.fullSrc}
       imageAlt={entry.alt}
       title="Conversation images"
       description="The images of this conversation. Use the arrow keys to go to the previous or next image."
@@ -253,6 +252,7 @@ export function ConversationImageGalleryView({
       index={state.index}
       count={state.entries.length}
       onIndexChange={store.setIndex}
+      imageAt={imageAt}
       actions={
         entry.itemKey ? (
           <Button

@@ -19,7 +19,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
+
+/** An image of the set, next to the one that shows. */
+export type LightboxImage = {
+  /** Stays the same when the position of the image changes. */
+  key: string
+  src: string | null
+  fullSrc: string | null
+  alt: string
+}
 
 type ImageLightboxProps = {
   open: boolean
@@ -44,6 +54,11 @@ type ImageLightboxProps = {
   index?: number
   count?: number
   onIndexChange?: (index: number) => void
+  /**
+   * The image at a position of the set. The lightbox keeps the previous and
+   * the next one beside the image, loaded, so a swipe brings them in.
+   */
+  imageAt?: (index: number) => LightboxImage | null
   /** A short label of the image, shown next to its position. */
   caption?: React.ReactNode
   /** Buttons next to the close button. */
@@ -55,10 +70,24 @@ type Point = {
   y: number
 }
 
+type Size = {
+  width: number
+  height: number
+}
+
 type Transform = {
   scale: number
   x: number
   y: number
+}
+
+type Swipe = {
+  /** Unknown until the finger moved a little. Only "x" moves the images. */
+  axis: "x" | "y" | null
+  /** The offset of the images when the finger caught them in a movement. */
+  startOffset: number
+  /** The last positions of the finger, for its speed. */
+  samples: Array<{ time: number; x: number }>
 }
 
 type GestureState =
@@ -68,7 +97,7 @@ type GestureState =
       startPoint: Point
       startTransform: Transform
       /** A swipe to the previous or next image: one touch, not zoomed. */
-      swipe: { startTime: number } | null
+      swipe: Swipe | null
     }
   | {
       type: "pinch"
@@ -78,9 +107,20 @@ type GestureState =
     }
 
 const fitScale = 1
-/** The distance in px, and the time in ms, of a swipe to the next image. */
-const swipeMinDistance = 50
-const swipeMaxTime = 800
+/** A finger that moves less than this does not swipe yet, in px. */
+const swipeSlop = 6
+/** The speed of a flick, which goes to the next image at any distance, in px/ms. */
+const flickSpeed = 0.25
+/** The speed of a finger comes from this last part of its movement, in ms. */
+const swipeSampleTime = 100
+/** The space between two images, in px. */
+const slideGap = 16
+/**
+ * The movement after a swipe slows down along this curve. It starts 4.5 times
+ * as fast as its average (1 / 0.22), so its duration can match the speed of the finger.
+ */
+const settleEasing = "cubic-bezier(0.22, 1, 0.36, 1)"
+const settleStartSpeed = 1 / 0.22
 const maxScale = 5
 const zoomStep = 1.25
 const controlClass =
@@ -106,6 +146,143 @@ function getMidpoint(first: Point, second: Point) {
   }
 }
 
+/** The speed of a finger when it leaves the screen, in px/ms. */
+export function swipeSpeed(samples: Swipe["samples"], now: number) {
+  const recent = samples.filter(({ time }) => now - time <= swipeSampleTime)
+  const first = recent[0]
+  const last = recent.at(-1)
+  if (!first || !last || last.time <= first.time) return 0
+  return (last.x - first.x) / (last.time - first.time)
+}
+
+/** Where a swipe goes: -1 is the previous image, 1 the next, 0 back. */
+export function swipeTarget(offset: number, speed: number, width: number) {
+  if (Math.abs(speed) >= flickSpeed)
+    // A flick back cancels the swipe.
+    return Math.sign(speed) === Math.sign(offset) ? -Math.sign(offset) : 0
+  return Math.abs(offset) > width / 2 ? -Math.sign(offset) : 0
+}
+
+/** One image of the set, and its place beside the one that shows. */
+function LightboxSlide({
+  image,
+  offset,
+  size,
+  failed,
+  loadFull,
+  transform,
+  imageRef,
+  imageClassName,
+  emptyState,
+  onSize,
+  onFail,
+}: {
+  image: LightboxImage
+  /** 0 shows, -1 is the one before it, 1 the one after it. */
+  offset: number
+  /** The natural size of `image.src`, when it is loaded. */
+  size: Size | undefined
+  failed: ReadonlySet<string>
+  /** Load the full version. The images beside it wait until they show. */
+  loadFull: boolean
+  transform: Transform
+  imageRef: React.Ref<HTMLImageElement> | undefined
+  imageClassName: string | undefined
+  emptyState: React.ReactNode
+  onSize: (src: string, size: Size) => void
+  onFail: (src: string) => void
+}) {
+  const { src, fullSrc, alt } = image
+  /** The full version, when it is loaded and decoded. */
+  const [loadedFullSrc, setLoadedFullSrc] = React.useState<string | null>(null)
+  const reportFailure = React.useEffectEvent(onFail)
+  React.useEffect(() => {
+    if (!loadFull || !fullSrc) return
+    let cancelled = false
+    const full = new Image()
+    full.decoding = "async"
+    full.src = fullSrc
+    full
+      .decode()
+      .then(() => {
+        if (!cancelled) setLoadedFullSrc(fullSrc)
+      })
+      .catch(() => {
+        if (!cancelled) reportFailure(fullSrc)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [fullSrc, loadFull])
+
+  const showFull = Boolean(
+    fullSrc && size && loadedFullSrc === fullSrc && !failed.has(fullSrc)
+  )
+  const shownSrc = showFull ? fullSrc : src
+  const shows = offset === 0
+  return (
+    <div
+      data-lightbox-slide={offset}
+      aria-hidden={shows ? undefined : true}
+      className="pointer-events-none absolute inset-0 flex items-center justify-center px-4 py-[calc(4.25rem+env(safe-area-inset-bottom))] will-change-transform motion-reduce:transition-none!"
+      style={{
+        transform: `translate3d(calc(${offset} * (100% + ${slideGap}px) + var(--swipe-offset, 0px)), 0, 0)`,
+        transition: `transform var(--swipe-duration, 0ms) ${settleEasing}`,
+      }}
+    >
+      {shownSrc && !failed.has(shownSrc) ? (
+        <>
+          {size ? null : (
+            <div className="absolute animate-in delay-300 duration-200 fade-in-0 fill-mode-both">
+              <Spinner size="md" className="text-white/70" />
+            </div>
+          )}
+          <img
+            ref={imageRef}
+            src={shownSrc}
+            alt={shows ? alt : ""}
+            draggable={false}
+            // The image is decoded before it shows, so it never comes into
+            // view empty.
+            decoding="sync"
+            onLoad={(event) => {
+              const element = event.currentTarget
+              if (!src || element.getAttribute("src") !== src) return
+              void element.decode?.().catch(() => {})
+              onSize(src, {
+                width: element.naturalWidth,
+                height: element.naturalHeight,
+              })
+            }}
+            // Without the full image, the image itself shows again.
+            onError={() => onFail(shownSrc)}
+            className={cn(
+              "pointer-events-auto block max-h-full max-w-full object-contain",
+              transform.scale > fitScale
+                ? "cursor-zoom-out active:cursor-grabbing"
+                : "cursor-zoom-in",
+              imageClassName
+            )}
+            style={{
+              transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
+              ...(showFull && size
+                ? {
+                    maxWidth: `min(100%, ${size.width}px)`,
+                    maxHeight: `min(100%, ${size.height}px)`,
+                  }
+                : {}),
+            }}
+          />
+        </>
+      ) : (
+        <div className="pointer-events-auto rounded-3xl border border-dashed border-border/70 bg-background/95 px-6 py-10 text-sm text-muted-foreground">
+          {emptyState || "Unable to load the image preview."}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ImageLightbox({
   open,
   onOpenChange,
@@ -121,6 +298,7 @@ export function ImageLightbox({
   index = 0,
   count = 1,
   onIndexChange,
+  imageAt,
   caption,
   actions,
 }: ImageLightboxProps) {
@@ -128,17 +306,22 @@ export function ImageLightbox({
   const hasPrevious = index > 0
   const hasNext = index < count - 1
   function showPrevious() {
-    if (hasPrevious) onIndexChange?.(index - 1)
+    if (hasPrevious) goTo(index - 1)
   }
   function showNext() {
-    if (hasNext) onIndexChange?.(index + 1)
+    if (hasNext) goTo(index + 1)
+  }
+  /** Show another image at once. Only a swipe moves the images. */
+  function goTo(next: number) {
+    stopSwipe()
+    onIndexChange?.(next)
   }
 
   // The dialog popup stops keydown propagation, so handle the arrow keys on
   // the popup and not on the window.
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return
-    if (base && shownSrc !== failedSrc) {
+    if (base) {
       const scale = zoomTarget(event.key)
       if (scale !== undefined) {
         event.preventDefault()
@@ -155,10 +338,10 @@ export function ImageLightbox({
       showNext()
     } else if (event.key === "Home") {
       event.preventDefault()
-      if (index !== 0) onIndexChange?.(0)
+      if (index !== 0) goTo(0)
     } else if (event.key === "End") {
       event.preventDefault()
-      if (index !== count - 1) onIndexChange?.(count - 1)
+      if (index !== count - 1) goTo(count - 1)
     }
   }
 
@@ -175,49 +358,34 @@ export function ImageLightbox({
   const gestureRef = React.useRef<GestureState | null>(null)
   const transformRef = React.useRef<Transform>(initialTransform)
   const [transform, setTransform] = React.useState<Transform>(initialTransform)
-  /** The horizontal offset of the image while a swipe moves it. */
-  const [swipeX, setSwipeX] = React.useState(0)
-  /** The source that failed to load: it shows the empty state. */
-  const [failedSrc, setFailedSrc] = React.useState<string | null>(null)
-  /** The natural size of `imageSrc`: the size limit of the full image. */
-  const [baseSize, setBaseSize] = React.useState<{
-    src: string
-    width: number
-    height: number
-  } | null>(null)
-  /** The full image, when it is loaded and decoded. */
-  const [loadedFullSrc, setLoadedFullSrc] = React.useState<string | null>(null)
-  const [failedFullSrc, setFailedFullSrc] = React.useState<string | null>(null)
+  /** The image that a swipe moves out of view. It stays until it is gone. */
+  const [leavingIndex, setLeavingIndex] = React.useState<number | null>(null)
+  /** Counts the movements after a swipe: a new one ends the wait for the last. */
+  const settleRef = React.useRef(0)
+  /** The natural sizes of the loaded images, by source. */
+  const [sizes, setSizes] = React.useState<ReadonlyMap<string, Size>>(new Map())
+  /** The sources that failed to load. */
+  const [failed, setFailed] = React.useState<ReadonlySet<string>>(new Set())
 
-  React.useEffect(() => {
-    if (!open || !fullImageSrc) return
-    let cancelled = false
-    const image = new Image()
-    image.decoding = "async"
-    image.src = fullImageSrc
-    image
-      .decode()
-      .then(() => {
-        if (!cancelled) {
-          setFailedFullSrc(null)
-          setLoadedFullSrc(fullImageSrc)
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setFailedFullSrc(fullImageSrc)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [fullImageSrc, open])
-
-  const base = imageSrc && baseSize?.src === imageSrc ? baseSize : null
-  const showFull = Boolean(
-    fullImageSrc && base && loadedFullSrc === fullImageSrc
-  )
-  const shownSrc = showFull ? fullImageSrc : imageSrc
+  const current: LightboxImage = {
+    key: imageAt?.(index)?.key ?? "image",
+    src: imageSrc,
+    fullSrc: fullImageSrc,
+    alt: imageAlt,
+  }
+  const slides = [
+    ...new Set([index - 1, index, index + 1, leavingIndex ?? index]),
+  ].flatMap((position) => {
+    const image =
+      position === index
+        ? current
+        : position >= 0 && position < count && imageAt?.(position)
+    return image ? [{ image, offset: position - index }] : []
+  })
+  const base =
+    imageSrc && !failed.has(imageSrc) ? sizes.get(imageSrc) : undefined
   const downloadSrc =
-    fullImageSrc && fullImageSrc !== failedFullSrc ? fullImageSrc : imageSrc
+    fullImageSrc && !failed.has(fullImageSrc) ? fullImageSrc : imageSrc
   // 100% uses the base image's CSS dimensions even when the download is a
   // 2x screenshot. A small SVG may already be enlarged to fit the window.
   const [actualScale, setActualScale] = React.useState(1)
@@ -230,7 +398,7 @@ export function ImageLightbox({
     const measure = () => {
       // Leave room to pan the last line of a screenshot above the toolbar.
       verticalInset.current =
-        parseFloat(getComputedStyle(container).paddingBottom) || 0
+        parseFloat(getComputedStyle(image.parentElement!).paddingBottom) || 0
       if (image.offsetWidth && image.offsetHeight) {
         setActualScale(
           Math.max(
@@ -245,15 +413,73 @@ export function ImageLightbox({
     observer.observe(image)
     observer.observe(container)
     return () => observer.disconnect()
-  }, [open, base, shownSrc])
+  }, [open, base, current.key])
 
-  React.useEffect(() => {
+  // Before the paint: another image never shows with the zoom of the last.
+  React.useLayoutEffect(() => {
     activePointersRef.current.clear()
     gestureRef.current = null
     transformRef.current = initialTransform
     setTransform(initialTransform)
-    setSwipeX(0)
   }, [imageSrc, index, open])
+
+  // A swipe moves the images through these two CSS variables, without a
+  // render for each move of the finger.
+  function moveSwipe(offset: number, duration = 0) {
+    const style = containerRef.current?.style
+    style?.setProperty("--swipe-duration", `${Math.round(duration)}ms`)
+    style?.setProperty("--swipe-offset", `${offset}px`)
+  }
+
+  function stopSwipe() {
+    settleRef.current += 1
+    moveSwipe(0)
+    setLeavingIndex(null)
+  }
+
+  /** Where the images are now, also in the middle of a movement. */
+  function swipeOffset() {
+    const slide = containerRef.current?.querySelector(
+      '[data-lightbox-slide="0"]'
+    )
+    if (!slide) return 0
+    return new DOMMatrixReadOnly(getComputedStyle(slide).transform).m41
+  }
+
+  /**
+   * Let the images go from `offset`: back, or on to the image `target`
+   * places further. They keep the speed of the finger.
+   */
+  function settleSwipe(offset: number, speed = 0, target = 0) {
+    const container = containerRef.current
+    if (!container) return
+    const settle = ++settleRef.current
+    const distance = Math.abs(
+      offset + target * (container.clientWidth + slideGap)
+    )
+    if (target !== 0) {
+      setLeavingIndex(index)
+      onIndexChange?.(index + target)
+    }
+    moveSwipe(
+      0,
+      clamp((settleStartSpeed * distance) / Math.abs(speed || 1), 220, 420)
+    )
+    window.requestAnimationFrame(() => {
+      const movements = container
+        .getAnimations({ subtree: true })
+        .filter(
+          (animation) =>
+            animation instanceof CSSTransition &&
+            animation.transitionProperty === "transform"
+        )
+      void Promise.allSettled(
+        movements.map((animation) => animation.finished)
+      ).then(() => {
+        if (settle === settleRef.current) stopSwipe()
+      })
+    })
+  }
 
   function getPointFromEvent(
     event:
@@ -381,7 +607,7 @@ export function ImageLightbox({
   function startPanGesture(
     pointerId: number,
     point: Point,
-    swipe: { startTime: number } | null = null
+    swipe: Swipe | null = null
   ) {
     gestureRef.current = {
       type: "pan",
@@ -392,7 +618,7 @@ export function ImageLightbox({
     }
   }
 
-  /** Go to the previous or next image at the end of a swipe. */
+  /** Go to the previous or next image at the end of a swipe, or back. */
   function finishSwipe(pointerId: number, point: Point | undefined) {
     const gesture = gestureRef.current
     if (
@@ -402,21 +628,20 @@ export function ImageLightbox({
     ) {
       return
     }
-    setSwipeX(0)
-    if (!point) return
-    const dx = point.x - gesture.startPoint.x
-    const dy = point.y - gesture.startPoint.y
+    const { axis, startOffset, samples } = gesture.swipe
     // A drag is not a click on the backdrop.
-    if (Math.hypot(dx, dy) > 10) clickStartedOnBackdropRef.current = false
-    if (
-      Math.abs(dx) < swipeMinDistance ||
-      Math.abs(dx) < Math.abs(dy) * 1.5 ||
-      performance.now() - gesture.swipe.startTime > swipeMaxTime
-    ) {
+    if (axis) clickStartedOnBackdropRef.current = false
+    if (axis !== "x") {
+      if (startOffset !== 0) settleSwipe(startOffset)
       return
     }
-    if (dx > 0) showPrevious()
-    else showNext()
+    const offset = swipeOffset()
+    const speed = point ? swipeSpeed(samples, performance.now()) : 0
+    const target = point
+      ? swipeTarget(offset, speed, containerRef.current?.clientWidth ?? 0)
+      : 0
+    const exists = target < 0 ? hasPrevious : hasNext
+    settleSwipe(offset, speed, exists ? target : 0)
   }
 
   function finishPointer(pointerId: number, point?: Point) {
@@ -452,18 +677,25 @@ export function ImageLightbox({
     activePointersRef.current.set(event.pointerId, point)
 
     if (activePointersRef.current.size >= 2) {
-      setSwipeX(0)
+      const offset = swipeOffset()
+      if (offset !== 0) settleSwipe(offset)
       startPinchGesture()
     } else {
       const canSwipe =
         canNavigate &&
         event.pointerType !== "mouse" &&
         transformRef.current.scale <= fitScale
-      startPanGesture(
-        event.pointerId,
-        point,
-        canSwipe ? { startTime: performance.now() } : null
-      )
+      let swipe: Swipe | null = null
+      if (canSwipe) {
+        // The finger can catch the images while they still move.
+        const startOffset = swipeOffset()
+        if (startOffset !== 0) {
+          settleRef.current += 1
+          moveSwipe(startOffset)
+        }
+        swipe = { axis: null, startOffset, samples: [] }
+      }
+      startPanGesture(event.pointerId, point, swipe)
     }
   }
 
@@ -510,10 +742,27 @@ export function ImageLightbox({
 
     if (gesture?.type === "pan" && gesture.pointerId === event.pointerId) {
       if (gesture.swipe) {
+        const { swipe } = gesture
+        if (!swipe.axis) {
+          const dx = Math.abs(point.x - gesture.startPoint.x)
+          const dy = Math.abs(point.y - gesture.startPoint.y)
+          if (Math.hypot(dx, dy) < swipeSlop) return
+          swipe.axis = dx > dy ? "x" : "y"
+          // From here, so the image does not jump.
+          gesture.startPoint = point
+        }
+        if (swipe.axis === "y") return
+        const time = performance.now()
+        swipe.samples = [
+          ...swipe.samples.filter(
+            (sample) => time - sample.time <= swipeSampleTime
+          ),
+          { time, x: point.x },
+        ]
         // At the first or last image, the image moves less.
-        const dx = point.x - gesture.startPoint.x
+        const dx = swipe.startOffset + point.x - gesture.startPoint.x
         const atEdge = (dx > 0 && !hasPrevious) || (dx < 0 && !hasNext)
-        setSwipeX(atEdge ? dx / 4 : dx)
+        moveSwipe(atEdge ? dx / 4 : dx)
         return
       }
       updateTransform({
@@ -691,7 +940,7 @@ export function ImageLightbox({
           </DialogClose>
         </div>
 
-        {base && downloadSrc && shownSrc !== failedSrc ? (
+        {base && downloadSrc ? (
           <div
             role="group"
             aria-label="Image controls"
@@ -759,7 +1008,7 @@ export function ImageLightbox({
         ) : null}
         <div
           ref={containerRef}
-          className="flex h-full w-full touch-none items-center justify-center overflow-hidden px-4 py-[calc(4.25rem+env(safe-area-inset-bottom))]"
+          className="relative h-full w-full touch-none overflow-hidden"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={(event) =>
@@ -782,50 +1031,24 @@ export function ImageLightbox({
             clickStartedOnBackdropRef.current = false
           }}
         >
-          {shownSrc && failedSrc !== shownSrc ? (
-            <img
-              ref={imageRef}
-              src={shownSrc}
-              alt={imageAlt}
-              draggable={false}
-              onLoad={(event) => {
-                const image = event.currentTarget
-                if (imageSrc && image.getAttribute("src") === imageSrc)
-                  setBaseSize({
-                    src: imageSrc,
-                    width: image.naturalWidth,
-                    height: image.naturalHeight,
-                  })
-              }}
-              onError={() => {
-                // Without the full image, the image itself shows again.
-                if (showFull) {
-                  setLoadedFullSrc(null)
-                  setFailedFullSrc(fullImageSrc)
-                } else setFailedSrc(shownSrc)
-              }}
-              className={cn(
-                "block max-h-full max-w-full object-contain",
-                transform.scale > fitScale
-                  ? "cursor-zoom-out active:cursor-grabbing"
-                  : "cursor-zoom-in",
-                imageClassName
-              )}
-              style={{
-                transform: `translate3d(${transform.x + swipeX}px, ${transform.y}px, 0) scale(${transform.scale})`,
-                ...(showFull && base
-                  ? {
-                      maxWidth: `min(100%, ${base.width}px)`,
-                      maxHeight: `min(100%, ${base.height}px)`,
-                    }
-                  : {}),
-              }}
+          {slides.map(({ image, offset }) => (
+            <LightboxSlide
+              key={image.key}
+              image={image}
+              offset={offset}
+              size={image.src ? sizes.get(image.src) : undefined}
+              failed={failed}
+              loadFull={open && offset === 0 && leavingIndex === null}
+              transform={offset === 0 ? transform : initialTransform}
+              imageRef={offset === 0 ? imageRef : undefined}
+              imageClassName={imageClassName}
+              emptyState={emptyState}
+              onSize={(src, size) =>
+                setSizes((known) => new Map(known).set(src, size))
+              }
+              onFail={(src) => setFailed((known) => new Set(known).add(src))}
             />
-          ) : (
-            <div className="rounded-3xl border border-dashed border-border/70 bg-background/95 px-6 py-10 text-sm text-muted-foreground">
-              {emptyState || "Unable to load the image preview."}
-            </div>
-          )}
+          ))}
         </div>
       </DialogContent>
     </Dialog>
