@@ -138,6 +138,7 @@ import {
   workingAgentsMessage,
   workingSubagents,
 } from "@/features/smith/archive-agents"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/smith/toast"
 import {
   refreshSidebarState,
@@ -1776,7 +1777,8 @@ type ProjectMenuItemProps = {
 
 /**
  * The actions of a project, for a dropdown menu and a context menu (`Item`
- * is the item of the menu): the same in the sidebar and on the Projects page.
+ * is the item of the menu): the same in the sidebar, in its icon strip and on
+ * the Projects page.
  */
 export function ProjectMenuItems({
   Item,
@@ -1826,6 +1828,16 @@ export function ProjectMenuItems({
       {onMoveProject ? (
         <Item onClick={() => onMoveProject(project)}>Move project…</Item>
       ) : null}
+      <Item
+        onClick={() =>
+          void copyTextToClipboard(project).then(
+            () => toast.success("Path copied"),
+            () => toast.error("Could not copy the path")
+          )
+        }
+      >
+        Copy path
+      </Item>
       {onRemoveProject ? (
         <Item variant="destructive" onClick={() => onRemoveProject(project)}>
           Remove from sidebar

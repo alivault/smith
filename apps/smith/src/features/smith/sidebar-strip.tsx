@@ -4,6 +4,14 @@ import { SquarePenIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
+import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -18,6 +26,7 @@ import { useSidebarMachines } from "@/features/smith/machines"
 import { ProjectIcon } from "@/features/smith/project-icon"
 import {
   ProjectAgentRows,
+  ProjectMenuItems,
   useOrderedAgentSources,
   useProjectAgentKeys,
   useProjectHasActiveAgent,
@@ -44,6 +53,7 @@ import { cn } from "@/lib/utils"
  */
 export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
   const machines = useSidebarMachines(shownMachineId)
+  const [openKey, setOpenKey] = React.useState<string>()
   const groups = stripGroups(
     useOrderedAgentSources(machines),
     new Map(machines.map((machine) => [machine.id, machine.label]))
@@ -77,6 +87,12 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
                   project={project}
                   machineLabel={machineLabel}
                   source={source}
+                  open={openKey === `${source.machineId}\n${project}`}
+                  onOpenChange={(open) =>
+                    setOpenKey(
+                      open ? `${source.machineId}\n${project}` : undefined
+                    )
+                  }
                 />
               ))}
             </MachineProvider>
@@ -99,18 +115,23 @@ const STATUS_DOT_CLASS = {
   done: "bg-primary",
 }
 
-/** A project in the strip. A click shows its agents in a popover. */
+/** A project in the strip. A click shows its agents in a
+ * popover, a right click its menu. */
 function StripProject({
   project,
   machineLabel,
   source,
+  open,
+  onOpenChange,
 }: {
   project: string
   /** The machine of the project, when the strip shows more than one. */
   machineLabel: string
   source: SidebarAgentSource
+  open: boolean
+  /** Closes also the popover of another project. */
+  onOpenChange: (open: boolean) => void
 }) {
-  const [open, setOpen] = React.useState(false)
   const counts = useProjectStatusCounts(source.store, project)
   const active = useProjectHasActiveAgent(
     source.store,
@@ -123,49 +144,67 @@ function StripProject({
     .filter(Boolean)
     .join(" · ")
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <TitleTooltip
-        group={stripTooltips}
-        title={[name, statusText].filter(Boolean).join(" – ")}
-      >
-        <PopoverTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={[name, statusText].filter(Boolean).join(", ")}
-              aria-current={active || undefined}
-              className={cn(
-                "relative shrink-0 hover:bg-sidebar-accent/50 aria-expanded:bg-sidebar-accent",
-                active && "bg-sidebar-accent hover:bg-sidebar-accent"
-              )}
-            />
-          }
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <ContextMenu onOpenChange={(menuOpen) => menuOpen && onOpenChange(false)}>
+        <TitleTooltip
+          group={stripTooltips}
+          title={[name, statusText].filter(Boolean).join(" – ")}
         >
-          <ProjectIcon
-            project={project}
-            letterHue={projectHue(source.machineId, project)}
-          />
-          {status === "working" ? (
-            // Its center is the center of the dots.
-            <span
-              aria-hidden="true"
-              data-status={status}
-              className="absolute top-0.5 right-0.5 rounded-full bg-sidebar"
-            >
-              <Spinner size="xs" strokeWidth={3} />
-            </span>
-          ) : status ? (
-            <span
-              data-status={status}
-              className={cn(
-                "absolute top-1 right-1 size-2 rounded-full ring-2 ring-sidebar",
-                STATUS_DOT_CLASS[status]
-              )}
+          <ContextMenuTrigger
+            render={
+              <PopoverTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={[name, statusText].filter(Boolean).join(", ")}
+                    aria-current={active || undefined}
+                    className={cn(
+                      "relative shrink-0 hover:bg-sidebar-accent/50 aria-expanded:bg-sidebar-accent data-popup-open:bg-sidebar-accent",
+                      active && "bg-sidebar-accent hover:bg-sidebar-accent"
+                    )}
+                  />
+                }
+              />
+            }
+          >
+            <ProjectIcon
+              project={project}
+              letterHue={projectHue(source.machineId, project)}
             />
-          ) : null}
-        </PopoverTrigger>
-      </TitleTooltip>
+            {status === "working" ? (
+              // Its center is the center of the dots.
+              <span
+                aria-hidden="true"
+                data-status={status}
+                className="absolute top-0.5 right-0.5 rounded-full bg-sidebar"
+              >
+                <Spinner size="xs" strokeWidth={3} />
+              </span>
+            ) : status ? (
+              <span
+                data-status={status}
+                className={cn(
+                  "absolute top-1 right-1 size-2 rounded-full ring-2 ring-sidebar",
+                  STATUS_DOT_CLASS[status]
+                )}
+              />
+            ) : null}
+          </ContextMenuTrigger>
+        </TitleTooltip>
+        <ContextMenuContent className="w-52">
+          <ContextMenuGroup>
+            {/* The strip shows only an icon. */}
+            <ContextMenuLabel className="truncate">{name}</ContextMenuLabel>
+            <ProjectMenuItems
+              Item={ContextMenuItem}
+              project={project}
+              store={source.store}
+              actions={source.projectActions}
+            />
+          </ContextMenuGroup>
+        </ContextMenuContent>
+      </ContextMenu>
       <PopoverContent
         side="right"
         align="start"
@@ -176,7 +215,7 @@ function StripProject({
           project={project}
           machineLabel={machineLabel}
           source={source}
-          onClose={() => setOpen(false)}
+          onClose={() => onOpenChange(false)}
         />
       </PopoverContent>
     </Popover>
