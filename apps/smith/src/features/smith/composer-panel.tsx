@@ -1027,6 +1027,8 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     <div
       role="presentation"
       data-expanded={expanded ? "true" : "false"}
+      // A page in the background does not reload then (new-web-build.ts).
+      data-unsent={hasSubmittableContent || undefined}
       className={`relative grid cursor-text grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 overflow-visible rounded-[18px] bg-card ${
         expanded ? "gap-y-2 px-2 pt-3 pb-2" : "p-2"
       }`}

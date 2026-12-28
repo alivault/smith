@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
 
+import { watchForNewWebBuild } from "@/features/smith/new-web-build"
 import { createSmithQueryClient } from "@/lib/smith/query-client"
 import { getRouter } from "@/router"
 
@@ -29,6 +30,9 @@ if (!rootElement) throw new Error("Smith app root was not found")
 
 const queryClient = createSmithQueryClient()
 const router = getRouter()
+
+if (import.meta.env.PROD)
+  watchForNewWebBuild(() => queryClient.isMutating() > 0)
 
 createRoot(rootElement).render(
   <React.StrictMode>
