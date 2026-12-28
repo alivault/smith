@@ -199,7 +199,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
           : "h-12"
       )}
     >
-      <div className="flex w-full min-w-0 items-center gap-1">
+      <div className="@container flex w-full min-w-0 items-center gap-1">
         {isMobile ? (
           <>
             <SidebarTrigger

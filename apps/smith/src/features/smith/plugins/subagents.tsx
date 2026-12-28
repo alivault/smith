@@ -349,6 +349,10 @@ export function SubagentsButton({
           >
             <SubagentsIcon subagents={subagents} />
             {subagents.length}
+            {/* In a narrow pane, the title needs the space. */}
+            <span className="-ml-0.5 @max-lg:hidden">
+              {subagents.length === 1 ? "subagent" : "subagents"}
+            </span>
           </PopoverTrigger>
         </TitleTooltip>
       ) : (
