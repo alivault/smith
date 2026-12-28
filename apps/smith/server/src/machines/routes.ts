@@ -71,6 +71,7 @@ export function localSummary(
       .slice(0, 200)
       .map((agent) => {
         const meta = agents.meta(agent.id)
+        const question = agents.question(agent.id)
         return {
           id: agent.id,
           title: agent.title,
@@ -78,6 +79,7 @@ export function localSummary(
           project: meta.group ?? agent.cwd,
           busy: agent.busy,
           needsInput: agent.needsInput,
+          ...(question ? { question } : {}),
           ...(agent.waiting ? { waiting: agent.waiting } : {}),
           ...(agent.jobs ? { jobs: agent.jobs } : {}),
           ...(viewers.isUnread(agent.id) ? { unread: true } : {}),

@@ -207,6 +207,8 @@ export type AgentListEntry = {
   linearIssue?: string
   /** The agent waits for an answer from the user. */
   needsInput?: boolean
+  /** The start of what the agent asks the user. */
+  question?: string
   /** What an idle agent waits on: timers, watches, jobs or subagents. */
   waiting?: string
   /** The agent's jobs that the sidebar shows as dots. */
@@ -525,6 +527,8 @@ export class Agents implements HostAgents {
   readonly #naming = new Set<string>()
   /** Agents whose agent waits for the user. */
   readonly #needsInput = new Set<string>()
+  /** The start of what each of these agents asks the user. */
+  readonly #questions = new Map<string, string>()
   /** Agents whose used deferred tools were loaded in this process. */
   readonly #usedToolsLoaded = new Set<string>()
   /** What each agent waits on, combined from its features and reports. */
@@ -567,6 +571,7 @@ export class Agents implements HostAgents {
         agentPath: agentPath(id),
         streaming: this.isBusy(id),
         unread,
+        ...(unread ? this.#lastMessage(id) : {}),
       })
       this.#scheduleAgentsBroadcast()
     })
@@ -1296,17 +1301,39 @@ export class Agents implements HostAgents {
     const states = this.#featureStates.get(id)
     let waiting = false
     let job: { jobId: string; name: string; prompt: string } | undefined
+    let question: string | undefined
     for (const feature of agentFeatures()) {
       const state = states?.get(feature.id)
       if (!feature.needsInput?.(state)) continue
       waiting = true
+      question = feature.needsInputText?.(state)
       const details = feature.needsInputJob?.(state)
       // A feature that only says "needs input" hides the job details, as an
       // open question does when a job also waits.
       if (details) job = details
       else job = undefined
     }
+    const before = this.#questions.get(id)
+    const after = question?.trim() ? preview(question) : undefined
+    if (after) this.#questions.set(id, after)
+    else this.#questions.delete(id)
+    const stillWaiting = waiting && this.#needsInput.has(id)
     this.setNeedsInput(id, waiting, waiting ? job : undefined, notify)
+    // The next question of an agent that waited already. Without
+    // `needsInput`, this event is not a new notification.
+    if (stillWaiting && notify && before !== after) {
+      this.#scheduleAgentsBroadcast()
+      this.#hub.push(
+        {
+          type: "agent_status",
+          agentId: id,
+          agentKey: agentKey(id),
+          agentPath: agentPath(id),
+          question: after ?? "",
+        },
+        { agentId: id }
+      )
+    }
   }
 
   /**
@@ -1334,6 +1361,9 @@ export class Agents implements HostAgents {
         agentPath: agentPath(id),
         streaming: this.isBusy(id),
         needsInput: waiting,
+        // An empty string: there is no question to show.
+        question: this.#questions.get(id) ?? "",
+        ...(waiting ? this.#lastMessage(id) : {}),
         ...(waiting && job
           ? {
               reason: "job",
@@ -1350,6 +1380,28 @@ export class Agents implements HostAgents {
 
   needsInput(id: string) {
     return this.#needsInput.has(id)
+  }
+
+  /** The start of what an agent asks the user. */
+  question(id: string) {
+    return this.#questions.get(id)
+  }
+
+  /**
+   * The last message of an agent, for the status events that put it into
+   * the inbox: clients do not read the agent list while the agent that they
+   * show works.
+   */
+  #lastMessage(id: string) {
+    const meta = this.#metas.get(id)
+    return {
+      ...(meta?.lastMessageAt
+        ? { lastMessageAt: iso(meta.lastMessageAt) }
+        : {}),
+      ...(meta?.lastMessagePreview
+        ? { lastMessagePreview: meta.lastMessagePreview }
+        : {}),
+    }
   }
 
   /** What an agent waits on: timers, watches, jobs and subagent reports. */
@@ -1804,6 +1856,7 @@ export class Agents implements HostAgents {
       ...(meta.worktree ? { worktreeBranch: meta.worktree.branch } : {}),
       ...(meta.linearIssue ? { linearIssue: meta.linearIssue.identifier } : {}),
       ...(this.#needsInput.has(id) ? { needsInput: true } : {}),
+      ...(this.#questions.has(id) ? { question: this.#questions.get(id) } : {}),
       ...(this.#waiting.has(id) ? { waiting: this.#waiting.get(id) } : {}),
       ...(this.#jobs.has(id) ? { jobs: this.#jobs.get(id) } : {}),
     }
@@ -1858,6 +1911,7 @@ export class Agents implements HostAgents {
           this.isBusy(id) ? "1" : "0",
           unread.has(id) ? "1" : "0",
           this.#needsInput.has(id) ? "1" : "0",
+          this.#questions.get(id) ?? "",
           this.#waiting.get(id) ?? "",
           agentJobsSignature(this.#jobs.get(id)),
         ]

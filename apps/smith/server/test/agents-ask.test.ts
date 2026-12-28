@@ -22,6 +22,7 @@ import { Viewers } from "../src/core/viewers.ts"
 import { EventHub } from "../src/events.ts"
 import { createAskExtension } from "../src/extensions/ask.ts"
 import { HostBridge, type HostServices } from "../src/extensions/host.ts"
+import { parseSummary } from "../src/machines/manager.ts"
 import {
   ctx,
   lastToolResult,
@@ -131,6 +132,38 @@ async function transcript(harness: Harness, id: string) {
   ).content
   return { users, content }
 }
+
+void test("the agent list and a machine summary have the question", async () => {
+  const { harness, agents, id } = await asker()
+  try {
+    assert.equal(agents.summary(id, new Set()).question, undefined)
+    await agents.prompt(id, { message: "Ask me", images: [] })
+    await eventually(() => agents.needsInput(id))
+    const question = agents.question(id)
+    assert.equal(question, "Which one?")
+    assert.equal(agents.summary(id, new Set()).question, question)
+
+    await agents.prompt(id, { message: "This one", images: [] })
+    await transcript(harness, id)
+    await eventually(() => !agents.needsInput(id))
+    assert.equal(agents.summary(id, new Set()).question, undefined)
+    await agents.flushMeta()
+  } finally {
+    await harness.close(ctx)
+  }
+})
+
+void test("a hub keeps the question of a remote agent, when it has one", () => {
+  const agent = { id: "s1", title: "One", cwd: "/a", needsInput: true }
+  const read = (agents: unknown) =>
+    parseSummary({ hostname: "h", version: "1", projects: [], agents })?.agents
+  assert.equal(
+    read([{ ...agent, question: "Which?" }])?.[0]?.question,
+    "Which?"
+  )
+  // An older server does not send it.
+  assert.ok(!("question" in read([agent])![0]!))
+})
 
 void test("a chat message answers an open question once, with its images", async () => {
   const { harness, agents, id } = await asker()

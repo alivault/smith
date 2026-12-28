@@ -180,6 +180,9 @@ export function createAskExtension(host?: HostBridge) {
     },
     needsInput: (state) =>
       pendingQuestions(state as QuestionsState | undefined).length > 0,
+    // The oldest question: the one that the conversation shows first.
+    needsInputText: (state) =>
+      pendingQuestions(state as QuestionsState | undefined)[0]?.prompt,
     async toolResult({ conversationId, callId, state, context }) {
       if (pendingQuestions(state as QuestionsState | undefined).length === 0)
         return

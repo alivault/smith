@@ -202,6 +202,10 @@ export const jobsAgentFeature: SmithAgentFeature = {
   waiting: (state) => jobWaiting(state as JobsState | undefined),
   needsInput: (state) =>
     Boolean(jobNeedingUser(state as JobsState | undefined)),
+  needsInputText: (state) => {
+    const job = jobNeedingUser(state as JobsState | undefined)
+    return job ? `${job.name}: ${job.prompt}` : undefined
+  },
   needsInputJob: (state) => jobNeedingUser(state as JobsState | undefined),
   jobs: (state, turnStartedAt) =>
     agentJobs(state as JobsState | undefined, turnStartedAt),

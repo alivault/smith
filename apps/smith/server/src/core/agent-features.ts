@@ -81,6 +81,8 @@ export type AgentFeature = {
   waiting?(state: unknown): string | undefined
   /** Whether the feature's state needs the user. */
   needsInput?(state: unknown): boolean
+  /** What the feature asks the user, in words, for the lists of agents. */
+  needsInputText?(state: unknown): string | undefined
   /** Details when the feature makes the agent wait for the user. */
   needsInputJob?(state: unknown): AgentJobWait | undefined
   /** Jobs that the sidebar shows as dots on the agent's row. */

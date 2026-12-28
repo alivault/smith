@@ -68,6 +68,8 @@ export type AgentStatusSummary = {
   project: string
   busy: boolean
   needsInput: boolean
+  /** The start of what the agent asks the user. */
+  question?: string
   /** What an idle agent waits on: timers, watches, or jobs. */
   waiting?: string
   /** The agent's jobs that the sidebar shows as dots. */
@@ -207,6 +209,9 @@ export function parseSummary(value: unknown): MachineSummary | undefined {
                 : "",
           busy: entry.busy === true,
           needsInput: entry.needsInput === true,
+          ...(typeof entry.question === "string" && entry.question
+            ? { question: entry.question }
+            : {}),
           ...(typeof entry.waiting === "string" && entry.waiting
             ? { waiting: entry.waiting }
             : {}),
