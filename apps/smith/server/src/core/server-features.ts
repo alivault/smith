@@ -64,6 +64,7 @@ const FEATURES = [
   "tailscale-devices",
   "apns-push",
   "linear",
+  "system-resources",
 ] as const
 
 /** The features of Smith itself, and of the plugins that are loaded. */

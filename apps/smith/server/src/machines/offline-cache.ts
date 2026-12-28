@@ -22,7 +22,8 @@ export function cacheableGet(path: string) {
     path.startsWith("/api/") &&
     !path.startsWith("/api/terminal/") &&
     !path.startsWith("/api/machine/") &&
-    path !== "/api/system/health"
+    path !== "/api/system/health" &&
+    path !== "/api/system/resources"
   )
 }
 
