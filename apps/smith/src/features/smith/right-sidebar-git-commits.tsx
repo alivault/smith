@@ -95,6 +95,7 @@ import {
   gitFileStatusCharacters,
   gitFileStatusTone,
   gitFileStatusToneClass,
+  gitCommitRefsToShow,
   gitCommitsSummaryText,
   invalidateGitQueries,
   parseGitCommitGraphLine,
@@ -127,6 +128,7 @@ import type {
   GitCommitDiffMode,
   GitCommitFile,
   GitCommitFilesResponse,
+  GitCommitRef,
   GitCommitRemoteUrlResponse,
   GitCommitSearchMode,
 } from "@/lib/smith/api"
@@ -1317,6 +1319,31 @@ function GitSearchHighlight({ text, query }: { text: string; query: string }) {
   )
 }
 
+/** How many branches and tags a row shows; an open commit shows them all. */
+const GIT_COMMIT_ROW_REFS = 2
+
+function GitCommitRefLabel({
+  gitRef,
+  className,
+}: {
+  gitRef: GitCommitRef
+  className?: string
+}) {
+  return (
+    <span
+      title={gitRef.name}
+      className={cn(
+        "inline-block truncate rounded-[5px] border px-1.5 text-[11px] leading-4 font-normal text-muted-foreground",
+        gitRef.kind === "head" && "border-primary/45 text-foreground",
+        gitRef.kind === "tag" && "border-dashed",
+        className
+      )}
+    >
+      {gitRef.name}
+    </span>
+  )
+}
+
 type GitCommitRowProps = {
   viewerContextId: string
   cwd: string
@@ -1328,6 +1355,7 @@ type GitCommitRowProps = {
   /** The card that shows the commit when the pointer rests on the row. */
   hoverCard: HoverCardHandle<GitCommitHoverPayload>
   unpushed: boolean
+  refs?: ReadonlyArray<GitCommitRef>
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
 }
 
@@ -1344,6 +1372,7 @@ function useGitCommitRowView({
   highlight = "",
   hoverCard,
   unpushed,
+  refs = [],
   onOpenCommitDiff,
 }: GitCommitRowProps) {
   const machineId = useMachineId()
@@ -1365,6 +1394,7 @@ function useGitCommitRowView({
     setScrollElement: setCommitBodyGradientElement,
     topHeight: commitBodyTopGradientHeight,
   } = useScrollGradients<HTMLDivElement>()
+  const shownRefs = gitCommitRefsToShow(refs)
   const title = parsed.subject.trim()
   const time = formatGitCommitDetailTime(parsed.relativeDate)
   const fullTime = formatGitCommitFullDate(parsed.fullDate)
@@ -1599,12 +1629,26 @@ function useGitCommitRowView({
         className="grid min-w-0 flex-1 gap-px"
         style={{ paddingLeft: graphWidth }}
       >
-        <span className="truncate font-medium text-foreground">
-          {title ? (
-            <GitSearchHighlight text={title} query={highlight} />
-          ) : (
-            parsed.hash || "Commit"
-          )}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-20 truncate font-medium text-foreground">
+            {title ? (
+              <GitSearchHighlight text={title} query={highlight} />
+            ) : (
+              parsed.hash || "Commit"
+            )}
+          </span>
+          {shownRefs.slice(0, GIT_COMMIT_ROW_REFS).map((ref) => (
+            <GitCommitRefLabel
+              key={`${ref.kind}:${ref.name}`}
+              gitRef={ref}
+              className="max-w-28 shrink-0"
+            />
+          ))}
+          {shownRefs.length > GIT_COMMIT_ROW_REFS ? (
+            <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
+              +{shownRefs.length - GIT_COMMIT_ROW_REFS}
+            </span>
+          ) : null}
         </span>
         <span className="truncate text-xs text-muted-foreground">
           <span className="font-mono">{shortHash}</span>
@@ -1807,6 +1851,17 @@ function useGitCommitRowView({
               ) : null}
               <GitCommitActionsMenu {...commitActionProps} />
             </div>
+            {shownRefs.length > 0 ? (
+              <div className="flex min-w-0 flex-wrap gap-1">
+                {shownRefs.map((ref) => (
+                  <GitCommitRefLabel
+                    key={`${ref.kind}:${ref.name}`}
+                    gitRef={ref}
+                    className="max-w-full"
+                  />
+                ))}
+              </div>
+            ) : null}
             <GitCommitMessage
               viewerContextId={viewerContextId}
               cwd={cwd}
@@ -2168,6 +2223,7 @@ function GitCommitRows({
   cwd,
   lines,
   unpushedCommitHashes,
+  commitRefs,
   highlight,
   onOpenCommitDiff,
 }: {
@@ -2175,6 +2231,7 @@ function GitCommitRows({
   cwd: string
   lines: Array<string>
   unpushedCommitHashes: Set<string>
+  commitRefs: Record<string, Array<GitCommitRef>> | undefined
   highlight?: string
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
 }) {
@@ -2231,6 +2288,7 @@ function GitCommitRows({
               unpushed={unpushedCommitHashes.has(
                 rows[index]?.parsed.fullHash ?? ""
               )}
+              refs={commitRefs?.[rows[index]?.parsed.fullHash ?? ""]}
               onOpenCommitDiff={onOpenCommitDiff}
             />
           </div>
@@ -2581,6 +2639,7 @@ export function GitCommitsSection({
         cwd={normalizedCwd}
         lines={searchLines}
         unpushedCommitHashes={unpushedCommitHashes}
+        commitRefs={searchData?.commitRefs}
         highlight={highlight}
         onOpenCommitDiff={onOpenCommitDiff}
       />
@@ -2634,6 +2693,7 @@ export function GitCommitsSection({
         cwd={normalizedCwd}
         lines={commits}
         unpushedCommitHashes={unpushedCommitHashes}
+        commitRefs={commitsData?.commitRefs}
         onOpenCommitDiff={onOpenCommitDiff}
       />
       {listHasMore ? (

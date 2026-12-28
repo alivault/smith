@@ -162,3 +162,36 @@ void test("git search outside a repository gives no commits", async () => {
   const result = await git.searchCommits(cwd, "message", "a", undefined)
   assert.equal(result.commits, null)
 })
+
+void test("the history names the branches and tags of its commits", async () => {
+  const cwd = await repo()
+  const refsOf = async (index: number, limit = 10) => {
+    const changes = await git.changes(cwd, "commits", limit)
+    assert.ok("commitRefs" in changes)
+    const hash = changes.commits![index]!.split("\t")[1]!.split("\u001f")[0]!
+    return changes.commitRefs[hash]
+  }
+  run(cwd, ["tag", "v1", "HEAD~1"])
+  run(cwd, ["tag", "-a", "v2", "-m", "Two", "HEAD~1"])
+  run(cwd, ["branch", "a/topic"])
+  run(cwd, ["update-ref", "refs/remotes/origin/main", "HEAD"])
+  run(cwd, [
+    "symbolic-ref",
+    "refs/remotes/origin/HEAD",
+    "refs/remotes/origin/main",
+  ])
+  assert.deepEqual(await refsOf(0), [
+    { kind: "head", name: "main" },
+    { kind: "branch", name: "a/topic" },
+    { kind: "remote", name: "origin/main" },
+  ])
+  assert.deepEqual(await refsOf(1), [
+    { kind: "tag", name: "v1" },
+    { kind: "tag", name: "v2" },
+  ])
+  assert.equal(await refsOf(2), undefined)
+
+  run(cwd, ["checkout", "-q", "--detach", "HEAD~1"])
+  // Another limit: the answer of the same request is cached for a moment.
+  assert.deepEqual((await refsOf(0, 11))?.[0], { kind: "head", name: "HEAD" })
+})

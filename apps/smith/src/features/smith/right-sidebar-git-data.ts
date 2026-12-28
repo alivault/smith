@@ -9,6 +9,7 @@ import type {
   GitChangeFile,
   GitChangesResponse,
   GitCommitMessageResponse,
+  GitCommitRef,
   GitCommitSearchMode,
   GitCommitsSearchResponse,
   GitFileDiffResponse,
@@ -516,6 +517,23 @@ export function gitCommitsSummaryText(
   const plural = searching ? "matches" : "commits"
   if (count <= 0) return ""
   return `${count.toLocaleString()} ${count === 1 ? noun : plural}`
+}
+
+/**
+ * The refs to show at a commit: a remote branch only when the local branch
+ * of that name is not at the same commit.
+ */
+export function gitCommitRefsToShow(refs: ReadonlyArray<GitCommitRef>) {
+  const local = new Set(
+    refs
+      .filter((ref) => ref.kind === "head" || ref.kind === "branch")
+      .map((ref) => ref.name)
+  )
+  return refs.filter(
+    (ref) =>
+      ref.kind !== "remote" ||
+      !local.has(ref.name.slice(ref.name.indexOf("/") + 1))
+  )
 }
 
 const GIT_COMMIT_FIELD_SEPARATOR = "\u001f"

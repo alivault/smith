@@ -277,6 +277,12 @@ export type GitRemoteBranch = {
   committerDate?: string
 }
 
+/** A branch or a tag at a commit. "head" is the current branch, or HEAD. */
+export type GitCommitRef = {
+  kind: "head" | "branch" | "remote" | "tag"
+  name: string
+}
+
 export type GitChangesResponse =
   | {
       ok: true
@@ -290,6 +296,8 @@ export type GitChangesResponse =
       commitsTotal?: number | null
       commitsLimit: number
       unpushedCommitHashes: Array<string> | null
+      /** The refs by full commit hash. Older servers do not send them. */
+      commitRefs?: Record<string, Array<GitCommitRef>>
     }
   | ApiErrorResponse
 
@@ -307,6 +315,8 @@ export type GitCommitsSearchResponse =
       commitsTotal?: number | null
       commitsLimit: number
       unpushedCommitHashes: Array<string> | null
+      /** The refs by full commit hash. Older servers do not send them. */
+      commitRefs?: Record<string, Array<GitCommitRef>>
     }
   | ApiErrorResponse
 

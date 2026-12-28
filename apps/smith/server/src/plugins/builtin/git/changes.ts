@@ -60,6 +60,61 @@ async function unpushedCommits(cwd: string) {
     .filter(Boolean)
 }
 
+type CommitRef = { kind: "head" | "branch" | "remote" | "tag"; name: string }
+
+/**
+ * The branches and tags at the commits of these history rows, by full hash.
+ * "head" is the current branch, or HEAD itself when it is on no branch.
+ */
+async function commitRefs(cwd: string, lines: Array<string>) {
+  const shown = new Set(
+    lines.map((line) => line.split("\t")[1]?.split("\x1f")[0] ?? "")
+  )
+  const refs: Record<string, Array<CommitRef>> = {}
+  const add = (hash: string, ref: CommitRef) => {
+    if (shown.has(hash)) (refs[hash] ??= []).push(ref)
+  }
+  const output = await gitAllowFailure(
+    cwd,
+    [
+      "for-each-ref",
+      // A tag with a message is an object of its own: `*objectname` is its
+      // commit. `symref` is set for `origin/HEAD`, which only repeats a branch.
+      "--format=%(HEAD)%09%(objectname)%09%(*objectname)%09%(symref)%09%(refname)",
+      "refs/heads",
+      "refs/remotes",
+      "refs/tags",
+    ],
+    15_000
+  )
+  let onBranch = false
+  for (const line of output.stdout.split("\n")) {
+    const [current, object = "", tagged, symref, refname = ""] =
+      line.split("\t")
+    const [, group, name] =
+      /^refs\/(heads|remotes|tags)\/(.+)$/.exec(refname) ?? []
+    if (!name || symref) continue
+    if (current === "*") {
+      onBranch = true
+      const list = shown.has(object) ? (refs[object] ??= []) : []
+      list.unshift({ kind: "head", name })
+      continue
+    }
+    add(tagged || object, {
+      kind:
+        group === "heads" ? "branch" : group === "remotes" ? "remote" : "tag",
+      name,
+    })
+  }
+  if (!onBranch) {
+    const head = await gitAllowFailure(cwd, ["rev-parse", "HEAD"], 5000)
+    const hash = head.stdout.trim()
+    if (shown.has(hash))
+      refs[hash] = [{ kind: "head", name: "HEAD" }, ...(refs[hash] ?? [])]
+  }
+  return refs
+}
+
 async function commits(cwd: string, limit: number) {
   const output = await gitAllowFailure(
     cwd,
@@ -76,11 +131,13 @@ async function commits(cwd: string, limit: number) {
   )
   const lines = output.stdout.split("\n").filter(Boolean)
   const hasMore = lines.length > limit
+  const shown = lines.slice(0, limit)
   return {
-    commits: lines.slice(0, limit),
+    commits: shown,
     hasMore,
     total: hasMore ? await commitCount(cwd) : lines.length,
     unpushed: await unpushedCommits(cwd),
+    refs: await commitRefs(cwd, shown),
   }
 }
 
@@ -237,14 +294,16 @@ export async function searchCommits(
             return count > limit ? count : null
           })
         : lines.length
+      const shown = lines.slice(0, limit)
       return {
         mode,
         query,
-        commits: lines.slice(0, limit),
+        commits: shown,
         commitsHasMore: hasMore,
         commitsTotal: total,
         commitsLimit: limit,
         unpushedCommitHashes: await unpushedCommits(cwd),
+        commitRefs: await commitRefs(cwd, shown),
       }
     })) ?? empty
   )
@@ -272,7 +331,7 @@ export async function changes(
         : { localBranches: [], remoteBranches: [] }
       const history = wantCommits
         ? await commits(cwd, limit)
-        : { commits: [], hasMore: false, total: null, unpushed: [] }
+        : { commits: [], hasMore: false, total: null, unpushed: [], refs: {} }
       return {
         files,
         localBranches: branchLists.localBranches,
@@ -282,6 +341,7 @@ export async function changes(
         commitsTotal: history.total,
         commitsLimit: wantCommits ? limit : 0,
         unpushedCommitHashes: history.unpushed,
+        commitRefs: history.refs,
       }
     })) ?? NO_CHANGES
   )
