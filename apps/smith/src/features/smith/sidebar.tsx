@@ -2517,7 +2517,11 @@ function SidebarMoreMenu({
           ) : null}
         </DropdownMenuTrigger>
       </TitleTooltip>
-      <DropdownMenuContent side={side} align="end" className="w-56">
+      <DropdownMenuContent
+        side={side}
+        align={side === "top" ? "start" : "end"}
+        className="w-56"
+      >
         {onOpenArchivedAgents ? (
           <>
             <DropdownMenuItem
@@ -2574,7 +2578,7 @@ function SidebarFooterButtons({
 }: Pick<AppSidebarHeaderProps, "onOpenArchivedAgents">) {
   const machineId = useMachineId()
   return (
-    <span className="ml-auto flex items-center gap-1">
+    <span className="flex items-center gap-1">
       {onOpenArchivedAgents ? (
         <TitleTooltip title="Archived agents" side="top">
           <Button
