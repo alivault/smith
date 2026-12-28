@@ -8,6 +8,7 @@ import {
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
 import { SidebarRowButton } from "@/features/smith/sidebar"
+import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import {
   useWindowPage,
   useWindowPages,
