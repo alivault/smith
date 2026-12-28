@@ -723,6 +723,9 @@ function startTerminalSession({
   const fitAndResize = () => {
     const terminal = terminalRef.current
     if (!terminal || !fitAddon) return
+    // A hidden terminal has no size. The addon would read "100%" as 100
+    // pixels and break the lines of the shell.
+    if (terminalElement.clientWidth === 0) return
 
     try {
       fitAddon.fit()
@@ -1425,27 +1428,6 @@ export function TerminalPanel({
     )
   }, [scopeKey, tabsState.scopeKey])
 
-  React.useEffect(() => {
-    if (
-      !active ||
-      !normalizedCwd ||
-      tabs.length > 0 ||
-      tabsState.scopeKey !== scopeKey
-    ) {
-      return
-    }
-
-    // An update in the same batch (for example a job tab) may add a tab first.
-    setTabsState((current) => {
-      if (current.scopeKey === scopeKey && current.tabs.length > 0)
-        return current
-      const tab = createTerminalTab()
-      const nextState = { activeTabId: tab.id, scopeKey, tabs: [tab] }
-      rememberTerminalTabsState(machineId, nextState)
-      return nextState
-    })
-  }, [active, normalizedCwd, scopeKey, tabs.length, tabsState.scopeKey])
-
   const activeTab = tabs.find((tab) => tab.id === selectedTabId)
   const activeJobPrompt = activeTab ? jobPrompt(activeTab.job) : undefined
   // A guessed wait shows only in the tab's status, not in a prompt bar.
@@ -1511,6 +1493,28 @@ export function TerminalPanel({
     // Read the queue once the panel shows a scope.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey])
+
+  // After the jobs that wait: with a job tab, no shell opens.
+  React.useEffect(() => {
+    if (
+      !active ||
+      !normalizedCwd ||
+      tabs.length > 0 ||
+      tabsState.scopeKey !== scopeKey
+    ) {
+      return
+    }
+
+    // An update in the same batch (for example a job tab) may add a tab first.
+    setTabsState((current) => {
+      if (current.scopeKey === scopeKey && current.tabs.length > 0)
+        return current
+      const tab = createTerminalTab()
+      const nextState = { activeTabId: tab.id, scopeKey, tabs: [tab] }
+      rememberTerminalTabsState(machineId, nextState)
+      return nextState
+    })
+  }, [active, normalizedCwd, scopeKey, tabs.length, tabsState.scopeKey])
 
   // A focus request (the terminal tool's focus action) shows its job's tab while it is open, also
   // when the panel mounts after the request.

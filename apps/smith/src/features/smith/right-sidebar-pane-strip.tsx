@@ -312,7 +312,7 @@ export function PaneTabStrip({
       ref={stripRef}
       data-pane-strip={pane.id}
       className={cn(
-        "flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2",
+        "flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2 select-none",
         className
       )}
     >
