@@ -55,13 +55,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import {
   SidebarGroup,
@@ -75,15 +68,8 @@ import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
 import { errorText, relativeTime } from "@/features/smith/agent/shared"
 import { PENDING_AGENTS_LABEL } from "@/features/smith/agent-waiting"
 import { fetchJson } from "@/features/smith/app-shell-utils"
-import { Switch } from "@/components/ui/switch"
-import { resetPreviewClient } from "@/features/smith/agent/preview-client"
-import {
-  helperRowText,
-  reverseRowText,
-  stopForward,
-  useForwards,
-} from "@/features/smith/forwarded-ports"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { useWindowPages } from "@/features/smith/window-pages"
 import {
   hubUrl,
   LOCAL_MACHINE_ID,
@@ -114,7 +100,6 @@ import {
 } from "@/features/smith/machine-store"
 import {
   MachineSetupController,
-  openAddMachine,
   openRepairMachine,
 } from "@/features/smith/machine-setup-dialog"
 import {
@@ -123,14 +108,10 @@ import {
   problemText,
 } from "@/features/smith/machine-setup"
 import { ApproveInTailscaleButton } from "@/features/smith/tailscale-approve-button"
+import { swapInOrder } from "@/features/smith/machines-page-model"
+import { setPageTarget } from "@/features/smith/machines-page-state"
 import { MoveProjectController } from "@/features/smith/move-project-dialog"
-import {
-  canUpdateMachine,
-  endedUpdates,
-  hubVersion,
-  machinesToUpdate,
-  machineVersion,
-} from "@/features/smith/machine-update"
+import { endedUpdates, machineVersion } from "@/features/smith/machine-update"
 
 /**
  * The updates that this window started, for the toasts: machine ID → the
@@ -174,10 +155,10 @@ type UpdatePlanEntry = {
 
 /**
  * Update Smith on machines to the hub's version. The hub answers at once;
- * the machine list shows the progress, and `MachinesDialogController`
+ * the machine list shows the progress, and `MachineDialogs`
  * shows a toast when an update ends.
  */
-async function updateMachines(ids: Array<string>) {
+export async function updateMachines(ids: Array<string>) {
   try {
     const result = await fetchJson<{
       plan?: Array<UpdatePlanEntry>
@@ -209,42 +190,7 @@ async function updateMachines(ids: Array<string>) {
   }
 }
 
-const UPDATE_STEPS = {
-  publishing: "Waiting for npm…",
-  installing: "Installing…",
-  restarting: "Restarting…",
-  reconnecting: "Reconnecting…",
-} as const
-
-/** The Update button of a machine, with a spinner while it updates. */
-function MachineUpdateButton({
-  machine,
-  hub,
-}: {
-  machine: MachineInfo
-  hub: string | undefined
-}) {
-  const update = machine.update
-  if (update?.state === "updating")
-    return (
-      <Button size="sm" variant="outline" disabled>
-        <Spinner size="xs" />
-        {update.step ? UPDATE_STEPS[update.step] : "Updating…"}
-      </Button>
-    )
-  if (!canUpdateMachine(machine, hub)) return null
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      onClick={() => void updateMachines([machine.id])}
-    >
-      Update to {hub}
-    </Button>
-  )
-}
-
-async function machineAction(
+export async function machineAction(
   id: string,
   action: "retry" | "rename" | "enable" | "disable" | "remove",
   body: Record<string, unknown> = {}
@@ -316,12 +262,13 @@ export function isMachineAgentUnread(agent: MachineAgentSummary) {
 }
 
 /** Count only the agents that the sidebar shows: those in its projects. */
-function agentCounts(machine: MachineInfo) {
+export function agentCounts(machine: MachineInfo) {
   const projects = new Set(machine.summary?.projects ?? [])
   const agents = (machine.summary?.agents ?? []).filter((agent) =>
     projects.has(agent.project || agent.cwd)
   )
   return {
+    total: agents.length,
     working: agents.filter((agent) => agent.busy && !agent.needsInput).length,
     // Not done yet, but not working.
     pending: agents.filter(
@@ -488,7 +435,7 @@ const PROBLEM_BADGES: Record<string, string> = {
 
 /**
  * A machine that needs an action shows a badge in its heading, like Herdr's
- * `! auth`. A click opens the machines settings with the error and the
+ * `! auth`. A click opens the Machines page with the error and the
  * command that fixes it. The rest of the heading still opens and closes the
  * group.
  */
@@ -529,7 +476,7 @@ function MachineProblemBadge({ machine }: { machine: MachineInfo }) {
           // The mobile sidebar sheet would cover the dialog.
           if (isMobile) setOpenMobile(false)
           if (repair) openRepairMachine(machine.id)
-          else emitOpenMachines()
+          else openMachinesPage(machine.id)
         }}
         aria-label={`${machine.label}: ${machineStateLabel(machine)}. ${repair ? "Repair the connection" : "Show details"}`}
       >
@@ -791,12 +738,14 @@ function canResetLabel(machine: MachineInfo) {
 }
 
 /** A text field that renames a machine. Return saves; Escape cancels. */
-function MachineLabelField({
+export function MachineLabelField({
   machine,
   onDone,
+  className,
 }: {
   machine: MachineInfo
   onDone: () => void
+  className?: string
 }) {
   const ref = React.useRef<HTMLInputElement>(null)
   const doneRef = React.useRef(false)
@@ -823,7 +772,7 @@ function MachineLabelField({
       defaultValue={machine.label}
       placeholder={machine.defaultLabel}
       aria-label={`Name of ${machine.label}`}
-      className="h-6 min-w-0 flex-1 px-1.5 text-xs md:text-xs"
+      className={cn("h-6 min-w-0 flex-1 px-1.5 text-xs md:text-xs", className)}
       onBlur={() => finish(true)}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
@@ -856,7 +805,7 @@ function RemoveMachineDialog({
           <AlertDialogTitle>Remove {machine.label}?</AlertDialogTitle>
           <AlertDialogDescription>
             This hub stops showing {machine.label}. Smith and its agents keep
-            running on {machine.label}. To add it again, use Add Machine with
+            running on {machine.label}. To add it again, use Add machine with
             the SSH target <code>{machine.target}</code>.
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -899,6 +848,15 @@ async function copyText(text: string, what: string) {
   } catch {
     toast.error(`Could not copy ${what}`)
   }
+}
+
+export function copySshTarget(machine: MachineInfo) {
+  void copyText(machine.target, "the SSH target")
+}
+
+export function copyMachineLink(machine: MachineInfo) {
+  const url = new URL(machinePageUrl(machine.id), window.location.origin)
+  void copyText(url.toString(), "the link")
 }
 
 /**
@@ -1085,27 +1043,13 @@ function MachineContextMenu({
                 >
                   Repair Connection…
                 </ContextMenuItem>
-                <ContextMenuItem
-                  onClick={() =>
-                    void copyText(machine.target, "the SSH target")
-                  }
-                >
+                <ContextMenuItem onClick={() => copySshTarget(machine)}>
                   Copy SSH target
                   <ContextMenuShortcut className="max-w-28 truncate">
                     {machine.target}
                   </ContextMenuShortcut>
                 </ContextMenuItem>
-                <ContextMenuItem
-                  onClick={() =>
-                    void copyText(
-                      new URL(
-                        machinePageUrl(machine.id),
-                        window.location.origin
-                      ).toString(),
-                      "the link"
-                    )
-                  }
-                >
+                <ContextMenuItem onClick={() => copyMachineLink(machine)}>
                   Copy link to {machine.label}
                 </ContextMenuItem>
               </ContextMenuSubContent>
@@ -1123,7 +1067,7 @@ function MachineContextMenu({
           <ContextMenuItem
             onClick={() => {
               if (isMobile) setOpenMobile(false)
-              emitOpenMachines()
+              openMachinesPage(machine.id)
             }}
           >
             Manage machines…
@@ -1206,7 +1150,7 @@ function setMachineSidebarPrefs(next: MachineSidebarPrefs) {
   for (const listener of prefsListeners) listener()
 }
 
-function useMachineSidebarPrefs() {
+export function useMachineSidebarPrefs() {
   return React.useSyncExternalStore(
     (listener) => {
       prefsListeners.add(listener)
@@ -1243,10 +1187,25 @@ function visibleMachines(
   )
 }
 
-function setMachineHidden(id: string, hidden: boolean) {
+export function setMachineHidden(id: string, hidden: boolean) {
   const prefs = getMachineSidebarPrefs()
   const rest = prefs.hidden.filter((entry) => entry !== id)
   setMachineSidebarPrefs({ ...prefs, hidden: hidden ? [...rest, id] : rest })
+}
+
+/** Two machines change places in the order of the user. */
+export function swapMachines(left: string, right: string) {
+  const prefs = getMachineSidebarPrefs()
+  const order = orderMachines(currentMachines(), prefs.order).map(
+    (machine) => machine.id
+  )
+  setMachineSidebarPrefs({ ...prefs, order: swapInOrder(order, left, right) })
+}
+
+/** All machines, also the hidden ones, in the order of the user. */
+export function useOrderedMachines() {
+  const { machines } = useMachines()
+  return orderMachines(machines, useMachineSidebarPrefs().order)
 }
 
 /** The machines that the sidebar shows, in the order of the user. */
@@ -1470,382 +1429,32 @@ export function MachineConnectionBanner() {
   )
 }
 
-/**
- * "Open dev servers at localhost on this computer": when the browser runs
- * on this machine, the hub forwards dev servers of other machines to
- * `http://localhost:<port>` here (server/src/services/preview-reverse.ts).
- */
-function LocalhostForwardSwitch({ machine }: { machine: MachineInfo }) {
-  const [saving, setSaving] = React.useState(false)
-  const old =
-    machine.id !== LOCAL_MACHINE_ID &&
-    machine.state === "online" &&
-    !machine.features?.includes("preview-reverse")
-  const id = `localhost-forward-${machine.id}`
-  return (
-    <div className="flex items-center gap-2 text-xs">
-      <Switch
-        id={id}
-        size="sm"
-        checked={machine.localhostForward !== false}
-        disabled={saving}
-        onCheckedChange={(checked) => {
-          setSaving(true)
-          void fetchJson(
-            hubUrl(
-              `/api/machines/${encodeURIComponent(machine.id)}/localhost-forward`
-            ),
-            {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ enabled: checked }),
-            }
-          )
-            .then(() => resetPreviewClient())
-            .catch((error: unknown) => toast.error(errorText(error)))
-            .finally(() => setSaving(false))
-        }}
-      />
-      <label htmlFor={id} className="min-w-0 flex-1">
-        Open dev servers at localhost on this computer
-        {old ? (
-          <span className="text-muted-foreground">
-            {" "}
-            (update Smith on {machine.label} first)
-          </span>
-        ) : null}
-      </label>
-    </div>
-  )
-}
-
-export function emitOpenMachines() {
-  emitSmithEvent("smith:open-machines", {})
-}
-
-function MachineRow({
-  machine,
-  hub,
-}: {
-  machine: MachineInfo
-  /** The version of the hub. */
-  hub: string | undefined
-}) {
-  const [label, setLabel] = React.useState(machine.label)
-  React.useEffect(() => setLabel(machine.label), [machine.label])
-  const local = machine.id === LOCAL_MACHINE_ID
-  const version = machineVersion(machine)
-  const approval = machineNeedsApproval(machine)
-  const saveLabel = () => {
-    const next = label.trim()
-    if (next === machine.label || (!next && !canResetLabel(machine))) {
-      setLabel(machine.label)
-      return
-    }
-    void machineAction(machine.id, "rename", { label: next })
-  }
-  return (
-    <div className="space-y-2 py-3">
-      <div className="flex items-center gap-2">
-        <MachineStateDot state={machine.state} />
-        <Input
-          value={label}
-          placeholder={machine.defaultLabel}
-          aria-label={`Label of ${machine.label}`}
-          className="h-7 min-w-0 flex-1"
-          onChange={(event) => setLabel(event.target.value)}
-          onBlur={saveLabel}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur()
-          }}
-        />
-        {local ? (
-          <span className="shrink-0 text-xs text-muted-foreground">
-            this hub
-          </span>
-        ) : null}
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {machineStateLabel(machine)}
-          {version ? ` · ${version}` : ""}
-        </span>
-      </div>
-      {machine.localhostForward !== undefined ? (
-        <div className="pl-4">
-          <LocalhostForwardSwitch machine={machine} />
-        </div>
-      ) : null}
-      {!local ? (
-        <div className="space-y-2 pl-4">
-          <div className="truncate font-mono text-xs text-muted-foreground">
-            ssh {machine.target}
-            {machine.dataDir ? ` · ${machine.dataDir}` : ""}
-          </div>
-          {machine.update?.state === "failed" ? (
-            <p className="text-xs text-destructive">
-              The update failed: {machine.update.message}
-            </p>
-          ) : null}
-          {machine.problem ? (
-            <div className="space-y-1 text-xs">
-              <p>{problemText(machine.problem.message)}</p>
-              {approval ? (
-                <p className="text-muted-foreground">
-                  Tailscale SSH on {machine.label} asks for a check. Approve it
-                  in Tailscale; Smith connects after that.
-                </p>
-              ) : null}
-              {machine.problem.detail && approval ? (
-                <details>
-                  <summary className="cursor-default text-muted-foreground">
-                    Details
-                  </summary>
-                  <pre className="mt-1 max-h-32 overflow-auto rounded bg-muted p-2 whitespace-pre-wrap">
-                    {machine.problem.detail}
-                  </pre>
-                </details>
-              ) : machine.problem.detail ? (
-                <pre className="max-h-32 overflow-auto rounded bg-muted p-2 whitespace-pre-wrap">
-                  {machine.problem.detail}
-                </pre>
-              ) : null}
-              {machine.problem.kind === "update" ? (
-                <p className="text-muted-foreground">
-                  Click Update, or run in a terminal on the hub:{" "}
-                  <code className="rounded bg-muted px-1">
-                    smith machine update {machine.label}
-                  </code>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            {approval?.url ? (
-              <ApproveInTailscaleButton url={approval.url} />
-            ) : null}
-            {canRepairMachine(machine) ? (
-              <Button size="sm" onClick={() => openRepairMachine(machine.id)}>
-                Repair Connection…
-              </Button>
-            ) : null}
-            <MachineUpdateButton machine={machine} hub={hub} />
-            {machine.state !== "online" && machine.enabled ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void machineAction(machine.id, "retry")}
-              >
-                {approval ? "Try Again" : "Try now"}
-              </Button>
-            ) : null}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                void machineAction(
-                  machine.id,
-                  machine.enabled ? "disable" : "enable"
-                )
-              }
-            >
-              {machine.enabled ? "Disable" : "Enable"}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="text-destructive"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    `Remove ${machine.label} from this hub? Smith and its agents keep running on ${machine.label}.`
-                  )
-                )
-                  void machineAction(machine.id, "remove")
-              }}
-            >
-              Remove
-            </Button>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function MachinesDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const { loaded, machines, fileError } = useMachines()
-  const hub = hubVersion(machines)
-  const behind = machinesToUpdate(machines)
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Machines</DialogTitle>
-          <DialogDescription>
-            Agents of other computers, over SSH. Each machine runs its own
-            Smith; its agents continue when this hub is offline.
-          </DialogDescription>
-        </DialogHeader>
-        {!loaded ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner size="xs" /> Loading…
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {fileError ? (
-              <p className="rounded-md bg-destructive/10 p-2 text-sm text-destructive">
-                {fileError}
-              </p>
-            ) : null}
-            <SettingsSection
-              title="Machines"
-              action={
-                behind.length > 0 ? (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    className="text-muted-foreground"
-                    onClick={() =>
-                      void updateMachines(behind.map((machine) => machine.id))
-                    }
-                  >
-                    Update all ({behind.length})
-                  </Button>
-                ) : null
-              }
-            >
-              {machines.map((machine) => (
-                <MachineRow key={machine.id} machine={machine} hub={hub} />
-              ))}
-            </SettingsSection>
-            <ForwardedPortsSection />
-            <SettingsSection title="Add a machine">
-              <div className="flex items-center gap-3 py-3 text-sm">
-                <p className="min-w-0 flex-1 text-muted-foreground">
-                  Connect another computer over SSH. A Tailscale MagicDNS name
-                  works as the host. Anyone who can open this hub can run
-                  commands on all its machines.
-                </p>
-                <Button
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => openAddMachine()}
-                >
-                  Add Machine…
-                </Button>
-              </div>
-            </SettingsSection>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
+/** Open the Machines page, at a machine. */
+function openMachinesPage(machineId: string) {
+  emitSmithEvent("smith:open-machines", { machineId })
 }
 
 /**
- * "Forwarded ports": the dev servers that the hub forwards to localhost on
- * client machines, and the open tunnels of `smith forward`. It loads the
- * list again after each `preview_forwards` event of the hub.
+ * Mounted once in the route: the dialogs about machines, which show above
+ * each page and shell, and what opens the Machines page
+ * (`smith:open-machines`).
  */
-function ForwardedPortsSection() {
-  const { loaded, list, error, reload } = useForwards(true)
-  // The idle times change: draw again each 30 s.
-  const [now, setNow] = React.useState(() => Date.now())
-  React.useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const [stopping, setStopping] = React.useState("")
-  const empty = list.reverse.length === 0 && list.helper.length === 0
-  return (
-    <SettingsSection title="Forwarded ports">
-      {!loaded ? (
-        <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
-          <Spinner size="xs" /> Loading…
-        </div>
-      ) : error && empty ? (
-        <p className="py-3 text-sm text-destructive">{error}</p>
-      ) : empty ? (
-        <div className="space-y-1 py-3 text-sm">
-          <p>No ports are forwarded.</p>
-          <p className="text-xs text-muted-foreground">
-            Open the Preview or a new tab of a dev server from another computer,
-            and the hub forwards its port to localhost there.
-          </p>
-        </div>
-      ) : (
-        <>
-          {list.reverse.map((row) => {
-            const key = `${row.clientId}:${row.port}`
-            return (
-              <div key={key} className="flex items-center gap-2 py-2 text-sm">
-                <span className="min-w-0 flex-1 break-words tabular-nums">
-                  {reverseRowText(row, now)}
-                </span>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  className="shrink-0"
-                  disabled={stopping === key}
-                  onClick={() => {
-                    setStopping(key)
-                    void stopForward(row.clientId, row.port)
-                      .catch((caught: unknown) =>
-                        toast.error(errorText(caught))
-                      )
-                      .finally(() => {
-                        setStopping("")
-                        reload()
-                      })
-                  }}
-                >
-                  Stop
-                </Button>
-              </div>
-            )
-          })}
-          {list.helper.map((row) => (
-            <div
-              key={`helper:${row.machineId}:${row.port}`}
-              className="space-y-0.5 py-2 text-sm"
-            >
-              <div className="break-words tabular-nums">
-                {helperRowText(row)}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Stop smith forward on its computer to close it.
-              </div>
-            </div>
-          ))}
-        </>
-      )}
-    </SettingsSection>
-  )
-}
-
-/**
- * Mounted once in the app shell, outside the sidebar: the machines dialog
- * (`smith:open-machines`) and the dialog that removes a machine
- * (`smith:remove-machine`).
- */
-export function MachinesDialogController() {
-  const [open, setOpen] = React.useState(false)
+export function MachineDialogs() {
   const [removingId, setRemovingId] = React.useState<string>()
   const { machines } = useMachines()
-  useSmithEvent("smith:open-machines", () => setOpen(true))
+  const pages = useWindowPages()
+  useSmithEvent("smith:open-machines", ({ machineId }) => {
+    setPageTarget(machineId)
+    pages.open("machines")
+  })
   useSmithEvent("smith:remove-machine", ({ machineId }) =>
     setRemovingId(machineId)
   )
-  useUpdateToasts(machines)
+  // A toast when an update that this window started ends.
+  React.useEffect(() => reportEndedUpdates(machines), [machines])
   const removing = machines.find((machine) => machine.id === removingId)
   return (
     <>
-      {open ? <MachinesDialog open={open} onOpenChange={setOpen} /> : null}
       <MachineSetupController />
       <MoveProjectController />
       {removing ? (
@@ -1858,31 +1467,5 @@ export function MachinesDialogController() {
         />
       ) : null}
     </>
-  )
-}
-
-/** A toast when an update that this window started ends. */
-function useUpdateToasts(machines: ReadonlyArray<MachineInfo>) {
-  React.useEffect(() => reportEndedUpdates(machines), [machines])
-}
-
-function SettingsSection({
-  children,
-  title,
-  action,
-}: {
-  children: React.ReactNode
-  title: string
-  /** A small button at the end of the title. */
-  action?: React.ReactNode
-}) {
-  return (
-    <section className="space-y-1">
-      <div className="flex items-end justify-between gap-2 pt-3">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        {action}
-      </div>
-      <div className="divide-y rounded-lg border px-3">{children}</div>
-    </section>
   )
 }

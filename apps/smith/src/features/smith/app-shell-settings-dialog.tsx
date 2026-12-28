@@ -433,6 +433,8 @@ type SettingsCommandGroupsOptions = Pick<
   onThemeCommand: () => void
   /** Open a settings page, such as the agent notifications. */
   onOpenPage: (page: string) => void
+  /** Close the settings, for what shows behind them. */
+  onClose: () => void
   /** Whether the server of the machine has a feature. */
   hasFeature: (feature: string | undefined) => boolean
   showAgentPreviews: boolean
@@ -483,6 +485,7 @@ function getSettingsCommandGroups({
   onLogoutProviders,
   onThemeCommand,
   onOpenPage,
+  onClose,
   hasFeature,
   showAgentPreviews,
   openAgentFiles,
@@ -665,7 +668,7 @@ function getSettingsCommandGroups({
           id: "machines",
           title: "Machines",
           description:
-            "Show the agents of other computers over SSH, and manage them.",
+            "How your computers do, and their connections and updates.",
           valueLabel: "Open",
           keywords: [
             "machines",
@@ -676,7 +679,10 @@ function getSettingsCommandGroups({
             "hub",
             "host",
           ],
-          onSelect: () => emitSmithEvent("smith:open-machines", {}),
+          onSelect: () => {
+            onClose()
+            emitSmithEvent("smith:open-machines", {})
+          },
         },
         ...(hasFeature(SERVER_RESTART_FEATURE)
           ? [
@@ -1217,6 +1223,7 @@ function AppShellSettingsDialog({
     },
     onThemeCommand: openThemeStage,
     onOpenPage: openPage,
+    onClose: () => onOpenChange(false),
     hasFeature,
     serverStatus: serverStatusLabel(serverHealth),
   })

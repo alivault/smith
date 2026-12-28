@@ -156,6 +156,28 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** The lines that say what went wrong. npm names a new log file each time. */
+function errorLines(text: string) {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.includes("A complete log of this run"))
+}
+
+/**
+ * The error of an update that failed over SSH after its update route failed.
+ * Both run npm on the machine, so it is often the same error, and SSH gives
+ * only its last lines: then the longer text shows, one time.
+ */
+function bothErrors(sshError: string, routeError: string | undefined) {
+  if (!routeError) return sshError
+  const ssh = errorLines(sshError)
+  const route = errorLines(routeError)
+  if (ssh.every((line) => route.includes(line))) return routeError
+  if (route.every((line) => ssh.includes(line))) return sshError
+  return `${sshError} (the update route failed first: ${routeError})`
+}
+
 /** The version of a machine, from its manifest or its summary. */
 export function machineVersion(info: MachineInfo) {
   return info.version || info.summary?.version || undefined
@@ -449,9 +471,7 @@ export async function updateMachine(
       })
     return finish({
       state: "failed",
-      message: routeError
-        ? `${message(error)} (the update route failed first: ${routeError})`
-        : message(error),
+      message: bothErrors(message(error), routeError),
     })
   }
 }

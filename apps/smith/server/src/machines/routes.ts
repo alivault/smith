@@ -365,7 +365,7 @@ export function localMachine(
   return {
     id: LOCAL_MACHINE_ID,
     label: label.label(),
-    // The label after a reset: the Machines dialog shows it in the field.
+    // The label after a reset: the Machines page shows it in the field.
     defaultLabel: label.defaultLabel(),
     target: "",
     dataDir: null,

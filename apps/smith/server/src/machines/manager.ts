@@ -111,6 +111,11 @@ export type MachineInfo = {
   state: MachineState
   /** When the machine got this state. */
   since: number
+  /**
+   * While the machine is not online: when the hub lost it (or first could
+   * not reach it). `since` changes with each new try, this does not.
+   */
+  downSince?: number
   problem?: ConnectionProblem
   /** When the next automatic attempt starts. */
   retryAt?: number
@@ -282,6 +287,7 @@ export class MachineConnection {
   readonly #remoteEvent: (payload: RemoteEvent["payload"]) => void
   #state: MachineState = "connecting"
   #since: number
+  #downSince: number | undefined
   #problem: ConnectionProblem | undefined
   #retryAt: number | undefined
   #version: string | undefined
@@ -354,6 +360,7 @@ export class MachineConnection {
       enabled: this.profile.enabled,
       state: this.#state,
       since: this.#since,
+      ...(this.#downSince ? { downSince: this.#downSince } : {}),
       ...(this.#problem ? { problem: this.#problem } : {}),
       ...(this.#retryAt ? { retryAt: this.#retryAt } : {}),
       ...(this.#version ? { version: this.#version } : {}),
@@ -367,6 +374,8 @@ export class MachineConnection {
       state !== this.#state ||
       JSON.stringify(problem) !== JSON.stringify(this.#problem)
     if (state !== this.#state) this.#since = this.#timers.now()
+    if (state === "online" || state === "disabled") this.#downSince = undefined
+    else if (state !== "connecting") this.#downSince ??= this.#timers.now()
     this.#state = state
     this.#problem = problem
     if (changed) this.#changed()

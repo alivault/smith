@@ -385,10 +385,14 @@ void test("network failures back off up to two minutes", async () => {
   const { manager, clock } = await managerWith({}, transport)
   manager.start()
   assert.equal(manager.list()[0]!.state, "connecting")
+  assert.equal(manager.list()[0]!.downSince, undefined)
+  const downSince = clock.timers.now()
   const delays: number[] = []
   for (let attempt = 0; attempt < 9; attempt += 1) {
     await clock.runNext()
     assert.equal(manager.list()[0]!.state, "offline")
+    // A new try changes `since`, but the machine is down since the first.
+    assert.equal(manager.list()[0]!.downSince, downSince)
     assert.equal(manager.list()[0]!.problem?.kind, "error")
     delays.push(clock.delays()[0]!)
   }
@@ -607,6 +611,12 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
       404
     )
 
+    const resources = (await (
+      await fetch(`${hub.url}/m/m_remote/api/system/resources`)
+    ).json()) as { memory: { total: number }; disk: { free: number } }
+    assert.ok(resources.memory.total > 0)
+    assert.ok(resources.disk.free > 0)
+
     // The hub's machine stream starts with all machines.
     const machinesAbort = new AbortController()
     const machineEvents = await fetch(`${hub.url}/api/machines/events`, {
@@ -698,6 +708,11 @@ void test("a hub proxies HTTP, SSE, and terminals to a remote machine", async ()
     const offline = await fetch(`${hub.url}/m/m_remote/api/system/health`)
     assert.equal(offline.status, 503)
     assert.equal(((await offline.json()) as { state: string }).state, "offline")
+    // Old numbers would look like new ones, so the hub keeps no copy.
+    assert.equal(
+      (await fetch(`${hub.url}/m/m_remote/api/system/resources`)).status,
+      503
+    )
     // The offline view: copies of GET answers and the last event state.
     const cached = await fetch(`${hub.url}/m/m_remote/api/client/manifest`)
     assert.equal(cached.status, 200)

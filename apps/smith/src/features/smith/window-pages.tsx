@@ -1,10 +1,11 @@
 import * as React from "react"
 
 import type { LetterKey } from "@tanstack/react-hotkeys"
-import { FolderKanbanIcon, InboxIcon } from "lucide-react"
+import { FolderKanbanIcon, InboxIcon, ServerIcon } from "lucide-react"
 
 import { inboxLabel } from "@/features/smith/inbox-model"
 import { useInboxCount } from "@/features/smith/inbox-state"
+import { useMachinesAttention } from "@/features/smith/machines-page-state"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
 /**
@@ -34,6 +35,8 @@ export type WindowPage = {
   keywords: Array<string>
   /** The number on its button and beside its title. A hook. */
   useCount?: () => number
+  /** What is wrong, in words; its button then has a small mark. A hook. */
+  useAttention?: () => string | undefined
   /** The button in words, for its label. */
   label?: (count: number) => string
   /** The page: a `WindowPageFrame` with the content. Its code loads later. */
@@ -41,7 +44,7 @@ export type WindowPage = {
   preload: () => Promise<unknown>
 }
 
-export type WindowPageId = "inbox" | "projects"
+export type WindowPageId = "inbox" | "projects" | "machines"
 
 export type WindowPageProps = {
   /** The machine of the shell behind the page. */
@@ -56,6 +59,11 @@ const inboxPage = preloadableLazy(async () => {
 const projectsPage = preloadableLazy(async () => {
   const module = await import("@/features/smith/projects-page")
   return module.ProjectsPage
+})
+
+const machinesPage = preloadableLazy(async () => {
+  const module = await import("@/features/smith/machines-page")
+  return module.MachinesPage
 })
 
 /** In the order of the sidebar. */
@@ -81,6 +89,17 @@ export const WINDOW_PAGES: ReadonlyArray<WindowPage> = [
     keywords: ["project", "folder", "overview", "git", "branch", "changes"],
     Component: projectsPage.Component,
     preload: projectsPage.preload,
+  },
+  {
+    id: "machines",
+    title: "Machines",
+    icon: ServerIcon,
+    shortcutKey: "U",
+    description: "Show how your computers do, update and repair them",
+    keywords: ["computer", "ssh", "remote", "hub", "host", "update", "ports"],
+    useAttention: useMachinesAttention,
+    Component: machinesPage.Component,
+    preload: machinesPage.preload,
   },
 ]
 

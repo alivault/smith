@@ -1,9 +1,9 @@
 /**
- * The forwarded ports of the hub, for the Machines dialog
+ * The forwarded ports of the hub, for the Machines page
  * (`GET /api/preview/forwards`, server/src/services/preview-forwards.ts):
  * the forwards of dev servers to localhost on client machines, and the open
  * tunnels of `smith forward`. The hub sends `preview_forwards` on
- * `/api/machines/events` after a change (`machine-store.ts`); the dialog
+ * `/api/machines/events` after a change (`machine-store.ts`); the page
  * then loads the list again.
  */
 import * as React from "react"

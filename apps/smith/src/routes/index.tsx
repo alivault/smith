@@ -9,7 +9,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { SmithAppShell } from "@/features/smith/app-shell"
 import { BrowserColorSchemeSync } from "@/features/smith/browser-color-scheme-sync"
 import { DeskPresenceReporter } from "@/features/smith/desk-presence-reporter"
-import { MachinesDialogController } from "@/features/smith/machines"
+import { MachineDialogs } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
 import { UiShowFollower } from "@/features/smith/ui-show-follower"
 import {
@@ -144,7 +144,7 @@ function useWindowNavigation() {
  *
  * The window owns its window UI one time for all shells: the left sidebar
  * (`WindowSidebar`; the shown shell fills its slots), its open state, and
- * the machines dialog. Each shell owns only its machine's state.
+ * the dialogs about machines. Each shell owns only its machine's state.
  */
 function App() {
   const {
@@ -277,7 +277,7 @@ function App() {
             </div>
           </div>
         </div>
-        <MachinesDialogController />
+        <MachineDialogs />
         <UiShowFollower
           shownMachineId={shownMachine}
           shownAgentId={page ? undefined : agent}

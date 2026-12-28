@@ -34,6 +34,7 @@ export function WindowPageButtons({
 }
 
 const noCount = () => 0
+const noAttention = () => undefined
 const CURRENT_CLASS =
   "aria-[current]:bg-sidebar-accent aria-[current]:text-sidebar-accent-foreground"
 
@@ -49,9 +50,13 @@ function WindowPageButton({
   const isCurrent = useWindowPage() === page.id
   const usePageCount = page.useCount ?? noCount
   const count = usePageCount()
+  const usePageAttention = page.useAttention ?? noAttention
+  const attention = usePageAttention()
   const Icon = page.icon
   const props = {
-    "aria-label": page.label?.(count) ?? page.title,
+    "aria-label": [page.label?.(count) ?? page.title, attention]
+      .filter(Boolean)
+      .join(", "),
     "aria-current": isCurrent ? ("page" as const) : undefined,
     "data-window-page-button": page.id,
     onClick: (event: React.MouseEvent) => {
@@ -75,10 +80,21 @@ function WindowPageButton({
       >
         {count > 99 ? "99+" : count}
       </span>
+    ) : attention ? (
+      <span
+        aria-hidden="true"
+        data-window-page-attention
+        className={cn(
+          "pointer-events-none size-2 rounded-full bg-destructive",
+          iconOnly
+            ? "absolute top-0.5 right-0.5 ring-2 ring-sidebar"
+            : "mr-1 ml-auto"
+        )}
+      />
     ) : null
   return (
     <TitleTooltip
-      title={page.title}
+      title={attention ? `${page.title}: ${attention}` : page.title}
       side="right"
       kbd={formatShortcutLabel(appShortcut(page.shortcutKey))}
       group={iconOnly ? stripTooltips : undefined}

@@ -30,7 +30,6 @@ import {
   ArchiveIcon,
   CommandIcon,
   EllipsisIcon,
-  ServerIcon,
   SettingsIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -114,7 +113,6 @@ import {
   openJobTerminal,
   useSmithEvent,
 } from "@/features/smith/agent/events"
-import { openAddMachine } from "@/features/smith/machine-setup-dialog"
 import {
   SidebarAgentJobBadge,
   SidebarAgentJobsContext,
@@ -2479,7 +2477,7 @@ function SearchAgentsButton({
   )
 }
 
-/** Archived agents, Commands, Settings, Add Machine, and the version. */
+/** Archived agents, Commands, Settings, and the version. */
 function SidebarMoreMenu({
   onOpenArchivedAgents,
   hasSettings = true,
@@ -2564,15 +2562,6 @@ function SidebarMoreMenu({
             </DropdownMenuShortcut>
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem
-          onClick={() => {
-            if (isMobile) setOpenMobile(false)
-            openAddMachine()
-          }}
-        >
-          <ServerIcon />
-          Add Machine…
-        </DropdownMenuItem>
         <SmithVersionMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>

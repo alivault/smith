@@ -77,6 +77,11 @@ export type MachineInfo = {
   enabled: boolean
   state: MachineState
   since: number
+  /**
+   * While the machine is not online: when the hub lost it. `since` changes
+   * with each new try. Not from older hubs.
+   */
+  downSince?: number
   problem?: {
     kind: "auth" | "stopped" | "update" | "setup" | "error"
     /**

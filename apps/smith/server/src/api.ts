@@ -65,6 +65,7 @@ import type { HighlightService } from "./services/highlight.ts"
 import { looseNumber, type Terminals } from "./services/terminal.ts"
 import { jobLogParts, readLogTailRaw } from "./services/job-log.ts"
 import { collectResources } from "./services/resources.ts"
+import { systemResourcesReader } from "./services/system-resources.ts"
 import { saveUpload } from "./services/uploads.ts"
 import { serverUpdate, webBuildId } from "./services/build-info.ts"
 import type { McpPluginService } from "./plugins/builtin/mcp.ts"
@@ -2426,6 +2427,14 @@ export function createApi(api: ApiContext) {
 
   // ---------------------------------------------------------------------------
   // Agent settings
+
+  const readSystemResources = systemResourcesReader({ dataDir: api.dataDir })
+
+  // How this machine does, for the Machines page of a hub.
+  router.get("/api/system/resources", async () => ({
+    ok: true,
+    ...(await readSystemResources()),
+  }))
 
   // What uses memory on this machine (see services/resources.ts).
   router.get("/api/resources", async () => {
