@@ -941,6 +941,7 @@ function useAppShellSidebarControllerView({
           agentWorkspaceRef.current?.openAgentsDialog()
         }}
         visibleProjects={visibleProjects}
+        allProjects={baseSidebarProjects}
         projectAgentsStore={projectAgentsStore}
         matchingAgentCount={matchingAgentCount}
         selectedAgentKeys={selectedSidebarAgentKeys}
