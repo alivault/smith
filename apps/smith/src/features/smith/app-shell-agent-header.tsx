@@ -101,7 +101,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
 }: AppShellAgentHeaderProps) {
   const hasMachineGroups = useHasMachineGroups()
   const activeMachine = useActiveMachine()
-  const sidebarAgentStatus = useSidebarAgentStatus(sidebarStore)
   const agentHeaderState = useSelector(
     agentStore,
     (agentState) => ({
@@ -114,6 +113,10 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
       cwd: agentState.cwd,
     }),
     { compare: shallowRecordEqual }
+  )
+  const sidebarAgentStatus = useSidebarAgentStatus(
+    sidebarStore,
+    agentHeaderState.agentId
   )
   const hideToolBlocks = useSelector(
     displaySettingsStore,
@@ -409,11 +412,16 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
 
 /**
  * On mobile, the sidebar is hidden, so its toggle shows the agent status in
- * its corner: a small spinner when an agent works, a dot when an agent is
- * done and not read, and the spinner around the dot for both. Agents on the shown machine and on the other machines of the hub
+ * its corner: a small spinner when another agent works, a dot when an agent
+ * is done and not read, and the spinner around the dot for both. The open
+ * agent does not count for the spinner: its conversation shows that it
+ * works. Agents on the shown machine and on the other machines of the hub
  * count.
  */
-function useSidebarAgentStatus(sidebarStore: AppShellSidebarStore) {
+function useSidebarAgentStatus(
+  sidebarStore: AppShellSidebarStore,
+  openAgentId: string | undefined
+) {
   const { isMobile } = useSidebar()
   const activeMachine = useActiveMachine()
   const { machines } = useMachines()
@@ -424,7 +432,10 @@ function useSidebarAgentStatus(sidebarStore: AppShellSidebarStore) {
   )
   const shownMachineBusy = useSelector(sidebarStore, (snapshot) =>
     snapshot.derived.sidebarAgents.some(
-      (agent) => Boolean(agent.streaming) && !agent.needsInput
+      (agent) =>
+        agent.id !== openAgentId &&
+        Boolean(agent.streaming) &&
+        !agent.needsInput
     )
   )
   if (!isMobile) return { busy: false, unread: false }
