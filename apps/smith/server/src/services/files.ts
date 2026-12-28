@@ -735,13 +735,23 @@ const FAVICON_NAMES = [
   "apple-touch-icon.png",
   "apple-icon.png",
 ]
+// Only looked at when a project has no icon above, so that a new place or name
+// does not change the icon that a project has.
+const FAVICON_EXTRA_DIRECTORIES = ["public/assets"]
+// By the theme that the icon is for: "light" is a dark mark for a light page.
+const FAVICON_THEME_NAMES = {
+  light: ["favicon-light.svg", "favicon-light.png"],
+  dark: ["favicon-dark.svg", "favicon-dark.png"],
+}
 // The folders of the apps and packages in a monorepo.
 const FAVICON_WORKSPACE_DIRECTORIES = ["apps", "packages"]
 const FAVICON_WORKSPACE_LIMIT = 20
 const FAVICON_SIZE_LIMIT = 1_000_000
 const FAVICON_CACHE_MS = 60_000
 
-type ProjectFavicon = { path: string; version: string } | null
+type FaviconFile = { path: string; version: string }
+/** `dark` is the icon for a dark theme, when the project has one for each. */
+type ProjectFavicon = (FaviconFile & { dark?: FaviconFile }) | null
 
 const faviconCache = new Map<
   string,
@@ -756,48 +766,81 @@ async function directoryNames(directory: string) {
   }
 }
 
-async function faviconIn(root: string, base: string): Promise<ProjectFavicon> {
-  for (const directory of FAVICON_DIRECTORIES) {
-    const relativeDirectory = join(base, directory)
-    const entries = await directoryNames(join(root, relativeDirectory))
-    const files = new Set(
-      entries.filter((entry) => entry.isFile()).map((entry) => entry.name)
-    )
-    for (const name of FAVICON_NAMES) {
-      if (!files.has(name)) continue
-      const path = join(relativeDirectory, name)
-      const info = await stat(join(root, path)).catch(() => null)
-      if (!info?.isFile() || info.size > FAVICON_SIZE_LIMIT) continue
-      return {
-        path: path.split(sep).join("/"),
-        version: `${Math.round(info.mtimeMs)}-${info.size}`,
-      }
+/** The first of `names` in the folder that is a file of a normal size. */
+async function faviconFile(
+  root: string,
+  directory: string,
+  names: string[]
+): Promise<FaviconFile | null> {
+  const entries = await directoryNames(join(root, directory))
+  const files = new Set(
+    entries.filter((entry) => entry.isFile()).map((entry) => entry.name)
+  )
+  for (const name of names) {
+    if (!files.has(name)) continue
+    const path = join(directory, name)
+    const info = await stat(join(root, path)).catch(() => null)
+    if (!info?.isFile() || info.size > FAVICON_SIZE_LIMIT) continue
+    return {
+      path: path.split(sep).join("/"),
+      version: `${Math.round(info.mtimeMs)}-${info.size}`,
     }
   }
   return null
 }
 
-async function findProjectFavicon(root: string): Promise<ProjectFavicon> {
-  const own = await faviconIn(root, "")
-  if (own) return own
+async function themeFavicon(
+  root: string,
+  directory: string
+): Promise<ProjectFavicon> {
+  const light = await faviconFile(root, directory, FAVICON_THEME_NAMES.light)
+  const dark = await faviconFile(root, directory, FAVICON_THEME_NAMES.dark)
+  return light && dark ? { ...light, dark } : (light ?? dark)
+}
+
+/** The project folder, and the folders of its apps and packages. */
+async function faviconBases(root: string) {
+  const bases = [""]
   for (const workspace of FAVICON_WORKSPACE_DIRECTORIES) {
     const children = (await directoryNames(join(root, workspace)))
       .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-      .map((entry) => entry.name)
+      .map((entry) => join(workspace, entry.name))
       .sort()
-      .slice(0, FAVICON_WORKSPACE_LIMIT)
-    for (const child of children) {
-      const favicon = await faviconIn(root, join(workspace, child))
-      if (favicon) return favicon
-    }
+    bases.push(...children.slice(0, FAVICON_WORKSPACE_LIMIT))
   }
-  return null
+  return bases
+}
+
+async function findProjectFavicon(root: string): Promise<ProjectFavicon> {
+  const bases = await faviconBases(root)
+  const search = async (
+    directories: string[],
+    find: (directory: string) => Promise<ProjectFavicon>
+  ) => {
+    for (const base of bases)
+      for (const directory of directories) {
+        const favicon = await find(join(base, directory))
+        if (favicon) return favicon
+      }
+    return null
+  }
+  const exact = (directory: string) =>
+    faviconFile(root, directory, FAVICON_NAMES)
+  return (
+    (await search(FAVICON_DIRECTORIES, exact)) ??
+    (await search(FAVICON_EXTRA_DIRECTORIES, exact)) ??
+    (await search(
+      [...FAVICON_DIRECTORIES, ...FAVICON_EXTRA_DIRECTORIES],
+      (directory) => themeFavicon(root, directory)
+    ))
+  )
 }
 
 /**
  * The favicon of a project, for its row in the sidebar: the path from the
- * project folder and a version that changes with the file. Null when the
- * project has none. The result stays for a minute.
+ * project folder and a version that changes with the file, and the same for a
+ * dark theme when it has its own icon. Null when the project has none. The
+ * result stays for a minute.
  */
 export async function projectFavicon(cwd: string) {
   const root = await realpath(cwd)

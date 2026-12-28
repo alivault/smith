@@ -5,13 +5,17 @@ import { FolderIcon } from "lucide-react"
 import { formatFolderName } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
+import { useThemeColorScheme } from "@/features/smith/use-smith-theme"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
+
+type FaviconFile = { path: string; version: string }
 
 type ProjectFaviconResponse = {
   ok: true
   cwd: string
-  favicon: { path: string; version: string } | null
+  /** `dark` is for a dark theme, when the project has one for each. */
+  favicon: (FaviconFile & { dark?: FaviconFile }) | null
 }
 
 // A favicon changes seldom. The server keeps its answer for a minute too.
@@ -55,7 +59,8 @@ export function ProjectIcon({
     staleTime: FAVICON_STALE_MS,
     retry: false,
   })
-  const favicon = data?.favicon
+  const isDark = useThemeColorScheme() === "dark"
+  const favicon = (isDark && data?.favicon?.dark) || data?.favicon
   const src = favicon
     ? buildRequestUrl("/api/files/raw", {
         machineId,

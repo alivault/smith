@@ -7,7 +7,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { test } from "node:test"
 
 import {
@@ -151,6 +151,90 @@ void test("a project favicon is found in its folder, or in a monorepo app", asyn
   const favicon = await projectFavicon(monorepo)
   assert.equal(favicon?.path, "apps/web/src/app/icon.png")
   assert.match(favicon?.version ?? "", /^\d+-3$/)
+})
+
+/** A project folder with these files. */
+async function projectWith(files: Record<string, string>) {
+  const root = await tempDir("smith-files-test-")
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(join(root, dirname(path)), { recursive: true })
+    await writeFile(join(root, path), content)
+  }
+  return root
+}
+
+void test("a project can have a favicon for each theme", async () => {
+  const assets = "apps/web/public/assets"
+  const both = await projectFavicon(
+    await projectWith({
+      [`${assets}/favicon-dark.svg`]: "<svg />",
+      [`${assets}/favicon-light.svg`]: "<svg/>",
+    })
+  )
+  assert.equal(both?.path, `${assets}/favicon-light.svg`)
+  assert.match(both?.version ?? "", /^\d+-6$/)
+  assert.equal(both?.dark?.path, `${assets}/favicon-dark.svg`)
+  assert.match(both?.dark?.version ?? "", /^\d+-7$/)
+
+  // The two can have different types; an SVG comes before a PNG.
+  const mixed = await projectFavicon(
+    await projectWith({
+      "public/favicon-light.png": "png",
+      "public/favicon-dark.png": "png",
+      "public/favicon-dark.svg": "<svg/>",
+    })
+  )
+  assert.equal(mixed?.path, "public/favicon-light.png")
+  assert.equal(mixed?.dark?.path, "public/favicon-dark.svg")
+})
+
+void test("one theme favicon is for both themes", async () => {
+  for (const name of ["favicon-light.svg", "favicon-dark.png"]) {
+    const favicon = await projectFavicon(
+      await projectWith({ [`public/${name}`]: "icon" })
+    )
+    assert.equal(favicon?.path, `public/${name}`)
+    assert.equal(favicon?.dark, undefined)
+  }
+  // A file over the size limit does not count.
+  const large = await projectFavicon(
+    await projectWith({
+      "public/favicon-light.svg": "x".repeat(1_000_001),
+      "public/favicon-dark.svg": "<svg/>",
+    })
+  )
+  assert.equal(large?.path, "public/favicon-dark.svg")
+  assert.equal(large?.dark, undefined)
+})
+
+void test("an exact favicon name comes before the theme names and public/assets", async () => {
+  const theme = {
+    "favicon-light.svg": "<svg/>",
+    "favicon-dark.svg": "<svg/>",
+    "public/favicon-light.svg": "<svg/>",
+    "public/favicon-dark.svg": "<svg/>",
+  }
+  const path = async (files: Record<string, string>) => {
+    const favicon = await projectFavicon(await projectWith(files))
+    assert.equal(favicon?.dark, undefined)
+    return favicon?.path
+  }
+  // Also when the exact name is in a later folder, or in an app.
+  for (const exact of [
+    "public/favicon.ico",
+    "www/apple-icon.png",
+    "packages/ui/src/icon.png",
+  ]) {
+    assert.equal(await path({ ...theme, [exact]: "icon" }), exact)
+    assert.equal(
+      await path({ "public/assets/favicon.svg": "<svg/>", [exact]: "icon" }),
+      exact
+    )
+  }
+  assert.equal(
+    await path({ ...theme, "public/assets/favicon.png": "png" }),
+    "public/assets/favicon.png"
+  )
 })
 
 void test("folder search matches words across separators, not every subfolder", async () => {
