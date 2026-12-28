@@ -8,6 +8,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { Spinner } from "@/components/ui/spinner"
 import { GroupTooltip, TitleTooltip } from "@/components/ui/tooltip"
 import {
   formatDisplayPath,
@@ -92,12 +93,10 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
   )
 }
 
-// The colors of the agent rows. Working is an open ring, as the spinner of a
-// row, but it does not move.
+// The colors of the agent rows. Working has their spinner in place of a dot.
 const STATUS_DOT_CLASS = {
   waiting: "bg-amber-500",
   done: "bg-primary",
-  working: "border-[1.5px] border-primary bg-sidebar",
 }
 
 /** A project in the strip. A click shows its agents in a popover. */
@@ -147,7 +146,16 @@ function StripProject({
             project={project}
             letterHue={projectHue(source.machineId, project)}
           />
-          {status ? (
+          {status === "working" ? (
+            // Its center is the center of the dots.
+            <span
+              aria-hidden="true"
+              data-status={status}
+              className="absolute top-0.5 right-0.5 rounded-full bg-sidebar"
+            >
+              <Spinner size="xs" strokeWidth={3} />
+            </span>
+          ) : status ? (
             <span
               data-status={status}
               className={cn(
