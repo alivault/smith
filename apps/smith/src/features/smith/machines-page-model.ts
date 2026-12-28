@@ -1,6 +1,6 @@
 /**
  * The pure part of the Machines page (`machines-page.tsx`): the order of the
- * machines, when one needs the user, and the words for its numbers.
+ * machines, when one needs the user, and the words of a row.
  */
 import type { ForwardsList } from "@/features/smith/forwarded-ports"
 import type { MachineInfo } from "@/features/smith/machine-store"
@@ -13,14 +13,12 @@ import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 
 /** The answer of `/api/system/resources` (server: `system-resources.ts`). */
 export type SystemResources = {
-  platform: string
   arch: string
   system: string
-  cpu?: { load: number; cores: number }
+  cpu?: number
   memory: { total: number; available: number }
   disk?: { total: number; free: number }
   uptime: number
-  smith?: { memory: number; jobs: number }
 }
 
 /** A server without this feature gives no numbers. */
@@ -128,6 +126,42 @@ export function machineReason(
   return { text, ...(lines.length ? { raw: lines.join("\n") } : {}) }
 }
 
+/** What is wrong, in a few words for the line; the open row says it all. */
+export function machineProblemText(
+  machine: Pick<
+    MachineInfo,
+    | "id"
+    | "enabled"
+    | "state"
+    | "problem"
+    | "target"
+    | "update"
+    | "version"
+    | "summary"
+  >,
+  hub: string | undefined,
+  resources: SystemResources | undefined
+) {
+  if (!machine.enabled) return undefined
+  if (machine.state !== "online") {
+    // The state says the other kinds, as "Needs approval".
+    const kind = machine.problem?.kind
+    return kind === "error" || kind === "setup"
+      ? firstSentence(machineReason(machine)?.text)
+      : undefined
+  }
+  if (updateFailed(machine, hub))
+    return `Update failed: ${machine.update?.message ?? "unknown error"}`
+  const low = resources
+    ? resourceValues(resources).find(({ low }) => low)
+    : undefined
+  return low?.low
+}
+
+function firstSentence(text: string | undefined) {
+  return text?.split(/(?<=\.) /)[0]
+}
+
 /** "12 min", "3 h", or "5 d": how long something lasts. */
 export function durationText(ms: number) {
   const minutes = Math.floor(Math.max(0, ms) / 60_000)
@@ -152,67 +186,36 @@ function sizeText(bytes: number) {
   return `${Math.round(bytes / 1024 ** 2)} MB`
 }
 
-export type ResourceValue = {
-  id: "cpu" | "memory" | "disk" | "uptime" | "smith"
-  label: string
-  text: string
-  /** The used part, 0 to 1, for a thin bar. */
-  used?: number
-  /** It needs a look: little free disk or memory. */
-  low?: boolean
-  /** More words, for the tooltip. */
-  title?: string
-}
-
 const LOW_DISK = 0.1
 const LOW_MEMORY = 0.05
 
+export type ResourceValue = {
+  text: string
+  /** The warning, when little is left. */
+  low?: string
+}
+
 /** The numbers of a machine. A number that its server did not send is out. */
-export function resourceValues(
-  resources: SystemResources
-): Array<ResourceValue> {
-  const { cpu, memory, disk, uptime, smith } = resources
-  const jobs = smith?.jobs ?? 0
+export function resourceValues({
+  cpu,
+  memory,
+  disk,
+}: SystemResources): Array<ResourceValue> {
   return [
-    ...(cpu
-      ? [
-          {
-            id: "cpu" as const,
-            label: "CPU",
-            text: `${Math.round(cpu.load * 100)}%`,
-            title: `${cpu.cores} cores`,
-          },
-        ]
-      : []),
+    ...(cpu === undefined ? [] : [{ text: `CPU ${Math.round(cpu * 100)}%` }]),
     {
-      id: "memory",
-      label: "Memory",
-      text: `${gigabytes(memory.total - memory.available)} of ${gigabytes(memory.total)} GB`,
-      used: 1 - memory.available / memory.total,
-      low: memory.available / memory.total < LOW_MEMORY,
-      title: `${sizeText(memory.available)} available`,
+      text: `Memory ${gigabytes(memory.total - memory.available)} of ${gigabytes(memory.total)} GB`,
+      ...(memory.available / memory.total < LOW_MEMORY
+        ? { low: "Low memory" }
+        : {}),
     },
     ...(disk
       ? [
           {
-            id: "disk" as const,
-            label: "Disk",
-            text: `${sizeText(disk.free)} free`,
-            used: 1 - disk.free / disk.total,
-            low: disk.free / disk.total < LOW_DISK,
-            title: `${sizeText(disk.free)} of ${sizeText(disk.total)} free`,
-          },
-        ]
-      : []),
-    { id: "uptime", label: "Up", text: durationText(uptime * 1000) },
-    ...(smith
-      ? [
-          {
-            id: "smith" as const,
-            label: "Smith uses",
-            text: `${sizeText(smith.memory)}${jobs ? `, ${jobs} ${jobs === 1 ? "job" : "jobs"}` : ""}`,
-            title:
-              "The memory of the server, its terminals, its browser, and all jobs",
+            text: `Disk ${sizeText(disk.free)} free`,
+            ...(disk.free / disk.total < LOW_DISK
+              ? { low: "Low disk space" }
+              : {}),
           },
         ]
       : []),

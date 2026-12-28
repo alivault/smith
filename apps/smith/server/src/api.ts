@@ -2428,17 +2428,7 @@ export function createApi(api: ApiContext) {
   // ---------------------------------------------------------------------------
   // Agent settings
 
-  const readResources = () =>
-    collectResources({
-      terminals: api.terminals,
-      jobs: () =>
-        runtime.plugins.service<JobsPluginService>("jobs")?.liveJobs() ?? [],
-      browser: api.host.current?.browser,
-    })
-  const readSystemResources = systemResourcesReader({
-    dataDir: api.dataDir,
-    resources: readResources,
-  })
+  const readSystemResources = systemResourcesReader({ dataDir: api.dataDir })
 
   // How this machine does, for the Machines page of a hub.
   router.get("/api/system/resources", async () => ({
@@ -2448,7 +2438,12 @@ export function createApi(api: ApiContext) {
 
   // What uses memory on this machine (see services/resources.ts).
   router.get("/api/resources", async () => {
-    const resources = await readResources()
+    const jobs = runtime.plugins.service<JobsPluginService>("jobs")
+    const resources = await collectResources({
+      terminals: api.terminals,
+      jobs: () => jobs?.liveJobs() ?? [],
+      browser: api.host.current?.browser,
+    })
     return {
       ok: true,
       ...resources,

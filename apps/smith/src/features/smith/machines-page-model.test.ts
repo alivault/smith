@@ -4,6 +4,7 @@ import {
   durationText,
   forwardsOfMachine,
   machineNeedsAttention,
+  machineProblemText,
   machineReason,
   pageMachines,
   resourceValues,
@@ -111,46 +112,58 @@ describe("the reason of a machine that is down", () => {
 
 describe("numbers", () => {
   const full: SystemResources = {
-    platform: "linux",
     arch: "x64",
     system: "Ubuntu 24.04",
-    cpu: { load: 0.123, cores: 8 },
+    cpu: 0.123,
     memory: { total: 32 * GB, available: 14 * GB },
-    disk: { total: 1000 * GB, free: 90 * GB },
+    disk: { total: 1000 * GB, free: 110 * GB },
     uptime: 3 * 86_400,
-    smith: { memory: 1.44 * GB, jobs: 2 },
   }
+  const lowDisk = { ...full, disk: { total: 1000 * GB, free: 90 * GB } }
 
-  test("each with its words", () => {
-    expect(resourceValues(full).map((value) => value.text)).toEqual([
-      "12%",
-      "18 of 32 GB",
-      "90 GB free",
-      "3 d",
-      "1.4 GB, 2 jobs",
+  test("each with its words, and no place for one that is missing", () => {
+    expect(resourceValues(full)).toEqual([
+      { text: "CPU 12%" },
+      { text: "Memory 18 of 32 GB" },
+      { text: "Disk 110 GB free" },
     ])
+    const { cpu: _cpu, disk: _disk, ...rest } = full
+    expect(resourceValues(rest)).toHaveLength(1)
   })
 
-  test("a warning only when it matters", () => {
-    const low = (resources: SystemResources) =>
-      resourceValues(resources)
-        .filter((value) => value.low)
-        .map((value) => value.id)
-    expect(low(full)).toEqual(["disk"])
+  test("the problem in the line", () => {
+    const text = (
+      machine: Partial<Parameters<typeof machineProblemText>[0]>,
+      resources = full
+    ) =>
+      machineProblemText(
+        {
+          id: "m_box",
+          target: "box",
+          enabled: true,
+          state: "online",
+          version: "3.0.0",
+          ...machine,
+        },
+        "3.1.0",
+        resources
+      )
+    expect(text({})).toBeUndefined()
+    expect(text({}, lowDisk)).toBe("Low disk space")
     expect(
-      low({ ...full, disk: { total: 1000 * GB, free: 110 * GB } })
-    ).toEqual([])
+      text({}, { ...full, memory: { total: 100 * GB, available: 4 * GB } })
+    ).toBe("Low memory")
+    // The old numbers of a machine that is down say nothing.
+    const problem = { kind: "error" as const, message: "ssh: timed out" }
+    expect(text({ state: "offline", problem }, lowDisk)).toBe(
+      "The computer does not answer."
+    )
     expect(
-      low({ ...full, disk: undefined, memory: { total: 100, available: 4 } })
-    ).toEqual(["memory"])
-  })
-
-  test("no place for a number that the server did not send", () => {
-    const { cpu: _cpu, disk: _disk, smith: _smith, ...rest } = full
-    expect(resourceValues(rest).map((value) => value.id)).toEqual([
-      "memory",
-      "uptime",
-    ])
+      text({ state: "attention", problem: { ...problem, kind: "auth" } })
+    ).toBeUndefined()
+    expect(
+      text({ update: { state: "failed", startedAt: 1, message: "no space" } })
+    ).toBe("Update failed: no space")
   })
 
   test("durations", () => {

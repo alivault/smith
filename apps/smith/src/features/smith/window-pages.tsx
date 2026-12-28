@@ -5,10 +5,7 @@ import { FolderKanbanIcon, InboxIcon, ServerIcon } from "lucide-react"
 
 import { inboxLabel } from "@/features/smith/inbox-model"
 import { useInboxCount } from "@/features/smith/inbox-state"
-import {
-  useMachineCount,
-  useMachinesAttention,
-} from "@/features/smith/machines-page-state"
+import { useMachinesAttention } from "@/features/smith/machines-page-state"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
 /**
@@ -38,8 +35,6 @@ export type WindowPage = {
   keywords: Array<string>
   /** The number on its button and beside its title. A hook. */
   useCount?: () => number
-  /** The number beside its title, when its button has none. A hook. */
-  useTitleCount?: () => number
   /** What is wrong, in words; its button then has a small mark. A hook. */
   useAttention?: () => string | undefined
   /** The button in words, for its label. */
@@ -102,7 +97,6 @@ export const WINDOW_PAGES: ReadonlyArray<WindowPage> = [
     shortcutKey: "U",
     description: "Show how your computers do, update and repair them",
     keywords: ["computer", "ssh", "remote", "hub", "host", "update", "ports"],
-    useTitleCount: useMachineCount,
     useAttention: useMachinesAttention,
     Component: machinesPage.Component,
     preload: machinesPage.preload,

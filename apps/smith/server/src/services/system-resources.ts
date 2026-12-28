@@ -1,48 +1,38 @@
 /**
  * How a machine does, in a few numbers for the Machines page of a hub
  * (`GET /api/system/resources`): the CPU load, the memory, the free disk of
- * the data folder, the uptime, and what Smith itself uses. `/api/resources`
- * has the details of one machine.
+ * the data folder, and the uptime. `/api/resources` has what Smith uses.
  *
  * Hub pages ask for it every few seconds, so an answer is used again for
- * `CACHE_MS`, and each part has a time limit: a part that is late (`ps` on a
- * full machine, a disk that does not answer) is not in the answer.
+ * `CACHE_MS`. A disk that does not answer in time is not in the answer.
  */
 import { readFileSync } from "node:fs"
 import { statfs } from "node:fs/promises"
 import { cpus, totalmem, uptime } from "node:os"
 import { setTimeout as delay } from "node:timers/promises"
 
-import type { Resources } from "./resources.ts"
-
 export type SystemResources = {
-  platform: NodeJS.Platform
   arch: string
   /** The name of the system for people, such as "macOS 26.1". */
   system: string
   /** The part of all CPU cores that worked since the last answer, 0 to 1. */
-  cpu?: { load: number; cores: number }
+  cpu?: number
   /** Bytes. `available` includes the caches that the system can give back. */
   memory: { total: number; available: number }
   /** Bytes of the disk with Smith's data. */
   disk?: { total: number; free: number }
   /** Seconds since the machine started. */
   uptime: number
-  /**
-   * What Smith uses: the memory of the server, its terminals, its agent
-   * browser and all jobs, in bytes, and how many jobs run.
-   */
-  smith?: { memory: number; jobs: number }
 }
 
 const CACHE_MS = 4000
-const PART_TIMEOUT_MS = 1500
+const DISK_TIMEOUT_MS = 1500
 /** The CPU load needs two samples; this is the wait for the first answer. */
 const FIRST_SAMPLE_MS = 200
 /** An older sample would give the average of a long time. */
 const SAMPLE_MAX_AGE_MS = 60_000
 
-type CpuSample = { at: number; idle: number; total: number; cores: number }
+type CpuSample = { at: number; idle: number; total: number }
 
 export function cpuSample(now: number, list = cpus()): CpuSample {
   let idle = 0
@@ -51,29 +41,14 @@ export function cpuSample(now: number, list = cpus()): CpuSample {
     idle += times.idle
     total += times.user + times.nice + times.sys + times.idle + times.irq
   }
-  return { at: now, idle, total, cores: list.length }
+  return { at: now, idle, total }
 }
 
 /** The CPU load between two samples; undefined when nothing was counted. */
 export function cpuLoad(before: CpuSample, after: CpuSample) {
   const total = after.total - before.total
-  if (total <= 0 || after.cores === 0) return undefined
-  const load = 1 - (after.idle - before.idle) / total
-  return { load: Math.min(1, Math.max(0, load)), cores: after.cores }
-}
-
-/** The memory of Smith and everything it started, and the running jobs. */
-export function smithUse(
-  resources: Pick<Resources, "server" | "ptyHost" | "jobs" | "browser">
-) {
-  return {
-    memory:
-      resources.server.rss +
-      (resources.ptyHost?.rss ?? 0) +
-      (resources.browser?.rss ?? 0) +
-      resources.jobs.reduce((sum, job) => sum + (job.memory ?? 0), 0),
-    jobs: resources.jobs.length,
-  }
+  if (total <= 0) return undefined
+  return Math.min(1, Math.max(0, 1 - (after.idle - before.idle) / total))
 }
 
 function readText(file: string) {
@@ -119,14 +94,11 @@ async function inTime<T>(value: Promise<T>, ms: number) {
 /** The numbers of this machine, read at most once in `CACHE_MS`. */
 export function systemResourcesReader(options: {
   dataDir: string
-  resources: () => Promise<
-    Pick<Resources, "server" | "ptyHost" | "jobs" | "browser">
-  >
   now?: () => number
-  partTimeoutMs?: number
+  diskTimeoutMs?: number
 }): () => Promise<SystemResources> {
   const now = options.now ?? Date.now
-  const limit = options.partTimeoutMs ?? PART_TIMEOUT_MS
+  const diskTimeoutMs = options.diskTimeoutMs ?? DISK_TIMEOUT_MS
   let system: string | undefined
   let sample: CpuSample | undefined
   let cached: { at: number; value: Promise<SystemResources> } | undefined
@@ -148,21 +120,18 @@ export function systemResourcesReader(options: {
     }
   }
   const read = async (): Promise<SystemResources> => {
-    const [load, space, smith] = await Promise.all([
+    const [load, space] = await Promise.all([
       cpu(),
-      inTime(disk(), limit),
-      inTime(options.resources().then(smithUse), limit),
+      inTime(disk(), diskTimeoutMs),
     ])
     system ??= systemName(process.platform)
     return {
-      platform: process.platform,
       arch: process.arch,
       system,
-      ...(load ? { cpu: load } : {}),
+      ...(load === undefined ? {} : { cpu: load }),
       memory: { total: totalmem(), available: process.availableMemory() },
       ...(space && space.total > 0 ? { disk: space } : {}),
       uptime: Math.round(uptime()),
-      ...(smith ? { smith } : {}),
     }
   }
 

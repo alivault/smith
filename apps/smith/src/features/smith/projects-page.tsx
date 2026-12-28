@@ -4,7 +4,6 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import {
   EllipsisVerticalIcon,
   FolderPlusIcon,
-  MessageCircleQuestionIcon,
   SearchIcon,
   SquarePenIcon,
 } from "lucide-react"
@@ -28,7 +27,6 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { useSidebar } from "@/components/ui/sidebar"
-import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
   formatDisplayPath,
@@ -53,10 +51,8 @@ import {
 import {
   liveProject,
   projectMatches,
-  PROJECT_STATUSES,
   sameLiveProject,
   sortByActivity,
-  type ProjectStatus,
 } from "@/features/smith/projects-page-model"
 import {
   projectRowId,
@@ -75,6 +71,14 @@ import {
 import { SidebarAgentJobsContext } from "@/features/smith/sidebar-agent-jobs"
 import { useSelector } from "@/features/smith/tanstack-store-utils"
 import { WindowPageFrame } from "@/features/smith/window-page-frame"
+import {
+  AgentStatusCounts,
+  movePageRowFocus,
+  PAGE_ROW_ACTIONS_CLASS,
+  pageRowButtons,
+  WindowPageRow,
+  WindowPageRowToggle,
+} from "@/features/smith/window-page-row"
 import type { WindowPageProps } from "@/features/smith/window-pages"
 import { openMachine, queueMachineAction } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
@@ -134,7 +138,7 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
       shownMachineId={shownMachineId}
       className="text-sm"
       initialFocus={() => projectButtons()[0]}
-      onKeyDown={moveFocus}
+      onKeyDown={(event) => movePageRowFocus(event, projectButtons())}
       actions={
         <AddProjectButton machines={machines} shownMachineId={shownMachineId} />
       }
@@ -190,39 +194,7 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
   )
 }
 
-function projectButtons() {
-  return Array.from(
-    document.querySelectorAll<HTMLElement>(
-      '[data-window-page="projects"] [data-project-toggle], [data-window-page="projects"] [data-sidebar-agent-item]'
-    )
-  )
-}
-
-/** The arrow keys, Home and End go over the projects and the open agents. */
-function moveFocus(event: React.KeyboardEvent<HTMLElement>) {
-  if (event.altKey || event.ctrlKey || event.metaKey) return
-  const target = event.target as HTMLElement
-  // A menu is in the React tree of the page, but not in its element.
-  if (!event.currentTarget.contains(target)) return
-  if (target.closest("input") && event.key !== "ArrowDown") return
-  const rows = projectButtons()
-  const row = target.closest("[data-project-row]")
-  const current = rows.findIndex(
-    (element) =>
-      element === target ||
-      (!rows.includes(target) && row?.contains(element) === true)
-  )
-  const next = {
-    ArrowDown: Math.min(current + 1, rows.length - 1),
-    ArrowUp: current < 0 ? rows.length - 1 : Math.max(current - 1, 0),
-    Home: 0,
-    End: rows.length - 1,
-  }[event.key]
-  if (next === undefined) return
-  event.preventDefault()
-  event.stopPropagation()
-  rows[next]?.focus()
-}
+const projectButtons = () => pageRowButtons("[data-sidebar-agent-item]")
 
 /**
  * Add project, with the dialog of the machine. As in the sidebar, another
@@ -357,22 +329,6 @@ function projectAgents(
   )
 }
 
-const STATUS_ICONS: Record<
-  ProjectStatus,
-  { icon: React.ReactNode; title: string; className?: string }
-> = {
-  waiting: {
-    icon: <MessageCircleQuestionIcon className="size-3.5" />,
-    title: "waiting for you",
-    className: "text-amber-600 dark:text-amber-500",
-  },
-  working: { icon: <Spinner size="xs" />, title: "working" },
-  done: {
-    icon: <span className="size-2 rounded-full bg-primary" />,
-    title: "done",
-  },
-}
-
 function ProjectRow({
   row,
   labelled,
@@ -428,54 +384,23 @@ function ProjectRow({
     .join(" · ")
 
   const line = (
-    <div
-      data-project-row={project}
-      className={cn(
-        "group/project relative flex h-10 items-center gap-3 rounded-md pr-1 pl-2 hover:bg-muted/50",
-        isOpen && "bg-muted/50"
-      )}
-    >
+    <WindowPageRow data-project-row={project} isOpen={isOpen}>
       <span className="flex min-w-0 flex-1 items-center gap-2">
         <ProjectIcon project={project} />
-        {/* The button covers the row; the other buttons are above it. */}
-        <button
-          type="button"
-          data-project-toggle
-          aria-expanded={isOpen}
+        <WindowPageRowToggle
+          isOpen={isOpen}
           aria-controls={contentId}
-          className="min-w-0 truncate text-left font-medium outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
           onClick={() => setProjectOpen(id, !isOpen)}
         >
           {name}
-        </button>
+        </WindowPageRowToggle>
         {machineText ? (
           <span className="min-w-0 shrink-[2] truncate text-muted-foreground">
             {machineText}
           </span>
         ) : null}
       </span>
-      <span className="flex shrink-0 items-center gap-3 text-xs">
-        {PROJECT_STATUSES.map((status) => {
-          const count = statuses[status]
-          const { icon, title, className } = STATUS_ICONS[status]
-          return count > 0 ? (
-            <TitleTooltip key={status} title={`${count} ${title}`}>
-              <span
-                role="img"
-                aria-label={`${count} ${title}`}
-                data-project-status={status}
-                className={cn(
-                  "relative flex items-center gap-1 tabular-nums",
-                  className
-                )}
-              >
-                {icon}
-                {count}
-              </span>
-            </TitleTooltip>
-          ) : null
-        })}
-      </span>
+      <AgentStatusCounts counts={statuses} />
       {columns.map(({ column, facts }) => (
         <span
           key={column.feature}
@@ -491,9 +416,14 @@ function ProjectRow({
       <span className="relative flex h-9 shrink-0 items-center justify-end sm:w-18 [@media(hover:none)]:w-auto">
         <SidebarAgentTime
           value={latest ? new Date(latest.time).toISOString() : undefined}
-          className="pr-2 text-xs text-muted-foreground group-hover/project:opacity-0 group-has-focus-visible/project:opacity-0 group-has-data-popup-open/project:opacity-0 [@media(hover:none)]:opacity-100!"
+          className="pr-2 text-xs text-muted-foreground group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0 group-has-data-popup-open/row:opacity-0 [@media(hover:none)]:opacity-100!"
         />
-        <span className="absolute right-0 z-1 flex opacity-0 group-hover/project:opacity-100 group-has-focus-visible/project:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100">
+        <span
+          className={cn(
+            PAGE_ROW_ACTIONS_CLASS,
+            "absolute right-0 [@media(hover:none)]:static"
+          )}
+        >
           {createAgent ? (
             <TitleTooltip title="New agent">
               <Button
@@ -527,7 +457,7 @@ function ProjectRow({
           ) : null}
         </span>
       </span>
-    </div>
+    </WindowPageRow>
   )
 
   return (
