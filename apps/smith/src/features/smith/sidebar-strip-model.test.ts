@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test"
 
 import {
+  projectHues,
   stripGroups,
   stripProjectStatus,
   stripStatusText,
@@ -46,5 +47,25 @@ describe("stripGroups", () => {
     expect(
       stripGroups([local, { machineId: "m_1234", projects: [] }], labels)
     ).toEqual([{ source: local, machineLabel: "" }])
+  })
+})
+
+describe("projectHues", () => {
+  const paths = Array.from({ length: 7 }, (_, index) => `/code/${index}`)
+  test("gives seven projects seven colors, then repeats", () => {
+    const hues = projectHues([{ machineId: "local", projects: paths }])
+    expect(new Set(hues.values()).size).toBe(7)
+    expect(
+      projectHues([{ machineId: "local", projects: [...paths, "/code/7"] }])
+        .size
+    ).toBe(8)
+  })
+  test("does not depend on the order", () => {
+    const local = { machineId: "local", projects: paths.slice(0, 4) }
+    const remote = { machineId: "m_1", projects: ["/code/0", "/work"] }
+    const reversed = [...local.projects].reverse()
+    expect(projectHues([remote, { ...local, projects: reversed }])).toEqual(
+      projectHues([local, remote])
+    )
   })
 })

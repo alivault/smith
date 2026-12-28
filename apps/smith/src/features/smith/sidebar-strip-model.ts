@@ -46,3 +46,51 @@ export function stripGroups<
         : "",
   }))
 }
+
+/**
+ * OKLCH hues that look clearly different at the same lightness. Amber and
+ * blue are not in the list: they are the colors of the status dots.
+ */
+const HUES = [22, 55, 115, 155, 195, 290, 330]
+/** The next color to try is far from the last one, not its neighbor. */
+const HUE_STEP = 3
+
+export function projectKey(machineId: string, project: string) {
+  return `${machineId}:${project}`
+}
+
+/** FNV-1a. */
+function hash(text: string) {
+  let value = 0x811c9dc5
+  for (let index = 0; index < text.length; index += 1)
+    value = Math.imul(value ^ text.charCodeAt(index), 0x01000193)
+  return (value ^ (value >>> 16)) >>> 0
+}
+
+/**
+ * The color of each project, by `projectKey`. The key picks the color, so it
+ * is the same on each device and after a move in the sidebar. A project whose
+ * color is taken gets the next free one; no color repeats before all are used.
+ */
+export function projectHues(
+  sources: ReadonlyArray<{
+    machineId: string
+    projects: ReadonlyArray<string>
+  }>
+) {
+  const keys = sources
+    .flatMap(({ machineId, projects }) =>
+      projects.map((project) => projectKey(machineId, project))
+    )
+    .sort()
+  const uses = HUES.map(() => 0)
+  const hues = new Map<string, number>()
+  for (const key of keys) {
+    const least = Math.min(...uses)
+    let slot = hash(key) % HUES.length
+    while (uses[slot]! > least) slot = (slot + HUE_STEP) % HUES.length
+    uses[slot]! += 1
+    hues.set(key, HUES[slot]!)
+  }
+  return hues
+}

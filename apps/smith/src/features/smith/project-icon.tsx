@@ -25,16 +25,17 @@ function firstLetter(name: string) {
 /**
  * The icon of a project in the sidebar: its favicon when the project has
  * one (see `projectFavicon` on the server), or a folder. Where the name of
- * the project does not show, `letter` gives its first letter in place of the
- * folder.
+ * the project does not show, `letterHue` gives its first letter on a tile of
+ * this color in place of the folder.
  */
 export function ProjectIcon({
   project,
   className,
-  letter = false,
+  letterHue,
 }: {
   project: string
-  letter?: boolean
+  /** An OKLCH hue (see `projectHues`). */
+  letterHue?: number
   className?: string
 }) {
   const machineId = useMachineId()
@@ -67,16 +68,17 @@ export function ProjectIcon({
       })
     : ""
 
-  if (letter && (!src || src === failedSrc))
+  if (letterHue !== undefined && (!src || src === failedSrc))
     return (
       <span
         aria-hidden="true"
         className={cn(
-          "flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-sidebar-foreground/10 text-[11px] leading-none font-semibold text-sidebar-foreground",
+          "flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-[oklch(0.89_0.075_var(--hue))] text-[11px] leading-none font-semibold text-[oklch(0.4_0.12_var(--hue))] dark:bg-[oklch(0.4_0.09_var(--hue))] dark:text-[oklch(0.93_0.06_var(--hue))]",
           // The letter does not flash before a favicon.
           isLoading && "invisible",
           className
         )}
+        style={{ "--hue": letterHue } as React.CSSProperties}
       >
         {firstLetter(formatFolderName(project))}
       </span>
