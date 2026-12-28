@@ -141,7 +141,11 @@ export function InboxPage({ shownMachineId }: WindowPageProps) {
           Nothing needs you.
         </p>
       ) : (
-        <div ref={listRef} className="flex flex-col gap-6">
+        <div
+          ref={listRef}
+          className="flex flex-col gap-6"
+          style={agentTreeStyle(0) as React.CSSProperties}
+        >
           <InboxSection title="Waiting for you">
             {waiting.map(row)}
           </InboxSection>
@@ -185,7 +189,7 @@ function InboxSection({
   if (children.length === 0) return null
   return (
     <section aria-label={title}>
-      <h2 className="px-3 pb-1 text-xs font-medium text-muted-foreground">
+      <h2 className="pb-1 pl-(--agent-text-left) text-xs font-medium text-muted-foreground">
         {title}
       </h2>
       <ul>{children}</ul>
@@ -205,11 +209,11 @@ function InboxRow({
   onOpen: () => void
   onDone?: () => void
 }) {
+  const place = [formatFolderName(item.project), machineLabel]
+    .filter(Boolean)
+    .join(" · ")
   return (
-    <li
-      className="group/inbox relative"
-      style={agentTreeStyle(0) as React.CSSProperties}
-    >
+    <li className="group/inbox relative">
       <button
         type="button"
         data-inbox-item={item.id}
@@ -228,7 +232,7 @@ function InboxRow({
             {item.text}
           </span>
         ) : null}
-        <span className="flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground/80">
+        <span className="flex max-w-full min-w-0 items-center gap-1 text-xs text-muted-foreground/80">
           <MachineProvider machineId={item.machineId}>
             {item.project ? (
               <ProjectIcon project={item.project} className="size-3" />
@@ -236,12 +240,8 @@ function InboxRow({
               <FolderIcon className="size-3 shrink-0" />
             )}
           </MachineProvider>
-          <span className="truncate">
-            {[formatFolderName(item.project), machineLabel]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-          <span aria-hidden="true">·</span>
+          {place ? <span className="truncate">{place}</span> : null}
+          {place ? <span aria-hidden="true">·</span> : null}
           <SidebarAgentTime className="shrink-0" value={item.time} />
         </span>
       </button>

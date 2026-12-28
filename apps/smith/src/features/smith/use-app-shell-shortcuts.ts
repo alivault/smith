@@ -54,6 +54,8 @@ type ShortcutActions = {
   openForkDialog: () => void | Promise<unknown>
   openRenameDialog: () => void
   openAgentsDialog: () => void
+  /** A page of the window is in front of the agent (`window-pages.tsx`). */
+  isCovered: () => boolean
   toggleWindowPage: (id: WindowPageId) => void
   /** Show the agent behind the page of the window again. */
   closeWindowPage: () => void
@@ -78,8 +80,6 @@ export type AppShellShortcutState = {
   agentHasAvailableModels: boolean
   agentHasFile: boolean
   agentIsStreaming: boolean
-  /** A page of the window is in front of the agent (`window-pages.tsx`). */
-  covered: boolean
   sidebarAgentEntriesByKey: Map<string, AgentListEntry>
 }
 
@@ -107,6 +107,8 @@ type ShortcutContext = AppShellShortcutState & {
   activeElementIsConversationViewport: boolean
   blockingModalOpen: boolean
   commandPaletteOpen: boolean
+  /** The shortcuts of the agent do nothing: the user does not see it. */
+  covered: boolean
   focusedSidebarAgent?: AgentListEntry
   modalOpen: boolean
   targetIsAgentSearch: boolean
@@ -256,6 +258,7 @@ export function useAppShellShortcuts({
       activeElementIsConversationViewport,
       blockingModalOpen,
       commandPaletteOpen,
+      covered: shortcutActionsRef.current.isCovered(),
       focusedSidebarAgent,
       modalOpen: blockingModalOpen || commandPaletteOpen,
       targetIsAgentSearch,

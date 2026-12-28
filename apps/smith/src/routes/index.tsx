@@ -23,7 +23,6 @@ import {
   WINDOW_PAGES,
   WindowPagesProvider,
   type WindowPageId,
-  type WindowPages,
 } from "@/features/smith/window-pages"
 import { WindowSidebar } from "@/features/smith/window-sidebar"
 import type { SelectAgentNavigationOptions } from "@/features/smith/app-shell-types"
@@ -81,6 +80,8 @@ function useWindowNavigation() {
   const router = useRouter()
   const [navigation] = React.useState(() => {
     let byKeyboard = false
+    let shown: WindowPageId | undefined
+    const listeners = new Set<() => void>()
     const place = () =>
       placeOfSearch(
         indexSearchSchema.parse(
@@ -99,7 +100,7 @@ function useWindowNavigation() {
       agentId: string | undefined,
       options?: { replace?: boolean }
     ) => take(stepsToAgent(place(), { machineId, agentId }, options))
-    const pages: WindowPages = {
+    const pages: React.ComponentProps<typeof WindowPagesProvider>["pages"] = {
       current: () => place().page,
       open: (id: WindowPageId, options) => {
         byKeyboard = options?.byKeyboard ?? false
@@ -108,6 +109,18 @@ function useWindowNavigation() {
       close: () => {
         const { machineId, agentId, page } = place()
         if (page) showAgent(machineId, agentId)
+      },
+      isCovered: () => shown !== undefined,
+      subscribe: (listener) => {
+        listeners.add(listener)
+        return () => {
+          listeners.delete(listener)
+        }
+      },
+      setShown: (page) => {
+        const changed = (shown === undefined) !== (page === undefined)
+        shown = page
+        if (changed) for (const listener of listeners) listener()
       },
       takeKeyboardOpen: () => {
         const value = byKeyboard
