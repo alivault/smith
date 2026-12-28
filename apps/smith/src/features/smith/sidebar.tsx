@@ -1865,17 +1865,10 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
       ) : null}
 
       {onCreateAgentInProject && !overlay && !isMobile ? (
-        <TitleTooltip title={`Create an agent in ${project}`}>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label={`Create an agent in ${project}`}
-            className="shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            onClick={() => onCreateAgentInProject(project)}
-          >
-            <SquarePenIcon className="size-4" />
-          </Button>
-        </TitleTooltip>
+        <ProjectNewAgentButton
+          project={project}
+          onClick={() => onCreateAgentInProject(project)}
+        />
       ) : null}
 
       {hasProjectActions && isMobile ? (
@@ -2460,6 +2453,33 @@ const StatusAgentGroup = React.memo(function StatusAgentGroup({
     </div>
   )
 })
+
+/**
+ * New agent on a project row. It shows while the pointer is on the row, on
+ * keyboard focus, and always on a touch screen. It keeps its space, so the
+ * row does not move.
+ */
+function ProjectNewAgentButton({
+  onClick,
+  project,
+}: {
+  onClick: () => void
+  project: string
+}) {
+  return (
+    <TitleTooltip title={`Create an agent in ${project}`}>
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label={`Create an agent in ${project}`}
+        className="shrink-0 text-sidebar-foreground/70 opacity-0 group-hover/project-row:opacity-100 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        onClick={onClick}
+      >
+        <SquarePenIcon className="size-4" />
+      </Button>
+    </TitleTooltip>
+  )
+}
 
 type AppSidebarHeaderProps = {
   onCreateAgent: () => void
@@ -3597,17 +3617,10 @@ function SplitProjectRow({
         <SplitProjectCounts store={store} project={project} />
       </SidebarMenuButton>
       {onCreateAgentInProject && !overlay && !isMobile ? (
-        <TitleTooltip title={`Create an agent in ${project}`}>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label={`Create an agent in ${project}`}
-            className="shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            onClick={() => onCreateAgentInProject(project)}
-          >
-            <SquarePenIcon className="size-4" />
-          </Button>
-        </TitleTooltip>
+        <ProjectNewAgentButton
+          project={project}
+          onClick={() => onCreateAgentInProject(project)}
+        />
       ) : null}
       {hasActions && isMobile ? (
         <DropdownMenu>
