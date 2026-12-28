@@ -28,7 +28,6 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import type { AgentState, ConversationItem } from "@/lib/smith"
-import { cn } from "@/lib/utils"
 import {
   getDataTransferFiles,
   hasDraggedFiles,
@@ -103,10 +102,6 @@ export function AppShellAgentContent({
     { compare: shallowRecordEqual }
   )
   const hasMessages = useConversationHasMessages(conversationItemsStore)
-  const centerMessages = useSelector(
-    displaySettingsStore,
-    (settings) => settings.centerMessages
-  )
   const shownAgentId = agentState.draft ? undefined : agentState.agentId
   const toolRenderContext = {
     viewerContextId,
@@ -190,17 +185,15 @@ export function AppShellAgentContent({
         </UserMessageActionsContext.Provider>
 
         {toolRenderContext.agentId ? (
-          <div
-            className={cn(
-              "flex shrink-0 flex-wrap justify-center gap-x-2 px-4",
-              // The chips are no wider than the messages and the composer.
-              centerMessages && "mx-auto w-full max-w-[calc(80ch+2rem)]"
-            )}
-          >
-            <WaitingCardChip
-              agentId={toolRenderContext.agentId}
-              viewerContextId={viewerContextId}
-            />
+          // It floats over the end of the messages and takes no space, left of
+          // the jump buttons.
+          <div className="pointer-events-none relative z-10 h-0 shrink-0">
+            <div className="absolute inset-x-16 bottom-2 flex justify-center *:pointer-events-auto">
+              <WaitingCardChip
+                agentId={toolRenderContext.agentId}
+                viewerContextId={viewerContextId}
+              />
+            </div>
           </div>
         ) : null}
 

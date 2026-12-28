@@ -82,7 +82,7 @@ const CHIP_TEXT: Record<WaitingCardKind, string> = {
 }
 
 /**
- * Shows above the composer when a card that waits for the user is out of
+ * Floats above the composer when a card that waits for the user is out of
  * view. A click scrolls to the card and focuses its first field.
  */
 export function WaitingCardChip({
@@ -124,7 +124,7 @@ export function WaitingCardChip({
       type="button"
       variant="outline"
       size="sm"
-      className="mb-1.5 h-7 max-w-full rounded-full border-primary/40 bg-background/90 px-3 text-xs font-normal text-primary shadow-sm backdrop-blur hover:text-primary"
+      className="h-7 max-w-full rounded-full border-primary/40 bg-background px-3 text-xs font-normal text-primary shadow-md hover:bg-muted hover:text-primary dark:border-primary/40 dark:bg-background dark:hover:bg-muted"
       onClick={show}
     >
       <Icon className="shrink-0" />
