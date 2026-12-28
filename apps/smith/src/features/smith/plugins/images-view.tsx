@@ -38,6 +38,7 @@ import {
   IconAction,
   REVEAL_ON_HOVER,
 } from "@/features/smith/agent/shared"
+import { useLatestRef } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { fullImageUrl } from "@/features/smith/conversation-images"
 import { ImageLightbox } from "@/features/smith/image-lightbox"
@@ -63,7 +64,8 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 import { cn } from "@/lib/utils"
 
-const PAGE_SIZE = 60
+/** Small, to keep the frame short in which a new page appears. */
+const PAGE_SIZE = 30
 /** The next page loads this far before its place comes into view. */
 const LOAD_MARGIN_PX = 1000
 /** Closer to the top than this, new images show at once. */
@@ -308,7 +310,7 @@ function ImagesPanel({
     }
   }
 
-  const actions: TileActions = {
+  const actionsRef = useLatestRef<TileActions>({
     onAdd: (image) => void addToMessage(image),
     onGo: goToMessage,
     onMenu: (image, anchor) => {
@@ -321,7 +323,15 @@ function ImagesPanel({
       setOpenIndex(images.findIndex(({ id }) => id === image.id))
     },
     onStar: star,
-  }
+  })
+  // They stay the same, so a new page does not render the tiles again.
+  const [actions] = React.useState<TileActions>(() => ({
+    onAdd: (image) => actionsRef.current.onAdd(image),
+    onGo: (image) => actionsRef.current.onGo(image),
+    onMenu: (image, anchor) => actionsRef.current.onMenu(image, anchor),
+    onOpen: (image) => actionsRef.current.onOpen(image),
+    onStar: (image) => actionsRef.current.onStar(image),
+  }))
   const filterText = FILTERS.find(({ value }) => value === filter)!
 
   return (
@@ -413,19 +423,24 @@ function ImagesPanel({
               machineId={machineId}
             />
           )}
-          {catalog?.next ? (
-            <LoadMore
-              key={catalog.next}
-              failed={moreFailed}
-              onLoad={loadMore}
-              scroller={scroller}
-            />
-          ) : null}
+          {/* This box stays: WebKit styles all images again when a sibling of
+              theirs comes or goes. */}
+          <div>
+            {catalog?.next ? (
+              <LoadMore
+                cursor={catalog.next}
+                failed={moreFailed}
+                onLoad={loadMore}
+                scroller={scroller}
+              />
+            ) : null}
+          </div>
         </div>
         {waiting > 0 && openIndex === null ? (
           <Button
             size="sm"
-            className="absolute top-2 left-1/2 -translate-x-1/2 shadow-md"
+            variant="outline"
+            className="absolute top-2 left-1/2 -translate-x-1/2 bg-popover shadow-md hover:bg-muted dark:bg-popover dark:hover:bg-muted"
             onClick={showNewest}
           >
             <ArrowUpIcon />
@@ -480,10 +495,13 @@ type TileActions = {
 
 /** Loads the next page before its place comes into view. */
 function LoadMore({
+  cursor,
   failed,
   onLoad,
   scroller,
 }: {
+  /** The page to load: the next one can be in view already. */
+  cursor: string
   failed: boolean
   onLoad: () => void
   scroller: HTMLElement | null
@@ -502,7 +520,7 @@ function LoadMore({
     )
     observer.observe(ref.current)
     return () => observer.disconnect()
-  }, [scroller])
+  }, [cursor, scroller])
   return (
     <div ref={ref} className="flex h-14 items-center justify-center">
       {failed ? (
@@ -562,7 +580,7 @@ function ImageGroups({
 
 /** The buttons over an image: readable on each image, and not on touch. */
 const OVER_IMAGE = cn(
-  "border-border/60 bg-background/90 shadow-xs group-has-focus-visible/row:opacity-100 hover:bg-background dark:hover:bg-background",
+  "border-border/60 bg-background/90 shadow-xs hover:bg-background dark:hover:bg-background",
   REVEAL_ON_HOVER
 )
 
@@ -591,7 +609,7 @@ const ImageTile = React.memo(function ImageTile({
           type="button"
           data-catalog-image={image.id}
           aria-label={`Open ${name}`}
-          className="block w-full cursor-zoom-in overflow-hidden rounded-md bg-muted/50 ring-1 ring-border/70 outline-none focus-visible:ring-3 focus-visible:ring-ring/60"
+          className="relative block w-full cursor-zoom-in overflow-hidden rounded-md bg-muted/50 ring-1 ring-border/70 outline-none focus-visible:ring-3 focus-visible:ring-ring/60"
           style={{ aspectRatio: tileRatio(image) }}
           onClick={() => actions.onOpen(image)}
         >
@@ -609,7 +627,8 @@ const ImageTile = React.memo(function ImageTile({
               loading="lazy"
               decoding="async"
               draggable={false}
-              className={cn("size-full", tileFit(image))}
+              // Out of the flow: else WebKit lays out the grid for each image.
+              className={cn("absolute inset-0 size-full", tileFit(image))}
               onError={() => setFailed(true)}
             />
           )}
@@ -661,7 +680,7 @@ const ImageTile = React.memo(function ImageTile({
           aria-label={`Actions of ${name}`}
           aria-haspopup="menu"
           className={cn(
-            "-mr-1 shrink-0 text-muted-foreground group-has-focus-visible/row:opacity-100",
+            "-mr-1 shrink-0 text-muted-foreground pointer-coarse:size-9",
             REVEAL_ON_HOVER
           )}
           onClick={(event) => actions.onMenu(image, event.currentTarget)}
