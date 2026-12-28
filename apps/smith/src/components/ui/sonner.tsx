@@ -66,7 +66,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // tint of the toast's own color fits both themes and every toast
           // type; a toast with PRIMARY_ACTION_TOAST has a primary button.
           actionButton:
-            "!h-7 !rounded-[min(var(--radius-md),12px)] !bg-current/15 !px-2.5 !text-[0.8rem] !font-medium !text-current !transition-all hover:!bg-current/25 focus-visible:!ring-3 focus-visible:!ring-ring/50 in-[.toast-primary-action]:!bg-primary in-[.toast-primary-action]:!text-primary-foreground",
+            "!h-7 !rounded-[min(var(--radius-md),12px)] !bg-current/15 !px-2.5 !text-[0.8rem] !font-medium !text-current !transition-all not-in-[.toast-primary-action]:hover:!bg-current/25 focus-visible:!ring-3 focus-visible:!ring-ring/50 in-[.toast-primary-action]:!bg-primary in-[.toast-primary-action]:hover:!bg-primary/80 in-[.toast-primary-action]:!text-primary-foreground",
         },
       }}
       {...props}

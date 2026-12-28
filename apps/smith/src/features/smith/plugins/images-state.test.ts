@@ -26,7 +26,13 @@ const image = (id: string, more: Partial<CatalogImage> = {}): CatalogImage => ({
 const page = (
   images: Array<CatalogImage>,
   requests: Catalog["requests"] = []
-): Catalog => ({ images, requests, total: 9, all: 9, ofSubagents: 0 })
+): Catalog => ({
+  images,
+  requests,
+  total: 9,
+  all: 9,
+  counts: { all: 9, agent: 9, subagents: 0, user: 0, starred: 0 },
+})
 
 test("pages join: a group goes on over a page, an image counts once", () => {
   const first = {
