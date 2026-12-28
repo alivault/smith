@@ -823,7 +823,7 @@ function RemoveMachineDialog({
           <AlertDialogTitle>Remove {machine.label}?</AlertDialogTitle>
           <AlertDialogDescription>
             This hub stops showing {machine.label}. Smith and its agents keep
-            running on {machine.label}. To add it again, use Add Machine with
+            running on {machine.label}. To add it again, use Add machine with
             the SSH target <code>{machine.target}</code>.
           </AlertDialogDescription>
         </AlertDialogHeader>

@@ -193,24 +193,32 @@ function MachineList({ shownMachineId }: WindowPageProps) {
             Add another computer to start agents on it from here. They continue
             while this one sleeps.
           </p>
-          <AddMachineButton />
+          <AddMachineButton prominent />
         </div>
       ) : null}
     </div>
   )
 }
 
-function AddMachineButton() {
+const ADD_MACHINE_TITLE =
+  "Connect another computer over SSH. Anyone who can open this hub can run commands on all its machines."
+
+/** As "Add project" in the header of the Projects page. */
+function AddMachineButton({ prominent = false }: { prominent?: boolean }) {
+  const { isMobile } = useSidebar()
+  const iconOnly = isMobile && !prominent
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      title="Connect another computer over SSH. Anyone who can open this hub can run commands on all its machines."
-      onClick={() => openAddMachine()}
-    >
-      <PlusIcon />
-      Add Machine…
-    </Button>
+    <TitleTooltip title={ADD_MACHINE_TITLE}>
+      <Button
+        variant={prominent ? "outline" : "ghost"}
+        size={iconOnly ? "icon" : "default"}
+        aria-label={iconOnly ? "Add machine" : undefined}
+        onClick={() => openAddMachine()}
+      >
+        <PlusIcon />
+        {iconOnly ? null : "Add machine"}
+      </Button>
+    </TitleTooltip>
   )
 }
 
@@ -222,8 +230,7 @@ function HeaderActions() {
     <>
       {behind.length > 1 ? (
         <Button
-          size="sm"
-          variant="outline"
+          variant="ghost"
           onClick={() =>
             void updateMachines(behind.map((machine) => machine.id))
           }
