@@ -40,7 +40,7 @@ import { ToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import { WaitingCardChip } from "@/features/smith/agent/waiting-cards"
 import {
   SubagentsButton,
-  useShowsSubagents,
+  useHasSubagents,
 } from "@/features/smith/plugins/subagents"
 import { useSidebar } from "@/components/ui/sidebar"
 import { cn } from "@/lib/utils"
@@ -142,7 +142,7 @@ export function AppShellAgentContent({
   }
   // On the desktop, the header has the button.
   const { isMobile } = useSidebar()
-  const hasChip = useShowsSubagents(viewerContextId, shownAgentId) && isMobile
+  const hasChip = useHasSubagents(viewerContextId, shownAgentId) && isMobile
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   useChipSpace(rootRef, shownAgentId, hasChip)
   const editAgentId = toolRenderContext.agentId

@@ -32,7 +32,6 @@ import {
   TraceSummary,
   TraceTitle,
 } from "@/components/ui/trace"
-import { TitleTooltip } from "@/components/ui/tooltip"
 import { agentWaitingLabel } from "@/features/smith/agent-waiting"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import {
@@ -279,16 +278,14 @@ function SubagentsActions({ state, viewerContextId }: SubagentsListProps) {
   )
 }
 
-/** A subagent works, waits, needs the user, or is done and unread. */
-const subagentsNeedNotice = (state: AgentExtensionState) =>
-  subagentsBusy(state) ||
-  subagentsFrom(state).some((subagent) => subagent.unread)
+const hasSubagents = (state: AgentExtensionState) =>
+  subagentsFrom(state).length > 0
 
 /** Whether the chip shows, so that the conversation leaves space for it. */
-export function useShowsSubagents(viewerContextId: string, agentId?: string) {
+export function useHasSubagents(viewerContextId: string, agentId?: string) {
   return (
-    useAgentExtensions(viewerContextId, agentId, true, subagentsNeedNotice)
-      .data === true
+    useAgentExtensions(viewerContextId, agentId, true, hasSubagents).data ===
+    true
   )
 }
 
@@ -310,9 +307,9 @@ function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
 }
 
 /**
- * What each subagent does, behind a button that shows only while one of them
- * is of interest: a button in the header on the desktop, and a chip that floats
- * at the top of the conversation on the phone.
+ * What each subagent does, behind a button that shows while the agent has
+ * subagents: in the header on the desktop, and a chip that floats at the top of
+ * the conversation on the phone.
  */
 export function SubagentsButton({
   agentId,
@@ -325,36 +322,32 @@ export function SubagentsButton({
 }) {
   const [open, setOpen] = React.useState(false)
   const state = useAgentExtensions(viewerContextId, agentId).data ?? {}
-  // The popup stays while the user reads it.
-  if (!open && !subagentsNeedNotice(state)) return null
   const subagents = subagentsFrom(state)
+  if (subagents.length === 0) return null
   const summary = subagentsSummary(state)
   const count =
     subagents.length === 1 ? "1 subagent" : `${subagents.length} subagents`
-  const label = summary ? `${count}: ${summary}` : count
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {variant === "header" ? (
-        <TitleTooltip title={label}>
-          <PopoverTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label={label}
-                data-subagents-button="true"
-                className="gap-1.5 px-2 font-normal tabular-nums"
-              />
-            }
-          >
-            <SubagentsIcon subagents={subagents} />
-            {subagents.length}
-            {/* In a narrow pane, the title needs the space. */}
-            <span className="-ml-0.5 @max-lg:hidden">
-              {subagents.length === 1 ? "subagent" : "subagents"}
-            </span>
-          </PopoverTrigger>
-        </TitleTooltip>
+        <PopoverTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label={summary ? `${count}: ${summary}` : count}
+              data-subagents-button="true"
+              className="gap-1.5 px-2 font-normal tabular-nums"
+            />
+          }
+        >
+          <SubagentsIcon subagents={subagents} />
+          {subagents.length}
+          {/* In a narrow pane, the title needs the space. */}
+          <span className="-ml-0.5 @max-lg:hidden">
+            {subagents.length === 1 ? "subagent" : "subagents"}
+          </span>
+        </PopoverTrigger>
       ) : (
         <PopoverTrigger
           render={
@@ -406,22 +399,8 @@ function SubagentsPanel({
   if (!agentId) return null
   const state = query.data ?? {}
   const subagents = subagentsFrom(state)
-  const summary = subagentsSummary(state)
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
-        <DiagramFlowVerticalIcon
-          aria-hidden="true"
-          className="size-4 text-muted-foreground"
-        />
-        <h2 className="text-sm font-medium">Subagents</h2>
-        {summary ? (
-          <span className="min-w-0 truncate text-xs text-muted-foreground">
-            {summary}
-          </span>
-        ) : null}
-        <SubagentsActions state={state} viewerContextId={viewerContextId} />
-      </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {subagents.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted-foreground">
