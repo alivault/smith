@@ -84,16 +84,18 @@ export type RightSidebarDocumentKind = RequiredFeature & {
 }
 
 /**
- * A column of the Projects page (`projects-page.tsx`), with the facts that a
- * plugin knows about the projects of a machine. The page keeps the facts and
+ * A place in the rows of the Projects page (`projects-page.tsx`), with the
+ * facts that a plugin knows about the projects of a machine. The page keeps the facts and
  * says when to load them; the plugin asks its own server part.
  */
 export type ProjectsColumn<Facts = unknown> = {
-  title: string
   /** The machines that have the data. */
   feature: string
   load(request: ProjectsColumnRequest): Promise<ProjectsColumnAnswer<Facts>>
-  /** Two short lines. `openTab` shows a tab of the latest agent. */
+  /**
+   * Some words, and nothing when nothing needs a look. `openTab` shows a tab
+   * of the latest agent.
+   */
   Cell(
     this: void,
     props: {
@@ -101,10 +103,8 @@ export type ProjectsColumn<Facts = unknown> = {
       openTab?: (tab: RightSidebarPluginTabId) => void
     }
   ): React.ReactNode
-  /** What the search of the page finds, for example the branch. */
-  searchText(facts: Facts): Array<string>
-  /** Parts for the line that sums up all projects. */
-  summary(facts: Array<Facts>): Array<string>
+  /** For the open row and the search, for example the branch. */
+  details(facts: Facts): Array<string>
   /** The tab in the menu of a project whose facts say yes. */
   tab?: {
     id: RightSidebarPluginTabId

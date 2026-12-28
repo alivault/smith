@@ -73,7 +73,6 @@ import {
   removedNames,
   type ToolLimits,
 } from "./profiles.ts"
-import type { ProjectAgentFacts } from "../services/project-overview.ts"
 import { removeWorktree } from "../services/worktree.ts"
 import { stateKinds, stateProviders } from "./agent-state.ts"
 import { badRequest, conflict, notFound } from "../http.ts"
@@ -1906,36 +1905,6 @@ export class Agents implements HostAgents {
       )
       .sort((left, right) => activity(right[1]) - activity(left[1]))
       .map(([id]) => id)
-  }
-
-  /** What the agents say of each project, for the Projects page. */
-  projectFacts(projects: readonly string[]): Map<string, ProjectAgentFacts> {
-    const facts = new Map<string, ProjectAgentFacts>(
-      projects.map((project) => [
-        project,
-        { agentCount: 0, jobs: [], worktreePaths: [] },
-      ])
-    )
-    for (const [id, meta] of this.#metas) {
-      const project = facts.get(meta.group ?? meta.cwd)
-      if (!project || meta.replacedBy) continue
-      const worktree = meta.worktree?.path
-      if (worktree && !project.worktreePaths.includes(worktree))
-        project.worktreePaths.push(worktree)
-      for (const job of this.#jobs.get(id) ?? [])
-        if (job.state !== "failed")
-          project.jobs.push({
-            ...job,
-            agentId: id,
-            agentTitle: this.#title(id),
-          })
-      if (meta.archived || meta.parent) continue
-      project.agentCount += 1
-      const time = activity(meta)
-      if (!project.latest || time > project.latest.time)
-        project.latest = { id, title: this.#title(id), time }
-    }
-    return facts
   }
 
   /** Archived agents with a running job, by sidebar project. */

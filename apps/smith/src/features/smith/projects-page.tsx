@@ -2,12 +2,8 @@ import * as React from "react"
 
 import { QueryClientProvider } from "@tanstack/react-query"
 import {
-  ArrowDownWideNarrowIcon,
-  ChevronRightIcon,
-  ClockIcon,
   EllipsisVerticalIcon,
   FolderPlusIcon,
-  FolderXIcon,
   MessageCircleQuestionIcon,
   SearchIcon,
   SquarePenIcon,
@@ -34,12 +30,6 @@ import {
 import { useSidebar } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
-import { emitSmithEvent } from "@/features/smith/agent/events"
-import {
-  agentMatchesStatusFilter,
-  type AgentStatusFilter,
-} from "@/features/smith/agent-status-filter"
-import { PENDING_AGENTS_LABEL } from "@/features/smith/agent-waiting"
 import {
   formatDisplayPath,
   formatFolderName,
@@ -53,41 +43,27 @@ import {
   useSidebarMachines,
 } from "@/features/smith/machines"
 import type { MachineInfo } from "@/features/smith/machine-store"
-import type { ProjectsColumn } from "@/features/smith/plugins/contract"
 import { loadProjectsColumns } from "@/features/smith/plugins/registry"
 import { ProjectIcon } from "@/features/smith/project-icon"
-import {
-  ProjectCellButton,
-  ProjectCellDetail,
-} from "@/features/smith/projects-page-cell"
 import {
   projectsQueryClient,
   useProjectsPageData,
   type MachineProjects,
 } from "@/features/smith/projects-page-data"
 import {
-  agentCountText,
-  jobCountText,
   liveProject,
-  mergeProject,
   projectMatches,
-  projectsSummary,
+  PROJECT_STATUSES,
   sameLiveProject,
   sortByActivity,
-  splitPath,
-  worktreeCountText,
-  type ProjectOverview,
   type ProjectStatus,
 } from "@/features/smith/projects-page-model"
 import {
   projectRowId,
-  setOpenProject,
+  setProjectOpen,
   setProjectsSearch,
-  setProjectsSort,
-  toggleOpenProject,
-  useOpenProject,
+  useProjectOpen,
   useProjectsSearch,
-  useProjectsSort,
 } from "@/features/smith/projects-page-state"
 import {
   ProjectAgentRows,
@@ -105,77 +81,75 @@ import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
 /**
- * The Projects page: the projects of all machines of the sidebar, a row for
- * each. A row says who works or waits in the project, its latest agent, what
- * runs, and what the plugins know (the state of the repository). It opens in
- * place and shows its agents with the rows of the sidebar.
+ * The Projects page: the projects of all machines of the sidebar in one
+ * list, a line for each. A line says only what can need you: the agents that
+ * wait, work or are done and unread, the uncommitted changes (from the Git
+ * plugin), and the last activity. It opens in place and shows its path, its
+ * branch, and its agents with the rows of the sidebar.
  *
  * The agents are live, from the agent sources of the sidebar; a change of an
- * agent draws only its row. The rest comes from `projects-page-data.ts`.
+ * agent draws only its line. The rest comes from `projects-page-data.ts`.
  */
 
 /** With fewer projects, you see them all: no search. */
 const SEARCH_MIN_PROJECTS = 9
+
+type Row = {
+  id: string
+  project: string
+  machine: MachineInfo
+  source: SidebarAgentSource
+  columns: MachineProjects["columns"]
+}
 
 export function ProjectsPage({ shownMachineId }: WindowPageProps) {
   const machines = useSidebarMachines(shownMachineId)
   const sources = useOrderedAgentSources(machines)
   const columns = React.use(loadProjectsColumns())
   const data = useProjectsPageData(machines, sources, columns)
+  const rows = useRowOrder(
+    data.flatMap(({ projects, ...group }) =>
+      projects.map((project) => ({
+        ...group,
+        project,
+        id: projectRowId(group.machine.id, project),
+      }))
+    )
+  )
   const search = useProjectsSearch()
-  const count = data.reduce((sum, { projects }) => sum + projects.length, 0)
-  // A machine that is away can have projects that nobody knows of here.
-  const empty =
-    count === 0 && data.every(({ machine }) => machine.state === "online")
-  const searchable = count >= SEARCH_MIN_PROJECTS
+  const searchable = rows.length >= SEARCH_MIN_PROJECTS
   const query = searchable ? search.trim() : ""
-  const groups = data.map((group) => ({
-    ...group,
-    matching: query
-      ? group.projects.filter((project) =>
-          projectMatches(
-            query,
-            project,
-            group.columns.flatMap(({ column, facts }) =>
-              project in facts ? column.searchText(facts[project]) : []
-            )
-          )
-        )
-      : group.projects,
-  }))
-  const matches = groups.reduce((sum, { matching }) => sum + matching.length, 0)
-  // A machine without the data of a plugin leaves its place empty, so the
-  // columns of all machines are in line.
-  const columnCount = Math.max(0, ...data.map((group) => group.columns.length))
+  const matching = query
+    ? rows.filter((row) =>
+        projectMatches(query, row.project, [
+          row.machine.label,
+          ...rowDetails(row),
+        ])
+      )
+    : rows
+  const labelled = machines.length > 1
 
   return (
     <WindowPageFrame
       shownMachineId={shownMachineId}
-      width="88rem"
-      className="@container/projects text-sm"
+      className="text-sm"
       initialFocus={() => projectButtons()[0]}
       onKeyDown={moveFocus}
       actions={
-        <>
-          {count > 1 ? <SortButton /> : null}
-          <AddProjectButton
-            machines={machines}
-            shownMachineId={shownMachineId}
-          />
-        </>
+        <AddProjectButton machines={machines} shownMachineId={shownMachineId} />
       }
     >
       {/* The favicons are in the same cache as the rest of the page. */}
       <QueryClientProvider client={projectsQueryClient}>
         {searchable ? (
-          <InputGroup className="mb-3 max-w-sm">
+          <InputGroup className="mb-3">
             <InputGroupAddon>
               <SearchIcon />
             </InputGroupAddon>
             <InputGroupInput
               type="search"
               value={search}
-              placeholder="Name, path or branch"
+              placeholder="Search projects"
               aria-label="Search projects"
               onChange={(event) => setProjectsSearch(event.target.value)}
               onKeyDown={(event) => {
@@ -187,33 +161,22 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
             />
           </InputGroup>
         ) : null}
-        {count > 0 ? <Summary groups={data} /> : null}
-        {groups.map((group) =>
-          empty || (query && group.matching.length === 0) ? null : (
-            <MachineProvider
-              key={group.machine.id}
-              machineId={group.machine.id}
-            >
-              <MachineProjectList
-                group={group}
-                matching={group.matching}
-                columnCount={columnCount}
-                labelled={machines.length > 1}
-                shown={group.machine.id === shownMachineId}
-              />
+        <ul className="flex flex-col gap-0.5">
+          {matching.map((row) => (
+            <MachineProvider key={row.id} machineId={row.machine.id}>
+              <ProjectRow row={row} labelled={labelled} />
             </MachineProvider>
-          )
-        )}
-        {query && matches === 0 ? (
+          ))}
+        </ul>
+        {query && matching.length === 0 ? (
           <p className="px-2 py-8 text-center text-muted-foreground">
             No project matches “{query}”.
           </p>
         ) : null}
-        {empty ? (
+        {rows.length === 0 ? (
           <div className="flex flex-col items-center gap-4 px-4 py-16 text-center">
             <p className="max-w-sm text-muted-foreground">
-              No projects yet. Add a folder, and Smith shows its agents, its
-              repository and what runs in it here.
+              No projects yet. Add a folder to start agents in it.
             </p>
             <AddProjectButton
               machines={machines}
@@ -259,31 +222,6 @@ function moveFocus(event: React.KeyboardEvent<HTMLElement>) {
   event.preventDefault()
   event.stopPropagation()
   rows[next]?.focus()
-}
-
-function SortButton() {
-  const sort = useProjectsSort()
-  const byActivity = sort === "activity"
-  return (
-    <TitleTooltip
-      title={
-        byActivity
-          ? "Last activity first. Click for the order of the sidebar."
-          : "The order of the sidebar. Click for the last activity first."
-      }
-    >
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Sort by last activity"
-        aria-pressed={byActivity}
-        className="aria-pressed:bg-muted"
-        onClick={() => setProjectsSort(byActivity ? "sidebar" : "activity")}
-      >
-        <ArrowDownWideNarrowIcon />
-      </Button>
-    </TitleTooltip>
-  )
 }
 
 /**
@@ -347,84 +285,53 @@ function AddProjectButton({
   )
 }
 
-/** Who works and waits, and what the columns add, in one line. */
-function Summary({ groups }: { groups: Array<MachineProjects> }) {
-  const online = groups.filter(({ machine }) => machine.state === "online")
-  const subscribe = (listener: () => void) => {
-    const subscriptions = online.map(({ source }) =>
-      source.store.subscribe(listener)
-    )
-    return () => {
-      for (const subscription of subscriptions) subscription.unsubscribe()
-    }
-  }
-  const agents = React.useSyncExternalStore(subscribe, () => {
-    let waiting = 0
-    let working = 0
-    for (const { source } of online)
-      for (const entry of source.store.state.allEntriesByKey.values()) {
-        if (agentMatchesStatusFilter(entry, "waiting")) waiting += 1
-        if (agentMatchesStatusFilter(entry, "working")) working += 1
-      }
-    return `${waiting} ${working}`
-  })
-  const [waiting = 0, working = 0] = agents.split(" ").map(Number)
-  const facts = new Map<ProjectsColumn, Array<unknown>>()
-  for (const group of online)
-    for (const entry of group.columns)
-      facts.set(entry.column, [
-        ...(facts.get(entry.column) ?? []),
-        ...group.projects.flatMap((project) =>
-          project in entry.facts ? [entry.facts[project]] : []
-        ),
-      ])
-  const text = projectsSummary(
-    groups.reduce((sum, { projects }) => sum + projects.length, 0),
-    { waiting, working },
-    [...facts].flatMap(([column, values]) => column.summary(values))
-  )
-  return (
-    <p
-      data-projects-summary
-      className="mb-3 min-h-5 px-2 text-muted-foreground"
-    >
-      {text}
-    </p>
+/** What the plugins say of the project in its open row, as the branch. */
+function rowDetails({ project, columns }: Row) {
+  return columns.flatMap(({ column, facts }) =>
+    project in facts ? column.details(facts[project]) : []
   )
 }
 
-/** The order of the rows. It is the same for all columns of a machine. */
-function useProjectOrder(group: MachineProjects) {
-  const sort = useProjectsSort()
-  const { source, projects, overviews, overviewLoading } = group
-  const agentsLoading = useSelector(source.store, (state) =>
-    projects.some((project) => state.loadingByProject[project])
-  )
-  const visits = React.useSyncExternalStore(subscribeVisits, () => visitCount)
+/** The last activity first. */
+function useRowOrder(rows: Array<Row>) {
   // The rows stay in place while you look at them: agents that work would
   // change the order all the time. They sort again when the page opens or
-  // comes back, when the projects change, and when the data has loaded.
-  const key = [sort, visits, overviewLoading, agentsLoading, ...projects].join(
-    "\n"
+  // comes back, when the projects change, and when the agents have loaded.
+  const loaded = React.useSyncExternalStore(
+    (listener) => {
+      const subscriptions = [
+        ...new Set(rows.map(({ source }) => source.store)),
+      ].map((store) => store.subscribe(listener))
+      return () => {
+        for (const subscription of subscriptions) subscription.unsubscribe()
+      }
+    },
+    () =>
+      rows
+        .map(({ project, source }) => {
+          const { allAgentKeysByProject, loadingByProject } = source.store.state
+          if (loadingByProject[project]) return "loading"
+          return allAgentKeysByProject[project]?.length ? "agents" : "none"
+        })
+        .join()
   )
+  const visits = React.useSyncExternalStore(subscribeVisits, () => visitCount)
+  const key = [visits, loaded, ...rows.map(({ id }) => id)].join("\n")
   const [order, setOrder] = React.useState<{
     key: string
-    projects: Array<string>
+    ids: Array<string>
   }>()
-  if (order?.key === key) return order.projects
-  const next =
-    sort === "sidebar"
-      ? projects
-      : sortByActivity(
-          projects,
-          (project) =>
-            mergeProject(
-              liveProject(projectEntries(source, project)),
-              overviews?.[project]
-            ).latest?.time ?? 0
-        )
-  setOrder({ key, projects: next })
-  return next
+  let ids = order?.ids
+  if (!ids || order?.key !== key) {
+    ids = sortByActivity(
+      rows,
+      ({ project, source }) =>
+        projectAgents(source.store.state, project).latest?.time ?? 0
+    ).map(({ id }) => id)
+    setOrder({ key, ids })
+  }
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  return ids.flatMap((id) => byId.get(id) ?? [])
 }
 
 let visitCount = 0
@@ -439,560 +346,230 @@ function subscribeVisits(listener: () => void) {
   return () => document.removeEventListener("visibilitychange", onChange)
 }
 
-function projectEntries({ store }: SidebarAgentSource, project: string) {
-  const { allAgentKeysByProject, allEntriesByKey } = store.state
-  return (allAgentKeysByProject[project] ?? []).map((key) =>
-    allEntriesByKey.get(key)
+function projectAgents(
+  state: SidebarAgentSource["store"]["state"],
+  project: string
+) {
+  return liveProject(
+    (state.allAgentKeysByProject[project] ?? []).map((key) =>
+      state.allEntriesByKey.get(key)
+    )
   )
 }
 
-// Cells of one column have the same left edge in all rows.
-const GRID_CLASS = "@4xl/projects:grid @4xl/projects:grid-cols-(--projects)"
-
-function gridStyle(columns: number) {
-  return {
-    "--projects": [
-      "minmax(0,1.1fr)",
-      "11.5rem",
-      "minmax(0,1.2fr)",
-      ...Array.from({ length: columns }, () => "minmax(0,1.5fr)"),
-      "4.25rem",
-    ].join(" "),
-  } as React.CSSProperties
-}
-
-function MachineProjectList({
-  group,
-  matching,
-  columnCount,
-  labelled,
-  shown,
-}: {
-  group: MachineProjects
-  matching: Array<string>
-  /** With more than one machine, the heading names the machine. */
-  /** The most plugin columns of a machine. */
-  columnCount: number
-  labelled: boolean
-  shown: boolean
-}) {
-  const { machine, source, overviews, overviewLoading, columns } = group
-  const order = useProjectOrder(group)
-  const matches = new Set(matching)
-  const offline = machine.state !== "online"
-  return (
-    <section
-      aria-label={labelled ? machine.label : "Projects"}
-      data-projects-machine={machine.id}
-      className="mb-6"
-      style={gridStyle(columnCount)}
-    >
-      <div
-        className={cn(
-          "h-8 items-center gap-x-4 border-b border-border/70 px-2 text-xs text-muted-foreground",
-          labelled ? "flex" : "hidden",
-          GRID_CLASS
-        )}
-      >
-        {labelled ? (
-          <h2 className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium text-foreground">
-              {machine.label}
-            </span>
-            {offline ? (
-              <span className="shrink-0">
-                {machineStateLabel(machine)}, as last seen
-              </span>
-            ) : null}
-          </h2>
-        ) : (
-          <span>Project</span>
-        )}
-        <span className="hidden @4xl/projects:block">Now</span>
-        <span className="hidden @4xl/projects:block">Latest agent</span>
-        {columns.map(({ column }) => (
-          <span key={column.feature} className="hidden @4xl/projects:block">
-            {column.title}
-          </span>
-        ))}
-      </div>
-      {group.projects.length === 0 ? (
-        <p className="px-2 py-3 text-muted-foreground">
-          {offline ? "No known projects." : "No projects on this machine."}
-        </p>
-      ) : (
-        <ul>
-          {order
-            .filter((project) => matches.has(project))
-            .map((project) => (
-              <ProjectRow
-                key={project}
-                project={project}
-                source={source}
-                overview={overviews?.[project]}
-                loading={overviewLoading}
-                columns={columns}
-                online={!offline}
-                shown={shown}
-              />
-            ))}
-        </ul>
-      )}
-    </section>
-  )
-}
-
-const STATUS_BUTTONS: ReadonlyArray<{
-  status: ProjectStatus
-  icon: React.ReactNode
-  text: string
-  title: string
-  className?: string
-}> = [
-  {
-    status: "waiting",
+const STATUS_ICONS: Record<
+  ProjectStatus,
+  { icon: React.ReactNode; title: string; className?: string }
+> = {
+  waiting: {
     icon: <MessageCircleQuestionIcon className="size-3.5" />,
-    text: "waiting",
-    title: "Waiting for you",
+    title: "waiting for you",
     className: "text-amber-600 dark:text-amber-500",
   },
-  {
-    status: "working",
-    icon: <Spinner size="xs" />,
-    text: "working",
-    title: "Working",
+  working: { icon: <Spinner size="xs" />, title: "working" },
+  done: {
+    icon: <span className="size-2 rounded-full bg-primary" />,
+    title: "done",
   },
-  {
-    status: "pending",
-    icon: <ClockIcon className="size-3.5" />,
-    text: "pending",
-    title: PENDING_AGENTS_LABEL,
-  },
-  {
-    status: "done",
-    icon: <span className="mx-0.5 size-2 rounded-full bg-primary" />,
-    text: "done",
-    title: "Done, and nobody has read it",
-  },
-]
+}
 
 function ProjectRow({
-  project,
-  source,
-  overview,
-  loading,
-  columns,
-  online,
-  shown,
+  row,
+  labelled,
 }: {
-  project: string
-  source: SidebarAgentSource
-  overview: ProjectOverview | undefined
-  loading: boolean
-  columns: MachineProjects["columns"]
-  online: boolean
-  shown: boolean
+  row: Row
+  /** With more than one machine, the row names its machine. */
+  labelled: boolean
 }) {
-  const { machineId, projectActions } = source
-  const rowId = projectRowId(machineId, project)
-  const shows = useOpenProject(rowId)
+  const { id, project, machine, source, columns } = row
+  const { projectActions } = source
+  const isOpen = useProjectOpen(id)
   const contentId = React.useId()
-  const live = useSelector(
+  const { statuses, latest } = useSelector(
     source.store,
-    (state) =>
-      liveProject(
-        (state.allAgentKeysByProject[project] ?? []).map((key) =>
-          state.allEntriesByKey.get(key)
-        )
-      ),
+    (state) => projectAgents(state, project),
     { compare: sameLiveProject }
   )
-  const { agentCount, latest, jobs } = mergeProject(live, overview)
   const name = formatFolderName(project) || project
-  const path = formatDisplayPath(project)
-  const [pathStart, pathEnd] = splitPath(path)
-  const missing = overview?.folder === "missing"
-  const servers = overview?.servers ?? []
-  const worktrees = overview?.worktrees ?? 0
-  const createAgent = missing
-    ? undefined
-    : projectActions.onCreateAgentInProject
+  const online = machine.state === "online"
+  const createAgent = projectActions.onCreateAgentInProject
   const openTab =
-    online && !missing && latest
+    online && latest
       ? (tab: `plugin:${string}`) =>
-          openMachine(machineId, {
+          openMachine(machine.id, {
             agentId: latest.id,
             action: { type: "open-agent-tab", agentId: latest.id, tab },
           })
       : undefined
-  const tabs = columns.flatMap(({ column, facts }) => {
-    const { tab } = column
-    return tab && openTab && project in facts && tab.shows(facts[project])
-      ? [{ title: tab.title, open: () => openTab(tab.id) }]
-      : []
-  })
-  const actions = {
-    ...projectActions,
-    onCreateAgentInProject: createAgent,
-  }
-  const menuTabs = (Item: typeof DropdownMenuItem | typeof ContextMenuItem) =>
-    tabs.map((tab) => (
-      <Item key={tab.title} onClick={tab.open}>
-        {tab.title}
-      </Item>
-    ))
-  const hasActions = Object.values(actions).some(Boolean)
-  const show = (filter: AgentStatusFilter) => toggleOpenProject(rowId, filter)
-  const agentText = agentCountText(agentCount)
+  const menuItems = (
+    Item: typeof DropdownMenuItem | typeof ContextMenuItem
+  ) => (
+    <ProjectMenuItems
+      Item={Item}
+      project={project}
+      store={source.store}
+      actions={projectActions}
+    >
+      {columns.map(({ column: { feature, tab }, facts }) =>
+        tab && openTab && project in facts && tab.shows(facts[project]) ? (
+          <Item key={feature} onClick={() => openTab(tab.id)}>
+            {tab.title}
+          </Item>
+        ) : null
+      )}
+    </ProjectMenuItems>
+  )
+  const hasActions = Object.values(projectActions).some(Boolean)
+  const machineText = [
+    labelled ? machine.label : "",
+    online ? "" : machineStateLabel(machine),
+  ]
+    .filter(Boolean)
+    .join(" · ")
 
-  const serverLinks = servers.map(({ port, label, agentId }) => {
-    const text = `localhost:${port}`
-    const title = `Dev server${label ? ` “${label}”` : ""} on port ${port}`
-    return agentId ? (
-      <TitleTooltip key={port} title={`${title}. Open its agent.`}>
-        <ProjectCellButton onClick={() => openMachine(machineId, { agentId })}>
-          {text}
-        </ProjectCellButton>
-      </TitleTooltip>
-    ) : (
-      <span key={port} title={title}>
-        {text}
-      </span>
-    )
-  })
-
-  const row = (
+  const line = (
     <div
       data-project-row={project}
       className={cn(
-        "group/project relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 rounded-md px-2 py-2 hover:bg-muted/50 @4xl/projects:min-h-13 @4xl/projects:items-start @4xl/projects:gap-x-4",
-        shows && "bg-muted/50",
-        GRID_CLASS
+        "group/project relative flex h-10 items-center gap-3 rounded-md pr-1 pl-2 hover:bg-muted/50",
+        isOpen && "bg-muted/50"
       )}
     >
-      <div className="flex min-w-0 items-center gap-2 @4xl/projects:items-start">
-        <ProjectIcon project={project} className="@4xl/projects:mt-0.5" />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1">
-            {/* The button covers the row; the other buttons are above it. */}
-            <button
-              type="button"
-              data-project-toggle
-              aria-expanded={Boolean(shows)}
-              aria-controls={contentId}
-              className="min-w-0 truncate text-left font-medium outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-              title={path}
-              onClick={() => setOpenProject(rowId, shows ? undefined : "all")}
-            >
-              {name}
-            </button>
-            <ChevronRightIcon
-              aria-hidden="true"
-              className={cn(
-                "size-3.5 shrink-0 text-muted-foreground",
-                shows && "rotate-90"
-              )}
-            />
-          </div>
-          {missing ? (
-            <span className="flex items-center gap-1 text-xs text-destructive">
-              <FolderXIcon className="size-3.5 shrink-0" />
-              The folder does not exist
-            </span>
-          ) : (
-            <ProjectCellDetail className="gap-0">
-              {pathStart ? (
-                <span
-                  className={cn(
-                    "shrink-[9999] truncate",
-                    // "~…" stays when even the last folders do not fit.
-                    pathStart.length > 3 && "min-w-5"
-                  )}
-                >
-                  {pathStart}
-                </span>
-              ) : null}
-              <span className="min-w-0 truncate">{pathEnd}</span>
-            </ProjectCellDetail>
-          )}
-        </div>
-      </div>
-
-      <div className="flex min-w-0 items-center gap-x-3 gap-y-0.5 pr-17 text-xs leading-5 @4xl/projects:flex-wrap @4xl/projects:pr-0">
-        {STATUS_BUTTONS.map(({ status, icon, text, title, className }) =>
-          live.statuses[status] > 0 ? (
-            <TitleTooltip key={status} title={title}>
-              <ProjectCellButton
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <ProjectIcon project={project} />
+        {/* The button covers the row; the other buttons are above it. */}
+        <button
+          type="button"
+          data-project-toggle
+          aria-expanded={isOpen}
+          aria-controls={contentId}
+          className="min-w-0 truncate text-left font-medium outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+          onClick={() => setProjectOpen(id, !isOpen)}
+        >
+          {name}
+        </button>
+        {machineText ? (
+          <span className="min-w-0 shrink-[2] truncate text-muted-foreground">
+            {machineText}
+          </span>
+        ) : null}
+      </span>
+      <span className="flex shrink-0 items-center gap-3 text-xs">
+        {PROJECT_STATUSES.map((status) => {
+          const count = statuses[status]
+          const { icon, title, className } = STATUS_ICONS[status]
+          return count > 0 ? (
+            <TitleTooltip key={status} title={`${count} ${title}`}>
+              <span
+                role="img"
+                aria-label={`${count} ${title}`}
                 data-project-status={status}
-                className={className}
-                aria-label={`${live.statuses[status]} ${text} in ${name}`}
-                aria-pressed={shows === status}
-                onClick={() => show(status)}
+                className={cn(
+                  "relative flex items-center gap-1 tabular-nums",
+                  className
+                )}
               >
                 {icon}
-                {live.statuses[status]}
-                <span className="hidden @lg/projects:inline">{text}</span>
-              </ProjectCellButton>
+                {count}
+              </span>
             </TitleTooltip>
           ) : null
-        )}
-        {jobs.length > 0 ? (
-          <TitleTooltip
-            title={jobs
-              .map((job) => `${job.name}: ${job.agentTitle}`)
-              .join("\n")}
-          >
-            <ProjectCellButton
-              data-project-jobs
-              aria-label={`${jobCountText(jobs.length)} in ${name}`}
-              aria-pressed={shows === "live"}
-              onClick={() => show("live")}
-            >
-              <span
-                className={cn(
-                  "mx-1 size-1.5 rounded-full bg-success",
-                  jobs.some((job) => job.state === "input") &&
-                    "animate-pulse bg-sky-500"
-                )}
-              />
-              {jobs.length}
-              <span className="hidden @lg/projects:inline">
-                {jobs.length === 1 ? "job" : "jobs"}
-              </span>
-            </ProjectCellButton>
-          </TitleTooltip>
-        ) : null}
-        <span className="hidden gap-x-3 @lg/projects:flex @lg/projects:empty:hidden">
-          {serverLinks}
-        </span>
-      </div>
-
-      <div className="col-span-2 min-w-0 pl-6 @4xl/projects:col-span-1 @4xl/projects:pl-0">
-        {latest ? (
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span className="truncate" title={latest.title}>
-              {latest.title}
-            </span>
-            <SidebarAgentTime
-              value={new Date(latest.time).toISOString()}
-              className="shrink-0 text-xs text-muted-foreground"
-            />
-            <span className="shrink-0 text-xs text-muted-foreground @4xl/projects:hidden">
-              {agentText}
-            </span>
-          </span>
-        ) : loading ? (
-          <span aria-hidden="true">&nbsp;</span>
-        ) : (
-          <span className="text-muted-foreground">No agents</span>
-        )}
-        {agentCount > 0 ? (
-          <ProjectCellDetail>
-            <span className="truncate">
-              {[
-                agentText,
-                ...(worktrees > 0 ? [worktreeCountText(worktrees)] : []),
-              ].join(" · ")}
-            </span>
-          </ProjectCellDetail>
-        ) : null}
-      </div>
-
-      {columns.map(({ column, facts, loading: columnLoading }) => (
-        <div
+        })}
+      </span>
+      {columns.map(({ column, facts }) => (
+        <span
           key={column.feature}
           data-project-column={column.feature}
-          className="col-span-2 min-h-5 min-w-0 pl-6 @4xl/projects:col-span-1 @4xl/projects:pl-0"
+          className="flex shrink-0 justify-end text-xs text-muted-foreground sm:w-20"
         >
-          {missing ? null : project in facts ? (
+          {project in facts ? (
             <column.Cell facts={facts[project]} openTab={openTab} />
-          ) : columnLoading ? null : (
-            <span className="text-muted-foreground">Not known</span>
-          )}
-        </div>
+          ) : null}
+        </span>
       ))}
-
-      <div className="absolute top-0.5 right-1 z-1 flex items-center @4xl/projects:static @4xl/projects:col-start-[-2] @4xl/projects:row-start-1 @4xl/projects:-my-1.5 @4xl/projects:justify-end">
-        {createAgent ? (
-          <TitleTooltip title={`New agent in ${name}`}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`New agent in ${name}`}
-              onClick={() => createAgent(project)}
-            >
-              <SquarePenIcon />
-            </Button>
-          </TitleTooltip>
-        ) : null}
-        {hasActions ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Project actions for ${name}`}
-                />
-              }
-            >
-              <EllipsisVerticalIcon />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <ProjectMenuItems
-                Item={DropdownMenuItem}
-                project={project}
-                store={source.store}
-                actions={actions}
+      {/* The actions take the place of the time; a touch screen has both. */}
+      <span className="relative flex h-9 shrink-0 items-center justify-end sm:w-18 [@media(hover:none)]:w-auto">
+        <SidebarAgentTime
+          value={latest ? new Date(latest.time).toISOString() : undefined}
+          className="pr-2 text-xs text-muted-foreground group-hover/project:opacity-0 group-has-focus-visible/project:opacity-0 group-has-data-popup-open/project:opacity-0 [@media(hover:none)]:opacity-100!"
+        />
+        <span className="absolute right-0 z-1 flex opacity-0 group-hover/project:opacity-100 group-has-focus-visible/project:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100">
+          {createAgent ? (
+            <TitleTooltip title="New agent">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`New agent in ${name}`}
+                className="[@media(hover:none)]:hidden"
+                onClick={() => createAgent(project)}
               >
-                {menuTabs(DropdownMenuItem)}
-              </ProjectMenuItems>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-      </div>
+                <SquarePenIcon />
+              </Button>
+            </TitleTooltip>
+          ) : null}
+          {hasActions ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Project actions for ${name}`}
+                  />
+                }
+              >
+                <EllipsisVerticalIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                {menuItems(DropdownMenuItem)}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </span>
+      </span>
     </div>
   )
 
   return (
-    <li className="border-b border-border/50 py-0.5">
+    <li>
       {hasActions ? (
         <ContextMenu>
-          <ContextMenuTrigger render={row} />
+          <ContextMenuTrigger render={line} />
           <ContextMenuContent className="w-48">
-            <ProjectMenuItems
-              Item={ContextMenuItem}
-              project={project}
-              store={source.store}
-              actions={actions}
-            >
-              {menuTabs(ContextMenuItem)}
-            </ProjectMenuItems>
+            {menuItems(ContextMenuItem)}
           </ContextMenuContent>
         </ContextMenu>
       ) : (
-        row
+        line
       )}
-      <div id={contentId} hidden={!shows}>
-        {shows ? (
-          <ProjectDetails
-            project={project}
-            source={source}
-            shows={shows}
-            onShowAll={() => setOpenProject(rowId, "all")}
-            agentCount={agentCount}
-            archivedJobs={jobs.filter(
-              (job) => !live.agentIds.includes(job.agentId)
-            )}
-            shown={shown}
-            servers={serverLinks}
-          >
-            {createAgent ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => createAgent(project)}
-              >
-                <SquarePenIcon />
-                New agent
-              </Button>
-            ) : null}
-            {tabs.map((tab) => (
-              <Button
-                key={tab.title}
-                variant="outline"
-                size="sm"
-                onClick={tab.open}
-              >
-                {tab.title}
-              </Button>
-            ))}
-          </ProjectDetails>
-        ) : null}
+      <div id={contentId} hidden={!isOpen}>
+        {isOpen ? <ProjectDetails row={row} /> : null}
       </div>
     </li>
   )
 }
 
-const FILTER_TITLES: Record<AgentStatusFilter, string> = {
-  waiting: "Agents that wait for you",
-  working: "Agents that work",
-  pending: "Agents that wait for subagents, jobs, timers or watches",
-  done: "Finished agents that nobody has read",
-  live: "Agents with running jobs",
-}
+const NO_AGENTS: Array<string> = []
 
-/** The agents of an open row, with the rows and the actions of the sidebar. */
-function ProjectDetails({
-  project,
-  source,
-  shows,
-  onShowAll,
-  agentCount,
-  archivedJobs,
-  shown,
-  servers,
-  children,
-}: {
-  project: string
-  source: SidebarAgentSource
-  shows: AgentStatusFilter | "all"
-  onShowAll: () => void
-  agentCount: number
-  /** Jobs of agents that are not in the list. */
-  archivedJobs: Array<{ id: string }>
-  shown: boolean
-  /** The dev servers, for a window without the space for them in the row. */
-  servers: Array<React.ReactNode>
-  children: React.ReactNode
-}) {
-  const { machineId, store, agentActions, jobActions } = source
+/** The path, the branch, and the agents, with the rows of the sidebar. */
+function ProjectDetails({ row }: { row: Row }) {
+  const { project, source } = row
+  const { store, agentActions, jobActions } = source
   const agentKeys = useSelector(
     store,
-    (state) => {
-      const keys = state.allAgentKeysByProject[project] ?? []
-      if (shows === "all") return keys
-      return keys.filter((key) => {
-        const entry = state.allEntriesByKey.get(key)
-        return entry ? agentMatchesStatusFilter(entry, shows) : false
-      })
-    },
-    {
-      compare: (left, right) =>
-        left.length === right.length &&
-        left.every((key, index) => key === right[index]),
-    }
+    (state) => state.allAgentKeysByProject[project] ?? NO_AGENTS
   )
-  // The summary of another machine has only its newest agents.
-  const more = shows === "all" && agentKeys.length === 0 && agentCount > 0
   return (
     <SidebarAgentJobsContext value={jobActions}>
-      <div className="flex flex-col gap-2 py-2 pl-2">
-        <p className="truncate px-2 text-xs text-muted-foreground @4xl/projects:hidden">
-          {formatDisplayPath(project)}
+      <div className="flex flex-col gap-1 pt-2 pb-3">
+        <p className="truncate pl-8 text-xs text-muted-foreground">
+          {[formatDisplayPath(project), ...rowDetails(row)].join(" · ")}
         </p>
-        {servers.length > 0 ? (
-          <div className="flex flex-wrap gap-x-3 px-2 text-xs @lg/projects:hidden">
-            {servers}
-          </div>
-        ) : null}
-        {shows === "all" ? null : (
-          <p className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-            {FILTER_TITLES[shows]}
-            <ProjectCellButton
-              className="text-foreground underline"
-              onClick={onShowAll}
-            >
-              Show all
-            </ProjectCellButton>
-          </p>
-        )}
         {agentKeys.length > 0 ? (
-          <div className="max-w-3xl text-sidebar-foreground">
+          <div className="pl-2 text-sidebar-foreground">
             <ProjectAgentRows
               project={project}
               agentKeys={agentKeys}
-              showAll={shows !== "all"}
               projectAgentsStore={store}
               activeAgentStore={source.activeAgentStore}
               selectedAgentKeyStore={source.selectedAgentKeyStore}
@@ -1010,33 +587,9 @@ function ProjectDetails({
               }
             />
           </div>
-        ) : more ? null : (
-          <p className="px-2 text-muted-foreground">
-            {shows === "all" ? "No agents." : "None now."}
-          </p>
+        ) : (
+          <p className="pl-8 text-muted-foreground">No agents.</p>
         )}
-        {shows === "live" && archivedJobs.length > 0 && shown ? (
-          <ProjectCellButton
-            className="px-2 text-muted-foreground"
-            onClick={() =>
-              emitSmithEvent("smith:open-archived-agents", {
-                project,
-                jobs: true,
-              })
-            }
-          >
-            {jobCountText(archivedJobs.length)} of archived agents…
-          </ProjectCellButton>
-        ) : null}
-        {more ? (
-          <ProjectCellButton
-            className="px-2 text-muted-foreground"
-            onClick={() => openMachine(machineId)}
-          >
-            {agentCountText(agentCount)}. Open the machine to see them.
-          </ProjectCellButton>
-        ) : null}
-        <div className="flex flex-wrap gap-2 px-2 empty:hidden">{children}</div>
       </div>
     </SidebarAgentJobsContext>
   )

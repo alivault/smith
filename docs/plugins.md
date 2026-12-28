@@ -39,10 +39,10 @@ contributes through `contract.ts` there:
 - `rightSidebarDocument`: a kind of document tab, for example a commit diff.
   A tab opens one with `onOpenDocument`.
 - `toolRenderer`: how a tool call looks in the conversation.
-- `projectsColumn`: a column of the Projects page. The page says when to load
-  the facts of the projects of a machine, and keeps them; the plugin asks its
-  own server part, draws the cell, and gives the text for the search and the
-  summary.
+- `projectsColumn`: a place in the rows of the Projects page. The page says
+  when to load the facts of the projects of a machine, and keeps them; the
+  plugin asks its own server part, draws the cell (nothing when nothing needs
+  a look), and gives the text for the open row and the search.
 
 A view asks the app for things outside its tab with events
 (`agent/events.ts`), and does not reach into the app shell:

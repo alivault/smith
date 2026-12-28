@@ -62,7 +62,6 @@ const FEATURES = [
   "github-pr-actions",
   "github-actions",
   "project-move",
-  "projects-overview",
   "machine-setup",
   "tailscale-devices",
   "apns-push",

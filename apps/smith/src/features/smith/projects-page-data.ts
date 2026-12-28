@@ -3,7 +3,6 @@ import * as React from "react"
 import { useQueries } from "@tanstack/react-query"
 
 import { useSmithEvent } from "@/features/smith/agent/events"
-import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
   hasServerFeature,
   viewerContextIdForSummaries,
@@ -13,22 +12,17 @@ import type {
   ProjectsColumn,
   ProjectsColumnAnswer,
 } from "@/features/smith/plugins/contract"
-import {
-  sameRepository,
-  type ProjectOverview,
-} from "@/features/smith/projects-page-model"
+import { sameRepository } from "@/features/smith/projects-page-model"
 import type { SidebarAgentSource } from "@/features/smith/sidebar"
 import { createSmithQueryClient } from "@/lib/smith/query-client"
 
 /**
  * What the Projects page loads for the projects of all machines, next to the
- * live agents: the overview of Smith, and the facts of the columns that
- * plugins add. Each is one request for each machine. They load again while
- * the page shows and is visible: after a change of the agents, after a git
- * event of the shown machine, and else each 30 seconds.
+ * live agents: the facts that plugins add, one request for each machine. They
+ * load again while the page shows and is visible: after a git event of the
+ * shown machine, and else each 30 seconds.
  */
 
-const OVERVIEW_FEATURE = "projects-overview"
 const REFRESH_MS = 30_000
 /** Some projects take longer than their answer: ask again. */
 const PENDING_MS = 1000
@@ -46,25 +40,14 @@ export type MachineProjects = {
   machine: MachineInfo
   source: SidebarAgentSource
   projects: Array<string>
-  /** Absent while it loads, and always from an older server. */
-  overviews: Record<string, ProjectOverview> | undefined
-  overviewLoading: boolean
   columns: Array<{
     column: ProjectsColumn
     /** By project. A project without facts still loads. */
     facts: Record<string, unknown>
-    loading: boolean
   }>
 }
 
 type ColumnRequest = { machineId: string; column: ProjectsColumn }
-
-const overviewKey = (machineId: string, projects?: Array<string>) => [
-  "smith",
-  "projects-overview",
-  machineId,
-  ...(projects ? [projects] : []),
-]
 
 const columnKey = (
   { machineId, column }: ColumnRequest,
@@ -89,33 +72,6 @@ function withAnswer(
       ...(before?.pending ?? []).filter((project) => !asked.includes(project)),
       ...next.pending,
     ],
-  }
-}
-
-function overviewOptions(machine: MachineInfo, projects: Array<string>) {
-  return {
-    queryKey: overviewKey(machine.id, projects),
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const answer = await fetchJson<{
-        projects: Record<string, ProjectOverview>
-      }>(
-        buildRequestUrl("/api/projects/overview", {
-          machineId: machine.id,
-          contextId: viewerContextIdForSummaries(),
-          searchParams: { project: projects },
-        }),
-        { signal }
-      )
-      return answer.projects
-    },
-    enabled:
-      machine.state === "online" &&
-      projects.length > 0 &&
-      hasServerFeature(machine.features, OVERVIEW_FEATURE),
-    refetchInterval: REFRESH_MS,
-    // After a new or a removed project, the others keep their facts.
-    placeholderData: (previous: Record<string, ProjectOverview> | undefined) =>
-      previous,
   }
 }
 
@@ -167,14 +123,6 @@ export function useProjectsPageData(
         projects,
       }))
   )
-  const overviews = useQueries(
-    {
-      queries: shown.map(({ machine, projects }) =>
-        overviewOptions(machine, projects)
-      ),
-    },
-    projectsQueryClient
-  )
   const answers = useQueries(
     {
       queries: requests.map(({ machine, column, projects }) =>
@@ -184,86 +132,18 @@ export function useProjectsPageData(
     projectsQueryClient
   )
 
-  useRefreshOnAgentChange(shown.map(({ source }) => source))
   useRefreshOnRepositoryChange(requests)
 
-  return shown.map(({ machine, source, projects }, index) => {
-    const overview = overviews[index]
-    return {
-      machine,
-      source,
-      projects,
-      overviews: overview?.data,
-      overviewLoading: Boolean(overview?.isLoading),
-      columns: requests.flatMap((request, at) =>
-        request.machine === machine &&
-        // Nothing to show: the page never read the machine, or cannot.
-        (answers[at]?.data || answers[at]?.isLoading)
-          ? [
-              {
-                column: request.column,
-                facts: answers[at]?.data?.facts ?? {},
-                loading: Boolean(
-                  answers[at]?.isLoading || answers[at]?.data?.pending.length
-                ),
-              },
-            ]
-          : []
-      ),
-    }
-  })
-}
-
-/** What the overview counts: the agents of the projects and their jobs. */
-function countedAgents(source: SidebarAgentSource) {
-  const { allEntriesByKey } = source.store.state
-  return [...allEntriesByKey]
-    .map(([key, entry]) =>
-      [key, ...(entry.jobs ?? []).map((job) => `${job.id}:${job.state}`)].join()
-    )
-    .join("\n")
-}
-
-/** A new or archived agent, or a job that starts or ends. Draws nothing. */
-function useRefreshOnAgentChange(sources: Array<SidebarAgentSource>) {
-  // By machine. They stay while the sources change: the machine list is new
-  // after each change of an agent.
-  const countedRef = React.useRef(new Map<string, string>())
-  const timersRef = React.useRef(new Map<string, number>())
-  React.useEffect(() => {
-    const check = (source: SidebarAgentSource) => {
-      const { machineId } = source
-      const now = countedAgents(source)
-      const before = countedRef.current.get(machineId)
-      countedRef.current.set(machineId, now)
-      const timers = timersRef.current
-      if (before === undefined || now === before || timers.has(machineId))
-        return
-      timers.set(
-        machineId,
-        window.setTimeout(() => {
-          timers.delete(machineId)
-          void projectsQueryClient.invalidateQueries({
-            queryKey: overviewKey(machineId),
-          })
-        }, CHANGE_DELAY_MS)
-      )
-    }
-    const subscriptions = sources.map((source) => {
-      check(source)
-      return source.store.subscribe(() => check(source))
-    })
-    return () => {
-      for (const subscription of subscriptions) subscription.unsubscribe()
-    }
-  }, [sources])
-  React.useEffect(() => {
-    const timers = timersRef.current
-    return () => {
-      for (const timer of timers.values()) window.clearTimeout(timer)
-      timers.clear()
-    }
-  }, [])
+  return shown.map(({ machine, source, projects }) => ({
+    machine,
+    source,
+    projects,
+    columns: requests.flatMap((request, at) =>
+      request.machine === machine
+        ? [{ column: request.column, facts: answers[at]?.data?.facts ?? {} }]
+        : []
+    ),
+  }))
 }
 
 /** Reads the changed repository again, and not the others. */
