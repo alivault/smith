@@ -7,7 +7,9 @@ external plugins.
 
 The built-in plugins are compiled into Smith. They contribute through
 `server/src/plugins/contract.ts`: extensions (tools, tasks, hooks), Agent-panel
-state, agent features, commands, configuration, and background work.
+state, agent features, commands, configuration, background work, and HTTP
+routes. The host answers a route of a plugin that is off with 404
+(`The Git plugin is off.`).
 
 The host owns the registries. A plugin receives scoped services rather than
 the Harness, Smith's service locator, or its filesystem. The import guard in
@@ -25,6 +27,33 @@ Changes apply when Smith starts again.
 
 Built-in plugins are on by default. External plugins are off until you turn
 them on.
+
+### Views in the web client
+
+The web part of a built-in plugin is in `src/features/smith/plugins/` and
+contributes through `contract.ts` there:
+
+- `rightSidebarTab`: a tab. It can show a live value after its title
+  (`Extra`), go before Smith's own tools (`leading`), and always be in the tab
+  row of the phone (`fixedOnPhone`).
+- `rightSidebarDocument`: a kind of document tab, for example a commit diff.
+  A tab opens one with `onOpenDocument`.
+- `toolRenderer`: how a tool call looks in the conversation.
+
+A view shows only when the server names its feature (by default the plugin
+ID). The features are in the manifest and in the machine list, also for the
+hub's own machine. A view that Smith had before it was a plugin also has a
+`featureMarker`: a feature that each server with the plugin names, also while
+the plugin is off. A server without the marker is older, so the view shows.
+
+### The Git plugin
+
+The Git plugin has the Changes and History tabs, the commit diffs, and the
+git actions (commit, push, pull, fetch, stage, discard) with their
+`/api/git-*` routes. While it is off, stored layouts keep its tabs, so they
+come back with it. Smith itself keeps what works without it: worktrees, the
+branch in the header (`/api/git-status`), and the branch picker of a new
+agent (`/api/git-changes?gitScope=branches`, `/api/git-checkout`).
 
 ## External plugins
 

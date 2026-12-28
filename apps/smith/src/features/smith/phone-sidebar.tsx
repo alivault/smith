@@ -281,8 +281,10 @@ export function PhoneSidebar({
       setActiveDocument,
     })
   }
-  // After its tab closes, the page shows the first tab.
+  // After its tab closes, the page shows the first tab. The closed tab is
+  // also no longer the tab of the sidebar: that tab counts as open.
   const leaveClosedTab = (item: TabRowItem) => {
+    if (activeTab === item) setActiveTab(homeTab)
     if (selected === item) selectTab("conversation")
   }
 

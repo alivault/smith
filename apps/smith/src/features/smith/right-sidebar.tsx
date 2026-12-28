@@ -904,7 +904,7 @@ function NoTabs({
               key={tab.item}
               variant="ghost"
               size="sm"
-              className="justify-start"
+              className="justify-start gap-2"
               onClick={() => onAdd(tab.item)}
             >
               {tab.icon}
@@ -914,7 +914,7 @@ function NoTabs({
           <Button
             variant="ghost"
             size="sm"
-            className="justify-start"
+            className="justify-start gap-2"
             onClick={onOpenFileDialog}
           >
             <FileIcon />
