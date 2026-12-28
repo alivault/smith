@@ -112,6 +112,11 @@ export function appShortcut(keys: string) {
   return `${appModifier}+${keys}`
 }
 
+/** Hides the panes beside the conversation, or shows them again. */
+export const sidePanesShortcut = appShortcut("\\")
+/** Shows the pane that has the focus alone, or shows all panes again. */
+export const expandPaneShortcut = appShortcut("Shift+\\")
+
 export function formatShortcutLabel(hotkey: string) {
   return formatForDisplay(hotkey, { useSymbols: true })
 }

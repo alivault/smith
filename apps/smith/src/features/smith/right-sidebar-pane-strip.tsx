@@ -5,6 +5,7 @@ import {
   useSortable,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
+import { MessageSquareIcon } from "lucide-react"
 
 import {
   ContextMenu,
@@ -13,6 +14,12 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import { Spinner } from "@/components/ui/spinner"
+import {
+  PaneRowStart,
+  PaneViewButton,
+  type PaneRow,
+} from "@/features/smith/pane-row"
 import {
   BrowserTabIcon,
   PaneTab,
@@ -45,21 +52,52 @@ import {
   filePathOfTabRowItem,
   sidebarDocumentId,
   type SidebarTabItem,
+  type TabRowItem,
 } from "@/features/smith/tab-row"
+import {
+  useSelector,
+  type SmithStore,
+} from "@/features/smith/tanstack-store-utils"
+import type { AgentState } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
 type TabViewContext = {
+  agentStore: SmithStore<AgentState>
   cwd: string
   documents: ReadonlyArray<SidebarDocument>
   support: SidebarTabSupport
   viewerContextId: string
 }
 
+/**
+ * The tab of the conversation. Its header has the title, so the tab has a
+ * short name, and tells only whether the agent works.
+ */
+function ConversationTab({
+  active,
+  agentStore,
+  onSelect,
+}: {
+  active: boolean
+  agentStore: SmithStore<AgentState>
+  onSelect: () => void
+}) {
+  const working = useSelector(agentStore, (state) => state.streaming)
+  return (
+    <PaneTab
+      active={active}
+      icon={working ? <Spinner /> : <MessageSquareIcon />}
+      label="Conversation"
+      onSelect={onSelect}
+    />
+  )
+}
+
 /** One tab as the strip and the drag preview draw it. */
 export function SidebarTab({
   active,
-  context: { cwd, documents, support, viewerContextId },
+  context: { agentStore, cwd, documents, support, viewerContextId },
   item,
   onClose,
   onPin,
@@ -68,7 +106,7 @@ export function SidebarTab({
 }: {
   active: boolean
   context: TabViewContext
-  item: SidebarTabItem
+  item: TabRowItem
   onClose?: () => void
   onPin?: () => void
   onSelect: () => void
@@ -76,6 +114,14 @@ export function SidebarTab({
 }) {
   const machineId = useMachineId()
   const dirtyFilePaths = useDirtyProjectFilePaths(machineId, cwd)
+  if (item === "conversation")
+    return (
+      <ConversationTab
+        active={active}
+        agentStore={agentStore}
+        onSelect={onSelect}
+      />
+    )
   const path = filePathOfTabRowItem(item)
   if (path)
     return (
@@ -144,16 +190,19 @@ export function SidebarTab({
 
 export type PaneActions = {
   onAdd: (item: SidebarTabItem) => void
-  /** Close tabs. With `keep`, the pane then shows that tab. */
-  onClose: (items: Array<SidebarTabItem>, keep?: SidebarTabItem) => void
-  onMoveToNextPane?: (item: SidebarTabItem) => void
+  /**
+   * Close tabs; the conversation stays. With `keep`, the pane then shows
+   * that tab.
+   */
+  onClose: (items: Array<TabRowItem>, keep?: TabRowItem) => void
+  onMoveToNextPane?: (item: TabRowItem) => void
   onOpenFileDialog: () => void
-  onPin: (item: SidebarTabItem) => void
+  onPin: (item: TabRowItem) => void
   onReveal: (path: string) => void
-  onSelect: (item: SidebarTabItem) => void
-  onSplit: (item: SidebarTabItem, side: PaneSide) => void
+  onSelect: (item: TabRowItem) => void
+  onSplit: (item: TabRowItem, side: PaneSide) => void
   /** Whether a split at this side keeps the least size of a pane. */
-  canSplit: (item: SidebarTabItem, side: PaneSide) => boolean
+  canSplit: (item: TabRowItem, side: PaneSide) => boolean
 }
 
 function PaneStripTab({
@@ -167,15 +216,16 @@ function PaneStripTab({
   context: TabViewContext
   /** A tab of another pane would land before this tab. */
   dropBefore: boolean
-  item: SidebarTabItem
+  item: TabRowItem
   pane: LayoutPane
 }) {
   const { isDragging, listeners, over, setNodeRef, transform, transition } =
     useSortable({ id: item })
   const [splits, setSplits] = React.useState({ right: false, bottom: false })
   const index = pane.tabs.indexOf(item)
-  const others = pane.tabs.filter((tab) => tab !== item)
-  const toRight = pane.tabs.slice(index + 1)
+  const closable = (tab: TabRowItem) => tab !== "conversation"
+  const others = pane.tabs.filter((tab) => tab !== item && closable(tab))
+  const toRight = pane.tabs.slice(index + 1).filter(closable)
   const path = filePathOfTabRowItem(item)
   const close = () => actions.onClose([item])
 
@@ -218,7 +268,9 @@ function PaneStripTab({
         />
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48">
-        <ContextMenuItem onClick={close}>Close</ContextMenuItem>
+        {closable(item) ? (
+          <ContextMenuItem onClick={close}>Close</ContextMenuItem>
+        ) : null}
         <ContextMenuItem
           disabled={others.length === 0}
           onClick={() => actions.onClose(others, item)}
@@ -231,9 +283,11 @@ function PaneStripTab({
         >
           Close to the right
         </ContextMenuItem>
-        <ContextMenuItem onClick={() => actions.onClose(pane.tabs)}>
-          Close all
-        </ContextMenuItem>
+        {closable(item) ? (
+          <ContextMenuItem onClick={() => actions.onClose(pane.tabs)}>
+            Close all
+          </ContextMenuItem>
+        ) : null}
         <ContextMenuSeparator />
         <ContextMenuItem
           disabled={!splits.right}
@@ -265,22 +319,26 @@ function PaneStripTab({
   )
 }
 
-/** The tabs of a pane, and its "+" button. */
+/** The row of a pane: its tabs, the "+" button, and the button of its view. */
 export function PaneTabStrip({
   actions,
   addableTabs,
   className,
   context,
   drop,
+  newAgentButton,
   pane,
+  row,
   ...rootProps
 }: {
   actions: PaneActions
   addableTabs: ReadonlyArray<AddableTab>
   context: TabViewContext
   /** Where a dragged tab of another pane would land in this strip. */
-  drop?: { before?: SidebarTabItem }
+  drop?: { before?: TabRowItem }
+  newAgentButton: React.ReactNode
   pane: LayoutPane
+  row: PaneRow
 } & Omit<React.ComponentProps<"div">, "children" | "ref">) {
   const {
     element,
@@ -299,56 +357,59 @@ export function PaneTabStrip({
   return (
     <div
       {...rootProps}
-      ref={stripRef}
       data-pane-strip={pane.id}
       className={cn(
-        "flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background px-2 select-none",
+        "flex h-12 items-center border-b border-border/70 bg-background p-(--sidebar-gutter) select-none",
         className
       )}
     >
-      <SortableContext
-        items={pane.tabs}
-        strategy={horizontalListSortingStrategy}
-      >
-        {pane.tabs.map((item, index) => {
-          const previous = pane.tabs[index - 1]
-          return (
-            <React.Fragment key={item}>
-              {previous && isDocument(previous) !== isDocument(item) ? (
-                <TabSeparator />
-              ) : null}
-              <PaneStripTab
-                actions={actions}
-                context={context}
-                dropBefore={drop?.before === item}
-                item={item}
-                pane={pane}
-              />
-            </React.Fragment>
-          )
-        })}
-      </SortableContext>
-      {drop && !drop.before ? (
-        <span
-          aria-hidden="true"
-          className="-mr-0.5 -ml-1 h-7 w-0.5 shrink-0 rounded-full bg-primary"
-        />
-      ) : null}
-      {/* The "+" sticks to the right end, in a backing that reaches the
-          strip's edge, and the tabs fade out under a gradient at its left,
-          so no tab shows beside or behind it. A sticky inset counts from
-          inside the strip's padding, so the backing sticks at -right-2 to
-          cover the padding too. */}
+      <PaneRowStart row={row}>{newAgentButton}</PaneRowStart>
       <div
-        data-fade={stripHidesTabs ? "" : undefined}
-        className="sticky -right-2 -mr-2 flex shrink-0 items-center self-stretch bg-background pr-2 pl-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
+        ref={stripRef}
+        className="-my-2 no-scrollbar flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-x-auto"
       >
-        <AddTabButton
-          onAdd={actions.onAdd}
-          onOpenFileDialog={actions.onOpenFileDialog}
-          tabs={addableTabs}
-        />
+        <SortableContext
+          items={pane.tabs}
+          strategy={horizontalListSortingStrategy}
+        >
+          {pane.tabs.map((item, index) => {
+            const previous = pane.tabs[index - 1]
+            return (
+              <React.Fragment key={item}>
+                {previous && isDocument(previous) !== isDocument(item) ? (
+                  <TabSeparator />
+                ) : null}
+                <PaneStripTab
+                  actions={actions}
+                  context={context}
+                  dropBefore={drop?.before === item}
+                  item={item}
+                  pane={pane}
+                />
+              </React.Fragment>
+            )
+          })}
+        </SortableContext>
+        {drop && !drop.before ? (
+          <span
+            aria-hidden="true"
+            className="-mr-0.5 -ml-1 h-7 w-0.5 shrink-0 rounded-full bg-primary"
+          />
+        ) : null}
+        {/* The "+" sticks to the right end of the tabs, which fade out under
+          a gradient at its left. */}
+        <div
+          data-fade={stripHidesTabs ? "" : undefined}
+          className="sticky right-0 flex shrink-0 items-center self-stretch bg-background px-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
+        >
+          <AddTabButton
+            onAdd={actions.onAdd}
+            onOpenFileDialog={actions.onOpenFileDialog}
+            tabs={addableTabs}
+          />
+        </div>
       </div>
+      <PaneViewButton row={row} />
     </div>
   )
 }

@@ -8,18 +8,19 @@ import {
 import {
   arriveTab,
   closeTabs,
+  besideConversation,
   createLayout,
   layoutPanes,
   openTab,
-  setToolWidth,
+  paneOfItem,
+  selectTab,
+  showConversationAlone,
+  shownPanes,
   splitWithTab,
-  toolSide,
-  toolWidth,
   type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
 import {
   AGENT_LIMIT,
-  readLastSidebarOpen,
   rememberAgentSidebar,
   visitAgentSidebar,
 } from "@/features/smith/right-sidebar-layout-storage"
@@ -47,77 +48,96 @@ const visit = (agentId?: string, machineId = LOCAL_MACHINE_ID) =>
 const remember = (
   agentId: string | undefined,
   layout: SidebarLayout,
-  { open = true, byUser = true } = {}
-) => rememberAgentSidebar(LOCAL_MACHINE_ID, agentId, { open, layout }, byUser)
+  { byUser = true } = {}
+) => rememberAgentSidebar(LOCAL_MACHINE_ID, agentId, layout, byUser)
+/** The tabs of each pane of tools. */
 const tabsOf = (layout: SidebarLayout) =>
-  layoutPanes(layout.root).map((pane) => pane.tabs)
+  layoutPanes(layout.root)
+    .map((pane) => pane.tabs)
+    .filter((tabs) => !tabs.includes("conversation"))
+/** The conversation shows alone: the right sidebar of older versions is closed. */
+const isAlone = (layout: SidebarLayout) =>
+  shownPanes(layout, true)
+    .map((pane) => pane.shown)
+    .join() === "conversation"
+const widthOf = (layout: SidebarLayout) =>
+  besideConversation(layout.root).chosen
 
+const AREA = { width: 1600, height: 800 }
 const split = splitWithTab(
   createLayout([CHANGES, "files"]),
   "files",
   "p1",
-  "right"
+  "bottom",
+  AREA
 )
 
 describe("per-agent layout", () => {
   test("each agent gets its panes back, also on another machine", () => {
     remember("a", split)
-    remember("b", createLayout([CHANGES, HISTORY], HISTORY), {
-      open: false,
-    })
-    expect(visit("a")).toEqual({ open: true, layout: split })
-    expect(visit("b").open).toBe(false)
-    expect(tabsOf(visit("b").layout)).toEqual([[CHANGES, HISTORY]])
-    rememberAgentSidebar(
-      "remote",
-      "a",
-      { open: true, layout: createLayout([CHANGES]) },
-      true
+    const alone = showConversationAlone(
+      createLayout([CHANGES, HISTORY], HISTORY)
     )
-    expect(tabsOf(visit("a", "remote").layout)).toEqual([[CHANGES]])
-    expect(visit("a").layout).toEqual(split)
+    remember("b", alone)
+    expect(visit("a")).toEqual(split)
+    expect(visit("b")).toEqual(alone)
+    rememberAgentSidebar("remote", "a", createLayout([CHANGES]), true)
+    expect(tabsOf(visit("a", "remote"))).toEqual([[CHANGES]])
+    expect(visit("a")).toEqual(split)
   })
 
   test("the first visit takes the last layout one time, without files", () => {
     remember("a", openTab({ ...split, cwd: "/a" }, "file:a.ts"))
-    expect(tabsOf(visit("b").layout)).toEqual([[CHANGES], ["files"]])
+    expect(tabsOf(visit("b"))).toEqual([[CHANGES], ["files"]])
     remember("a", createLayout([CHANGES]))
-    expect(tabsOf(visit("b").layout)).toEqual([[CHANGES], ["files"]])
-    expect(tabsOf(visit("c").layout)).toEqual([[CHANGES]])
+    expect(tabsOf(visit("b"))).toEqual([[CHANGES], ["files"]])
+    expect(tabsOf(visit("c"))).toEqual([[CHANGES]])
   })
 
   test("a change that comes by itself is not the last layout", () => {
     remember("a", split)
     remember("a", arriveTab(split, "browser"), { byUser: false })
-    expect(visit("b").layout).toEqual(split)
-    expect(tabsOf(visit("a").layout)).toEqual([[CHANGES, "browser"], ["files"]])
+    expect(visit("b")).toEqual(split)
+    expect(tabsOf(visit("a"))).toEqual([[CHANGES, "browser"], ["files"]])
   })
 
   test("a draft keeps its files, and its agent continues with them", () => {
     const layout = openTab({ ...split, cwd: "/a" }, "file:a.ts")
     remember(undefined, layout)
-    expect(visit().layout).toEqual(layout)
+    expect(visit()).toEqual(layout)
     // Another machine has other files.
-    expect(tabsOf(visit(undefined, "remote").layout)).toEqual([
-      [CHANGES],
-      ["files"],
-    ])
+    expect(tabsOf(visit(undefined, "remote"))).toEqual([[CHANGES], ["files"]])
     const sidebar = visitAgentSidebar(LOCAL_MACHINE_ID, "new", [], {
-      open: true,
-      layout,
+      continued: layout,
     })
-    expect(sidebar.layout).toEqual(layout)
-    expect(visit("new").layout).toEqual(layout)
+    expect(sidebar).toEqual(layout)
+    expect(visit("new")).toEqual(layout)
     // The next draft starts without them.
-    expect(tabsOf(visit().layout)).toEqual([[CHANGES], ["files"]])
+    expect(tabsOf(visit())).toEqual([[CHANGES], ["files"]])
+  })
+
+  test("the conversation shows when the user goes to an agent", () => {
+    const behind = selectTab(
+      openTab(createLayout(), "files", { paneId: "p0" }),
+      "files"
+    )
+    remember("a", behind)
+    expect(visit("a").focus).toEqual(behind.focus)
+    expect(paneOfItem(visit("a"), "files")!.shown).toBe("files")
+    const layout = visitAgentSidebar(LOCAL_MACHINE_ID, "a", [], {
+      showConversation: true,
+    })
+    expect(paneOfItem(layout, "files")!.shown).toBe("conversation")
+    // It stays so after a reload.
+    expect(visit("a")).toEqual(layout)
   })
 
   test("plugin tabs come until the user closes them", () => {
     const sidebar = visitAgentSidebar(LOCAL_MACHINE_ID, "a", ["plugin:jobs"])
-    expect(tabsOf(sidebar.layout)).toEqual([[CHANGES, "plugin:jobs"]])
-    remember("a", closeTabs(sidebar.layout, ["plugin:jobs"]))
+    expect(tabsOf(sidebar)).toEqual([[CHANGES, "plugin:jobs"]])
+    remember("a", closeTabs(sidebar, ["plugin:jobs"]))
     expect(
-      tabsOf(visitAgentSidebar(LOCAL_MACHINE_ID, "a", ["plugin:jobs"]).layout)
+      tabsOf(visitAgentSidebar(LOCAL_MACHINE_ID, "a", ["plugin:jobs"]))
     ).toEqual([[CHANGES]])
   })
 
@@ -129,40 +149,32 @@ describe("per-agent layout", () => {
     expect(stored[`agent-${AGENT_LIMIT + 4}`]).toBeDefined()
     items.set("smith-right-sidebar-layouts", '{"a":{"open":1},"b":7}')
     items.set("smith-right-sidebar-last-layout", "{")
-    expect(tabsOf(visit("a").layout)).toEqual([[CHANGES]])
+    expect(tabsOf(visit("a"))).toEqual([[CHANGES]])
   })
 })
 
-describe("the width of the tools", () => {
-  const widthOf = (agentId?: string, machineId?: string) =>
-    toolWidth(visit(agentId, machineId).layout)
-  const resize = (agentId: string | undefined, width: number) =>
-    rememberAgentSidebar(
-      LOCAL_MACHINE_ID,
-      agentId,
-      { open: true, layout: setToolWidth(visit(agentId).layout, width) },
-      true,
-      true
-    )
+describe("the sidebar and its width of older versions", () => {
+  const old = (layout: unknown, open?: boolean) =>
+    JSON.stringify({ a: { ...(open === undefined ? {} : { open }), layout } })
 
-  test("each agent keeps its width; a new agent takes the last resize", () => {
-    expect(widthOf("a")).toBe(320)
-    resize("b", 450)
-    expect(widthOf("a")).toBe(320)
-    expect(widthOf("b")).toBe(450)
-    expect(widthOf("new")).toBe(450)
-    expect(widthOf("a", "remote")).toBe(450)
-    // Another change of the agent does not change it for new agents.
-    remember("a", setToolWidth(split, 320))
-    expect(widthOf("a")).toBe(320)
-    expect(widthOf("c")).toBe(450)
-    expect(tabsOf(visit("c").layout)).toEqual([[CHANGES], ["files"]])
-    resize(undefined, 500)
-    expect(widthOf()).toBe(500)
-    expect(widthOf("d")).toBe(500)
+  test("a closed sidebar is the expanded pane of the conversation", () => {
+    items.set("smith-right-sidebar-layouts", old(split, false))
+    expect(isAlone(visit("a"))).toBe(true)
+    expect(visit("a").root).toEqual(split.root)
+    items.set("smith-right-sidebar-layouts", old(split, true))
+    expect(isAlone(visit("a"))).toBe(false)
+    items.set(
+      "smith-right-sidebar-last-layout",
+      JSON.stringify({ open: false, layout: split })
+    )
+    expect(isAlone(visit("new"))).toBe(true)
+    // The new storage has only the layout.
+    remember("a", split)
+    expect(items.get("smith-right-sidebar-layouts")).not.toContain('"open"')
+    expect(isAlone(visit("a"))).toBe(false)
   })
 
-  test("the keys of older versions: the regular width, for old layouts", () => {
+  test("the keys of the width: the regular one, for old layouts", () => {
     items.set(
       "smith-right-sidebar-widths",
       JSON.stringify({ gitPanelWidth: 400, fileViewWidth: 840 })
@@ -176,32 +188,35 @@ describe("the width of the tools", () => {
         7,
       ])
     )
-    const layout = { ...split, root: toolSide(split) }
+    const root = split.root.type === "split" ? split.root.children[1] : null
     items.set(
       "smith-right-sidebar-layouts",
-      JSON.stringify({ a: { open: true, layout, at: 1 } })
+      JSON.stringify({
+        a: { open: true, layout: { ...split, root }, at: 1 },
+        b: { open: true, layout: { ...split, root }, at: 1 },
+        bad: { open: true, layout: { ...split, root }, at: 1 },
+      })
     )
-    expect(visit("a")).toEqual({
-      open: true,
-      layout: setToolWidth(split, 612),
-    })
-    expect(widthOf("b")).toBe(510)
-    expect(widthOf("bad")).toBe(400)
-    expect(widthOf("new")).toBe(400)
-    // The new width replaces the old one.
-    resize("a", 700)
-    expect(widthOf("a")).toBe(700)
+    expect(widthOf(visit("a"))).toBe(612)
+    expect(widthOf(visit("b"))).toBe(510)
+    expect(widthOf(visit("bad"))).toBe(400)
+    expect(widthOf(visit("new"))).toBe(400)
+    items.clear()
     items.set("smith-right-sidebar-widths", "{")
-    items.set("smith-right-sidebar-agent-widths", "{")
-    items.delete("smith-right-sidebar-last-layout")
-    expect(widthOf("e")).toBe(320)
+    expect(widthOf(visit("e"))).toBe(320)
+  })
+
+  test("a new agent takes the sizes of the last used layout", () => {
+    remember("b", createLayout([CHANGES], CHANGES, 450))
+    expect(widthOf(visit("new"))).toBe(450)
+    expect(widthOf(visit())).toBe(450)
   })
 })
 
 describe("the tabs of the Git plugin", () => {
   const GIT_TABS = [CHANGES, HISTORY] as const
   const visitWithGit = (agentId?: string) =>
-    visitAgentSidebar(LOCAL_MACHINE_ID, agentId, GIT_TABS).layout
+    visitAgentSidebar(LOCAL_MACHINE_ID, agentId, GIT_TABS)
   /** A layout as the version before the plugin stored it. */
   const old = (tabs: Array<string>, shown: string) => ({
     open: true,
@@ -209,7 +224,7 @@ describe("the tabs of the Git plugin", () => {
       root: {
         type: "split",
         id: "s1",
-        direction: "row",
+        direction: "column",
         children: [
           { type: "pane", id: "p1", tabs: ["files"], shown: "files" },
           { type: "pane", id: "p2", tabs, shown, recent: ["review"] },
@@ -225,7 +240,7 @@ describe("the tabs of the Git plugin", () => {
   })
 
   test("a new window has both, and shows Changes", () => {
-    expect(toolSide(visitWithGit("a"))).toMatchObject({
+    expect(paneOfItem(visitWithGit("a"), CHANGES)).toMatchObject({
       tabs: [CHANGES, HISTORY],
       shown: CHANGES,
     })
@@ -241,8 +256,8 @@ describe("the tabs of the Git plugin", () => {
       ["files"],
       ["issues", CHANGES, HISTORY, "terminal"],
     ])
-    expect(layoutPanes(layout.root)[1].shown).toBe("terminal")
-    expect(layout.focus).toEqual(["p1"])
+    expect(paneOfItem(layout, CHANGES)!.shown).toBe("terminal")
+    expect(layout.focus).toEqual(["p0", "p1"])
     remember("a", closeTabs(layout, [HISTORY]))
     expect(tabsOf(visitWithGit("a"))).toEqual([
       ["files"],
@@ -257,13 +272,13 @@ describe("the tabs of the Git plugin", () => {
     )
     const layout = visitWithGit("new")
     expect(tabsOf(layout)).toEqual([["files"], [HISTORY, CHANGES]])
-    expect(layoutPanes(layout.root)[1].shown).toBe(HISTORY)
+    expect(paneOfItem(layout, CHANGES)!.shown).toBe(HISTORY)
   })
 
-  test("a sidebar without tabs stays empty", () => {
+  test("a conversation without tools stays alone", () => {
     remember("a", closeTabs(visitWithGit("a"), [...GIT_TABS]))
-    expect(tabsOf(visitWithGit("a"))).toEqual([[]])
-    expect(tabsOf(visitWithGit("b"))).toEqual([[]])
+    expect(tabsOf(visitWithGit("a"))).toEqual([])
+    expect(tabsOf(visitWithGit("b"))).toEqual([])
   })
 
   test("older window keys: History goes next to Changes", () => {
@@ -281,16 +296,17 @@ describe("the keys of older versions", () => {
     items.set("smith-right-sidebar-history-tab", "1")
     items.set("smith-right-sidebar-files-tab", "1")
     items.set("smith-right-sidebar-tab-order", '["files","review","history"]')
-    expect(readLastSidebarOpen()).toBe(true)
-    const { open, layout } = visit("a")
-    expect(open).toBe(true)
-    expect(toolSide(layout)).toMatchObject({
+    const layout = visit("a")
+    expect(isAlone(layout)).toBe(false)
+    expect(paneOfItem(layout, CHANGES)).toMatchObject({
       type: "pane",
       tabs: ["files", CHANGES, HISTORY],
       shown: HISTORY,
     })
     items.set("smith-right-sidebar-active-tab", "nonsense")
-    expect(toolSide(visit("b").layout)).toMatchObject({ shown: CHANGES })
+    expect(paneOfItem(visit("b"), CHANGES)!.shown).toBe(CHANGES)
+    items.clear()
+    expect(isAlone(visit("c"))).toBe(true)
   })
 
   test("the choice and the files of an agent stay", () => {
@@ -312,21 +328,21 @@ describe("the keys of older versions", () => {
         },
       })
     )
-    const { layout } = visit("a")
+    const layout = visit("a")
     expect(layout.cwd).toBe("/project")
-    expect(toolSide(layout)).toMatchObject({
+    expect(paneOfItem(layout, CHANGES)).toMatchObject({
       tabs: [CHANGES, "file:a.ts", "file:b.ts"],
       shown: "file:b.ts",
       preview: "file:b.ts",
       tree: true,
     })
-    expect(visit("b").open).toBe(false)
-    expect(toolSide(visit("b").layout)).toMatchObject({
+    expect(isAlone(visit("b"))).toBe(true)
+    expect(paneOfItem(visit("b"), CHANGES)).toMatchObject({
       tabs: [CHANGES, "issues"],
       shown: "issues",
     })
     // The new layout replaces the old choice.
     remember("a", createLayout([CHANGES]))
-    expect(tabsOf(visit("a").layout)).toEqual([[CHANGES]])
+    expect(tabsOf(visit("a"))).toEqual([[CHANGES]])
   })
 })

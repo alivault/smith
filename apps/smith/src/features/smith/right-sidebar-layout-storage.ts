@@ -1,17 +1,18 @@
 /**
- * The panes of each agent on the desktop, in storage: the tool side open or
- * closed, and the layout with its sizes (right-sidebar-layout.ts). When the
- * user goes to an agent, the panes show as the user left them there.
+ * The panes of each agent on the desktop, in storage: the layout with its
+ * sizes and the expanded pane (right-sidebar-layout.ts). When the user goes
+ * to an agent, the panes show as the user left them there.
  *
  * - One key of the agent's machine keeps the layouts of the newest
  *   `AGENT_LIMIT` agents, so the entries of deleted agents go.
  * - One global key keeps the last used layout. An agent takes it on its
  *   first visit, without the file and document tabs. A draft uses it, and
  *   keeps its own files, so the agent that it becomes starts the same way.
- *   Its width is the last one that the user set, for any agent.
  *
- * Older versions kept only a selected tab for each agent, and which tabs are
- * open for the window; later ones kept the width of the tools in keys of its
+ * Older versions had a right sidebar beside the conversation. They kept
+ * whether it was open next to the layout: a closed one is now the expanded
+ * pane of the conversation. The oldest ones kept only a selected tab for each
+ * agent, which tabs are open for the window, and the width in keys of its
  * own. Their keys are read once, for an agent or a window that has no layout
  * or no width in it. The phone layout still uses the keys of the window.
  */
@@ -20,11 +21,10 @@ import {
   createLayout,
   inheritedLayout,
   isDocument,
-  layoutPanes,
   mapPanes,
   parseLayout,
-  setToolWidth,
-  toolWidth,
+  selectTab,
+  showConversationAlone,
   type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
 import { currentTabItem } from "@/features/smith/right-sidebar-layout-migration"
@@ -64,10 +64,11 @@ import {
 
 export const AGENT_LIMIT = 200
 
-export type StoredSidebar = { open: boolean; layout: SidebarLayout }
-
-/** `at` is the time of the last visit or change. */
-type Entries = Record<string, { open: boolean; layout: unknown; at: number }>
+/**
+ * `at` is the time of the last visit or change. `open` is of older versions:
+ * whether the sidebar with the tools was open.
+ */
+type Entries = Record<string, { open?: unknown; layout: unknown; at: number }>
 
 function parseJson(raw: string | null): unknown {
   try {
@@ -92,22 +93,35 @@ function readEntries(machineId: string): Entries {
   )
   for (const [agentId, value] of Object.entries(stored)) {
     const { open, layout, at } = record(value)
-    if (!agentId || typeof open !== "boolean" || !layout) continue
-    entries[agentId] = { open, layout, at: typeof at === "number" ? at : 0 }
+    if (!agentId || !layout) continue
+    entries[agentId] = {
+      ...(open === undefined ? {} : { open }),
+      layout,
+      at: typeof at === "number" ? at : 0,
+    }
   }
   return entries
 }
 
-/** The entries with the sidebar of an agent. Keeps the newest agents. */
+/** A layout from storage. `width` is for layouts without their width. */
+function readLayout(
+  { open, layout }: Record<string, unknown>,
+  width: number | undefined
+) {
+  const parsed = parseLayout(layout, width)
+  return parsed && open === false ? showConversationAlone(parsed) : parsed
+}
+
+/** The entries with the layout of an agent. Keeps the newest agents. */
 function writeEntry(
   machineId: string,
   entries: Entries,
   agentId: string,
-  { open, layout }: StoredSidebar
+  layout: SidebarLayout
 ) {
   const kept = Object.entries({
     ...entries,
-    [agentId]: { open, layout, at: Date.now() },
+    [agentId]: { layout, at: Date.now() },
   })
     .sort(([left, { at: leftAt }], [right, { at: rightAt }]) =>
       left === agentId ? -1 : right === agentId ? 1 : rightAt - leftAt
@@ -120,109 +134,89 @@ function writeEntry(
   )
 }
 
-/** The last used sidebar. `draftMachine`: a draft of that machine used it. */
-type LastSidebar = StoredSidebar & { draftMachine?: string }
-
-function readLast(): LastSidebar {
-  const { open, layout, draftMachine } = record(
+/** The last used layout. `draftMachine`: a draft of that machine used it. */
+function readLast(): { layout: SidebarLayout; draftMachine?: unknown } {
+  const stored = record(
     parseJson(safeLocalStorageGetItem(RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY))
   )
-  const parsed = parseLayout(layout, legacyWidth())
-  if (parsed)
-    return {
-      open: open === true,
-      layout: parsed,
-      ...(typeof draftMachine === "string" ? { draftMachine } : {}),
-    }
+  const layout = readLayout(stored, legacyWidth())
+  if (layout) return { layout, draftMachine: stored.draftMachine }
+  const legacy = legacyLayout(
+    safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY),
+    legacyWidth()
+  )
   return {
-    open: safeLocalStorageGetItem(RIGHT_SIDEBAR_OPEN_STORAGE_KEY) === "1",
-    layout: legacyLayout(
-      safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY),
-      legacyWidth()
-    ),
+    layout:
+      safeLocalStorageGetItem(RIGHT_SIDEBAR_OPEN_STORAGE_KEY) === "1"
+        ? legacy
+        : showConversationAlone(legacy),
   }
 }
 
-/** Whether the last used sidebar was open, for the first render. */
-export function readLastSidebarOpen() {
-  return readLast().open
-}
-
 /**
- * The sidebar of an agent, or of a draft (no agent ID), when the user goes
+ * The layout of an agent, or of a draft (no agent ID), when the user goes
  * to it. The first visit of an agent takes the last used layout and keeps
- * it. `continued` is the shown sidebar when the agent takes over from the
- * shown draft or agent: its files stay open.
+ * it. `continued` is the shown layout when the agent takes over from the
+ * shown draft or agent: its files stay open. `showConversation`: the user
+ * went to the agent, so its conversation shows.
  */
 export function visitAgentSidebar(
   machineId: string,
   agentId: string | undefined,
   pluginTabs: ReadonlyArray<RightSidebarPluginTabId>,
-  continued?: StoredSidebar
-): StoredSidebar {
-  const visit = (): StoredSidebar => {
+  {
+    continued,
+    showConversation = false,
+  }: { continued?: SidebarLayout; showConversation?: boolean } = {}
+): SidebarLayout {
+  const visit = (): SidebarLayout => {
     const last = readLast()
     if (!agentId)
       return last.draftMachine === machineId
-        ? { open: last.open, layout: last.layout }
-        : { open: last.open, layout: inheritedLayout(last.layout) }
-    const width = legacyAgentWidth(machineId, agentId) ?? toolWidth(last.layout)
+        ? last.layout
+        : inheritedLayout(last.layout)
+    const width = legacyAgentWidth(machineId, agentId) ?? legacyWidth()
     const entry = readEntries(machineId)[agentId]
-    const layout = entry ? parseLayout(entry.layout, width) : null
-    if (entry && layout) return { open: entry.open, layout }
     return (
+      (entry && readLayout(entry, width)) ??
       continued ??
-      legacyAgentSidebar(machineId, agentId, width) ?? {
-        open: last.open,
-        layout: setToolWidth(inheritedLayout(last.layout), width),
-      }
+      legacyAgentSidebar(machineId, agentId, width) ??
+      inheritedLayout(last.layout)
     )
   }
   const found = visit()
   // Plugin tabs are open until the user closes them.
-  const sidebar = {
-    open: found.open,
-    layout: pluginTabs
-      .filter((id) => !found.layout.closedPlugins.includes(id))
-      .reduce(arriveTab, found.layout),
-  }
+  const arrived = pluginTabs
+    .filter((id) => !found.closedPlugins.includes(id))
+    .reduce(arriveTab, found)
+  const layout = showConversation ? selectTab(arrived, "conversation") : arrived
   if (agentId) {
-    writeEntry(machineId, readEntries(machineId), agentId, sidebar)
+    writeEntry(machineId, readEntries(machineId), agentId, layout)
     // The draft is an agent now: the next draft does not get its files.
-    if (continued) writeLast(sidebar, false)
+    if (continued) writeLast(layout)
   }
-  return sidebar
+  return layout
 }
 
-/** Only a resize changes the width of the last used sidebar. */
-function writeLast(sidebar: LastSidebar, resized: boolean) {
-  const layout = resized
-    ? sidebar.layout
-    : setToolWidth(sidebar.layout, toolWidth(readLast().layout))
+function writeLast(layout: SidebarLayout, draftMachine?: string) {
   safeLocalStorageSetItem(
     RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY,
-    JSON.stringify({ ...sidebar, layout })
+    JSON.stringify({ layout, draftMachine })
   )
 }
 
 /**
- * Keep the sidebar of an agent or a draft. A change of the user is also the
- * last used sidebar; a change that came by itself is only the agent's.
- * `resized`: the change set the width of the tools.
+ * Keep the layout of an agent or a draft. A change of the user is also the
+ * last used layout; a change that came by itself is only the agent's.
  */
 export function rememberAgentSidebar(
   machineId: string,
   agentId: string | undefined,
-  sidebar: StoredSidebar,
-  byUser: boolean,
-  resized = false
+  layout: SidebarLayout,
+  byUser: boolean
 ) {
-  if (byUser)
-    writeLast(
-      agentId ? sidebar : { ...sidebar, draftMachine: machineId },
-      resized
-    )
-  if (agentId) writeEntry(machineId, readEntries(machineId), agentId, sidebar)
+  if (byUser) writeLast(layout, agentId ? undefined : machineId)
+  if (agentId) writeEntry(machineId, readEntries(machineId), agentId, layout)
 }
 
 // The keys of older versions.
@@ -356,8 +350,8 @@ function legacyAgentFiles(machineId: string, agentId: string) {
 function legacyAgentSidebar(
   machineId: string,
   agentId: string,
-  width: number
-): StoredSidebar | undefined {
+  width: number | undefined
+): SidebarLayout | undefined {
   const { open, tab } = record(
     record(
       parseJson(
@@ -366,33 +360,43 @@ function legacyAgentSidebar(
     )[agentId]
   )
   if (typeof open !== "boolean") return undefined
-  const layout = legacyLayout(tab, width)
-  const files = legacyAgentFiles(machineId, agentId)
-  if (!files) return { open, layout }
+  const layout = withAgentFiles(
+    legacyLayout(tab, width),
+    legacyAgentFiles(machineId, agentId),
+    tab
+  )
+  return open ? layout : showConversationAlone(layout)
+}
+
+/** Put the files of an agent into the pane of its tools. */
+function withAgentFiles(
+  layout: SidebarLayout,
+  files: ReturnType<typeof legacyAgentFiles>,
+  shown: unknown
+): SidebarLayout {
+  if (!files) return layout
   const preview =
     files.preview && !files.tabs.includes(files.preview)
       ? fileTabRowItem(files.preview)
       : undefined
-  const tabs = [
-    ...new Set([
-      ...layoutPanes(layout.root).flatMap((pane) => pane.tabs),
-      ...files.tabs.map(fileTabRowItem),
-      ...(preview ? [preview] : []),
-    ]),
+  const added = [
+    ...files.tabs.map(fileTabRowItem),
+    ...(preview ? [preview] : []),
   ]
   return {
-    open,
-    layout: {
-      ...layout,
-      cwd: files.cwd,
-      treeHistory: files.treeHistory,
-      root: mapPanes(layout.root, (pane) => ({
+    ...layout,
+    cwd: files.cwd,
+    treeHistory: files.treeHistory,
+    root: mapPanes(layout.root, (pane) => {
+      if (pane.tabs.includes("conversation")) return pane
+      const tabs = [...new Set([...pane.tabs, ...added])]
+      return {
         ...pane,
         tabs,
-        shown: tabs.find((item) => item === tab) ?? pane.shown,
+        shown: tabs.find((item) => item === shown) ?? pane.shown,
         ...(preview ? { preview } : {}),
         ...(files.treeShown ? { tree: true } : {}),
-      })),
-    },
+      }
+    }),
   }
 }

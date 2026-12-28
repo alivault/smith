@@ -8,7 +8,6 @@ import {
 import {
   ArchiveIcon,
   EllipsisIcon,
-  PanelRightIcon,
   PencilIcon,
   SquarePenIcon,
 } from "lucide-react"
@@ -22,11 +21,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  SidebarPaneRowStart,
-  SidebarTrigger,
-  useSidebar,
-} from "@/components/ui/sidebar"
+import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
@@ -40,6 +35,12 @@ import {
   appShortcut,
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
+import {
+  ConversationDragHandle,
+  PaneRowStart,
+  PaneViewButton,
+  useConversationRow,
+} from "@/features/smith/pane-row"
 import { HeaderGitStatusText } from "@/features/smith/right-sidebar-git-header-actions"
 import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
 import { HeaderPrChip } from "@/features/smith/header-pr-chip"
@@ -76,15 +77,45 @@ export type AppShellAgentHeaderActions = {
   onTreeAgent: () => void | Promise<unknown>
 }
 
-type AppShellAgentHeaderProps = {
+/** Also in the top row of the desktop panes, while no sidebar has it. */
+export function NewAgentButton({
+  actionsRef,
+  defaultNewAgentProject,
+}: {
   actionsRef: React.RefObject<AppShellAgentHeaderActions>
   defaultNewAgentProject: string
+}) {
+  return (
+    <TitleTooltip
+      title={
+        defaultNewAgentProject
+          ? `Create a new agent in ${formatDisplayPath(defaultNewAgentProject)}`
+          : "Create a new agent"
+      }
+      kbd={formatShortcutLabel(appShortcut("N"))}
+    >
+      <Button
+        size="icon"
+        variant="ghost"
+        className="shrink-0"
+        aria-label="Create a new agent"
+        onClick={() => {
+          void actionsRef.current.createAgent()
+        }}
+      >
+        <SquarePenIcon />
+      </Button>
+    </TitleTooltip>
+  )
+}
+
+type AppShellAgentHeaderProps = {
+  actionsRef: React.RefObject<AppShellAgentHeaderActions>
   displayAgentCwd?: string
-  gitPanelOpen: boolean
   loadingDisplayAgentTitle: string
   displaySettingsStore: SmithStore<AppShellDisplaySettingsState>
   isAgentViewLoading: boolean
-  onToggleGitPanel: () => void
+  newAgentButton: React.ReactNode
   agentStore: SmithStore<AgentState>
   sidebarStore: AppShellSidebarStore
   viewerContextId: string
@@ -92,13 +123,11 @@ type AppShellAgentHeaderProps = {
 
 export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
   actionsRef,
-  defaultNewAgentProject,
   displayAgentCwd,
-  gitPanelOpen,
   loadingDisplayAgentTitle,
   displaySettingsStore,
   isAgentViewLoading,
-  onToggleGitPanel,
+  newAgentButton,
   agentStore,
   sidebarStore,
   viewerContextId,
@@ -155,33 +184,20 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         .filter(Boolean)
         .join(" ")
     : ""
-  // On the desktop, the left sidebar and its icon strip have this button.
-  const newAgentButton = (
-    <TitleTooltip
-      title={
-        defaultNewAgentProject
-          ? `Create a new agent in ${formatDisplayPath(defaultNewAgentProject)}`
-          : "Create a new agent"
-      }
-      kbd={formatShortcutLabel(appShortcut("N"))}
-    >
-      <Button
-        size="icon"
-        variant="ghost"
-        className="shrink-0"
-        aria-label="Create a new agent"
-        onClick={() => {
-          void actionsRef.current.createAgent()
-        }}
-      >
-        <SquarePenIcon />
-      </Button>
-    </TitleTooltip>
-  )
+  // Only on the desktop: this row is the top row of the pane.
+  const row = useConversationRow()
+  const TitleBox = row ? ConversationDragHandle : "div"
   // z-25: above the conversation (up to z-20), below the left sidebar (z-30),
   // so the sidebar rail's hover line is not cut where it meets the header.
   return (
-    <div className="sticky top-0 z-25 flex h-[var(--header-height)] w-full shrink-0 items-center border-b border-border/70 bg-background p-(--sidebar-gutter) pt-[calc(var(--sidebar-gutter)+env(safe-area-inset-top))]">
+    <div
+      className={cn(
+        "sticky top-0 z-25 flex w-full shrink-0 items-center border-b border-border/70 bg-background p-(--sidebar-gutter)",
+        isMobile
+          ? "h-[var(--header-height)] pt-[calc(var(--sidebar-gutter)+env(safe-area-inset-top))]"
+          : "h-12"
+      )}
+    >
       <div className="flex w-full min-w-0 items-center gap-1">
         {isMobile ? (
           <>
@@ -192,10 +208,15 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
             />
             {newAgentButton}
           </>
-        ) : (
-          <SidebarPaneRowStart>{newAgentButton}</SidebarPaneRowStart>
-        )}
-        <div className="ml-1 flex min-w-0 flex-1 flex-col items-start justify-center gap-0 text-left">
+        ) : row ? (
+          <PaneRowStart row={row}>{newAgentButton}</PaneRowStart>
+        ) : null}
+        <TitleBox
+          className={cn(
+            "ml-1 flex min-w-0 flex-1 flex-col items-start justify-center gap-0 text-left",
+            row && "select-none"
+          )}
+        >
           <div className="group/title flex max-w-full min-w-0 items-center gap-1">
             <TitleTooltip title={displayAgentTitle} onlyWhenTruncated>
               <h2 className="min-w-0 truncate text-[13px] leading-tight font-semibold">
@@ -263,7 +284,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               />
             </span>
           </div>
-        </div>
+        </TitleBox>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
           {agentHeaderState.agentId && !isAgentViewLoading && (
             <ConversationSearch
@@ -402,21 +423,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-          <TitleTooltip
-            title="Toggle right sidebar"
-            kbd={formatShortcutLabel(appShortcut("\\"))}
-          >
-            <Button
-              size="icon"
-              variant="ghost"
-              className="hidden md:inline-flex"
-              aria-pressed={gitPanelOpen}
-              aria-label="Toggle right sidebar"
-              onClick={onToggleGitPanel}
-            >
-              <PanelRightIcon />
-            </Button>
-          </TitleTooltip>
+          {row ? <PaneViewButton row={row} /> : null}
         </div>
       </div>
     </div>

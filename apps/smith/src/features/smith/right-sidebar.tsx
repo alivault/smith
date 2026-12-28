@@ -1,5 +1,7 @@
 /**
- * The desktop sidebar: panes with tabs (right-sidebar-layout.ts).
+ * What the tools of the desktop panes draw: the tab strips and the bodies of
+ * the tabs. `PaneArea` (pane-area.tsx) places them, and loads this code when
+ * a tool first shows.
  *
  * The bodies of the tabs are one flat list over the pane area. Each body is
  * placed by the rectangle of its pane, so a tab that moves to another pane
@@ -9,39 +11,22 @@
  * among its siblings would be put into the page again.
  */
 import * as React from "react"
-import {
-  closestCenter,
-  DndContext,
-  DragOverlay,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type CollisionDetection,
-  type DragEndEvent,
-} from "@dnd-kit/core"
-import { arrayMove } from "@dnd-kit/sortable"
+import { DragOverlay } from "@dnd-kit/core"
 import { useQuery } from "@tanstack/react-query"
-import { FileIcon, PanelRightIcon } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { BrowserPanel } from "@/features/smith/agent/browser-panel"
 import { usePreviewAddress } from "@/features/smith/agent/browser-preview"
+import { useLatestRef } from "@/features/smith/app-shell-common"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import { ProjectFileIconSprite } from "@/features/smith/right-sidebar-file-icons"
 import { GitHubPanel } from "@/features/smith/right-sidebar-github"
-import { EmptyState } from "@/features/smith/right-sidebar-issues"
 import {
   activeFileOf,
   arriveTab,
   canSplitWithTab,
-  clampDividerShare,
   closeTabs,
-  dropTargetAt,
   focusedPane,
-  focusPane,
-  layoutPanes,
-  layoutRects,
   moveTab,
   nextPane,
   openDocumentTab,
@@ -49,23 +34,30 @@ import {
   paneOfItem,
   PANE_STRIP_HEIGHT,
   pinTab,
-  resizePanes,
+  pixelsOf,
   selectTab,
   setPaneTree,
   splitWithTab,
-  visibleLayout,
-  type DropTarget,
   type LayoutPane,
-  type Rect,
   type SidebarLayout,
+  type Size,
 } from "@/features/smith/right-sidebar-layout"
 import {
   changeLayout,
   revealFileInTree,
   type DesktopSidebarStore,
 } from "@/features/smith/right-sidebar-layout-state"
+import {
+  placeOf,
+  usePaneFocus,
+  type PaneDrop,
+  type PlacedPane,
+} from "@/features/smith/pane-area"
+import {
+  rightSidebarDocumentKinds,
+  rightSidebarPluginTabs,
+} from "@/features/smith/plugins/registry"
 import { LinearPanel } from "@/features/smith/right-sidebar-linear"
-import { PaneDivider } from "@/features/smith/right-sidebar-pane-divider"
 import {
   PaneTabStrip,
   SidebarTab,
@@ -83,8 +75,6 @@ import {
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import {
   addableSidebarTabs,
-  TOOL_TABS,
-  useSidebarTabSupport,
   type SidebarTabSupport,
   type ToolTab,
 } from "@/features/smith/right-sidebar-tabs"
@@ -92,18 +82,19 @@ import {
   isPluginRightSidebarTab,
   type OpenProjectFileOptions,
 } from "@/features/smith/right-sidebar-types"
-import type { AddableTab } from "@/features/smith/sidebar-document-tabs"
 import {
   documentIdOfTabRowItem,
   filePathOfTabRowItem,
   sidebarDocumentId,
   type SidebarTabItem,
+  type TabRowItem,
 } from "@/features/smith/tab-row"
 import {
   setStoreField,
   useSelector,
+  type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
-import { useElementWidth } from "@/hooks/use-element-width"
+import type { AgentState } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 export { preloadProjectFileEditor } from "@/features/smith/right-sidebar-project-files"
@@ -126,12 +117,12 @@ const UNMOUNTED_WHEN_HIDDEN = new Set<SidebarTabItem>([
 ])
 
 export type DesktopSidebarProps = {
-  /** The sidebar is open and shows. */
-  active: boolean
   agentId?: string
+  agentStore: SmithStore<AgentState>
   cwd?: string
   diffLineComments: Array<ComposerDiffLineComment>
   draftModel?: string
+  newAgentButton: React.ReactNode
   /**
    * The rest of the page shows the agent of the layout. Not while another
    * agent loads: then the page still has the state of the agent before.
@@ -147,61 +138,38 @@ export type DesktopSidebarProps = {
   /** A change of the layout that is not a change of the user. */
   onChangeQuietly: (change: () => void) => void
   /** Close tabs. False: the user keeps files with unsaved changes. */
-  onCloseTabs: (items: Array<SidebarTabItem>) => boolean
+  onCloseTabs: (items: Array<TabRowItem>) => boolean
   onHideTerminal: () => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
 }
 
-/** Whether a tab of the layout can show now. */
-function isTabVisible(
-  support: SidebarTabSupport,
-  item: SidebarTabItem,
-  shown: boolean
+/** The tabs of the tools whose bodies are in the page, the oldest first. */
+function useMountedTabs(
+  panes: ReadonlyArray<PlacedPane>,
+  agentId: string | undefined
 ) {
-  if (isPluginRightSidebarTab(item))
-    return support.plugins.some((tab) => tab.id === item)
-  const kind = documentIdOfTabRowItem(item).split(":")[0]
-  if (kind) return support.documentKinds.has(kind)
-  if (!(item in TOOL_TABS)) return true
-  // The view of a shown tool tells why it has nothing to show. The terminal
-  // has no such view.
-  return support.tools[item as ToolTab] || (shown && item !== "terminal")
-}
-
-/** The place of the strip or the body of a pane, inside its divider lines. */
-function placeOf(rect: Rect, part: "strip" | "body"): React.CSSProperties {
-  const left = rect.x > 0 ? 1 : 0
-  const top = (rect.y > 0 ? 1 : 0) + (part === "body" ? PANE_STRIP_HEIGHT : 0)
-  return {
-    left: `calc(${rect.x * 100}% + ${left}px)`,
-    top: `calc(${rect.y * 100}% + ${top}px)`,
-    width: `calc(${rect.width * 100}% - ${left}px)`,
-    ...(part === "body"
-      ? { height: `calc(${rect.height * 100}% - ${top}px)` }
-      : {}),
-  }
-}
-
-/** The tabs whose bodies are in the page, the oldest first. */
-function useMountedTabs(layout: SidebarLayout, agentId: string | undefined) {
   const [mounted, setMounted] = React.useState<{
     agentId: string | undefined
     items: Array<SidebarTabItem>
   }>({ agentId, items: [] })
-  const panes = layoutPanes(layout.root)
-  const shown = panes.flatMap((pane) => pane.shown ?? [])
-  const open = new Set(panes.flatMap((pane) => pane.tabs))
-  // A tab mounts when it first shows. A hidden tab stays, without work,
-  // until it closes. The terminals of another agent wait until they show.
+  const shown = new Set<TabRowItem>(panes.map(({ pane }) => pane.shown))
+  const open = new Set(panes.flatMap(({ pane }) => pane.tabs))
+  // A tab mounts when it is first on the screen. A hidden tab stays, without
+  // work, until it closes. The terminals of another agent wait until they
+  // show.
   const items = [
     ...mounted.items.filter(
       (item) =>
-        shown.includes(item) ||
+        shown.has(item) ||
         (open.has(item) &&
           !UNMOUNTED_WHEN_HIDDEN.has(item) &&
           (item !== "terminal" || mounted.agentId === agentId))
     ),
-    ...shown.filter((item) => !mounted.items.includes(item)),
+    ...panes.flatMap(({ onScreen, pane: { shown: item } }) =>
+      onScreen && item !== "conversation" && !mounted.items.includes(item)
+        ? [item]
+        : []
+    ),
   ]
   const same =
     mounted.agentId === agentId &&
@@ -211,42 +179,41 @@ function useMountedTabs(layout: SidebarLayout, agentId: string | undefined) {
   return same ? mounted.items : items
 }
 
-type Drop =
-  | Exclude<DropTarget, { type: "strip" }>
-  | { type: "strip"; paneId: string; before?: SidebarTabItem }
-
 export function RightSidebar({
-  active,
   agentId,
+  agentStore,
+  area,
   cwd,
   diffLineComments,
   draftModel,
+  drag,
+  newAgentButton,
   onAddDiffLineComment,
   onChangeQuietly,
   onCloseTabs,
   onHideTerminal,
   onOpenFile,
+  panes,
   settled,
   store,
+  support,
   terminalAgentId,
   viewerContextId,
-}: DesktopSidebarProps) {
+  visible,
+}: DesktopSidebarProps & {
+  area: Size
+  /** The tab that the pointer drags, its pane, and where it lands. */
+  drag: { item: TabRowItem; pane?: LayoutPane; drop: PaneDrop | null } | null
+  panes: ReadonlyArray<PlacedPane>
+  support: SidebarTabSupport
+  /** The layout with only the tabs that can show now. */
+  visible: SidebarLayout
+}) {
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const layout = useSelector(store, (state) => state.layout)
-  const treeReveal = useSelector(store, (state) => state.treeReveal)
-  const terminalFocusRequested = useSelector(
-    store,
-    (state) => state.terminalFocusRequested
-  )
   const change = (next: (layout: SidebarLayout) => SidebarLayout) =>
     changeLayout(store, next)
-  const support = useSidebarTabSupport({
-    active,
-    agentId,
-    cwd: normalizedCwd,
-    viewerContextId,
-  })
 
   // The Browser tab comes by itself when the agent uses its browser or the
   // project has a preview, and always when the agent needs the user in it.
@@ -265,144 +232,18 @@ export function RightSidebar({
     if (browserArrives) showArrivedBrowser()
   }, [browserArrives])
 
-  const visible = visibleLayout(layout, (item, shown) =>
-    isTabVisible(support, item, shown)
-  )
-  // A divider that the pointer drags changes the layout at the end only.
-  const [resizing, setResizing] = React.useState<{
-    beforeId: string
-    afterId: string
-    share: number
-  } | null>(null)
-  const shownLayout = resizing
-    ? resizePanes(visible, resizing.beforeId, resizing.afterId, resizing.share)
-    : visible
-  const { panes, dividers } = layoutRects(shownLayout)
-  const mountedTabs = useMountedTabs(visible, terminalAgentId)
+  const mountedTabs = useMountedTabs(panes, terminalAgentId)
   const focusedId = focusedPane(visible).id
-  const activeFile = activeFileOf(visible)
   // The files of the layout are in the folder of its agent. While another
   // agent loads, `cwd` is still the folder of the agent before.
   const filesReady = !layout.cwd || layout.cwd === normalizedCwd
-
-  const areaRef = React.useRef<HTMLDivElement>(null)
-  const readArea = () => {
-    const rect = areaRef.current?.getBoundingClientRect()
-    return { width: rect?.width ?? 0, height: rect?.height ?? 0 }
-  }
-
-  // Drag of a tab.
-  const [dragItem, setDragItem] = React.useState<SidebarTabItem | null>(null)
-  const [drop, setDrop] = React.useState<Drop | null>(null)
-  const dragPane = dragItem ? paneOfItem(visible, dragItem) : undefined
-  const sensors = useSensors(
-    // A short move still clicks.
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
-  )
-  const findStrip = (paneId: string | undefined) =>
-    areaRef.current?.querySelector<HTMLElement>(
-      `[data-pane-strip="${paneId}"]`
-    ) ?? undefined
-  const dropAt = (clientX: number, clientY: number): Drop | null => {
-    const area = areaRef.current?.getBoundingClientRect()
-    if (!area || !dragItem) return null
-    const target = dropTargetAt(
-      visible,
-      dragItem,
-      { x: clientX - area.left, y: clientY - area.top },
-      area
-    )
-    if (target?.type !== "strip") return target
-    // Its own strip shows the drop itself (`ownStripCollision`).
-    if (target.paneId === dragPane?.id) return null
-    const tabs = findStrip(target.paneId)?.querySelectorAll<HTMLElement>(
-      "[data-tab-item]"
-    )
-    const before = [...(tabs ?? [])].find((tab) => {
-      const rect = tab.getBoundingClientRect()
-      return clientX < rect.left + rect.width / 2
-    })
-    return {
-      ...target,
-      before: before?.dataset.tabItem as SidebarTabItem | undefined,
-    }
-  }
-  const trackDrag = React.useEffectEvent((event: PointerEvent) => {
-    const next = dropAt(event.clientX, event.clientY)
-    setDrop((current) =>
-      JSON.stringify(current) === JSON.stringify(next) ? current : next
-    )
-  })
-  React.useEffect(() => {
-    if (!dragItem) return
-    const onPointerMove = (event: PointerEvent) => trackDrag(event)
-    // Escape cancels the drag (dnd-kit), and does not also stop the agent.
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") event.preventDefault()
-    }
-    window.addEventListener("pointermove", onPointerMove, true)
-    window.addEventListener("keydown", onKeyDown, true)
-    return () => {
-      window.removeEventListener("pointermove", onPointerMove, true)
-      window.removeEventListener("keydown", onKeyDown, true)
-    }
-  }, [dragItem])
-  // In its own strip, the tabs make room for the dragged tab.
-  const ownStripCollision: CollisionDetection = (args) => {
-    const strip = findStrip(dragPane?.id)?.getBoundingClientRect()
-    const point = args.pointerCoordinates
-    if (
-      !dragPane ||
-      !strip ||
-      !point ||
-      point.x < strip.left ||
-      point.x > strip.right ||
-      point.y < strip.top ||
-      point.y > strip.bottom
-    )
-      return []
-    const tabs = new Set<string>(dragPane.tabs)
-    return closestCenter({
-      ...args,
-      droppableContainers: args.droppableContainers.filter((container) =>
-        tabs.has(String(container.id))
-      ),
-    })
-  }
-  const endDrag = () => {
-    setDragItem(null)
-    setDrop(null)
-  }
-  const dropTab = ({ over }: DragEndEvent) => {
-    const item = dragItem
-    endDrag()
-    if (!item || !dragPane) return
-    if (over) {
-      const from = dragPane.tabs.indexOf(item)
-      const to = dragPane.tabs.indexOf(String(over.id) as SidebarTabItem)
-      if (from === to || to < 0) return
-      const before = arrayMove(dragPane.tabs, from, to)[to + 1]
-      change((current) => moveTab(current, item, dragPane.id, before))
-    } else if (drop?.type === "split") {
-      change((current) => splitWithTab(current, item, drop.paneId, drop.side))
-    } else if (drop && drop.paneId !== dragPane.id) {
-      change((current) =>
-        moveTab(
-          current,
-          item,
-          drop.paneId,
-          "before" in drop ? drop.before : undefined
-        )
-      )
-    }
-  }
 
   // The Open File dialog, for the pane that asked for it.
   const [fileDialog, setFileDialog] = React.useState({
     open: false,
     paneId: undefined as string | undefined,
   })
-  const hasFiles = activeFile !== ""
+  const hasFiles = activeFileOf(visible) !== ""
   const fileDialogPaths = useQuery({
     ...projectFileTreeQueryOptions({
       machineId,
@@ -410,15 +251,13 @@ export function RightSidebar({
       cwd: normalizedCwd,
     }),
     enabled: Boolean(
-      ((active && hasFiles) || fileDialog.open) &&
-      viewerContextId &&
-      normalizedCwd
+      (hasFiles || fileDialog.open) && viewerContextId && normalizedCwd
     ),
     select: (data) => data.paths,
     notifyOnChangeProps: ["data"],
   }).data
 
-  const select = (item: SidebarTabItem) => {
+  const select = (item: TabRowItem) => {
     change((current) => selectTab(current, item))
     if (item === "terminal")
       setStoreField(store, "terminalFocusRequested", true)
@@ -428,14 +267,24 @@ export function RightSidebar({
     Boolean(paneOfItem(visible, item))
   )
   const tabContext = {
+    agentStore,
     cwd: normalizedCwd,
     documents: layout.documents,
     support,
     viewerContextId,
   }
+  const revealFile = (path: string, paneId: string) => {
+    const rect = panes.find((entry) => entry.pane.id === paneId)?.rect
+    revealFileInTree(
+      store,
+      path,
+      rect !== undefined &&
+        pixelsOf(rect, area).width >= FILE_WITH_TREE_MIN_WIDTH
+    )
+  }
   const paneActions = (pane: LayoutPane): PaneActions => ({
     canSplit: (item, side) =>
-      canSplitWithTab(visible, item, pane.id, side, readArea()),
+      canSplitWithTab(visible, item, pane.id, side, area),
     onAdd: (item) => {
       change((current) => openTab(current, item, { paneId: pane.id }))
       select(item)
@@ -446,339 +295,143 @@ export function RightSidebar({
     onMoveToNextPane: nextPane(visible, pane.id)
       ? (item) => {
           const next = nextPane(visible, pane.id)
-          if (next) change((current) => moveTab(current, item, next.id))
+          if (next) change((current) => moveTab(current, item, next.id, area))
         }
       : undefined,
     onOpenFileDialog: () => setFileDialog({ open: true, paneId: pane.id }),
     onPin: (item) => change((current) => pinTab(current, item)),
-    onReveal: (path) => {
-      const rect = panes.find((entry) => entry.pane.id === pane.id)?.rect
-      revealFileInTree(
-        store,
-        path,
-        (rect?.width ?? 0) * readArea().width >= FILE_WITH_TREE_MIN_WIDTH
-      )
-    },
+    onReveal: (path) => revealFile(path, pane.id),
     onSelect: select,
     onSplit: (item, side) =>
-      change((current) => splitWithTab(current, item, pane.id, side)),
+      change((current) => splitWithTab(current, item, pane.id, side, area)),
   })
-  const focusOnUse = (paneId: string) => ({
-    onFocusCapture: () => change((current) => focusPane(current, paneId)),
-    onPointerDownCapture: () => change((current) => focusPane(current, paneId)),
+  const focusOnUse = usePaneFocus(store)
+  const bodyActionsRef = useLatestRef<TabBodyActions>({
+    onAddDiffLineComment,
+    onHideTerminal,
+    onOpenFile,
+    onRevealFile: revealFile,
   })
-  // A click into a page in an iframe gives this window no pointer event.
-  const focusFramePane = React.useEffectEvent(() => {
-    const frame = document.activeElement
-    if (!(frame instanceof HTMLIFrameElement)) return
-    if (!areaRef.current?.contains(frame)) return
-    const paneId =
-      frame.closest<HTMLElement>("[data-pane-body]")?.dataset.paneBody
-    if (paneId) change((current) => focusPane(current, paneId))
-  })
-  React.useEffect(() => {
-    const onBlur = () => focusFramePane()
-    window.addEventListener("blur", onBlur)
-    return () => window.removeEventListener("blur", onBlur)
-  }, [])
-
-  const renderBody = (item: SidebarTabItem, pane: LayoutPane) => {
-    const shown = active && pane.shown === item
-    const path = filePathOfTabRowItem(item)
-    if (path)
-      return filesReady ? (
-        <FileBody
-          active={shown}
-          cwd={normalizedCwd}
-          onRevealInTree={paneActions(pane).onReveal}
-          onTreeShownChange={(tree) =>
-            change((current) => setPaneTree(current, pane.id, tree))
-          }
-          path={path}
-          treeShown={pane.tree === true}
-          viewerContextId={viewerContextId}
-        />
-      ) : null
-    const viewProps = {
-      active: shown,
-      cwd: normalizedCwd,
-      diffLineComments,
-      onAddDiffLineComment,
-      viewerContextId,
-    }
-    const documentId = documentIdOfTabRowItem(item)
-    if (documentId) {
-      const document = layout.documents.find(
-        (other) => sidebarDocumentId(other) === documentId
-      )
-      const View =
-        document && support.documentKinds.get(document.kind)?.Component
-      return filesReady && View ? (
-        <View {...viewProps} document={document} />
-      ) : null
-    }
-    if (isPluginRightSidebarTab(item)) {
-      const View = support.plugins.find((tab) => tab.id === item)?.Component
-      return View ? (
-        <View
-          {...viewProps}
-          agentId={agentId}
-          draftModel={draftModel}
-          onOpenDocument={(document) =>
-            change((current) => openDocumentTab(current, document))
-          }
-          onOpenFile={(file, options = { pin: true }) =>
-            onOpenFile(file, options)
-          }
-        />
-      ) : null
-    }
-    switch (item as ToolTab) {
-      case "issues":
-        return (
-          <GitHubPanel
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            active={shown}
-          />
-        )
-      case "linear":
-        return <LinearPanel viewerContextId={viewerContextId} active={shown} />
-      case "browser":
-        return (
-          <BrowserPanel
-            active={shown}
-            agentId={agentId}
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            handoff={Boolean(support.browser.handoff)}
-          />
-        )
-      case "files":
-        return (
-          <ProjectFilesWorkspace
-            viewerContextId={viewerContextId}
-            cwd={normalizedCwd}
-            active={shown}
-            activeFilePath={filesReady ? activeFile : ""}
-            onOpenFile={onOpenFile}
-            onTreeHistoryChange={(treeHistory) =>
-              change((current) => ({ ...current, treeHistory }))
-            }
-            revealActiveFileOnMount={treeReveal > 0}
-            revealNonce={treeReveal}
-            treeHistory={layout.treeHistory}
-          />
-        )
-      case "terminal":
-        return (
-          <React.Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-                <Spinner />
-                <span>Loading terminal…</span>
-              </div>
-            }
-          >
-            <TerminalPanel
-              active={shown}
-              agentId={terminalAgentId}
-              cwd={cwd}
-              focusRequested={terminalFocusRequested}
-              onClose={() =>
-                change((current) => closeTabs(current, ["terminal"]))
-              }
-              onFocusTaken={() =>
-                setStoreField(store, "terminalFocusRequested", false)
-              }
-              onHide={onHideTerminal}
-              viewerContextId={viewerContextId}
-            />
-          </React.Suspense>
-        )
-    }
-  }
-
-  const highlight = drop && "rect" in drop ? drop.rect : null
   // In the order of their IDs, so a pane never moves among its siblings.
   const stablePanes = panes.toSorted((left, right) =>
     left.pane.id.localeCompare(right.pane.id, undefined, { numeric: true })
   )
 
   return (
-    <div className="h-full min-h-0 w-full min-w-0 bg-card/50">
+    <>
       <ProjectFileIconSprite />
-      <div
-        ref={areaRef}
-        data-pane-area=""
-        className="relative h-full w-full overflow-hidden"
-      >
-        <DndContext
-          sensors={sensors}
-          collisionDetection={ownStripCollision}
-          onDragStart={(event) =>
-            setDragItem(String(event.active.id) as SidebarTabItem)
-          }
-          onDragCancel={endDrag}
-          onDragEnd={dropTab}
-        >
-          {stablePanes.map(({ pane, rect }) => (
-            <PaneTabStrip
-              key={pane.id}
-              actions={paneActions(pane)}
-              addableTabs={addableTabs}
-              className="absolute"
-              context={tabContext}
-              data-focused={panes.length > 1 && pane.id === focusedId}
-              drop={
-                drop?.type === "strip" &&
-                drop.paneId === pane.id &&
-                pane.id !== dragPane?.id
-                  ? drop
-                  : undefined
-              }
-              pane={pane}
-              style={placeOf(rect, "strip")}
-              {...focusOnUse(pane.id)}
-            />
-          ))}
-          <DragOverlay dropAnimation={null} className="cursor-grabbing">
-            {dragItem ? (
-              <div className="w-fit rounded-md bg-background shadow-md ring-1 ring-border/70">
-                <SidebarTab
-                  active
-                  context={tabContext}
-                  item={dragItem}
-                  onSelect={() => {}}
-                  preview={dragPane?.preview === dragItem}
-                />
-              </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-
-        {mountedTabs.map((item) => {
-          const entry = panes.find(({ pane }) => pane.tabs.includes(item))
-          if (!entry) return null
-          const { pane, rect } = entry
-          return (
-            <div
-              key={item}
-              data-pane-body={pane.id}
-              data-tab-body={item}
-              className={cn(
-                pane.shown === item
-                  ? "absolute min-h-0 overflow-hidden bg-background"
-                  : "hidden",
-                // An iframe would take the events of the drag.
-                (dragItem || resizing) && "pointer-events-none"
-              )}
-              style={pane.shown === item ? placeOf(rect, "body") : undefined}
-              {...focusOnUse(pane.id)}
-            >
-              {renderBody(item, pane)}
-            </div>
-          )
-        })}
-
-        {panes.map(({ pane, rect }) =>
-          pane.shown ? null : (
-            <div
-              key={pane.id}
-              className="absolute min-h-0 overflow-auto bg-background"
-              style={placeOf(rect, "body")}
-            >
-              <NoTabs
-                onAdd={paneActions(pane).onAdd}
-                onOpenFileDialog={paneActions(pane).onOpenFileDialog}
-                tabs={addableTabs}
-              />
-            </div>
-          )
-        )}
-
-        {stablePanes.map(({ pane, rect }) =>
-          pane.tree && pane.tabs.some(filePathOfTabRowItem) ? (
-            <PaneFileTree
-              key={pane.id}
-              active={active && filePathOfTabRowItem(pane.shown ?? "") !== ""}
-              hidden={filePathOfTabRowItem(pane.shown ?? "") === ""}
-              paneId={pane.id}
-              style={placeOf(rect, "body")}
-              {...focusOnUse(pane.id)}
-            >
-              {(treeActive) => (
-                <ProjectFileTreePane
-                  viewerContextId={viewerContextId}
-                  cwd={normalizedCwd}
-                  active={treeActive}
-                  activeFilePath={
-                    filesReady ? filePathOfTabRowItem(pane.shown ?? "") : ""
-                  }
-                  onOpenFile={(path, options) =>
-                    onOpenFile(path, { ...options, paneId: pane.id })
-                  }
-                  onTreeHistoryChange={(treeHistory) =>
-                    change((current) => ({ ...current, treeHistory }))
-                  }
-                  previewMode="external"
-                  revealNonce={treeReveal}
-                  treeHistory={layout.treeHistory}
-                />
-              )}
-            </PaneFileTree>
-          ) : null
-        )}
-
-        {dividers.map((divider) => (
-          <PaneDivider
-            key={`${divider.beforeId}:${divider.afterId}`}
-            clampShare={(share) =>
-              clampDividerShare(visible, divider, share, readArea())
+      {stablePanes.map(({ hasStrip, onScreen, pane, rect, row }) =>
+        hasStrip ? (
+          <PaneTabStrip
+            key={pane.id}
+            actions={paneActions(pane)}
+            addableTabs={addableTabs}
+            className={cn(
+              "pointer-events-auto absolute",
+              !onScreen && "invisible"
+            )}
+            context={tabContext}
+            data-focused={panes.length > 1 && pane.id === focusedId}
+            drop={
+              drag?.drop?.type === "strip" &&
+              drag.drop.paneId === pane.id &&
+              pane.id !== drag.pane?.id
+                ? drag.drop
+                : undefined
             }
-            divider={divider}
-            onCommit={(share) =>
-              change((current) =>
-                resizePanes(current, divider.beforeId, divider.afterId, share)
-              )
-            }
-            onPreview={(share) =>
-              setResizing(
-                share === null
-                  ? null
-                  : {
-                      beforeId: divider.beforeId,
-                      afterId: divider.afterId,
-                      share,
-                    }
-              )
-            }
-            readSpace={() => {
-              const area = readArea()
-              return (
-                divider.span *
-                (divider.direction === "row" ? area.width : area.height)
-              )
-            }}
+            newAgentButton={newAgentButton}
+            pane={pane}
+            row={row}
+            style={placeOf(rect, 0, PANE_STRIP_HEIGHT)}
+            {...focusOnUse(pane.id)}
           />
-        ))}
-
-        {highlight ? (
-          <div
-            aria-hidden="true"
-            data-drop-highlight=""
-            className="pointer-events-none absolute z-30 p-1 transition-[left,top,width,height] duration-100 ease-out motion-reduce:transition-none"
-            style={{
-              left: highlight.x,
-              top: highlight.y,
-              width: highlight.width,
-              height: highlight.height,
-            }}
-          >
-            <div className="h-full w-full rounded-md border border-primary/50 bg-primary/10" />
+        ) : null
+      )}
+      <DragOverlay dropAnimation={null} className="cursor-grabbing">
+        {drag ? (
+          <div className="w-fit rounded-md bg-background shadow-md ring-1 ring-border/70">
+            <SidebarTab
+              active
+              context={tabContext}
+              item={drag.item}
+              onSelect={() => {}}
+              preview={drag.pane?.preview === drag.item}
+            />
           </div>
         ) : null}
-      </div>
+      </DragOverlay>
+
+      {mountedTabs.map((item) => {
+        const entry = panes.find(({ pane }) => pane.tabs.includes(item))
+        if (!entry) return null
+        const { onScreen, pane, rect } = entry
+        const shown = pane.shown === item
+        return (
+          <div
+            key={item}
+            data-pane-body={pane.id}
+            data-tab-body={item}
+            className={
+              shown
+                ? cn(
+                    "pointer-events-auto absolute min-h-0 overflow-hidden bg-background",
+                    !onScreen && "invisible"
+                  )
+                : "hidden"
+            }
+            style={shown ? placeOf(rect, PANE_STRIP_HEIGHT) : undefined}
+            {...focusOnUse(pane.id)}
+          >
+            <TabBody
+              actionsRef={bodyActionsRef}
+              active={onScreen && shown}
+              agentId={agentId}
+              browserHandoff={
+                item === "browser" && Boolean(support.browser.handoff)
+              }
+              cwd={cwd}
+              diffLineComments={diffLineComments}
+              draftModel={draftModel}
+              filesReady={filesReady}
+              item={item}
+              paneId={pane.id}
+              store={store}
+              terminalAgentId={terminalAgentId}
+              treeShown={pane.tree === true}
+              viewerContextId={viewerContextId}
+            />
+          </div>
+        )
+      })}
+
+      {stablePanes.map(({ onScreen, pane, rect }) =>
+        pane.tree && pane.tabs.some(filePathOfTabRowItem) ? (
+          <div
+            key={pane.id}
+            data-pane-body={pane.id}
+            className={
+              filePathOfTabRowItem(pane.shown)
+                ? cn("pointer-events-none absolute", !onScreen && "invisible")
+                : "hidden"
+            }
+            style={placeOf(rect, PANE_STRIP_HEIGHT + FILE_PATH_BAR_HEIGHT)}
+            {...focusOnUse(pane.id)}
+          >
+            <PaneFileTree
+              actionsRef={bodyActionsRef}
+              active={onScreen && filePathOfTabRowItem(pane.shown) !== ""}
+              activeFilePath={
+                filesReady ? filePathOfTabRowItem(pane.shown) : ""
+              }
+              cwd={normalizedCwd}
+              paneId={pane.id}
+              store={store}
+              viewerContextId={viewerContextId}
+            />
+          </div>
+        ) : null
+      )}
+
       <ProjectOpenFileDialog
         open={fileDialog.open}
         onOpenChange={(open) =>
@@ -789,8 +442,252 @@ export function RightSidebar({
           onOpenFile(path, { pin: true, paneId: fileDialog.paneId })
         }
       />
-    </div>
+    </>
   )
+}
+
+type TabBodyActions = Pick<
+  DesktopSidebarProps,
+  "onAddDiffLineComment" | "onHideTerminal" | "onOpenFile"
+> & { onRevealFile: (path: string, paneId: string) => void }
+
+/**
+ * The view of a tab. It gets no size and no place, so a move of the panes
+ * and of the lines between them does not render it.
+ */
+const TabBody = React.memo(function TabBody({
+  actionsRef,
+  active,
+  agentId,
+  browserHandoff,
+  cwd,
+  diffLineComments,
+  draftModel,
+  filesReady,
+  item,
+  paneId,
+  store,
+  terminalAgentId,
+  treeShown,
+  viewerContextId,
+}: {
+  actionsRef: React.RefObject<TabBodyActions>
+  active: boolean
+  agentId: string | undefined
+  browserHandoff: boolean
+  cwd: string | undefined
+  diffLineComments: Array<ComposerDiffLineComment>
+  draftModel: string | undefined
+  filesReady: boolean
+  item: SidebarTabItem
+  paneId: string
+  store: DesktopSidebarStore
+  terminalAgentId: string | undefined
+  treeShown: boolean
+  viewerContextId: string
+}) {
+  const normalizedCwd = normalizeCwd(cwd)
+  const documents = useSelector(store, (state) => state.layout.documents)
+  const change = (next: (layout: SidebarLayout) => SidebarLayout) =>
+    changeLayout(store, next)
+  const viewProps = {
+    active,
+    cwd: normalizedCwd,
+    diffLineComments,
+    onAddDiffLineComment: (
+      comment: Omit<ComposerDiffLineComment, "cwd" | "id">
+    ) => actionsRef.current.onAddDiffLineComment(comment),
+    viewerContextId,
+  }
+
+  const path = filePathOfTabRowItem(item)
+  if (path)
+    return filesReady ? (
+      <FileBody
+        active={active}
+        cwd={normalizedCwd}
+        onRevealInTree={(file) => actionsRef.current.onRevealFile(file, paneId)}
+        onTreeShownChange={(tree) =>
+          change((current) => setPaneTree(current, paneId, tree))
+        }
+        path={path}
+        treeShown={treeShown}
+        viewerContextId={viewerContextId}
+      />
+    ) : null
+  const documentId = documentIdOfTabRowItem(item)
+  if (documentId) {
+    const document = documents.find(
+      (other) => sidebarDocumentId(other) === documentId
+    )
+    const View = rightSidebarDocumentKinds().find(
+      ({ kind }) => kind === document?.kind
+    )?.Component
+    return filesReady && document && View ? (
+      <View {...viewProps} document={document} />
+    ) : null
+  }
+  if (isPluginRightSidebarTab(item)) {
+    const View = rightSidebarPluginTabs().find(
+      (tab) => tab.id === item
+    )?.Component
+    return View ? (
+      <View
+        {...viewProps}
+        agentId={agentId}
+        draftModel={draftModel}
+        onOpenDocument={(document) =>
+          change((current) => openDocumentTab(current, document))
+        }
+        onOpenFile={(file, options = { pin: true }) =>
+          actionsRef.current.onOpenFile(file, options)
+        }
+      />
+    ) : null
+  }
+  switch (item as ToolTab) {
+    case "issues":
+      return (
+        <GitHubPanel
+          viewerContextId={viewerContextId}
+          cwd={normalizedCwd}
+          active={active}
+        />
+      )
+    case "linear":
+      return <LinearPanel viewerContextId={viewerContextId} active={active} />
+    case "browser":
+      return (
+        <BrowserPanel
+          active={active}
+          agentId={agentId}
+          viewerContextId={viewerContextId}
+          cwd={normalizedCwd}
+          handoff={browserHandoff}
+        />
+      )
+    case "files":
+      return (
+        <FilesBody
+          actionsRef={actionsRef}
+          active={active}
+          cwd={normalizedCwd}
+          filesReady={filesReady}
+          store={store}
+          viewerContextId={viewerContextId}
+        />
+      )
+    case "terminal":
+      return (
+        <TerminalBody
+          active={active}
+          actionsRef={actionsRef}
+          agentId={terminalAgentId}
+          cwd={cwd}
+          store={store}
+          viewerContextId={viewerContextId}
+        />
+      )
+  }
+})
+
+type BodyProps = {
+  actionsRef: React.RefObject<TabBodyActions>
+  active: boolean
+  store: DesktopSidebarStore
+  viewerContextId: string
+}
+
+/** The file tree as a tab. */
+function FilesBody({
+  actionsRef,
+  active,
+  cwd,
+  filesReady,
+  store,
+  viewerContextId,
+}: BodyProps & { cwd: string; filesReady: boolean }) {
+  const activeFile = useSelector(store, (state) => activeFileOf(state.layout))
+  const treeHistory = useSelector(store, (state) => state.layout.treeHistory)
+  const treeReveal = useSelector(store, (state) => state.treeReveal)
+  return (
+    <ProjectFilesWorkspace
+      viewerContextId={viewerContextId}
+      cwd={cwd}
+      active={active}
+      activeFilePath={filesReady ? activeFile : ""}
+      onOpenFile={(path, options) =>
+        actionsRef.current.onOpenFile(path, options)
+      }
+      onTreeHistoryChange={(next) =>
+        changeLayout(store, (current) => ({ ...current, treeHistory: next }))
+      }
+      revealActiveFileOnMount={treeReveal > 0}
+      revealNonce={treeReveal}
+      treeHistory={treeHistory}
+    />
+  )
+}
+
+function TerminalBody({
+  actionsRef,
+  active,
+  agentId,
+  cwd,
+  store,
+  viewerContextId,
+}: BodyProps & { agentId: string | undefined; cwd: string | undefined }) {
+  const focusRequested = useSelector(
+    store,
+    (state) => state.terminalFocusRequested
+  )
+  return (
+    <React.Suspense
+      fallback={
+        <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Spinner />
+          <span>Loading terminal…</span>
+        </div>
+      }
+    >
+      <TerminalPanel
+        active={active}
+        agentId={agentId}
+        cwd={cwd}
+        focusRequested={focusRequested}
+        onClose={() =>
+          changeLayout(store, (current) => closeTabs(current, ["terminal"]))
+        }
+        onFocusTaken={() =>
+          setStoreField(store, "terminalFocusRequested", false)
+        }
+        onHide={() => actionsRef.current.onHideTerminal()}
+        viewerContextId={viewerContextId}
+      />
+    </React.Suspense>
+  )
+}
+
+/**
+ * Whether the tree fits next to a file in an element. A hidden element has
+ * no width: it keeps the answer.
+ */
+function useTreeFits() {
+  const [element, setElement] = React.useState<HTMLElement | null>(null)
+  const [fits, setFits] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (!element) return
+    const update = (width: number) => {
+      if (width > 0) setFits(width >= FILE_WITH_TREE_MIN_WIDTH)
+    }
+    update(element.getBoundingClientRect().width)
+    const observer = new ResizeObserver(([entry]) =>
+      update(entry.contentRect.width)
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [element])
+  return { ref: setElement, fits }
 }
 
 /** A file. The tree next to it is a view of the pane (`PaneFileTree`). */
@@ -813,8 +710,7 @@ function FileBody({
 }) {
   // The tree shows next to the file only where both fit. A narrow pane
   // shows the file alone, and has no tree toggle.
-  const { ref, width } = useElementWidth()
-  const treeFits = width >= FILE_WITH_TREE_MIN_WIDTH
+  const { ref, fits: treeFits } = useTreeFits()
   const treeWidth = useProjectFileTreePaneWidth()
   return (
     <div
@@ -849,79 +745,40 @@ function FileBody({
  * `FileBody` leaves for it. It is one view for all files of the pane, so it
  * keeps its open folders when another file shows.
  */
-function PaneFileTree({
+const PaneFileTree = React.memo(function PaneFileTree({
+  actionsRef,
   active,
-  children,
-  hidden,
+  activeFilePath,
+  cwd,
   paneId,
-  style,
-  ...rootProps
-}: {
-  active: boolean
-  children: (active: boolean) => React.ReactNode
-  hidden: boolean
-  paneId: string
-} & Omit<React.ComponentProps<"div">, "children" | "ref">) {
-  const { ref, width } = useElementWidth()
-  // Without a width, it is not measured yet or hidden: keep the tree.
-  const fits = width === 0 || width >= FILE_WITH_TREE_MIN_WIDTH
+  store,
+  viewerContextId,
+}: BodyProps & { activeFilePath: string; cwd: string; paneId: string }) {
+  const { ref, fits } = useTreeFits()
+  const treeHistory = useSelector(store, (state) => state.layout.treeHistory)
+  const treeReveal = useSelector(store, (state) => state.treeReveal)
   return (
-    <div
-      {...rootProps}
-      ref={ref}
-      data-pane-body={paneId}
-      className={
-        hidden ? "hidden" : "pointer-events-none absolute flex justify-end"
-      }
-      style={
-        hidden ? undefined : { ...style, paddingTop: FILE_PATH_BAR_HEIGHT }
-      }
-    >
-      {fits ? children(active) : null}
+    <div ref={ref} className="flex h-full justify-end">
+      {fits ? (
+        <ProjectFileTreePane
+          viewerContextId={viewerContextId}
+          cwd={cwd}
+          active={active}
+          activeFilePath={activeFilePath}
+          onOpenFile={(path, options) =>
+            actionsRef.current.onOpenFile(path, { ...options, paneId })
+          }
+          onTreeHistoryChange={(next) =>
+            changeLayout(store, (current) => ({
+              ...current,
+              treeHistory: next,
+            }))
+          }
+          previewMode="external"
+          revealNonce={treeReveal}
+          treeHistory={treeHistory}
+        />
+      ) : null}
     </div>
   )
-}
-
-/** The body of the empty pane: the user closed all tabs. */
-function NoTabs({
-  onAdd,
-  onOpenFileDialog,
-  tabs,
-}: {
-  onAdd: (item: SidebarTabItem) => void
-  onOpenFileDialog: () => void
-  tabs: ReadonlyArray<AddableTab>
-}) {
-  return (
-    <EmptyState
-      icon={<PanelRightIcon />}
-      title="No open tabs"
-      description="Add a tab to show it here."
-      action={
-        <div className="mt-2 flex w-44 flex-col">
-          {tabs.map((tab) => (
-            <Button
-              key={tab.item}
-              variant="ghost"
-              size="sm"
-              className="justify-start gap-2"
-              onClick={() => onAdd(tab.item)}
-            >
-              {tab.icon}
-              {tab.label}
-            </Button>
-          ))}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="justify-start gap-2"
-            onClick={onOpenFileDialog}
-          >
-            <FileIcon />
-            Open File…
-          </Button>
-        </div>
-      }
-    />
-  )
-}
+})

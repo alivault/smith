@@ -2,17 +2,17 @@
  * Show the panes of each agent as the user left them, and keep each
  * change (see right-sidebar-layout-storage.ts).
  *
- * The stores of the shell stay the live state. When the agent changes, the
- * stores get the agent's sidebar before the first paint. Each change to the
- * stores after that is a change of the user, also a change that a shortcut
- * or an agent's `open_file` made: it is also the last used sidebar, which
- * new agents take. `quietly` runs a change that came by itself (the Browser
- * tab, files that are gone): only the agent keeps it.
+ * The store of the shell stays the live state. When the agent changes, the
+ * store gets the agent's layout before the first paint, and shows its
+ * conversation. Each change to the store after that is a change of the user,
+ * also a change that a shortcut or an agent's `open_file` made: it is also
+ * the last used layout, which new agents take. `quietly` runs a change that
+ * came by itself (the Browser tab, files that are gone): only the agent
+ * keeps it.
  *
- * The shell layout can hide an open sidebar when the window is too narrow;
- * that does not change `gitPanelOpen`, so it is not kept. The phone layout
- * does not use these stores: when the window is wide again, the agent's
- * sidebar shows as it was.
+ * A window that is too narrow shows one pane; that does not change the
+ * layout. The phone layout does not use this store: when the window is wide
+ * again, the agent's panes show as they were.
  */
 import * as React from "react"
 
@@ -22,7 +22,7 @@ import {
   closeTabs,
   layoutFilePaths,
   layoutForFolder,
-  toolWidth,
+  type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
 import {
   changeLayout,
@@ -31,17 +31,9 @@ import {
 import {
   rememberAgentSidebar,
   visitAgentSidebar,
-  type StoredSidebar,
 } from "@/features/smith/right-sidebar-layout-storage"
 import { fileTabRowItem } from "@/features/smith/tab-row"
-import {
-  batch,
-  setStoreField,
-  setStoreState,
-  type SmithStore,
-} from "@/features/smith/tanstack-store-utils"
-
-type OpenState = { gitPanelOpen: boolean }
+import { batch, setStoreState } from "@/features/smith/tanstack-store-utils"
 
 type Target = {
   agentId: string | undefined
@@ -50,34 +42,18 @@ type Target = {
 
 const EXISTS_LIMIT = 200
 
-function createMemory(
-  appUiStore: SmithStore<OpenState>,
-  sidebarStore: DesktopSidebarStore
-) {
+function createMemory(sidebarStore: DesktopSidebarStore) {
   // Null while the phone layout shows: nothing is kept.
   let target: Target | null = null
   let quiet = 0
-  // The stores as last kept or shown: a change from it is new.
-  let seen: StoredSidebar | null = null
+  // The layout as last kept or shown: a change from it is new.
+  let seen: SidebarLayout | null = null
 
-  const current = (): StoredSidebar => ({
-    open: appUiStore.state.gitPanelOpen,
-    layout: sidebarStore.state.layout,
-  })
   const keep = (byUser: boolean) => {
-    if (!target) return
-    const next = current()
-    if (seen?.open === next.open && seen.layout === next.layout) return
-    const resized =
-      seen !== null && toolWidth(seen.layout) !== toolWidth(next.layout)
-    seen = next
-    rememberAgentSidebar(
-      target.machineId,
-      target.agentId,
-      next,
-      byUser,
-      resized
-    )
+    const { layout } = sidebarStore.state
+    if (!target || seen === layout) return
+    seen = layout
+    rememberAgentSidebar(target.machineId, target.agentId, layout, byUser)
   }
   const withoutRecord = (change: () => void) => {
     quiet += 1
@@ -89,27 +65,32 @@ function createMemory(
   }
 
   return {
-    /** Show the sidebar of an agent; null for the phone layout. */
+    /** Show the layout of an agent; null for the phone layout. */
     setTarget: (next: Target | null, continues: boolean) => {
-      const continued = target && next && continues ? current() : undefined
+      const before = target
       target = next
       if (!next) return
-      const sidebar = visitAgentSidebar(
+      const layout = visitAgentSidebar(
         next.machineId,
         next.agentId,
         rightSidebarPluginTabs().map((tab) => tab.id),
-        continued
+        {
+          continued:
+            before && continues ? sidebarStore.state.layout : undefined,
+          // Not after a reload: the panes then show as they were.
+          showConversation:
+            before !== null && !continues && before.agentId !== next.agentId,
+        }
       )
       withoutRecord(() => {
-        setStoreField(appUiStore, "gitPanelOpen", sidebar.open)
         setStoreState(sidebarStore, (state) => ({
           ...state,
-          layout: sidebar.layout,
+          layout,
           terminalFocusRequested: false,
-          terminalOpenedSidebar: false,
+          terminalReturn: null,
         }))
       })
-      seen = current()
+      seen = layout
     },
     quietly: (change: () => void) => {
       withoutRecord(change)
@@ -128,7 +109,6 @@ export function useAgentSidebarLayout({
   cwd,
   isMobile,
   viewerContextId,
-  appUiStore,
   sidebarStore,
 }: {
   machineId: string
@@ -143,10 +123,9 @@ export function useAgentSidebarLayout({
   cwd: string
   isMobile: boolean
   viewerContextId: string
-  appUiStore: SmithStore<OpenState>
   sidebarStore: DesktopSidebarStore
 }) {
-  const [memory] = React.useState(() => createMemory(appUiStore, sidebarStore))
+  const [memory] = React.useState(() => createMemory(sidebarStore))
 
   React.useLayoutEffect(() => {
     memory.setTarget(
@@ -158,13 +137,11 @@ export function useAgentSidebarLayout({
 
   // Record even a file that opens immediately after the first layout.
   React.useLayoutEffect(() => {
-    const appUi = appUiStore.subscribe(memory.record)
     const sidebar = sidebarStore.subscribe(memory.record)
     return () => {
-      appUi.unsubscribe()
       sidebar.unsubscribe()
     }
-  }, [appUiStore, memory, sidebarStore])
+  }, [memory, sidebarStore])
 
   // Files of another folder, and files that are gone, close.
   React.useLayoutEffect(() => {

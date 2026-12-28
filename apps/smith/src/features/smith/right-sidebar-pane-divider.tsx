@@ -1,7 +1,10 @@
 import * as React from "react"
 
 import { resizeRailPrimaryInteractiveClass } from "@/components/ui/resize-rail"
-import type { LayoutDivider } from "@/features/smith/right-sidebar-layout"
+import type {
+  LayoutDivider,
+  Length,
+} from "@/features/smith/right-sidebar-layout"
 import {
   getSidebarHorizontalResizeCursor,
   getSidebarVerticalResizeCursor,
@@ -9,23 +12,29 @@ import {
 } from "@/hooks/use-sidebar-resize"
 import { cn } from "@/lib/utils"
 
+function css({ part, px }: Length) {
+  return `calc(${part * 100}% + ${px}px)`
+}
+
 /** The line between two panes. It resizes them, as the sidebar's edge does. */
 export function PaneDivider({
-  clampShare,
+  begin,
   divider,
   onCommit,
+  onDoubleClick,
   onPreview,
-  readSpace,
+  share,
 }: {
-  /** The nearest share that keeps the least size of the panes. */
-  clampShare: (share: number) => number
+  /** Start a move: gives how far the line can move for a wanted distance. */
+  begin: () => (delta: number) => number
   divider: LayoutDivider
-  /** Keep a share. */
-  onCommit: (share: number) => void
-  /** Show a share while the pointer drags; null ends the drag. */
-  onPreview: (share: number | null) => void
-  /** The space of the two panes, in pixels. */
-  readSpace: () => number
+  /** Move the line by pixels. */
+  onCommit: (delta: number) => void
+  onDoubleClick?: () => void
+  /** Show the line moved while the pointer drags; null ends the drag. */
+  onPreview: (delta: number | null) => void
+  /** The part of the first pane, for screen readers. */
+  share: number
 }) {
   const row = divider.direction === "row"
   const stopDrag = React.useRef<(() => void) | null>(null)
@@ -39,30 +48,28 @@ export function PaneDivider({
       aria-orientation={row ? "vertical" : "horizontal"}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(divider.share * 100)}
+      aria-valuenow={Math.round(share * 100)}
       tabIndex={0}
       style={{
-        left: `${divider.x * 100}%`,
-        top: `${divider.y * 100}%`,
-        [row ? "height" : "width"]: `${divider.length * 100}%`,
+        left: css(divider.x),
+        top: css(divider.y),
+        [row ? "height" : "width"]: css(divider.length),
       }}
       className={cn(
-        "absolute z-20 touch-none bg-transparent outline-hidden after:absolute after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
+        "pointer-events-auto absolute z-20 touch-none bg-transparent outline-hidden after:absolute after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
         resizeRailPrimaryInteractiveClass,
         row
           ? "w-2.5 -translate-x-1/2 cursor-col-resize after:inset-y-0 after:left-1/2 after:w-px pointer-coarse:w-5"
           : "h-2.5 -translate-y-1/2 cursor-row-resize after:inset-x-0 after:top-1/2 after:h-px pointer-coarse:h-5"
       )}
-      onDoubleClick={() => onCommit(clampShare(0.5))}
+      onDoubleClick={onDoubleClick}
       onKeyDown={(event) => {
         const less = row ? "ArrowLeft" : "ArrowUp"
         const more = row ? "ArrowRight" : "ArrowDown"
         if (event.key !== less && event.key !== more) return
         event.preventDefault()
-        const delta = (event.shiftKey ? 48 : 16) / readSpace()
-        onCommit(
-          clampShare(divider.share + (event.key === more ? delta : -delta))
-        )
+        const delta = event.shiftKey ? 48 : 16
+        onCommit(begin()(event.key === more ? delta : -delta))
       }}
       onPointerDown={(event) => {
         if (event.button !== 0) return
@@ -70,8 +77,8 @@ export function PaneDivider({
         const read = (source: { clientX: number; clientY: number }) =>
           row ? source.clientX : source.clientY
         const start = read(event)
-        const space = readSpace()
-        let share = divider.share
+        const clamp = begin()
+        let delta = 0
         const userSelect = document.body.style.userSelect
         document.body.style.userSelect = "none"
         const removeCursor = installGlobalResizeCursor(
@@ -80,8 +87,8 @@ export function PaneDivider({
             : getSidebarVerticalResizeCursor()
         )
         const move = (moveEvent: PointerEvent) => {
-          share = clampShare(divider.share + (read(moveEvent) - start) / space)
-          onPreview(share)
+          delta = clamp(read(moveEvent) - start)
+          onPreview(delta)
         }
         const stop = () => {
           stopDrag.current = null
@@ -93,10 +100,13 @@ export function PaneDivider({
         }
         const end = () => {
           stop()
-          if (share !== divider.share) onCommit(share)
+          if (delta !== 0) onCommit(delta)
           onPreview(null)
         }
-        stopDrag.current = stop
+        stopDrag.current = () => {
+          stop()
+          onPreview(null)
+        }
         document.addEventListener("pointermove", move)
         document.addEventListener("pointerup", end)
         document.addEventListener("pointercancel", end)

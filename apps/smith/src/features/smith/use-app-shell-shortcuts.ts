@@ -47,6 +47,7 @@ type ShortcutActions = {
   pullGitChanges: () => void | Promise<unknown>
   pushGitChanges: () => void | Promise<unknown>
   scrollConversationToBottom: () => void
+  toggleFocusedPane: () => void
   toggleGitPanel: () => void
   toggleRightSidebarPane: (pane: RightSidebarShortcutPane) => void
   toggleTerminal: () => void
@@ -455,14 +456,18 @@ export function useAppShellShortcuts({
     const key =
       event.altKey && event.code.startsWith("Key")
         ? event.code.slice(3).toLowerCase()
-        : event.key.toLowerCase()
+        : event.key === "|"
+          ? // "\\" with Shift.
+            "\\"
+          : event.key.toLowerCase()
     const context = getShortcutContext(event)
 
     if (context.blockingModalOpen || event.defaultPrevented) return
     if (
       isTerminalTarget(event.target) &&
       !context.commandPaletteOpen &&
-      key !== "j"
+      key !== "j" &&
+      !(key === "\\" && event.shiftKey)
     ) {
       return
     }
@@ -470,7 +475,8 @@ export function useAppShellShortcuts({
     if (key === "\\") {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
-      shortcutActionsRef.current.toggleGitPanel()
+      if (event.shiftKey) shortcutActionsRef.current.toggleFocusedPane()
+      else shortcutActionsRef.current.toggleGitPanel()
       return
     }
 
@@ -744,6 +750,7 @@ export function useAppShellShortcuts({
     ...(
       [
         { key: "\\" },
+        { key: "\\", shift: true },
         { key: "K" },
         { key: "P" },
         { key: "P", shift: true },

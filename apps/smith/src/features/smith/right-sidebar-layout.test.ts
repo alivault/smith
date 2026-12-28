@@ -7,262 +7,376 @@ import {
 } from "@/features/smith/plugins/git-tabs"
 import {
   activeFileOf,
-  areaBoxes,
   arriveTab,
   canSplitWithTab,
-  clampDividerShare,
+  clampDividerDelta,
   closeTabs,
   createLayout,
   dropTargetAt,
+  expandPane,
+  fitLayout,
   focusedPane,
+  focusPane,
   hideTerminal,
   inheritedLayout,
-  isConversationPane,
   isItemShown,
   layoutForFolder,
   layoutPanes,
-  layoutRects,
   moveTab,
   nextPane,
   openDocumentTab,
+  openSidePane,
   openTab,
   paneOfItem,
   parseLayout,
   pinTab,
+  pixelsOf,
+  placeLayout,
   resizePanes,
   selectTab,
   setPaneTree,
-  setToolWidth,
+  showConversationAlone,
+  shownPanes,
   showTerminal,
+  shrinkPane,
   splitWithTab,
-  toolSide,
-  toolWidth,
   visibleLayout,
   type LayoutNode,
+  type PaneSide,
   type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
-import type { SidebarTabItem } from "@/features/smith/tab-row"
+import type { SidebarTabItem, TabRowItem } from "@/features/smith/tab-row"
 
 const CHANGES = GIT_CHANGES_TAB
 const HISTORY = GIT_HISTORY_TAB
-const AREA = { width: 1000, height: 800 }
+const TALK = "conversation"
+const AREA = { width: 1600, height: 800 }
+/** The conversation (p0) and a pane with tools (p1). */
 const tabs = (...items: Array<SidebarTabItem>) => createLayout(items)
+const split = (
+  layout: SidebarLayout,
+  item: TabRowItem,
+  paneId: string,
+  side: PaneSide
+) => splitWithTab(layout, item, paneId, side, AREA)
+const move = (
+  layout: SidebarLayout,
+  item: TabRowItem,
+  paneId: string,
+  before?: TabRowItem
+) => moveTab(layout, item, paneId, AREA, before)
+const paneWith = (layout: SidebarLayout, item: string) =>
+  paneOfItem(layout, item)!.id
 
-/** `row(changes* | column(files* | history*))`; `*` marks the shown tab. */
+/**
+ * `row(talk* | 320 column(files* .5 | history* .5))`: `*` marks the shown
+ * tab, and each child has its size, but not the one with the conversation.
+ */
 function draw(node: LayoutNode): string {
-  if (node.type === "split")
-    return `${node.direction}(${node.children.map(draw).join(" | ")})`
-  return node.tabs
-    .map(
-      (tab) =>
-        `${tab.replace("plugin:git:", "")}${tab === node.shown ? "*" : ""}`
-    )
-    .join(" ")
-}
-const show = (layout: SidebarLayout) => draw(toolSide(layout))
-
-function sizes(layout: SidebarLayout) {
-  const tools = toolSide(layout)
-  return tools.type === "split"
-    ? tools.sizes.map((size) => Math.round(size * 1000) / 1000)
-    : []
-}
-
-function allPanes(node: LayoutNode): Array<LayoutNode> {
-  return node.type === "pane" ? [node] : node.children.flatMap(allPanes)
-}
-
-/** The conversation is alone in the first pane, with the tools beside it. */
-function expectConversation(layout: SidebarLayout, width = 320) {
-  const { root } = layout
-  expect(allPanes(root).filter(isConversationPane)).toEqual([
-    {
-      type: "pane",
-      id: expect.any(String),
-      tabs: ["conversation"],
-      shown: "conversation",
-    },
-  ])
-  expect(JSON.stringify(layout).match(/"conversation"/g)).toHaveLength(2)
-  expect(root).toMatchObject({
-    type: "split",
-    direction: "row",
-    sizes: [0, width],
+  if (node.type === "pane")
+    return node.tabs
+      .map(
+        (tab) =>
+          `${tab.replace("plugin:git:", "").replace(TALK, "talk")}${tab === node.shown ? "*" : ""}`
+      )
+      .join(" ")
+  const children = node.children.map((child, index) => {
+    const size = node.sizes[index]
+    return `${size === 0 ? "" : `${Math.round(size * 100) / 100} `}${draw(child)}`
   })
-  expect(
-    root.type === "split" && root.children.map(isConversationPane)
-  ).toEqual([true, false])
+  return `${node.direction}(${children.join(" | ")})`
 }
+const show = (layout: SidebarLayout) => draw(layout.root)
 
 const DIFF = "commit-diff:k"
 const diff = { kind: "commit-diff", key: "k", title: "A commit", data: {} }
 
 /**
- * The conversation is there once, each tab is in one pane, sizes add up to
- * 1, and only the pane of a layout without a tab is empty.
+ * The conversation is there once, each tab is in one pane, no pane is empty,
+ * the sizes follow the rule, and the panes fill an area.
  */
-function expectSound(layout: SidebarLayout, width?: number) {
-  expectConversation(layout, width)
+function expectSound(layout: SidebarLayout) {
   const panes = layoutPanes(layout.root)
   const all = panes.flatMap((pane) => pane.tabs)
+  expect(all.filter((tab) => tab === TALK)).toEqual([TALK])
   expect(new Set(all).size).toBe(all.length)
-  if (all.length === 0) {
-    expect(panes).toHaveLength(1)
-    expect(panes[0].shown).toBeNull()
-  } else for (const pane of panes) expect(pane.tabs).toContain(pane.shown)
+  for (const pane of panes) {
+    expect(pane.tabs).toContain(pane.shown)
+    for (const tab of pane.recent) expect(pane.tabs).toContain(tab)
+  }
+  const ids = panes.map((pane) => pane.id)
+  expect(new Set(ids).size).toBe(ids.length)
+  for (const id of layout.focus) expect(ids).toContain(id)
+  expect(layout.focus.length).toBeGreaterThan(0)
+  if (layout.expanded) {
+    expect(ids).toContain(layout.expanded)
+    expect(ids.length).toBeGreaterThan(1)
+  }
+  const talks = (node: LayoutNode) =>
+    layoutPanes(node).some((pane) => pane.tabs.includes(TALK))
   const visit = (node: LayoutNode) => {
     if (node.type === "pane") return
     expect(node.children.length).toBeGreaterThan(1)
-    expect(node.sizes.reduce((sum, size) => sum + size, 0)).toBeCloseTo(1)
+    if (talks(node))
+      node.children.forEach((child, index) => {
+        const size = node.sizes[index]
+        expect(Number.isInteger(size)).toBe(true)
+        if (talks(child)) expect(size).toBe(0)
+        else expect(size).toBeGreaterThan(0)
+      })
+    else {
+      expect(node.sizes.reduce((sum, size) => sum + size, 0)).toBeCloseTo(1)
+      expect(Math.min(...node.sizes)).toBeGreaterThan(0)
+    }
     for (const child of node.children) {
       if (child.type === "split")
         expect(child.direction).not.toBe(node.direction)
       visit(child)
     }
   }
-  visit(toolSide(layout))
+  visit(layout.root)
+  const rects = rectsOf(layout)
+  const space = rects.reduce(
+    (sum, { width, height }) => sum + width * height,
+    0
+  )
+  expect(space / (AREA.width * AREA.height)).toBeCloseTo(1, 4)
+  for (const { width, height } of rects) {
+    expect(width).toBeGreaterThan(0)
+    expect(height).toBeGreaterThan(0)
+  }
   // A stored layout reads back the same.
   expect(parseLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout)
 }
 
+function rectsOf(layout: SidebarLayout, area = AREA) {
+  return placeLayout(fitLayout(layout, area)).panes.map(({ rect }) =>
+    pixelsOf(rect, area)
+  )
+}
+
+/** The rectangle of the pane of a tab: x, y, width, height. */
+function place(layout: SidebarLayout, item: string, area = AREA) {
+  const found = placeLayout(fitLayout(layout, area)).panes.find(({ pane }) =>
+    (pane.tabs as Array<string>).includes(item)
+  )!
+  const { x, y, width, height } = pixelsOf(found.rect, area)
+  return [x, y, width, height].map(Math.round)
+}
+
 describe("split and move", () => {
-  test("a split makes a pane at each side", () => {
+  test("a tool splits its pane at each side", () => {
     const start = tabs(CHANGES, "files")
-    const pane = layoutPanes(start.root)[0].id
-    const at = (side: "left" | "right" | "top" | "bottom") => {
-      const next = splitWithTab(start, "files", pane, side)
+    const at = (side: PaneSide) => {
+      const next = split(start, "files", "p1", side)
       expectSound(next)
       expect(focusedPane(next).tabs).toEqual(["files"])
       return show(next)
     }
-    expect(at("right")).toBe("row(changes* | files*)")
-    expect(at("left")).toBe("row(files* | changes*)")
-    expect(at("bottom")).toBe("column(changes* | files*)")
-    expect(at("top")).toBe("column(files* | changes*)")
+    expect(at("right")).toBe("row(talk* | 160 changes* | 160 files*)")
+    expect(at("left")).toBe("row(talk* | 160 files* | 160 changes*)")
+    expect(at("bottom")).toBe(
+      "row(talk* | 320 column(0.5 changes* | 0.5 files*))"
+    )
+    expect(at("top")).toBe("row(talk* | 320 column(0.5 files* | 0.5 changes*))")
   })
 
   test("the only tab of a pane does not split its own pane", () => {
     const start = tabs(CHANGES)
-    expect(splitWithTab(start, CHANGES, "p1", "right")).toBe(start)
+    expect(split(start, CHANGES, "p1", "right")).toBe(start)
+    expect(split(start, TALK, "p0", "left")).toBe(start)
+  })
+
+  test("a tool beside the conversation: half, but the conversation fits", () => {
+    const start = tabs(CHANGES, "files")
+    expect(show(split(start, "files", "p0", "left"))).toBe(
+      "row(640 files* | talk* | 320 changes*)"
+    )
+    expect(show(split(start, "files", "p0", "bottom"))).toBe(
+      "row(column(talk* | 400 files*) | 320 changes*)"
+    )
+    const narrow = { width: 1000, height: 800 }
+    expect(show(splitWithTab(start, "files", "p0", "left", narrow))).toBe(
+      "row(240 files* | talk* | 320 changes*)"
+    )
+    // A pane that moves as a whole keeps its size.
+    expect(show(split(tabs("files"), "files", "p0", "left"))).toBe(
+      "row(320 files* | talk*)"
+    )
+  })
+
+  test("the conversation goes to each side, and the tool keeps its size", () => {
+    const start = tabs("files")
+    const at = (side: PaneSide) => {
+      const next = split(start, TALK, "p1", side)
+      expectSound(next)
+      expect(focusedPane(next).tabs).toEqual([TALK])
+      return show(next)
+    }
+    expect(at("right")).toBe("row(320 files* | talk*)")
+    expect(at("left")).toBe("row(talk* | 320 files*)")
+    expect(at("top")).toBe("column(talk* | 400 files*)")
+    expect(at("bottom")).toBe("column(400 files* | talk*)")
+  })
+
+  test("the conversation goes between tools, and others keep their places", () => {
+    let layout = split(tabs(CHANGES, "files"), "files", "p1", "bottom")
+    layout = split(layout, TALK, paneWith(layout, "files"), "right")
+    expect(show(layout)).toBe("column(400 changes* | row(320 files* | talk*))")
+    expectSound(layout)
+    expect(place(layout, CHANGES)).toEqual([0, 0, 1600, 400])
+    expect(place(layout, TALK)).toEqual([320, 400, 1280, 400])
+  })
+
+  test("tabs join the conversation, and it joins tools", () => {
+    let layout = move(tabs(CHANGES, "files"), "files", "p0")
+    expect(show(layout)).toBe("row(talk files* | 320 changes*)")
+    layout = move(layout, TALK, "p1", CHANGES)
+    expect(show(layout)).toBe("row(1160 files* | talk* changes)")
+    expectSound(layout)
+    layout = move(layout, "files", "p1")
+    expect(show(layout)).toBe("talk changes files*")
+    layout = move(layout, TALK, "p1")
+    expect(show(layout)).toBe("changes files* talk")
+    // Out of its own pane, it takes half and leaves half.
+    layout = split(layout, TALK, "p1", "right")
+    expect(show(layout)).toBe("row(800 changes files* | talk*)")
+    expectSound(layout)
   })
 
   test("splits nest, and a row in a row is one row", () => {
-    let layout = tabs(CHANGES, HISTORY, "files", "terminal")
-    layout = splitWithTab(layout, "files", "p1", "right")
-    layout = splitWithTab(layout, HISTORY, "p1", "right")
-    expect(show(layout)).toBe("row(changes* terminal | history* | files*)")
-    expect(sizes(layout)).toEqual([0.25, 0.25, 0.5])
-    layout = splitWithTab(
-      layout,
-      "terminal",
-      paneOfItem(layout, "files")!.id,
-      "bottom"
+    let layout = createLayout(
+      [CHANGES, HISTORY, "files", "terminal"],
+      CHANGES,
+      800
     )
+    layout = split(layout, "files", "p1", "right")
+    layout = split(layout, HISTORY, "p1", "right")
     expect(show(layout)).toBe(
-      "row(changes* | history* | column(files* | terminal*))"
+      "row(talk* | 200 changes* terminal | 200 history* | 400 files*)"
+    )
+    layout = split(layout, "terminal", paneWith(layout, "files"), "bottom")
+    expect(show(layout)).toBe(
+      "row(talk* | 200 changes* | 200 history* | 400 column(0.5 files* | 0.5 terminal*))"
     )
     expectSound(layout)
   })
 
   test("the last tab that leaves a pane closes it, and splits collapse", () => {
-    let layout = tabs(CHANGES, HISTORY, "files")
-    layout = splitWithTab(layout, "files", "p1", "right")
-    const right = paneOfItem(layout, "files")!.id
-    layout = splitWithTab(layout, HISTORY, right, "bottom")
-    expect(show(layout)).toBe("row(changes* | column(files* | history*))")
-    layout = moveTab(layout, HISTORY, "p1")
-    expect(show(layout)).toBe("row(changes history* | files*)")
+    let layout = split(tabs(CHANGES, HISTORY, "files"), "files", "p1", "bottom")
+    layout = split(layout, HISTORY, paneWith(layout, "files"), "right")
+    expect(show(layout)).toBe(
+      "row(talk* | 320 column(0.5 changes* | 0.5 row(0.5 files* | 0.5 history*)))"
+    )
+    layout = move(layout, HISTORY, "p1")
+    expect(show(layout)).toBe(
+      "row(talk* | 320 column(0.5 changes history* | 0.5 files*))"
+    )
     layout = closeTabs(layout, ["files"])
-    expect(show(layout)).toBe("changes history*")
+    expect(show(layout)).toBe("row(talk* | 320 changes history*)")
     expectSound(layout)
-  })
-
-  test("a pane that is alone with a tab moves to another side", () => {
-    const layout = splitWithTab(tabs(CHANGES, "files"), "files", "p1", "right")
-    expect(show(splitWithTab(layout, "files", "p1", "bottom"))).toBe(
-      "column(changes* | files*)"
-    )
-    const right = paneOfItem(layout, "files")!.id
-    expect(show(splitWithTab(layout, CHANGES, right, "right"))).toBe(
-      "row(files* | changes*)"
-    )
   })
 
   test("a move puts a tab at the drop position and shows it", () => {
     let layout = tabs(CHANGES, HISTORY, "files", "issues")
-    layout = splitWithTab(layout, "issues", "p1", "right")
-    layout = moveTab(layout, "issues", "p1", HISTORY)
-    expect(show(layout)).toBe("changes issues* history files")
-    layout = moveTab(layout, "issues", "p1")
-    expect(show(layout)).toBe("changes history files issues*")
-    expect(moveTab(layout, "issues", "p1")).toBe(layout)
+    layout = split(layout, "issues", "p1", "right")
+    layout = move(layout, "issues", "p1", HISTORY)
+    expect(show(layout)).toBe("row(talk* | 320 changes issues* history files)")
+    expect(move(layout, "files", "p1")).toBe(layout)
     // An order change does not change the shown tab.
-    expect(show(moveTab(layout, CHANGES, "p1", "issues"))).toBe(
-      "history files changes issues*"
+    expect(show(move(layout, CHANGES, "p1"))).toBe(
+      "row(talk* | 320 issues* history files changes)"
     )
   })
 
-  test("the neighbour before a closed pane takes its space", () => {
-    let layout = tabs(CHANGES, HISTORY, "files")
-    layout = splitWithTab(layout, "files", "p1", "right")
-    layout = splitWithTab(layout, HISTORY, "p1", "right")
-    expect(sizes(layout)).toEqual([0.25, 0.25, 0.5])
-    expect(sizes(closeTabs(layout, [HISTORY]))).toEqual([0.5, 0.5])
+  test("a tool takes the space of a closed pane, before the conversation", () => {
+    let layout = split(tabs(CHANGES, "files"), "files", "p1", "right")
+    expect(show(closeTabs(layout, [CHANGES]))).toBe("row(talk* | 320 files*)")
+    expect(show(closeTabs(layout, ["files"]))).toBe("row(talk* | 320 changes*)")
+    layout = split(layout, "files", "p0", "left")
+    expect(show(layout)).toBe("row(160 files* | talk* | 320 changes*)")
+    expect(show(closeTabs(layout, ["files"]))).toBe("row(talk* | 320 changes*)")
   })
 
   test("next pane goes round in reading order", () => {
-    const layout = splitWithTab(tabs(CHANGES, "files"), "files", "p1", "right")
-    const right = paneOfItem(layout, "files")!.id
-    expect(nextPane(layout, "p1")?.id).toBe(right)
-    expect(nextPane(layout, right)?.id).toBe("p1")
-    expect(nextPane(tabs(CHANGES), "p1")).toBeUndefined()
+    const layout = split(tabs(CHANGES, "files"), "files", "p1", "right")
+    expect(nextPane(layout, "p0")?.id).toBe("p1")
+    expect(nextPane(layout, paneWith(layout, "files"))?.id).toBe("p0")
+    expect(nextPane(createLayout(), "p0")).toBeUndefined()
   })
 })
 
 describe("open and close", () => {
   test("an open tab is selected in its pane", () => {
-    let layout = splitWithTab(tabs(CHANGES, "files"), "files", "p1", "right")
+    let layout = split(tabs(CHANGES, "files"), "files", "p1", "right")
     layout = selectTab(layout, CHANGES)
     layout = openTab(layout, "files")
     expect(focusedPane(layout).tabs).toEqual(["files"])
-    expect(show(layout)).toBe("row(changes* | files*)")
   })
 
-  test("a file goes to the last used pane with a file, else the focused", () => {
-    let layout = splitWithTab(tabs(CHANGES, "files"), "files", "p1", "right")
+  test("nothing closes the conversation", () => {
+    const layout = move(tabs(CHANGES, "files"), "files", "p0")
+    expect(show(closeTabs(layout, [TALK, "files"]))).toBe(
+      "row(talk* | 320 changes*)"
+    )
+    expect(closeTabs(createLayout(), [TALK])).toEqual(createLayout())
+  })
+
+  test("a new tab goes to the tools, also when the conversation has the focus", () => {
+    let layout = split(tabs(CHANGES, "files"), "files", "p1", "bottom")
+    layout = selectTab(selectTab(layout, CHANGES), TALK)
+    layout = openTab(layout, "terminal")
+    expect(paneOfItem(layout, "terminal")!.id).toBe("p1")
+    layout = selectTab(layout, TALK)
     layout = openTab(layout, "file:a.ts", { pin: true })
-    expect(show(layout)).toBe("row(changes* | files file:a.ts*)")
+    expect(paneOfItem(layout, "file:a.ts")!.id).toBe("p1")
+    // Without a pane of tools, a lone conversation gets one at its right.
+    expect(show(openTab(createLayout(), "files"))).toBe(
+      "row(talk* | 320 files*)"
+    )
+    // The user put tools behind the conversation: they stay together.
+    const joined = move(tabs("files"), "files", "p0")
+    expect(show(openTab(joined, "terminal"))).toBe("talk terminal* files")
+    // The "+" of its pane.
+    expect(show(openTab(joined, "browser", { paneId: "p0" }))).toBe(
+      "talk browser* files"
+    )
+  })
+
+  test("a file goes to the last used pane with a file, else the last tools", () => {
+    let layout = split(tabs(CHANGES, "files"), "files", "p1", "bottom")
+    layout = openTab(layout, "file:a.ts", { pin: true })
     layout = selectTab(layout, CHANGES)
     layout = openTab(layout, "file:b.ts", { pin: true })
-    expect(show(layout)).toBe("row(changes* | files file:a.ts file:b.ts*)")
     layout = selectTab(layout, CHANGES)
     layout = openDocumentTab(layout, diff)
-    expect(show(layout)).toBe(
-      "row(changes* | files file:a.ts file:b.ts document:commit-diff:k*)"
-    )
+    expect(paneOfItem(layout, "files")!.tabs).toEqual([
+      "files",
+      "file:a.ts",
+      "file:b.ts",
+      `document:${DIFF}`,
+    ])
     // A tool opens in the focused pane, or in the pane of its "+".
     layout = selectTab(layout, CHANGES)
-    expect(show(openTab(layout, HISTORY))).toMatch(/^row\(changes history\*/)
-    expect(
-      paneOfItem(
-        openTab(layout, HISTORY, { paneId: paneOfItem(layout, "files")!.id }),
-        HISTORY
-      )?.tabs
-    ).toContain("files")
+    expect(paneWith(openTab(layout, HISTORY), HISTORY)).toBe("p1")
+    const other = paneWith(layout, "files")
+    expect(paneWith(openTab(layout, HISTORY, { paneId: other }), HISTORY)).toBe(
+      other
+    )
     expectSound(layout)
   })
 
   test("a preview file replaces the preview before it, until it is pinned", () => {
-    let layout = openTab(tabs(CHANGES), "file:a.ts")
+    let layout = openTab(createLayout(), "file:a.ts")
     layout = openTab(layout, "file:b.ts")
-    expect(show(layout)).toBe("changes file:b.ts*")
+    expect(show(layout)).toBe("row(talk* | 320 file:b.ts*)")
     layout = pinTab(layout, "file:b.ts")
     layout = openTab(layout, "file:c.ts")
-    expect(show(layout)).toBe("changes file:b.ts file:c.ts*")
+    expect(show(layout)).toBe("row(talk* | 320 file:b.ts file:c.ts*)")
     // A move keeps the file.
-    layout = splitWithTab(layout, "file:c.ts", "p1", "right")
-    layout = moveTab(layout, "file:c.ts", "p1")
-    expect(layoutPanes(layout.root)[0].preview).toBeUndefined()
+    layout = split(layout, "file:c.ts", "p1", "right")
+    layout = move(layout, "file:c.ts", "p1")
+    expect(paneOfItem(layout, "file:c.ts")!.preview).toBeUndefined()
   })
 
   test("closing shows the tab that showed before", () => {
@@ -272,26 +386,25 @@ describe("open and close", () => {
     expect(isItemShown(layout, "files")).toBe(true)
   })
 
-  test("without a tab, one empty pane stays, and a document leaves its data", () => {
-    let layout = openDocumentTab(tabs(CHANGES), diff)
+  test("the last tools close, and come back with their width", () => {
+    let layout = openDocumentTab(createLayout([CHANGES], CHANGES, 500), diff)
     expect(layout.documents).toHaveLength(1)
-    layout = splitWithTab(layout, `document:${DIFF}`, "p1", "right")
     layout = closeTabs(layout, [CHANGES, `document:${DIFF}`])
+    expect(show(layout)).toBe("talk*")
     expect(layout.documents).toEqual([])
     expect(layout.closedPlugins).toEqual([CHANGES])
-    expect(layoutPanes(layout.root)).toHaveLength(1)
-    expect(focusedPane(layout)).toMatchObject({ tabs: [], shown: null })
     expect(activeFileOf(layout)).toBe("")
     expectSound(layout)
-    // A tab goes into the empty pane, also one that comes by itself.
-    expect(show(arriveTab(layout, "browser"))).toBe("browser*")
-    layout = openTab(layout, HISTORY, { paneId: focusedPane(layout).id })
-    expect(show(layout)).toBe("history*")
-    // Changes comes back before the history.
-    layout = openTab(layout, CHANGES)
-    expect(show(layout)).toBe("changes* history")
-    expect(layout.closedPlugins).toEqual([])
-    expectSound(layout)
+    const open = (from: SidebarLayout, can = true) =>
+      openSidePane(from, () => can, ["files"])
+    expect(show(open(layout))).toBe("row(talk* | 500 changes*)")
+    expect(open(layout).closedPlugins).toEqual([])
+    expect(open(layout).lastSide).toBeUndefined()
+    expect(open(layout, false)).toBe(layout)
+    expect(show(open(createLayout()))).toBe("row(talk* | 320 files*)")
+    // More tabs that closed together come back together.
+    layout = closeTabs(tabs("files", "terminal"), ["files", "terminal"])
+    expect(show(open(layout))).toBe("row(talk* | 320 terminal files*)")
   })
 
   test("a leading plugin tab goes before the tools, another one after them", () => {
@@ -299,16 +412,22 @@ describe("open and close", () => {
     layout = openTab(layout, "plugin:todo")
     layout = arriveTab(layout, HISTORY)
     layout = arriveTab(layout, CHANGES)
-    expect(show(layout)).toBe("changes history issues files plugin:todo*")
+    expect(show(layout)).toBe(
+      "row(talk* | 320 changes history issues files plugin:todo*)"
+    )
   })
 
   test("a browser that comes by itself does not take the view", () => {
     const layout = openTab(tabs(CHANGES, "files"), "files")
     const arrived = arriveTab(layout, "browser")
-    expect(show(arrived)).toBe("changes browser files*")
+    expect(show(arrived)).toBe("row(talk* | 320 changes browser files*)")
     expect(arrived.browser).toBeUndefined()
     expect(closeTabs(arrived, ["browser"]).browser).toBe("closed")
     expect(openTab(layout, "browser").browser).toBe("opened")
+    // Beside a lone conversation it waits in a hidden pane.
+    const waits = arriveTab(createLayout(), "browser")
+    expect(shownPanes(waits, true).map((pane) => pane.shown)).toEqual([TALK])
+    expectSound(waits)
   })
 
   test("the active file is of the last used pane, also beside the tree", () => {
@@ -317,8 +436,63 @@ describe("open and close", () => {
     expect(activeFileOf(layout)).toBe("a.ts")
     layout = selectTab(layout, "files")
     expect(activeFileOf(layout)).toBe("a.ts")
+    layout = selectTab(layout, TALK)
+    expect(activeFileOf(layout)).toBe("a.ts")
     layout = selectTab(layout, CHANGES)
     expect(activeFileOf(layout)).toBe("")
+  })
+})
+
+describe("expanded pane", () => {
+  const layout = split(tabs(CHANGES, "files"), "files", "p1", "bottom")
+  const files = paneWith(layout, "files")
+  const shown = (of: SidebarLayout, fits = true) =>
+    shownPanes(of, fits).map((pane) => pane.shown)
+
+  test("it shows alone, and the others come back at their places", () => {
+    const expanded = expandPane(layout, files)
+    expect(shown(expanded)).toEqual(["files"])
+    expect(expanded.root).toBe(layout.root)
+    expectSound(expanded)
+    expect(shown(shrinkPane(expanded))).toEqual([TALK, CHANGES, "files"])
+    expect(shrinkPane(layout)).toBe(layout)
+    // A single pane needs no expansion.
+    expect(expandPane(createLayout(), "p0")).toEqual(createLayout())
+  })
+
+  test("what shows in another pane ends it, in its own pane not", () => {
+    const expanded = expandPane(layout, files)
+    for (const next of [
+      selectTab(expanded, TALK),
+      openTab(expanded, CHANGES),
+      openTab(expanded, HISTORY, { paneId: "p1" }),
+      focusPane(expanded, "p1"),
+      move(expanded, "files", "p1"),
+      split(expanded, CHANGES, "p0", "left"),
+      showTerminal(selectTab(expanded, CHANGES)),
+    ])
+      expect(next.expanded).toBeUndefined()
+    expect(openTab(expanded, "file:a.ts").expanded).toBe(files)
+    expect(closeTabs(expanded, [CHANGES]).expanded).toBe(files)
+    expect(arriveTab(expanded, "browser").expanded).toBe(files)
+    expect(closeTabs(expanded, ["files"]).expanded).toBeUndefined()
+    expect(
+      visibleLayout(expanded, (item) => item !== "files").expanded
+    ).toBeUndefined()
+  })
+
+  test("the conversation alone, also from behind a tab", () => {
+    const behind = move(layout, "files", "p0")
+    const next = showConversationAlone(behind)
+    expect(shown(next)).toEqual([TALK])
+    expect(next.expanded).toBe("p0")
+    expect(shown(showConversationAlone(createLayout()))).toEqual([TALK])
+  })
+
+  test("a narrow window shows the pane that the user used last", () => {
+    expect(shown(selectTab(layout, CHANGES), false)).toEqual([CHANGES])
+    expect(shown(selectTab(layout, TALK), false)).toEqual([TALK])
+    expect(shown(expandPane(layout, files), false)).toEqual(["files"])
   })
 })
 
@@ -326,232 +500,236 @@ describe("terminal shortcut", () => {
   test("the pane goes back to the tab before", () => {
     let layout = openTab(tabs(CHANGES, "files"), "files")
     layout = showTerminal(layout)
-    expect(show(layout)).toBe("changes terminal* files")
+    expect(show(layout)).toBe("row(talk* | 320 changes terminal* files)")
     layout = hideTerminal(layout)
-    expect(show(layout)).toBe("changes terminal files*")
+    expect(show(layout)).toBe("row(talk* | 320 changes terminal files*)")
   })
 
   test("a pane with only the terminal comes back at its place and size", () => {
-    let layout = tabs(CHANGES, "files", "terminal")
-    layout = splitWithTab(layout, "terminal", "p1", "bottom")
-    layout = resizePanes(layout, "p1", paneOfItem(layout, "terminal")!.id, 0.7)
-    layout = hideTerminal(layout)
-    expect(show(layout)).toBe("changes* files")
-    expectSound(layout)
-    layout = showTerminal(layout)
-    expect(show(layout)).toBe("column(changes* files | terminal*)")
-    expect(sizes(layout)).toEqual([0.7, 0.3])
-    expect(layout.terminalPlace).toBeUndefined()
+    const back = (layout: SidebarLayout) => {
+      const hidden = hideTerminal(layout)
+      expectSound(hidden)
+      expect(paneOfItem(hidden, "terminal")).toBeUndefined()
+      const again = showTerminal(hidden)
+      expect(again.terminalPlace).toBeUndefined()
+      expect(show(again)).toBe(show(layout))
+      expectSound(again)
+      return hidden
+    }
+    const start = tabs(CHANGES, "files", "terminal")
+    const hidden = back(split(start, "terminal", "p1", "bottom"))
+    back(split(start, "terminal", "p1", "right"))
+    // Beside the conversation, with its pixels.
+    back(split(start, "terminal", "p0", "bottom"))
+    back(split(start, "terminal", "p0", "left"))
+    back(tabs("terminal"))
     // A close by the user forgets the place.
-    layout = showTerminal(closeTabs(layout, ["terminal"]))
-    expect(show(layout)).toBe("changes terminal* files")
-  })
-})
-
-describe("conversation", () => {
-  const split = splitWithTab(tabs(CHANGES, "files"), "files", "p1", "right")
-
-  test("no change finds the conversation or its pane", () => {
-    const conversation = "conversation" as SidebarTabItem
-    for (const change of [
-      closeTabs(split, [conversation]),
-      moveTab(split, conversation, "p1"),
-      moveTab(split, "files", "p0"),
-      splitWithTab(split, conversation, "p1", "right"),
-      splitWithTab(split, "files", "p0", "left"),
-      selectTab(split, conversation),
-    ])
-      expect(change).toBe(split)
-    expect(split.focus).not.toContain("p0")
-    // A new tab for its pane goes to the last used pane of the tools.
-    const opened = openTab(split, "terminal", { paneId: "p0" })
-    expect(show(opened)).toBe("row(changes* | terminal* files)")
-    expect(nextPane(split, paneOfItem(split, "files")!.id)?.id).toBe("p1")
-  })
-
-  test("the pane of the tools stays when all of them close", () => {
-    const layout = closeTabs(setToolWidth(split, 450), [CHANGES, "files"])
-    expect(toolSide(layout)).toMatchObject({ tabs: [], shown: null })
-    expectSound(layout, 450)
-    expectSound(
-      visibleLayout(setToolWidth(split, 450), () => false),
-      450
-    )
-  })
-
-  test("the hidden terminal comes back beside tools, also as their only tab", () => {
-    const layout = hideTerminal(tabs("terminal"))
-    expect(layout.terminalPlace).toBeUndefined()
-    expect(show(showTerminal(layout))).toBe("terminal*")
-    expectSound(showTerminal(layout))
-  })
-
-  test("the width of the tools: whole pixels, not below the minimum", () => {
-    const layout = setToolWidth(split, 500.4)
-    expectSound(layout, 500)
-    // The panes of the tools keep their parts.
-    expect(sizes(layout)).toEqual([0.5, 0.5])
-    expect(setToolWidth(layout, 500)).toBe(layout)
-    expect(toolWidth(setToolWidth(layout, 10))).toBe(240)
-    expect(toolWidth(setToolWidth(layout, Number.NaN))).toBe(320)
-  })
-})
-
-describe("boxes of the area", () => {
-  const boxes = (root: LayoutNode, fit?: (pixels: number) => number) =>
-    Object.fromEntries(
-      areaBoxes(root, fit).map(({ node, box }) => [
-        draw(node),
-        JSON.parse(JSON.stringify(box)),
-      ])
-    )
-  const pane = (id: string, ...items: Array<string>) =>
-    ({ type: "pane", id, tabs: items, shown: null, recent: [] }) as never
-  const split = (
-    direction: "row" | "column",
-    children: Array<LayoutNode>,
-    sizes: Array<number>
-  ): LayoutNode => ({ type: "split", id: "s1", direction, children, sizes })
-
-  test("the tools have their pixels, the conversation the rest", () => {
-    const { root } = createLayout([CHANGES], CHANGES, 400)
-    expect(boxes(root)).toEqual({
-      "conversation*": { left: 0, right: 400, top: 0, bottom: 0 },
-      "changes*": { right: 0, width: 400, top: 0, bottom: 0 },
-    })
-    // Closed: the same boxes, without a width for the tools.
-    expect(boxes(root, () => 0)).toEqual({
-      "conversation*": { left: 0, right: 0, top: 0, bottom: 0 },
-      "changes*": { right: 0, width: 0, top: 0, bottom: 0 },
-    })
-  })
-
-  test("the conversation can be at the right, in the middle, or in a column", () => {
-    const conversation = pane("p0", "conversation")
-    expect(
-      boxes(split("row", [pane("p1", "files"), conversation], [300, 0]))
-    ).toEqual({
-      files: { left: 0, width: 300, top: 0, bottom: 0 },
-      conversation: { left: 300, right: 0, top: 0, bottom: 0 },
-    })
-    expect(
-      boxes(
-        split(
-          "row",
-          [
-            pane("p1", "files"),
-            split("column", [conversation, pane("p2", "terminal")], [0, 200]),
-            pane("p3", "browser"),
-            pane("p4", "issues"),
-          ],
-          [300, 0, 400, 100]
-        )
-      )
-    ).toEqual({
-      files: { left: 0, width: 300, top: 0, bottom: 0 },
-      conversation: { left: 300, right: 500, top: 0, bottom: 200 },
-      terminal: { left: 300, right: 500, bottom: 0, height: 200 },
-      browser: { right: 100, width: 400, top: 0, bottom: 0 },
-      issues: { right: 0, width: 100, top: 0, bottom: 0 },
-    })
+    const closed = closeTabs(showTerminal(hidden), ["terminal"])
+    expect(show(showTerminal(closed))).toContain("changes terminal* files")
   })
 })
 
 describe("size", () => {
-  test("a split keeps the least size", () => {
-    const layout = tabs(CHANGES, "files")
-    const can = (width: number, height: number, side: "right" | "bottom") =>
-      canSplitWithTab(layout, "files", "p1", side, { width, height })
-    expect(can(440, 800, "right")).toBe(true)
-    expect(can(438, 800, "right")).toBe(false)
-    expect(can(320, 320, "bottom")).toBe(true)
-    expect(can(320, 318, "bottom")).toBe(false)
-    expect(canSplitWithTab(tabs(CHANGES), CHANGES, "p1", "right", AREA)).toBe(
-      false
+  const three = split(
+    split(
+      createLayout([CHANGES, "files", "terminal"], CHANGES, 400),
+      "files",
+      "p0",
+      "left"
+    ),
+    "terminal",
+    "p0",
+    "bottom"
+  )
+
+  test("the conversation gets the rest, at any depth", () => {
+    expect(show(three)).toBe(
+      "row(600 files* | column(talk* | 400 terminal*) | 400 changes*)"
+    )
+    expect(place(three, "files")).toEqual([0, 0, 600, 800])
+    expect(place(three, TALK)).toEqual([600, 0, 600, 400])
+    expect(place(three, "terminal")).toEqual([600, 400, 600, 400])
+    expect(place(three, CHANGES)).toEqual([1200, 0, 400, 800])
+    // For CSS: a wider area gives more to the conversation only.
+    const talk = placeLayout(three).panes.find(({ pane }) => pane.id === "p0")!
+    expect(talk.rect).toEqual({
+      x: { part: 0, px: 600 },
+      y: { part: 0, px: 0 },
+      width: { part: 1, px: -1000 },
+      height: { part: 1, px: -400 },
+    })
+  })
+
+  test("a small area takes from the tools first, and keeps the layout", () => {
+    const small = { width: 1140, height: 500 }
+    // 700 pixels for two tools of 600 and 400.
+    expect(place(three, "files", small)[2]).toBe(396)
+    expect(place(three, CHANGES, small)[2]).toBe(304)
+    expect(place(three, TALK, small).slice(2)).toEqual([440, 280])
+    // Below all the least sizes, each gets its part.
+    const tiny = { width: 440, height: 220 }
+    expect(place(three, "files", tiny)[2]).toBe(110)
+    expect(place(three, TALK, tiny)).toEqual([110, 0, 220, 140])
+  })
+
+  test("a split keeps the least sizes", () => {
+    const layout = createLayout([CHANGES, "files"], CHANGES, 440)
+    const can = (
+      item: TabRowItem,
+      pane: string,
+      side: PaneSide,
+      width = 1600,
+      height = 800
+    ) => canSplitWithTab(layout, item, pane, side, { width, height })
+    expect(can("files", "p1", "right")).toBe(true)
+    expect(can("files", "p1", "right", 870)).toBe(false)
+    expect(can("files", "p1", "bottom", 1600, 320)).toBe(true)
+    expect(can("files", "p1", "bottom", 1600, 318)).toBe(false)
+    expect(can("files", "p0", "left", 1100)).toBe(true)
+    expect(can("files", "p0", "left", 1090)).toBe(false)
+    expect(can("files", "p0", "bottom", 1600, 440)).toBe(true)
+    expect(can("files", "p0", "bottom", 1600, 430)).toBe(false)
+    expect(can(TALK, "p1", "right")).toBe(true)
+    expect(can(TALK, "p1", "bottom", 1600, 430)).toBe(false)
+    expect(can(TALK, "p0", "right")).toBe(false)
+  })
+
+  const lineBetween = (
+    layout: SidebarLayout,
+    before: string,
+    after: string
+  ) => {
+    const findIn = (id: string, item: string) => paneWith(layout, item) === id
+    return placeLayout(layout).dividers.find(
+      (line) => findIn(line.beforeId, before) && findIn(line.afterId, after)
+    )!
+  }
+
+  test("a line beside the conversation changes the pixels of the tool", () => {
+    const layout = split(tabs(CHANGES, "files"), "files", "p0", "left")
+    const right = lineBetween(layout, TALK, CHANGES)
+    expect(show(resizePanes(layout, right, -80.4, AREA))).toBe(
+      "row(640 files* | talk* | 400 changes*)"
+    )
+    const left = lineBetween(layout, "files", TALK)
+    expect(show(resizePanes(layout, left, -40, AREA))).toBe(
+      "row(600 files* | talk* | 320 changes*)"
+    )
+    const clamp = (line: typeof left, delta: number, growth?: number) =>
+      clampDividerDelta(layout, line, delta, AREA, growth)
+    expect(clamp(left, -900)).toBe(-420)
+    expect(clamp(left, 900)).toBe(200)
+    expect(clamp(right, -900)).toBe(-200)
+    expect(clamp(right, 900)).toBe(100)
+    // The left sidebar can give 50 more.
+    expect([left.grows, right.grows]).toEqual([false, true])
+    expect(clamp(right, -900, 50)).toBe(-250)
+  })
+
+  test("a line between tools beside the conversation keeps their sum", () => {
+    const layout = split(
+      createLayout([CHANGES, "files"], CHANGES, 600),
+      "files",
+      "p1",
+      "right"
+    )
+    const line = lineBetween(layout, CHANGES, "files")
+    expect(show(resizePanes(layout, line, 50, AREA))).toBe(
+      "row(talk* | 350 changes* | 250 files*)"
     )
   })
 
-  test("a divider stops at the least size, also of nested panes", () => {
-    let layout = tabs(CHANGES, HISTORY, "files")
-    layout = splitWithTab(layout, "files", "p1", "bottom")
-    const bottom = paneOfItem(layout, "files")!.id
-    layout = splitWithTab(layout, HISTORY, bottom, "right")
-    const { dividers } = layoutRects(layout)
-    const outer = dividers.find((divider) => divider.direction === "column")!
-    expect(clampDividerShare(layout, outer, 0.01, AREA)).toBeCloseTo(0.2)
-    expect(clampDividerShare(layout, outer, 0.99, AREA)).toBeCloseTo(0.8)
-    // Too small for both: the layout stays, and a side can only grow.
-    const small = { width: 1000, height: 200 }
-    expect(clampDividerShare(layout, outer, 0.2, small)).toBe(0.5)
+  test("a line in a split of tools changes the parts", () => {
+    let layout = createLayout([CHANGES, HISTORY, "files"], CHANGES, 800)
+    layout = split(layout, "files", "p1", "bottom")
+    layout = split(layout, HISTORY, paneWith(layout, "files"), "right")
+    const outer = placeLayout(layout).dividers.find(
+      (line) => line.direction === "column"
+    )!
+    expect(clampDividerDelta(layout, outer, -900, AREA)).toBeCloseTo(-240)
+    expect(clampDividerDelta(layout, outer, 900, AREA)).toBeCloseTo(240)
+    expect(show(resizePanes(layout, outer, 80, AREA))).toContain(
+      "column(0.6 changes* | 0.4 row("
+    )
+    // Too small for both: a side can only grow.
+    const small = { width: 1600, height: 200 }
+    expect(clampDividerDelta(layout, outer, -20, small)).toBeCloseTo(0)
   })
 
-  test("the panes and dividers fill the area", () => {
-    let layout = tabs(CHANGES, HISTORY, "files")
-    layout = splitWithTab(layout, "files", "p1", "right")
-    layout = splitWithTab(
-      layout,
-      HISTORY,
-      paneOfItem(layout, "files")!.id,
-      "bottom"
-    )
-    const { panes, dividers } = layoutRects(layout)
-    expect(panes.map(({ rect }) => rect)).toEqual([
-      { x: 0, y: 0, width: 0.5, height: 1 },
-      { x: 0.5, y: 0, width: 0.5, height: 0.5 },
-      { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
-    ])
-    expect(dividers).toHaveLength(2)
-    expect(dividers.map(({ x, y, length }) => ({ x, y, length }))).toEqual(
-      expect.arrayContaining([
-        { x: 0.5, y: 0, length: 1 },
-        { x: 0.5, y: 0.5, length: 0.5 },
-      ])
+  test("a resize of the screen changes the full layout", () => {
+    let layout = split(tabs(CHANGES, HISTORY, "files"), "files", "p1", "bottom")
+    layout = split(layout, HISTORY, "p1", "right")
+    const visible = visibleLayout(layout, (item) => item !== HISTORY)
+    const line = placeLayout(visible).dividers.find(
+      ({ direction }) => direction === "column"
+    )!
+    expect(show(resizePanes(layout, line, 80, AREA))).toBe(
+      "row(talk* | 320 column(0.6 row(0.5 changes* | 0.5 history*) | 0.4 files*))"
     )
   })
 })
 
 describe("drop target", () => {
-  const layout = splitWithTab(
-    tabs(CHANGES, HISTORY, "files"),
-    "files",
-    "p1",
-    "right"
-  )
-  const right = paneOfItem(layout, "files")!.id
-  const at = (item: SidebarTabItem, x: number, y: number, area = AREA) =>
+  let layout = createLayout([CHANGES, HISTORY, "files"], CHANGES, 1000)
+  layout = split(layout, "files", "p1", "right")
+  const right = paneWith(layout, "files")
+  // The conversation has 600, Changes 500, and the files 500 pixels.
+  const at = (item: TabRowItem, x: number, y: number, area = AREA) =>
     dropTargetAt(layout, item, { x, y }, area)
 
   test("the strip, the edges and the middle", () => {
-    expect(at(CHANGES, 700, 20)).toEqual({ type: "strip", paneId: right })
-    expect(at(CHANGES, 990, 400)).toMatchObject({
+    expect(at(CHANGES, 1300, 20)).toEqual({ type: "strip", paneId: right })
+    expect(at(CHANGES, 1590, 400)).toMatchObject({
       type: "split",
       side: "right",
-      rect: { x: 750, y: 0, width: 250, height: 800 },
+      rect: { x: 1350, y: 0, width: 250, height: 800 },
     })
-    expect(at(CHANGES, 510, 400)).toMatchObject({ side: "left" })
-    expect(at(CHANGES, 750, 60)).toMatchObject({ side: "top" })
-    expect(at(CHANGES, 750, 790)).toMatchObject({
+    expect(at(CHANGES, 1110, 400)).toMatchObject({ side: "left" })
+    expect(at(CHANGES, 1350, 60)).toMatchObject({ side: "top" })
+    expect(at(CHANGES, 1350, 790)).toMatchObject({
       side: "bottom",
       rect: { y: 400, height: 400 },
     })
-    expect(at(CHANGES, 750, 420)).toMatchObject({
+    expect(at(CHANGES, 1350, 420)).toMatchObject({
       type: "pane",
       paneId: right,
-      rect: { x: 500, y: 48, width: 500, height: 752 },
+      rect: { x: 1100, y: 48, width: 500, height: 752 },
     })
-    expect(at(CHANGES, 1200, 400)).toBeNull()
+    expect(at(CHANGES, 1700, 400)).toBeNull()
   })
 
   test("the middle of its own pane is no target, nor its only tab's edges", () => {
-    expect(at(CHANGES, 250, 420)).toBeNull()
-    expect(at("files", 990, 400)).toBeNull()
+    expect(at(CHANGES, 850, 420)).toBeNull()
+    expect(at("files", 1590, 400)).toBeNull()
   })
 
   test("an edge that is too small counts as the middle", () => {
-    const narrow = { width: 600, height: 800 }
-    expect(at(CHANGES, 590, 420, narrow)).toMatchObject({ type: "pane" })
+    // The conversation has no 220 pixels to give at its side.
+    expect(at("files", 590, 420)).toMatchObject({ type: "pane", paneId: "p0" })
     // Near a corner, the edge that can split is used.
-    expect(at(CHANGES, 590, 760, narrow)).toMatchObject({ side: "bottom" })
+    expect(at("files", 590, 760)).toMatchObject({ side: "bottom" })
+  })
+
+  test("a lone conversation has no strip: its header takes the tab", () => {
+    expect(at(CHANGES, 300, 20)).toMatchObject({ side: "top" })
+    expect(at(CHANGES, 300, 400)).toMatchObject({ type: "pane", paneId: "p0" })
+    const joined = move(layout, HISTORY, "p0")
+    expect(dropTargetAt(joined, CHANGES, { x: 300, y: 20 }, AREA)).toEqual({
+      type: "strip",
+      paneId: "p0",
+    })
+  })
+
+  test("the conversation shows the place that it gets", () => {
+    expect(at(TALK, 1590, 400)).toMatchObject({
+      type: "split",
+      side: "right",
+      rect: { x: 1000, y: 0, width: 600, height: 800 },
+    })
+    // The others keep their pixels.
+    expect(show(split(layout, TALK, right, "right"))).toBe(
+      "row(500 changes* history | 500 files* | talk*)"
+    )
   })
 })
 
@@ -559,24 +737,28 @@ describe("folder, inheritance, screen and storage", () => {
   test("another folder closes the files, the first folder keeps them", () => {
     let layout = openTab(tabs(CHANGES), "file:a.ts")
     layout = layoutForFolder(layout, "/a")
-    expect(show(layout)).toBe("changes file:a.ts*")
+    expect(show(layout)).toContain("changes file:a.ts*")
     expect(layoutForFolder(layout, "/a")).toBe(layout)
     layout = layoutForFolder(layout, "/b")
-    expect(show(layout)).toBe("changes*")
+    expect(show(layout)).toBe("row(talk* | 320 changes*)")
     expect(layout.cwd).toBe("/b")
+    // The files of a folder do not come back in another one.
+    const files = layoutForFolder(openTab(createLayout(), "file:a.ts"), "/a")
+    const next = layoutForFolder(files, "/b")
+    expect(show(next)).toBe("talk*")
+    expect(show(openSidePane(next, () => true, ["terminal"]))).toContain(
+      "terminal*"
+    )
   })
 
   test("an agent inherits the panes without files and arrived tabs", () => {
     let layout = arriveTab(tabs(CHANGES, "files"), "browser")
-    layout = splitWithTab(layout, "files", "p1", "right")
+    layout = split(layout, "files", "p1", "bottom")
     layout = openTab(layout, "file:a.ts")
-    layout = splitWithTab(
-      layout,
-      "file:a.ts",
-      paneOfItem(layout, "files")!.id,
-      "bottom"
+    layout = split(layout, "file:a.ts", "p0", "left")
+    expect(show(inheritedLayout(layout))).toBe(
+      "row(talk* | 320 column(0.5 changes* | 0.5 files*))"
     )
-    expect(show(inheritedLayout(layout))).toBe("row(changes* | files*)")
     // Closing the browser is for one agent.
     expect(
       inheritedLayout(closeTabs(layout, ["browser"])).browser
@@ -587,41 +769,19 @@ describe("folder, inheritance, screen and storage", () => {
   })
 
   test("a tab that cannot show now stays in the layout", () => {
-    let layout = tabs(CHANGES, "files", "terminal")
-    layout = splitWithTab(layout, "terminal", "p1", "bottom")
+    const layout = split(
+      tabs(CHANGES, "files", "terminal"),
+      "terminal",
+      "p1",
+      "bottom"
+    )
     const visible = visibleLayout(layout, (item) => item !== "terminal")
-    expect(show(visible)).toBe("changes* files")
-    expect(focusedPane(visible).id).toBe("p1")
-    expect(show(layout)).toBe("column(changes* files | terminal*)")
+    expect(show(visible)).toBe("row(talk* | 320 changes* files)")
+    expect(show(visibleLayout(layout, () => false))).toBe("talk*")
     // A change with IDs of the screen applies to the full layout.
-    expect(show(splitWithTab(layout, "files", "p1", "right"))).toBe(
-      "column(row(changes* | files*) | terminal*)"
+    expect(show(split(layout, "files", "p1", "right"))).toBe(
+      "row(talk* | 320 column(0.5 row(0.5 changes* | 0.5 files*) | 0.5 terminal*))"
     )
-  })
-
-  test("with no tab that can show, the screen has an empty pane", () => {
-    const layout = splitWithTab(tabs(CHANGES, HISTORY), HISTORY, "p1", "bottom")
-    const visible = visibleLayout(layout, () => false)
-    expect(focusedPane(visible)).toMatchObject({ tabs: [], shown: null })
-    // A tab that the user adds there goes to the full layout.
-    const added = openTab(layout, "files", { paneId: focusedPane(visible).id })
-    expect(isItemShown(added, "files")).toBe(true)
-    expectSound(added)
-  })
-
-  test("a resize of the screen changes the full layout", () => {
-    let layout = tabs(CHANGES, HISTORY, "files")
-    layout = splitWithTab(layout, "files", "p1", "right")
-    layout = splitWithTab(layout, HISTORY, "p1", "right")
-    const visible = visibleLayout(layout, (item) => item !== HISTORY)
-    const [divider] = layoutRects(visible).dividers
-    const next = resizePanes(
-      layout,
-      divider.beforeId,
-      divider.afterId,
-      divider.share
-    )
-    expect(sizes(next)).toEqual([0.25, 0.25, 0.5])
   })
 
   test("the tree beside a file is of the pane", () => {
@@ -630,134 +790,136 @@ describe("folder, inheritance, screen and storage", () => {
     expect(setPaneTree(layout, "p1", false)).toEqual(tabs(CHANGES))
   })
 
+  const pane = (id: string, items: Array<string>, shown = items[0]) => ({
+    type: "pane",
+    id,
+    tabs: items,
+    shown,
+  })
+  const splitOf = (
+    id: string,
+    direction: string,
+    children: Array<unknown>,
+    sizes: unknown
+  ) => ({ type: "split", id, direction, children, sizes })
+  const read = (root: unknown, width?: number, rest = {}) => {
+    const layout = parseLayout({ root, ...rest }, width)!
+    expectSound(layout)
+    return show(layout)
+  }
+
   test("bad storage is repaired", () => {
     expect(parseLayout(null)).toBeNull()
     expect(parseLayout({ root: { type: "pane", id: "x" } })).toBeNull()
-    const pane = (id: string, items: Array<string>) => ({
-      type: "pane",
-      id,
-      tabs: items,
-      shown: "nothing",
-      recent: ["nothing"],
-    })
-    const layout = parseLayout({
-      root: {
-        type: "split",
-        id: "s9",
-        direction: "row",
-        children: [
-          pane("p1", ["files", "files", "unknown", "commit-diff:gone"]),
-          pane("p2", ["files"]),
-          pane("p3", [HISTORY]),
-        ],
-        sizes: [0.5, -1, 0.5],
-      },
-      focus: ["p7", "p3", 4],
-    })!
-    expect(show(layout)).toBe("row(files* | history*)")
-    expect(layout.focus).toEqual(["p3"])
-    expectSound(layout)
+    expect(
+      read(
+        splitOf(
+          "s9",
+          "row",
+          [
+            pane("p1", ["files", "files", "unknown", "commit-diff:gone"], "no"),
+            pane("p2", ["files"]),
+            pane("p3", [HISTORY]),
+          ],
+          [0.5, -1, 0.5]
+        ),
+        undefined,
+        { focus: ["p7", "p3", 4], expanded: "p2", lastSide: 4 }
+      )
+    ).toBe("row(talk* | 160 files* | 160 history*)")
   })
 
-  test("an old layout has only the tools: the conversation comes to it", () => {
-    const tools = {
-      type: "split",
-      id: "s1",
-      direction: "row",
-      children: [
-        { type: "pane", id: "p1", tabs: [CHANGES], shown: CHANGES },
-        { type: "pane", id: "p2", tabs: ["files"], shown: "files" },
-      ],
-      sizes: [0.3, 0.7],
-    }
-    const layout = parseLayout({ root: tools, focus: ["p2"] }, 512)!
-    expect(show(layout)).toBe("row(changes* | files*)")
-    expect(sizes(layout)).toEqual([0.3, 0.7])
-    expect(layout.focus).toEqual(["p2"])
-    expectSound(layout, 512)
-    expectSound(parseLayout({ root: tools })!, 320)
+  test("a layout with only the tools: the conversation comes to it", () => {
+    const tools = splitOf(
+      "s1",
+      "row",
+      [pane("p1", [CHANGES]), pane("p2", ["files"])],
+      [0.3, 0.7]
+    )
+    expect(read(tools, 500)).toBe("row(talk* | 150 changes* | 350 files*)")
+    expect(read(tools)).toBe("row(talk* | 96 changes* | 224 files*)")
+    expect(read({ ...tools, direction: "column" }, 500)).toBe(
+      "row(talk* | 500 column(0.3 changes* | 0.7 files*))"
+    )
+    const layout = parseLayout({ root: tools, focus: ["p2"] }, 500)!
+    // A narrow window shows the conversation first.
+    expect(layout.focus).toEqual(["p0", "p2"])
     // All tabs were closed.
+    expect(read({ type: "pane", id: "p1", tabs: [], shown: null })).toBe(
+      "talk*"
+    )
+  })
+
+  test("a layout with the conversation fixed beside the tools", () => {
+    const talk = pane("p0", [TALK])
+    const tools = splitOf(
+      "s1",
+      "row",
+      [pane("p1", [CHANGES]), pane("p2", ["files"])],
+      [0.25, 0.75]
+    )
+    expect(read(splitOf("s0", "row", [talk, tools], [0, 400]), 999)).toBe(
+      "row(talk* | 100 changes* | 300 files*)"
+    )
+    expect(
+      read(
+        splitOf(
+          "s0",
+          "row",
+          [talk, { ...tools, direction: "column" }],
+          [0, 400]
+        )
+      )
+    ).toBe("row(talk* | 400 column(0.25 changes* | 0.75 files*))")
     const empty = { type: "pane", id: "p1", tabs: [], shown: null }
-    expectSound(parseLayout({ root: empty }, 400)!, 400)
+    expect(read(splitOf("s0", "row", [talk, empty], [0, 400]))).toBe("talk*")
   })
 
   test("a bad conversation in storage is repaired", () => {
-    const good = JSON.stringify(
-      setToolWidth(
-        splitWithTab(tabs(CHANGES, "files"), "files", "p1", "bottom"),
-        400
-      )
-    )
-    const read = (change: (root: any) => unknown) => {
-      const stored = JSON.parse(good)
-      stored.root = change(stored.root) ?? stored.root
-      return parseLayout(stored, 333)!
-    }
-    const [bad, noNumber, small, lost] = [
-      read((root) => void (root.sizes = null)),
-      read((root) => void (root.sizes = [0, "400"])),
-      read((root) => void (root.sizes = [0, -1])),
-      read((root) => root.children[1]),
-    ]
-    for (const layout of [bad, noNumber, lost]) expectSound(layout, 333)
-    expectSound(small, 240)
-    for (const layout of [bad, noNumber, small, lost])
-      expect(show(layout)).toBe("column(changes* | files*)")
-    // Two of them, or with tools in its pane, or deeper in the tree.
-    const twice = read((root) => {
-      root.children[1].children[0].tabs.push("conversation")
-      root.children[1].children[0].shown = "conversation"
-    })
-    expect(show(twice)).toBe("column(changes* | files*)")
-    expectSound(twice, 400)
-    const mixed = read((root) => void root.children[0].tabs.push("terminal"))
-    expectSound(mixed, 400)
-    const deep = read((root) => ({
-      type: "split",
-      id: "s7",
-      direction: "row",
-      children: [
-        { type: "pane", id: "p8", tabs: ["terminal"], shown: "terminal" },
-        root,
-      ],
-      sizes: [300, 0],
-    }))
-    expect(show(deep)).toBe("row(terminal* | column(changes* | files*))")
-    expectConversation(deep, 333)
-    const ids = [...JSON.stringify(deep.root).matchAll(/"id":"(\w+)"/g)]
-    expect(new Set(ids.map(([, id]) => id)).size).toBe(ids.length)
+    const files = pane("p1", ["files"])
+    const row = (sizes: unknown, talk = pane("p0", [TALK])) =>
+      read(splitOf("s0", "row", [talk, files], sizes), 333)
+    expect(row(null)).toBe("row(talk* | 333 files*)")
+    expect(row([0, "400"])).toBe("row(talk* | 333 files*)")
+    expect(row([0, -1])).toBe("row(talk* | 333 files*)")
+    expect(row([7, 1e9])).toBe("row(talk* | 8000 files*)")
+    // Two of them; no ID twice.
     expect(
-      parseLayout({
-        root: { type: "pane", id: "p0", tabs: ["conversation"] },
-      })
-    ).not.toBeNull()
+      row([0, 400], pane("p0", [TALK, TALK, "terminal"], "terminal"))
+    ).toBe("row(talk terminal* | 400 files*)")
+    expect(
+      read(
+        splitOf(
+          "s0",
+          "row",
+          [
+            pane("p0", ["files", TALK]),
+            pane("p1", [TALK]),
+            pane("p0", [CHANGES]),
+          ],
+          [300, 0, 300]
+        )
+      )
+    ).toBe("files* talk")
+    expect(read(pane("p0", ["files"]))).toBe("row(talk* | 320 files*)")
   })
 
   test("the git tabs of an older version keep their places", () => {
     const key = "commit-diff:commit:abc:src/a.ts"
     const layout = parseLayout({
-      root: {
-        type: "split",
-        id: "s1",
-        direction: "row",
-        children: [
+      root: splitOf(
+        "s1",
+        "column",
+        [
           {
-            type: "pane",
-            id: "p1",
-            tabs: ["files", "review", `commit-diff:${key}`],
+            ...pane("p1", ["files", "review", `commit-diff:${key}`]),
             shown: `commit-diff:${key}`,
             recent: ["review"],
           },
-          {
-            type: "pane",
-            id: "p2",
-            tabs: ["history", "file:a.ts"],
-            shown: "history",
-            recent: [],
-          },
+          pane("p2", ["history", "file:a.ts"]),
         ],
-        sizes: [0.3, 0.7],
-      },
+        [0.3, 0.7]
+      ),
       focus: ["p2"],
       cwd: "/a",
       diffs: [
@@ -766,7 +928,7 @@ describe("folder, inheritance, screen and storage", () => {
       closedPlugins: ["plugin:todo"],
     })!
     expect(show(layout)).toBe(
-      `row(files changes document:commit-diff:${key}* | history* file:a.ts)`
+      `row(talk* | 320 column(0.3 files changes document:commit-diff:${key}* | 0.7 history* file:a.ts))`
     )
     expect(layout.documents).toEqual([
       {
@@ -776,7 +938,7 @@ describe("folder, inheritance, screen and storage", () => {
         data: expect.objectContaining({ commit: "abc" }),
       },
     ])
-    expect(layoutPanes(layout.root)[0].recent).toEqual([CHANGES])
+    expect(paneOfItem(layout, "files")!.recent).toEqual([CHANGES])
     expect(layout.closedPlugins).toEqual(["plugin:todo"])
     expectSound(layout)
   })
@@ -785,7 +947,7 @@ describe("folder, inheritance, screen and storage", () => {
     let seed = 7
     const random = (limit: number) => {
       seed = (seed * 1103515245 + 12345) % 2147483648
-      return seed % limit
+      return Math.floor((seed / 2147483648) * limit)
     }
     const items: Array<SidebarTabItem> = [
       CHANGES,
@@ -798,27 +960,58 @@ describe("folder, inheritance, screen and storage", () => {
       "plugin:jobs",
     ]
     const sides = ["left", "right", "top", "bottom"] as const
+    const areas = [
+      AREA,
+      { width: 700, height: 500 },
+      { width: 3000, height: 1500 },
+    ]
     let layout = createLayout(items)
-    for (let step = 0; step < 500; step += 1) {
+    let deepest = 0
+    for (let step = 0; step < 4000; step += 1) {
       const item = items[random(items.length)]
-      // Also the pane of the conversation, which no change can use.
-      const panes = allPanes(layout.root)
+      const any: TabRowItem = random(4) ? item : TALK
+      const panes = layoutPanes(layout.root)
+      deepest = Math.max(deepest, panes.length)
       const pane = panes[random(panes.length)].id
+      const area = areas[random(areas.length)]
+      const lines = placeLayout(layout).dividers
       layout = [
-        () => splitWithTab(layout, item, pane, sides[random(4)]),
-        () => moveTab(layout, item, pane, items[random(items.length)]),
+        () => splitWithTab(layout, any, pane, sides[random(4)], area),
+        () => splitWithTab(layout, any, pane, sides[random(4)], area),
+        () => moveTab(layout, any, pane, area, items[random(items.length)]),
         () => openTab(layout, item, { paneId: pane }),
-        () => (random(3) ? layout : closeTabs(layout, [item])),
+        () => openTab(layout, item),
+        () => (random(3) ? layout : closeTabs(layout, [item, TALK])),
         () => hideTerminal(layout),
         () => showTerminal(layout),
-        () => inheritedLayout(layout),
+        () => (random(9) ? layout : inheritedLayout(layout)),
         () => arriveTab(layout, item),
-        () => closeTabs(layout, items),
-        () => setToolWidth(layout, 300 + random(500)),
-        () =>
-          random(5) ? layout : visibleLayout(layout, (other) => other !== item),
-      ][random(11)]()
-      expectSound(layout, toolWidth(layout))
+        () => (random(9) ? layout : closeTabs(layout, items)),
+        () => openSidePane(layout, () => true, ["files"]),
+        () => expandPane(layout, pane),
+        () => shrinkPane(layout),
+        () => showConversationAlone(layout),
+        () => selectTab(layout, any),
+        () => {
+          const line = lines[random(lines.length)]
+          return line
+            ? resizePanes(
+                layout,
+                line,
+                clampDividerDelta(layout, line, random(900) - 450, AREA),
+                AREA
+              )
+            : layout
+        },
+      ][random(17)]()
+      expectSound(layout)
+      const hidden = items[random(items.length)]
+      expect(
+        layoutPanes(visibleLayout(layout, (other) => other !== hidden).root)
+          .flatMap((other) => other.tabs)
+          .filter((tab) => tab === TALK)
+      ).toHaveLength(1)
     }
+    expect(deepest).toBeGreaterThan(4)
   })
 })

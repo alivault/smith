@@ -8,17 +8,29 @@ import { installSmithWebPlugin } from "./plugins/registry"
 import {
   arriveTab,
   closeTabs,
+  expandPane,
   layoutPanes,
   openTab,
+  shownPanes,
+  showConversationAlone,
   splitWithTab,
+  type SidebarLayout,
 } from "./right-sidebar-layout"
 import {
   changeLayout,
   createDesktopSidebarState,
+  showPanes,
   toggleTerminalTab,
 } from "./right-sidebar-layout-state"
-import { createSmithStore, setStoreField } from "./tanstack-store-utils"
+import { createSmithStore } from "./tanstack-store-utils"
+import { updateShellLayout } from "@/hooks/use-shell-layout"
 import { useAgentSidebarLayout } from "./use-agent-sidebar-layout"
+
+// jsdom has no media queries (use-shell-layout.ts).
+vi.hoisted(() => {
+  window.matchMedia = () =>
+    ({ matches: false, addEventListener: () => {} }) as never
+})
 
 // Changes goes before Smith's own tools; the other plugins are not needed.
 installSmithWebPlugin({
@@ -34,11 +46,12 @@ installSmithWebPlugin({
 })
 
 const folder = "/project"
+const shown = (layout: SidebarLayout) =>
+  shownPanes(layout, true).map((pane) => pane.shown)
 
 function mount() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   const root = createRoot(document.createElement("div"))
-  const appUiStore = createSmithStore({ gitPanelOpen: false })
   const store = createSmithStore(createDesktopSidebarState())
   const continuedAgentRef = { current: undefined as string | undefined }
   let quietly: (change: () => void) => void = () => {}
@@ -61,22 +74,20 @@ function mount() {
       cwd,
       isMobile,
       viewerContextId,
-      appUiStore,
       sidebarStore: store,
     })
     return null
   }
   return {
-    appUiStore,
     store,
     continuedAgentRef,
     quietly: (change: () => void) => quietly(change),
     visit: (props: Props) =>
       act(async () => root.render(createElement(Sidebar, props))),
     tabs: () =>
-      layoutPanes(store.state.layout.root).map((pane) =>
-        pane.tabs.join(" ").replaceAll("plugin:git:", "")
-      ),
+      layoutPanes(store.state.layout.root)
+        .slice(1)
+        .map((pane) => pane.tabs.join(" ").replaceAll("plugin:git:", "")),
     unmount: () => act(() => root.unmount()),
   }
 }
@@ -89,13 +100,13 @@ afterEach(() => {
 test("the layout survives agent switches, a delayed folder and a reload", async () => {
   const first = mount()
   await first.visit({ agentId: "a" })
-  setStoreField(first.appUiStore, "gitPanelOpen", true)
   changeLayout(first.store, (layout) =>
     splitWithTab(
       openTab(layout, GIT_HISTORY_TAB),
       GIT_HISTORY_TAB,
       "p1",
-      "right"
+      "bottom",
+      { width: 1600, height: 800 }
     )
   )
   changeLayout(first.store, (layout) => openTab(layout, "file:a.png"))
@@ -103,17 +114,17 @@ test("the layout survives agent switches, a delayed folder and a reload", async 
   expect(first.tabs()).toEqual(["changes", "history"])
   await first.visit({ agentId: "b" })
   changeLayout(first.store, (layout) => closeTabs(layout, [GIT_HISTORY_TAB]))
-  setStoreField(first.appUiStore, "gitPanelOpen", false)
+  changeLayout(first.store, showConversationAlone)
   await first.visit({ agentId: "a", cwd: "" })
   await first.visit({ agentId: "a" })
   expect(first.tabs()).toEqual(["changes", "history file:a.png"])
-  expect(first.appUiStore.state.gitPanelOpen).toBe(true)
+  expect(shown(first.store.state.layout)).toHaveLength(3)
   first.unmount()
 
   const next = mount()
   await next.visit({ agentId: "b" })
   expect(next.tabs()).toEqual(["changes"])
-  expect(next.appUiStore.state.gitPanelOpen).toBe(false)
+  expect(shown(next.store.state.layout)).toEqual(["conversation"])
   await next.visit({ agentId: "a" })
   expect(next.tabs()).toEqual(["changes", "history file:a.png"])
   next.unmount()
@@ -138,13 +149,11 @@ test("the agent of a draft continues its files", async () => {
 test("the phone layout does not change the desktop layout", async () => {
   const page = mount()
   await page.visit({ agentId: "a" })
-  setStoreField(page.appUiStore, "gitPanelOpen", true)
   changeLayout(page.store, (layout) => openTab(layout, "files"))
   await page.visit({ agentId: "a", isMobile: true })
-  setStoreField(page.appUiStore, "gitPanelOpen", false)
   await page.visit({ agentId: "a" })
   expect(page.tabs()).toEqual(["changes files"])
-  expect(page.appUiStore.state.gitPanelOpen).toBe(true)
+  expect(shown(page.store.state.layout)).toEqual(["conversation", "files"])
   page.unmount()
 })
 
@@ -168,27 +177,51 @@ test("a quiet change stays with its agent; files that are gone close", async () 
   page.unmount()
 })
 
-test("the terminal shortcut: opens and closes the sidebar, or goes back", () => {
+test("another agent shows its conversation; a reload shows what was there", async () => {
+  const page = mount()
+  await page.visit({ agentId: "a" })
+  changeLayout(page.store, (layout) =>
+    expandPane(openTab(layout, "files"), "p1")
+  )
+  expect(shown(page.store.state.layout)).toEqual(["files"])
+  // The same agent, also after the phone layout.
+  await page.visit({ agentId: "a", isMobile: true })
+  await page.visit({ agentId: "a" })
+  expect(shown(page.store.state.layout)).toEqual(["files"])
+  const again = mount()
+  await again.visit({ agentId: "a" })
+  expect(shown(again.store.state.layout)).toEqual(["files"])
+  again.unmount()
+  await page.visit({ agentId: "b" })
+  expect(shown(page.store.state.layout)).toEqual(["conversation", "files"])
+  await page.visit({ agentId: "a" })
+  expect(shown(page.store.state.layout)).toEqual(["conversation", "files"])
+  page.unmount()
+})
+
+test("the terminal shortcut hides only what it showed", () => {
   const store = createSmithStore(createDesktopSidebarState())
-  let open = false
-  const press = () =>
-    toggleTerminalTab(store, {
-      sidebarShown: open,
-      setSidebarOpen: (next) => {
-        open = next
-      },
-    })
-  const shown = () => layoutPanes(store.state.layout.root)[0].shown
-  press()
-  expect([open, shown()]).toEqual([true, "terminal"])
+  const show = () => shown(store.state.layout)
+  updateShellLayout({ rightOpen: true, viewportWidth: 1600 })
+  // Beside a lone conversation it opens a pane, and closes it.
+  toggleTerminalTab(store)
+  expect(show()).toEqual(["conversation", "terminal"])
   expect(store.state.terminalFocusRequested).toBe(true)
-  press()
-  expect(open).toBe(false)
-  // The sidebar was open: the pane goes back to its tab.
-  open = true
+  toggleTerminalTab(store)
+  expect(show()).toEqual(["conversation"])
+  // The panes were hidden: they hide again, with the terminal in place.
   changeLayout(store, (layout) => openTab(layout, GIT_CHANGES_TAB))
-  press()
-  expect([open, shown()]).toEqual([true, "terminal"])
-  press()
-  expect([open, shown()]).toEqual([true, GIT_CHANGES_TAB])
+  changeLayout(store, showConversationAlone)
+  const all = ["conversation", "terminal", GIT_CHANGES_TAB]
+  toggleTerminalTab(store)
+  expect(show()).toEqual(all)
+  toggleTerminalTab(store)
+  expect(show()).toEqual(["conversation"])
+  // The user brought them back: only the terminal hides.
+  showPanes(store, (layout) => openTab(layout, GIT_CHANGES_TAB))
+  expect(show()).toEqual(all)
+  toggleTerminalTab(store)
+  expect(show()).toEqual(["conversation", GIT_CHANGES_TAB])
+  toggleTerminalTab(store)
+  expect(show()).toEqual(all)
 })

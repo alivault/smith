@@ -1,19 +1,19 @@
 import * as React from "react"
 
-// The app shell has three columns: the left sidebar, the center column (the
-// conversation), and the right sidebar. This module divides the window width
-// between them.
+// This module divides the window width between the left sidebar and the area
+// with the panes: the conversation, and the panes beside it in a row ("right"
+// here, also when they are at its left). See right-sidebar-layout.ts.
 //
-// - Each sidebar keeps the width that the user chose. When the columns do not
-//   fit, the sidebars become narrower, but never narrower than their minimum.
-//   The chosen widths stay stored, so the sidebars grow again when there is
+// - The left sidebar and the panes keep the width that the user chose. When
+//   they do not fit, they become narrower, but never narrower than their
+//   minimum. The chosen widths stay stored, so they grow again when there is
 //   room.
-// - When the minimums of both sidebars and the center column do not fit, the
-//   sidebar with less priority hides. The sidebar that the user opened or
-//   resized last has priority.
+// - When the minimums of both and of the conversation do not fit, the one
+//   with less priority hides. The one that the user opened or resized last
+//   has priority. Without room for all panes, one pane shows alone.
 // - A left sidebar that does not show can leave an icon strip. The strip
-//   takes its width from the right sidebar, not from the conversation.
-// - When the left sidebar and the center column do not fit side by side, the
+//   takes its width from the panes, not from the conversation.
+// - When the left sidebar and the conversation do not fit side by side, the
 //   app uses the compact (mobile) layout.
 
 export const SHELL_LEFT_MIN_WIDTH = 240
@@ -36,6 +36,7 @@ export type ShellLayoutInput = {
   leftWidth: number
   /** What stays of a left sidebar that does not show: the icon strip, or 0. */
   leftCollapsedWidth: number
+  /** There are panes to show together. */
   rightOpen: boolean
   rightWidth: number
   rightMinWidth: number
@@ -50,6 +51,8 @@ export type ShellLayout = {
   rightShown: boolean
   rightWidth: number
   rightMaxWidth: number
+  /** The width of the area with all panes. */
+  panesWidth: number
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -58,6 +61,14 @@ function clamp(value: number, min: number, max: number) {
 }
 
 export function solveShellLayout(input: ShellLayoutInput): ShellLayout {
+  const columns = solveColumns(input)
+  const left = columns.leftShown ? columns.leftWidth : input.leftCollapsedWidth
+  return { ...columns, panesWidth: Math.max(0, input.viewportWidth - left) }
+}
+
+function solveColumns(
+  input: ShellLayoutInput
+): Omit<ShellLayout, "panesWidth"> {
   const compact = input.compact
   // The width that the sidebars can use together.
   const space = Math.max(0, input.viewportWidth - SHELL_CENTER_MIN_WIDTH)
@@ -65,7 +76,7 @@ export function solveShellLayout(input: ShellLayoutInput): ShellLayout {
   const stripSpace = Math.max(0, space - input.leftCollapsedWidth)
   const leftMin = Math.min(SHELL_LEFT_MIN_WIDTH, space)
   const rightMin = Math.min(input.rightMinWidth, space)
-  const layout: ShellLayout = {
+  const layout: Omit<ShellLayout, "panesWidth"> = {
     compact,
     leftShown: false,
     leftWidth: input.leftWidth,
@@ -137,7 +148,8 @@ function sameShellLayout(left: ShellLayout, right: ShellLayout) {
     left.leftMaxWidth === right.leftMaxWidth &&
     left.rightShown === right.rightShown &&
     left.rightWidth === right.rightWidth &&
-    left.rightMaxWidth === right.rightMaxWidth
+    left.rightMaxWidth === right.rightMaxWidth &&
+    left.panesWidth === right.panesWidth
   )
 }
 

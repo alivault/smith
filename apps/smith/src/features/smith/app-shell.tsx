@@ -17,7 +17,6 @@ import {
 } from "@/features/smith/plugins/git-tabs"
 import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
 import { startSidebarSync } from "@/features/smith/sidebar-sync"
-import { focusShellSide, getShellLayout } from "@/hooks/use-shell-layout"
 import {
   onMachineAction,
   openMachine,
@@ -33,6 +32,7 @@ import { AppShellFloatingControllers } from "@/features/smith/app-shell-floating
 import { AppShellTabsController } from "@/features/smith/app-shell-desktop-layout"
 import {
   AppShellAgentHeader,
+  NewAgentButton,
   type AppShellAgentHeaderActions,
 } from "@/features/smith/app-shell-agent-header"
 import { AppShellSidebarController } from "@/features/smith/app-shell-sidebar-controller"
@@ -127,20 +127,25 @@ import {
 } from "@/features/smith/phone-sidebar-state"
 import {
   closeTabs,
-  focusedPane,
-  isItemShown,
+  layoutPanes,
   openTab,
+  panesByFocus,
   pinTab,
 } from "@/features/smith/right-sidebar-layout"
 import {
   changeLayout,
   createDesktopSidebarState,
-  isFileShown,
+  hideSidePanes,
+  isFileOnScreen,
+  isItemOnScreen,
+  panesOnScreen,
+  showPanes,
+  showTab,
   showTerminalTab,
   toggleTerminalTab,
   type DesktopSidebarStore,
 } from "@/features/smith/right-sidebar-layout-state"
-import { readLastSidebarOpen } from "@/features/smith/right-sidebar-layout-storage"
+import type { PaneAreaHandle } from "@/features/smith/pane-area"
 import { useAgentSidebarLayout } from "@/features/smith/use-agent-sidebar-layout"
 import {
   endProjectFileEdits,
@@ -153,7 +158,7 @@ import {
   fileTabRowItem,
   selectedTabRowItem,
   selectTabRowItem,
-  type SidebarTabItem,
+  type TabRowItem,
   type TabRowActions,
 } from "@/features/smith/tab-row"
 import {
@@ -199,7 +204,9 @@ import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
 import { useGitFetch } from "./use-git-fetch"
 import {
   appShortcut,
+  expandPaneShortcut,
   formatShortcutLabel,
+  sidePanesShortcut,
   pullShortcut,
   rightSidebarPaneShortcut,
   type RightSidebarShortcutPane,
@@ -391,9 +398,6 @@ function useAppShellAgentWorkspaceView({
     createSmithStore<AppShellUiState>(
       {
         currentTab: "conversation",
-        // On the desktop, the agent's sidebar replaces it before the first
-        // paint (use-agent-sidebar-layout.ts).
-        gitPanelOpen: readLastSidebarOpen(),
         initialLoadingAgentId: agentId || null,
         loadingAgentId: null,
       },
@@ -410,17 +414,6 @@ function useAppShellAgentWorkspaceView({
     action
   ) => {
     setStoreField(appUiStore, "currentTab", action)
-  }
-  const setGitPanelOpen: React.Dispatch<React.SetStateAction<boolean>> = (
-    action
-  ) => {
-    const nextOpen = applyStoreAction(appUiStore.state.gitPanelOpen, action)
-    // A sidebar that the user opens gets priority over the left sidebar.
-    if (nextOpen) focusShellSide("right")
-    setStoreField(appUiStore, "gitPanelOpen", nextOpen)
-    // Now it is not the terminal's shortcut that opened the sidebar
-    // (`toggleTerminalTab` sets this after it opens it).
-    setStoreField(desktopSidebarStore, "terminalOpenedSidebar", false)
   }
   const setLoadingAgentId: React.Dispatch<
     React.SetStateAction<string | null>
@@ -749,6 +742,7 @@ function useAppShellAgentWorkspaceView({
     null
   )
   const uiRequestOpenRef = React.useRef(false)
+  const paneAreaRef = React.useRef<PaneAreaHandle | null>(null)
   const conversationFrameRef =
     React.useRef<AppShellConversationFrameHandle | null>(null)
   const historyLoadRef = React.useRef<HistoryLoadKind | null>(null)
@@ -1206,10 +1200,14 @@ function useAppShellAgentWorkspaceView({
     }),
     { compare: shallowRecordEqual }
   )
-  const gitPanelOpen = useSelector(appUiStore, (state) => state.gitPanelOpen)
-
-  const isDesktopSidebarShown = () =>
-    appUiStore.state.gitPanelOpen && getShellLayout().rightShown
+  /**
+   * Show the conversation: on the desktop its tab, also when another pane
+   * shows alone. What the user sends to the conversation calls this first.
+   */
+  const showConversation = () => {
+    if (isMobile) setCurrentTab("conversation")
+    else showTab(desktopSidebarStore, "conversation")
+  }
 
   const openFileViewTab = (path: string, options?: OpenProjectFileOptions) => {
     if (!path) return
@@ -1219,8 +1217,7 @@ function useAppShellAgentWorkspaceView({
         openRightSidebarFile(phoneSidebarStore, path, { pin: true })
         return
       }
-      setGitPanelOpen(true)
-      changeLayout(desktopSidebarStore, (layout) =>
+      showPanes(desktopSidebarStore, (layout) =>
         openTab(layout, fileTabRowItem(path), options)
       )
     })
@@ -1260,7 +1257,7 @@ function useAppShellAgentWorkspaceView({
     return true
   }
 
-  const closeSidebarTabs = (items: Array<SidebarTabItem>) => {
+  const closeSidebarTabs = (items: Array<TabRowItem>) => {
     const paths = items.map(filePathOfTabRowItem).filter(Boolean)
     if (paths.length > 0 && !discardFileEdits(paths)) return false
     changeLayout(desktopSidebarStore, (layout) => closeTabs(layout, items))
@@ -1317,19 +1314,15 @@ function useAppShellAgentWorkspaceView({
       batch(() => selectTabRowItem(tab, mobileTabRowActions))
       return
     }
-    // This also shows a sidebar that hides because the window is too narrow.
-    batch(() => {
-      changeLayout(desktopSidebarStore, (layout) => openTab(layout, tab))
-      setGitPanelOpen(true)
-    })
+    showPanes(desktopSidebarStore, (layout) => openTab(layout, tab))
   }
 
   useSmithEvent("smith:open-sidebar-tab", (detail) => {
     openRightSidebarTab(detail.tab)
   })
 
-  // Show a tab of the sidebar. When the focused pane already shows it, close
-  // the sidebar.
+  // Show a tab. When the tool that the user used last is this one, hide the
+  // panes beside the conversation.
   const toggleRightSidebarPane = (pane: RightSidebarShortcutPane) => {
     if (!isSidebarTabAvailable(pane)) return
     if (isMobile) {
@@ -1345,15 +1338,16 @@ function useAppShellAgentWorkspaceView({
       return
     }
 
-    if (
-      isDesktopSidebarShown() &&
-      focusedPane(desktopSidebarStore.state.layout).shown === pane
+    const { layout } = desktopSidebarStore.state
+    const lastTool = panesByFocus(layout).find(
+      ({ shown }) => shown !== "conversation"
     )
-      setGitPanelOpen(false)
+    if (isItemOnScreen(layout, pane) && lastTool?.shown === pane)
+      hideSidePanes(desktopSidebarStore)
     else openRightSidebarTab(pane)
   }
 
-  // Each agent keeps its sidebar: open or closed, its panes and its tabs.
+  // Each agent keeps its panes and their tabs.
   const continuedAgentRef = React.useRef<string | undefined>(undefined)
   const agentIsLoading = agentState.draft
     ? Boolean(agentId)
@@ -1366,7 +1360,6 @@ function useAppShellAgentWorkspaceView({
     cwd: agentIsLoading ? "" : fileEditCwd,
     isMobile,
     viewerContextId,
-    appUiStore,
     sidebarStore: desktopSidebarStore,
   })
   useRememberedPhoneSidebar({
@@ -1477,9 +1470,6 @@ function useAppShellAgentWorkspaceView({
           endLine: file.endLine,
         }
       )
-    // The sidebar is open but hidden because the window is too narrow.
-    if (!isMobile && gitPanelOpen && !getShellLayout().rightShown)
-      focusShellSide("right")
     openFileViewTab(file.path, file.pin ? { pin: true } : undefined)
   }
 
@@ -1504,7 +1494,7 @@ function useAppShellAgentWorkspaceView({
     const filesShown = isMobile
       ? phoneSidebarStore.state.activeTab === "files" &&
         appUiStore.state.currentTab === "git"
-      : isDesktopSidebarShown() && isFileShown(desktopSidebarStore.state.layout)
+      : isFileOnScreen(desktopSidebarStore.state.layout)
     if (filesShown || (!isMobile && getOpenAgentFiles())) {
       showAgentFile(detail)
       return
@@ -1892,14 +1882,7 @@ function useAppShellAgentWorkspaceView({
       setCurrentTab((tab) => (tab === "git" ? "conversation" : "git"))
       return
     }
-    // The sidebar is open but hidden because the window is too narrow. Show
-    // it; the left sidebar hides instead.
-    if (gitPanelOpen && !getShellLayout().rightShown) {
-      focusShellSide("right")
-      return
-    }
-
-    setGitPanelOpen((open) => !open)
+    paneAreaRef.current?.toggleSidePanes()
   }
 
   const terminalsAvailable = useMachineFeature("native-pty")
@@ -1909,10 +1892,7 @@ function useAppShellAgentWorkspaceView({
       setCurrentTab("terminal")
       return
     }
-    batch(() => {
-      showTerminalTab(desktopSidebarStore)
-      setGitPanelOpen(true)
-    })
+    showTerminalTab(desktopSidebarStore)
   }
 
   // The panel shows the job (`openJobTerminal`). A job of an agent that the
@@ -1937,12 +1917,7 @@ function useAppShellAgentWorkspaceView({
       return
     }
 
-    batch(() =>
-      toggleTerminalTab(desktopSidebarStore, {
-        sidebarShown: isDesktopSidebarShown(),
-        setSidebarOpen: setGitPanelOpen,
-      })
-    )
+    toggleTerminalTab(desktopSidebarStore)
   }
 
   const openRenameDialog = () => {
@@ -2060,10 +2035,12 @@ function useAppShellAgentWorkspaceView({
     openAgentsDialog()
   }
 
-  const focusPrompt = () => {
-    if (appUiStore.state.currentTab !== "conversation") {
-      setCurrentTab("conversation")
-    }
+  /**
+   * Focus the composer. When this is not a request of the user (a dialog
+   * closed, an agent loaded), a tool that covers the conversation stays.
+   */
+  const focusPrompt = ({ byUser = true } = {}) => {
+    if (byUser || isMobile) showConversation()
 
     if (isMobile && (openMobile || openMobileSettled)) {
       pendingMobileSidebarPromptFocusRef.current = true
@@ -2081,7 +2058,7 @@ function useAppShellAgentWorkspaceView({
   const focusModelSelector = () => {
     modelDialogRef.current?.open()
   }
-  const focusPromptRef = useLatestRef(focusPrompt)
+  const focusPromptRef = useLatestRef(() => focusPrompt({ byUser: false }))
   const promptFocusAfterDialogCloseTimeoutRef = React.useRef<number | null>(
     null
   )
@@ -2285,6 +2262,9 @@ function useAppShellAgentWorkspaceView({
     options?: SelectAgentNavigationOptions
   ) => {
     setCurrentTab((tab) => (tab === "git" ? "conversation" : tab))
+    // Another agent shows its conversation with its own panes
+    // (use-agent-sidebar-layout.ts).
+    if (!isMobile && nextAgentId === agentId) showConversation()
     // The shown draft or agent goes on as this agent: it keeps its sidebar.
     continuedAgentRef.current = options?.replace ? nextAgentId : undefined
     syncSidebarSelectionForAgent(nextAgentId, options)
@@ -2876,12 +2856,12 @@ function useAppShellAgentWorkspaceView({
         return
       case "insert-prompt": {
         addToComposer(action.text, [])
-        if (isMobile) setCurrentTab("conversation")
+        showConversation()
         composerPanelRef.current?.focusPrompt({ preventScroll: true })
         return
       }
       case "new-agent":
-        if (isMobile) setCurrentTab("conversation")
+        showConversation()
         break
     }
     const draft = action.draft
@@ -3563,13 +3543,18 @@ function useAppShellAgentWorkspaceView({
 
   const commandPaletteStateRef = useLatestRef({
     gitAvailable,
-    gitPanelOpen,
     hasAvailableModels: agentStore.state.availableModels.length > 0,
     isMobile,
     selectedSidebarAgents,
     agentFile: agentState.agentFile,
   })
 
+  const sidePanesOnScreen = () => {
+    const { layout } = desktopSidebarStore.state
+    return (
+      layoutPanes(layout.root).length > 1 && panesOnScreen(layout).length > 1
+    )
+  }
   const buildCommandPaletteCommands = () => {
     const commandState = commandPaletteStateRef.current
     const currentThinkingLevel = agentStateRef.current.thinkingLevel
@@ -3597,13 +3582,13 @@ function useAppShellAgentWorkspaceView({
         group: "Git",
         title: commandState.isMobile
           ? "Toggle right sidebar tab"
-          : commandState.gitPanelOpen
-            ? "Close right sidebar"
-            : "Open right sidebar",
+          : sidePanesOnScreen()
+            ? "Hide side panes"
+            : "Show side panes",
         description: commandState.isMobile
           ? "Switch the mobile right sidebar tab on or off"
-          : "Toggle the right sidebar",
-        shortcut: formatShortcutLabel(appShortcut("\\")),
+          : "Show the conversation alone, or with the panes beside it",
+        shortcut: formatShortcutLabel(sidePanesShortcut),
         keywords: [
           "right",
           "sidebar",
@@ -3612,21 +3597,34 @@ function useAppShellAgentWorkspaceView({
           "branch",
           "commit",
           "panel",
+          "pane",
         ],
         onSelect: toggleGitPanel,
       },
+      ...(commandState.isMobile
+        ? []
+        : [
+            {
+              id: "expand-pane",
+              group: "Workspace",
+              title: "Expand or shrink pane",
+              description: "Show the pane that you used last alone, or not",
+              shortcut: formatShortcutLabel(expandPaneShortcut),
+              keywords: ["pane", "expand", "shrink", "maximize", "zoom"],
+              onSelect: () => paneAreaRef.current?.toggleFocusedPane(),
+            } satisfies AppCommand,
+          ]),
       {
         id: "toggle-terminal",
         group: "Workspace",
         title: commandState.isMobile
           ? "Toggle terminal tab"
-          : isDesktopSidebarShown() &&
-              isItemShown(desktopSidebarStore.state.layout, "terminal")
+          : isItemOnScreen(desktopSidebarStore.state.layout, "terminal")
             ? "Hide terminal"
             : "Open terminal",
         description: commandState.isMobile
           ? "Switch the mobile terminal tab on or off"
-          : "Show or hide the Terminal tab of the right sidebar",
+          : "Show or hide the Terminal tab",
         shortcut: formatShortcutLabel(appShortcut("J")),
         keywords: ["terminal", "shell", "console", "sidebar", "tab"],
         onSelect: toggleTerminal,
@@ -3931,11 +3929,17 @@ function useAppShellAgentWorkspaceView({
     focusModelSelector,
     focusPrompt,
     focusAgentSearch,
-    editQueue: () => composerPanelRef.current?.editQueue() ?? false,
+    editQueue: () => {
+      const edits = composerPanelRef.current?.editQueue() ?? false
+      if (edits) showConversation()
+      return edits
+    },
     jumpToNextMessage: () => {
+      showConversation()
       conversationFrameRef.current?.jumpToNextMessage()
     },
     jumpToPreviousMessage: () => {
+      showConversation()
       conversationFrameRef.current?.jumpToPreviousMessage()
     },
     openAddProjectDialog,
@@ -3951,8 +3955,10 @@ function useAppShellAgentWorkspaceView({
     pullGitChanges,
     pushGitChanges,
     scrollConversationToBottom: () => {
+      showConversation()
       conversationFrameRef.current?.scrollConversationToBottom()
     },
+    toggleFocusedPane: () => paneAreaRef.current?.toggleFocusedPane(),
     toggleGitPanel,
     toggleRightSidebarPane,
     toggleTerminal,
@@ -3994,7 +4000,7 @@ function useAppShellAgentWorkspaceView({
       const item = loaded(state) ?? page?.items[hit.index - page.offset]
       if (state.agentKey !== before.agentKey || item?.itemKey !== hit.id)
         throw new Error("Message changed")
-      if (isMobile) setCurrentTab("conversation")
+      showConversation()
       await new Promise<void>((resolve) =>
         window.requestAnimationFrame(() => resolve())
       )
@@ -4066,6 +4072,13 @@ function useAppShellAgentWorkspaceView({
     ]
   )
 
+  const newAgentButton = (
+    <NewAgentButton
+      actionsRef={agentHeaderActionsRef}
+      defaultNewAgentProject={defaultNewAgentProject}
+    />
+  )
+
   return (
     <ShellContextProviders
       conversationItemsStore={conversationItemsStore}
@@ -4095,17 +4108,16 @@ function useAppShellAgentWorkspaceView({
             defaultNewAgentProject={defaultNewAgentProject}
             displaySettingsStore={displaySettingsStore}
             fileInputRef={fileInputRef}
-            gitPanelOpen={gitPanelOpen}
+            newAgentButton={newAgentButton}
+            paneAreaRef={paneAreaRef}
             header={
               <AppShellAgentHeader
                 actionsRef={agentHeaderActionsRef}
-                defaultNewAgentProject={defaultNewAgentProject}
                 displayAgentCwd={displayAgentCwd}
-                gitPanelOpen={gitPanelOpen}
                 loadingDisplayAgentTitle={loadingDisplayAgentTitle}
                 displaySettingsStore={displaySettingsStore}
                 isAgentViewLoading={isAgentViewLoading}
-                onToggleGitPanel={toggleGitPanel}
+                newAgentButton={newAgentButton}
                 agentStore={agentStore}
                 sidebarStore={sidebarStore}
                 viewerContextId={viewerContextId}

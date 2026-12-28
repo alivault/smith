@@ -41,7 +41,6 @@ export type AppShellAgentWorkspaceHandle = {
 
 export type AppShellUiState = {
   currentTab: string
-  gitPanelOpen: boolean
   initialLoadingAgentId: string | null
   loadingAgentId: string | null
 }
