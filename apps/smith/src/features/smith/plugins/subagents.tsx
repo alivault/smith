@@ -1,5 +1,6 @@
 import type * as React from "react"
 import {
+  DiagramFlowVerticalIcon,
   GitForkIcon,
   HourglassIcon,
   MessageCircleQuestionIcon,
@@ -271,7 +272,7 @@ function SubagentsPanel({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
-        <GitForkIcon
+        <DiagramFlowVerticalIcon
           aria-hidden="true"
           className="size-4 text-muted-foreground"
         />
@@ -419,7 +420,7 @@ export const subagentsWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:subagents",
       title: "Subagents",
-      icon: <GitForkIcon />,
+      icon: <DiagramFlowVerticalIcon />,
       feature: "subagents",
       requiresAgent: true,
       indicator: (state) =>
