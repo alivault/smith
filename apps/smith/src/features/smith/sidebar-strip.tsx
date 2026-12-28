@@ -142,7 +142,7 @@ function StripProject({
             />
           }
         >
-          <ProjectIcon project={project} />
+          <ProjectIcon project={project} letter />
           {status ? (
             <span
               data-status={status}
