@@ -1,11 +1,11 @@
 import * as React from "react"
 import {
+  DiagramFlowVerticalIcon,
   GitForkIcon,
   HourglassIcon,
   MessageCircleQuestionIcon,
   SquareIcon,
 } from "lucide-react"
-import { SubagentsIcon } from "@/components/subagents-icon"
 import { toast } from "@/lib/smith/toast"
 
 import { Button } from "@/components/ui/button"
@@ -287,7 +287,7 @@ export function useHasSubagents(viewerContextId: string, agentId?: string) {
 }
 
 /** The most important state of the subagents, as the icon of the button. */
-function SubagentsStateIcon({ subagents }: { subagents: Array<Subagent> }) {
+function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
   const live =
     subagents.find((subagent) => subagent.needsInput) ??
     subagents.find((subagent) => subagent.busy) ??
@@ -296,7 +296,10 @@ function SubagentsStateIcon({ subagents }: { subagents: Array<Subagent> }) {
   return live ? (
     <SubagentStatus subagent={live} />
   ) : (
-    <SubagentsIcon aria-hidden="true" className="text-muted-foreground" />
+    <DiagramFlowVerticalIcon
+      aria-hidden="true"
+      className="text-muted-foreground"
+    />
   )
 }
 
@@ -335,7 +338,7 @@ export function SubagentsButton({
             />
           }
         >
-          <SubagentsStateIcon subagents={subagents} />
+          <SubagentsIcon subagents={subagents} />
           {subagents.length}
           {/* In a narrow pane, the title needs the space. */}
           <span className="-ml-0.5 @max-lg:hidden">
@@ -354,7 +357,7 @@ export function SubagentsButton({
             />
           }
         >
-          <SubagentsStateIcon subagents={subagents} />
+          <SubagentsIcon subagents={subagents} />
           <span className="truncate tabular-nums">{count}</span>
         </PopoverTrigger>
       )}
@@ -531,7 +534,7 @@ export const subagentsWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:subagents",
       title: "Subagents",
-      icon: <SubagentsIcon />,
+      icon: <DiagramFlowVerticalIcon />,
       feature: "subagents",
       requiresAgent: true,
       indicator: (state) =>

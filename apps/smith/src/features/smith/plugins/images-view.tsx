@@ -16,6 +16,7 @@ import {
 import {
   ArrowUpIcon,
   CopyIcon,
+  DiagramFlowVerticalIcon,
   DownloadIcon,
   EllipsisIcon,
   ImageOffIcon,
@@ -26,7 +27,6 @@ import {
   StarIcon,
 } from "lucide-react"
 
-import { SubagentsIcon } from "@/components/subagents-icon"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -801,7 +801,10 @@ const ImageTile = React.memo(function ImageTile({
       </div>
       {image.subagent ? (
         <p className="-mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <SubagentsIcon aria-label="Subagent" className="size-3 shrink-0" />
+          <DiagramFlowVerticalIcon
+            aria-label="Subagent"
+            className="size-3 shrink-0"
+          />
           <span className="min-w-0 truncate">{image.subagent}</span>
         </p>
       ) : null}
@@ -828,7 +831,7 @@ function ImageMenuItems({
         {image.starred ? "Remove the star" : "Star"}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => actions.onGo(image)}>
-        {ofSubagent ? <SubagentsIcon /> : <MessageSquareIcon />}
+        {ofSubagent ? <DiagramFlowVerticalIcon /> : <MessageSquareIcon />}
         {ofSubagent ? "Open the subagent" : "Go to message"}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => actions.onAdd(image)}>
