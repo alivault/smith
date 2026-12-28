@@ -264,13 +264,18 @@ async function openSubagent(page) {
   await target.first().click()
 }
 
-/** Open the Agent tab of the right sidebar (desktop). */
+/** Open the Agent tab beside the conversation (desktop). */
 async function openAgentTab(page) {
   const tab = page.locator("button[aria-pressed]:visible", {
     hasText: /^Agent/,
   })
   if (!(await tab.count())) {
-    await page.click('button[aria-label="Toggle right sidebar"]')
+    await page
+      .locator(
+        'button:is([aria-label="Open side pane"], [aria-label="Show other panes"]):visible'
+      )
+      .first()
+      .click()
     await page.waitForTimeout(800)
   }
   await tab.first().click()

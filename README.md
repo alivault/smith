@@ -127,8 +127,9 @@ pnpm start import-pi         # import Pi sessions as agents (stop Smith first)
 - **Durable agents.** Agents and their conversations live in one SQLite
   database. Turns continue after a crash or restart. Tools with side effects do not run twice.
 - **Workspace.** Git changes, commit history, file browser, syntax highlighting,
-  and terminals, as tabs of the right sidebar. Drag a tab to an edge to split
-  the sidebar into panes. Each agent keeps its own layout. The git tabs are a
+  and terminals, as tabs next to the conversation. Drag a tab, also the
+  conversation, to an edge to split the window into panes, and expand a pane
+  to see it alone. Each agent keeps its own layout. The git tabs are a
   plugin that you can turn off.
 - **Terminals that survive restarts.** Terminals and background jobs run in a
   small `smith-pty-host` process (one for each data directory). When the Smith
