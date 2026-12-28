@@ -654,23 +654,27 @@ function useAppShellSidebarControllerView({
     sidebarStore,
   ])
 
+  // The selection follows the agent of the shell, also behind a page: the
+  // shell reads the selection, and a change of it renders the conversation.
+  const { activeAgentId, activeAgentKey, activeAgentPath } =
+    sidebarAgentsEventSnapshot
   React.useEffect(() => {
     const activeSignature = [
-      activeSidebarAgentId,
-      activeSidebarAgentPath,
-      activeSidebarAgentKey,
+      activeAgentId,
+      activeAgentPath,
+      activeAgentKey,
     ].join("\0")
     let nextKey = findSidebarAgentSelectionKey(sidebarAgentEntriesByKey, {
-      agentId: activeSidebarAgentId,
-      agentPath: activeSidebarAgentPath,
+      agentId: activeAgentId,
+      agentPath: activeAgentPath,
     })
 
     if (
       !nextKey &&
-      activeSidebarAgentKey &&
-      sidebarAgentEntriesByKey.has(activeSidebarAgentKey)
+      activeAgentKey &&
+      sidebarAgentEntriesByKey.has(activeAgentKey)
     ) {
-      nextKey = activeSidebarAgentKey
+      nextKey = activeAgentKey
     }
 
     const previous = lastActiveSidebarSelectionSyncRef.current
@@ -690,9 +694,9 @@ function useAppShellSidebarControllerView({
       current === nextKey ? current : nextKey
     )
   }, [
-    activeSidebarAgentId,
-    activeSidebarAgentKey,
-    activeSidebarAgentPath,
+    activeAgentId,
+    activeAgentKey,
+    activeAgentPath,
     sidebarAgentEntriesByKey,
     sidebarStore,
   ])

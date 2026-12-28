@@ -252,7 +252,7 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import {
-  useWindowPage,
+  useCoverChange,
   useWindowPages,
   WINDOW_PAGES,
   type WindowPageId,
@@ -627,8 +627,6 @@ function useAppShellAgentWorkspaceView({
     useSidebar()
   // A page of the window, such as the inbox, can be in front of the shell.
   const windowPages = useWindowPages()
-  const covered = useWindowPage() !== undefined
-  const coveredRef = useLatestRef(covered)
   const focusPromptWhenShownRef = React.useRef(false)
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
   const composerPanelRef = React.useRef<ComposerPanelHandle | null>(null)
@@ -1713,6 +1711,12 @@ function useAppShellAgentWorkspaceView({
     windowPages.open(id, { byKeyboard: true })
   }
 
+  // The panes stay as they are, also when one of them hides the conversation.
+  const closeWindowPage = () => {
+    focusPromptWhenShownRef.current = true
+    windowPages.close()
+  }
+
   const openAgentsDialog = () => {
     commandPaletteRef.current?.close()
     settingsDialogRef.current?.close()
@@ -2080,7 +2084,7 @@ function useAppShellAgentWorkspaceView({
     if (!byUser && windowPages.current()) return
     if (byUser || isMobile) showConversation()
     // Until the page is gone, nothing behind it can have the focus.
-    if (coveredRef.current) {
+    if (windowPages.isCovered()) {
       focusPromptWhenShownRef.current = true
       return
     }
@@ -2102,11 +2106,11 @@ function useAppShellAgentWorkspaceView({
     modelDialogRef.current?.open()
   }
   const focusPromptRef = useLatestRef(() => focusPrompt({ byUser: false }))
-  React.useEffect(() => {
-    if (covered || !focusPromptWhenShownRef.current) return
+  useCoverChange(() => {
+    if (windowPages.isCovered() || !focusPromptWhenShownRef.current) return
     focusPromptWhenShownRef.current = false
     focusPromptRef.current()
-  }, [covered, focusPromptRef])
+  })
   const promptFocusAfterDialogCloseTimeoutRef = React.useRef<number | null>(
     null
   )
@@ -2314,7 +2318,7 @@ function useAppShellAgentWorkspaceView({
     // (use-agent-sidebar-layout.ts).
     if (!isMobile && nextAgentId === agentId && !options?.replace)
       showConversation()
-    if (coveredRef.current && !options?.replace)
+    if (windowPages.isCovered() && !options?.replace)
       focusPromptWhenShownRef.current = true
     // The shown draft or agent goes on as this agent: it keeps its sidebar.
     continuedAgentRef.current = options?.replace ? nextAgentId : undefined
@@ -3956,7 +3960,11 @@ function useAppShellAgentWorkspaceView({
       )
     }
 
-    if (commandState.selectedSidebarAgents.length > 0) {
+    // One selected agent is the agent of the shell, which a page can cover.
+    if (
+      commandState.selectedSidebarAgents.length >
+      (windowPages.isCovered() ? 1 : 0)
+    ) {
       commands.push({
         id: "delete-selected-agents",
         group: "Sidebar",
@@ -4022,11 +4030,12 @@ function useAppShellAgentWorkspaceView({
     openForkDialog,
     openRenameDialog,
     openAgentsDialog,
+    isCovered: () => windowPages.current() !== undefined,
     toggleWindowPage: (id: WindowPageId) => {
-      if (windowPages.current() === id) focusPrompt()
+      if (windowPages.current() === id) closeWindowPage()
       else openWindowPage(id)
     },
-    closeWindowPage: () => focusPrompt(),
+    closeWindowPage,
     openSettingsDialog,
     openTreeDialog,
     pullGitChanges,
@@ -4050,7 +4059,6 @@ function useAppShellAgentWorkspaceView({
     agentHasAvailableModels: agentStore.state.availableModels.length > 0,
     agentHasFile: Boolean(agentState.agentFile),
     agentIsStreaming: agentStore.state.streaming,
-    covered,
     sidebarAgentEntriesByKey,
   })
 

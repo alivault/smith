@@ -81,6 +81,13 @@ export type WindowPages = {
   open: (id: WindowPageId, options?: { byKeyboard?: boolean }) => void
   /** Show the agent behind the page. Does nothing without a page. */
   close: () => void
+  /**
+   * Whether a page is in front of the shell on the screen. After a change of
+   * the URL, this changes with the next render.
+   */
+  isCovered: () => boolean
+  /** Calls `listener` after `isCovered` changed; see `useCoverChange`. */
+  subscribe: (listener: () => void) => () => void
   /** True one time after an `open` with `byKeyboard`. */
   takeKeyboardOpen: () => boolean
 }
@@ -95,10 +102,15 @@ export function WindowPagesProvider({
   page,
   children,
 }: {
-  pages: WindowPages
+  pages: WindowPages & {
+    /** The page that the window rendered. */
+    setShown: (page: WindowPageId | undefined) => void
+  }
   page: WindowPageId | undefined
   children: React.ReactNode
 }) {
+  // After the layout effects of the shell, which subscribe.
+  React.useLayoutEffect(() => pages.setShown(page), [page, pages])
   return (
     <WindowPagesContext value={pages}>
       <WindowPageContext value={page}>{children}</WindowPageContext>
@@ -110,6 +122,16 @@ export function useWindowPages() {
   const pages = React.useContext(WindowPagesContext)
   if (!pages) throw new Error("useWindowPages needs a WindowPagesProvider")
   return pages
+}
+
+/**
+ * Calls `onChange` when a page starts or stops covering the shell. The app
+ * shell uses this, because `useWindowPage` in it renders the conversation.
+ */
+export function useCoverChange(onChange: () => void) {
+  const pages = useWindowPages()
+  const changed = React.useEffectEvent(onChange)
+  React.useLayoutEffect(() => pages.subscribe(() => changed()), [pages])
 }
 
 /** The page that shows. While there is one, it covers the app shell. */
