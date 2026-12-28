@@ -39,6 +39,7 @@ import {
   useInboxOpen,
 } from "@/features/smith/sidebar-inbox-state"
 import { MachineProvider } from "@/lib/smith/machine-context"
+import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { cn } from "@/lib/utils"
 
 /**
@@ -121,6 +122,7 @@ export function InboxButton({
         side="right"
         kbd={formatShortcutLabel(appShortcut("I"))}
         openWhen={(trigger) => !trigger.hasAttribute("data-popup-open")}
+        group={iconOnly ? stripTooltips : undefined}
       >
         <PopoverTrigger
           render={

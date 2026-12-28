@@ -8,7 +8,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { TitleTooltip } from "@/components/ui/tooltip"
+import { GroupTooltip, TitleTooltip } from "@/components/ui/tooltip"
 import {
   formatDisplayPath,
   formatFolderName,
@@ -30,6 +30,7 @@ import {
   stripProjectStatus,
   stripStatusText,
 } from "@/features/smith/sidebar-strip-model"
+import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
@@ -85,6 +86,7 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
         ref={sidebarSlotRef("strip-bottom", shownMachineId)}
         className="flex h-12 w-full shrink-0 items-center border-t border-border/70 pl-(--sidebar-gutter)"
       />
+      <GroupTooltip group={stripTooltips} side="right" />
     </div>
   )
 }
@@ -123,9 +125,8 @@ function StripProject({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <TitleTooltip
-        side="right"
+        group={stripTooltips}
         title={[name, statusText].filter(Boolean).join(" – ")}
-        openWhen={(trigger) => !trigger.hasAttribute("data-popup-open")}
       >
         <PopoverTrigger
           render={
