@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vite-plus/test"
 
 import {
-  projectHues,
+  PROJECT_HUES,
+  projectHue,
   stripGroups,
   stripProjectStatus,
   stripStatusText,
@@ -50,22 +51,15 @@ describe("stripGroups", () => {
   })
 })
 
-describe("projectHues", () => {
-  const paths = Array.from({ length: 7 }, (_, index) => `/code/${index}`)
-  test("gives seven projects seven colors, then repeats", () => {
-    const hues = projectHues([{ machineId: "local", projects: paths }])
-    expect(new Set(hues.values()).size).toBe(7)
-    expect(
-      projectHues([{ machineId: "local", projects: [...paths, "/code/7"] }])
-        .size
-    ).toBe(8)
-  })
-  test("does not depend on the order", () => {
-    const local = { machineId: "local", projects: paths.slice(0, 4) }
-    const remote = { machineId: "m_1", projects: ["/code/0", "/work"] }
-    const reversed = [...local.projects].reverse()
-    expect(projectHues([remote, { ...local, projects: reversed }])).toEqual(
-      projectHues([local, remote])
-    )
-  })
+test("projectHue uses each color about as often", () => {
+  const uses = new Map<number, number>()
+  for (let index = 0; index < 700; index += 1) {
+    const hue = projectHue("local", `/Users/me/code/project-${index}`)
+    uses.set(hue, (uses.get(hue) ?? 0) + 1)
+  }
+  for (const hue of PROJECT_HUES) {
+    expect(uses.get(hue)).toBeGreaterThan(60)
+    expect(uses.get(hue)).toBeLessThan(140)
+  }
+  expect(projectHue("local", "/work")).toBe(projectHue("local", "/work"))
 })

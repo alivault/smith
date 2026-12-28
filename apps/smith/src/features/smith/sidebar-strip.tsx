@@ -26,8 +26,7 @@ import {
 import { SidebarAgentJobsContext } from "@/features/smith/sidebar-agent-jobs"
 import { sidebarSlotRef } from "@/features/smith/sidebar-slots"
 import {
-  projectHues,
-  projectKey,
+  projectHue,
   stripGroups,
   stripProjectStatus,
   stripStatusText,
@@ -48,7 +47,6 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
     useOrderedAgentSources(machines),
     new Map(machines.map((machine) => [machine.id, machine.label]))
   )
-  const hues = projectHues(groups.map(({ source }) => source))
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center pt-[env(safe-area-inset-top)]">
       {/* The window's sidebar button is over this row, which is as high as
@@ -76,7 +74,6 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
                 <StripProject
                   key={project}
                   project={project}
-                  hue={hues.get(projectKey(source.machineId, project))}
                   machineLabel={machineLabel}
                   source={source}
                 />
@@ -106,13 +103,10 @@ const STATUS_DOT_CLASS = {
 /** A project in the strip. A click shows its agents in a popover. */
 function StripProject({
   project,
-  hue,
   machineLabel,
   source,
 }: {
   project: string
-  /** The color of its letter. */
-  hue: number | undefined
   /** The machine of the project, when the strip shows more than one. */
   machineLabel: string
   source: SidebarAgentSource
@@ -149,7 +143,10 @@ function StripProject({
             />
           }
         >
-          <ProjectIcon project={project} letterHue={hue} />
+          <ProjectIcon
+            project={project}
+            letterHue={projectHue(source.machineId, project)}
+          />
           {status ? (
             <span
               data-status={status}

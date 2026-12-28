@@ -51,46 +51,21 @@ export function stripGroups<
  * OKLCH hues that look clearly different at the same lightness. Amber and
  * blue are not in the list: they are the colors of the status dots.
  */
-const HUES = [22, 55, 115, 155, 195, 290, 330]
-/** The next color to try is far from the last one, not its neighbor. */
-const HUE_STEP = 3
-
-export function projectKey(machineId: string, project: string) {
-  return `${machineId}:${project}`
-}
-
-/** FNV-1a. */
-function hash(text: string) {
-  let value = 0x811c9dc5
-  for (let index = 0; index < text.length; index += 1)
-    value = Math.imul(value ^ text.charCodeAt(index), 0x01000193)
-  return (value ^ (value >>> 16)) >>> 0
-}
+export const PROJECT_HUES = [22, 55, 115, 155, 195, 290, 330]
 
 /**
- * The color of each project, by `projectKey`. The key picks the color, so it
- * is the same on each device and after a move in the sidebar. A project whose
- * color is taken gets the next free one; no color repeats before all are used.
+ * The hue of the letter of a project, from a hash (FNV-1a) of its machine
+ * and path. So nothing is stored, each device has the same color, and other
+ * projects do not change it. Two projects can have the same color.
  */
-export function projectHues(
-  sources: ReadonlyArray<{
-    machineId: string
-    projects: ReadonlyArray<string>
-  }>
-) {
-  const keys = sources
-    .flatMap(({ machineId, projects }) =>
-      projects.map((project) => projectKey(machineId, project))
-    )
-    .sort()
-  const uses = HUES.map(() => 0)
-  const hues = new Map<string, number>()
-  for (const key of keys) {
-    const least = Math.min(...uses)
-    let slot = hash(key) % HUES.length
-    while (uses[slot]! > least) slot = (slot + HUE_STEP) % HUES.length
-    uses[slot]! += 1
-    hues.set(key, HUES[slot]!)
-  }
-  return hues
+export function projectHue(machineId: string, project: string) {
+  const key = `${machineId}:${project}`
+  let hash = 0x811c9dc5
+  for (let index = 0; index < key.length; index += 1)
+    hash = Math.imul(hash ^ key.charCodeAt(index), 0x01000193)
+  // Names that differ only at the end need more mixing (from MurmurHash3).
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b)
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35)
+  hash ^= hash >>> 16
+  return PROJECT_HUES[(hash >>> 0) % PROJECT_HUES.length]!
 }
