@@ -144,6 +144,9 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
       : group.projects,
   }))
   const matches = groups.reduce((sum, { matching }) => sum + matching.length, 0)
+  // A machine without the data of a plugin leaves its place empty, so the
+  // columns of all machines are in line.
+  const columnCount = Math.max(0, ...data.map((group) => group.columns.length))
 
   return (
     <WindowPageFrame
@@ -194,6 +197,7 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
               <MachineProjectList
                 group={group}
                 matching={group.matching}
+                columnCount={columnCount}
                 labelled={machines.length > 1}
                 shown={group.machine.id === shownMachineId}
               />
@@ -460,12 +464,15 @@ function gridStyle(columns: number) {
 function MachineProjectList({
   group,
   matching,
+  columnCount,
   labelled,
   shown,
 }: {
   group: MachineProjects
   matching: Array<string>
   /** With more than one machine, the heading names the machine. */
+  /** The most plugin columns of a machine. */
+  columnCount: number
   labelled: boolean
   shown: boolean
 }) {
@@ -478,7 +485,7 @@ function MachineProjectList({
       aria-label={labelled ? machine.label : "Projects"}
       data-projects-machine={machine.id}
       className="mb-6"
-      style={gridStyle(columns.length)}
+      style={gridStyle(columnCount)}
     >
       <div
         className={cn(
