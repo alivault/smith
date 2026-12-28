@@ -349,6 +349,24 @@ void test("offline, old, or failing machines update over SSH", async () => {
   assert.equal(fifth.state, "failed")
   assert.match(fifth.message ?? "", /timed out.*npm failed/)
 
+  // Both fail with the same error: it shows one time, with all its lines.
+  const log = (time: string) =>
+    `npm error A complete log of this run can be found in: /l/${time}.log`
+  const full = `npm failed with exit code 1:\nnpm error code ENOSPC\nnpm error no space left on device\n${log("1")}`
+  for (const [routeError, sshError, shown] of [
+    ["npm: no space left", "npm: no space left", "npm: no space left"],
+    [full, `npm error no space left on device\n${log("2")}`, full],
+  ] as const) {
+    const same = new FakeMachine("3.1.0")
+    same.installError = routeError
+    same.sshError = sshError
+    const result = await updateMachine(same, plan("3.2.0"), {
+      timing: timingFor(same),
+    })
+    assert.equal(result.state, "failed")
+    assert.equal(result.message, shown)
+  }
+
   // A source checkout cannot update with npm: no SSH try.
   const source = new FakeMachine("3.1.0")
   source.install = "source"
