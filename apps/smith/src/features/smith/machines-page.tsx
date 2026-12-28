@@ -190,8 +190,8 @@ function MachineList({ shownMachineId }: WindowPageProps) {
       {machines.length === 1 ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t py-4 text-sm">
           <p className="min-w-0 flex-1 basis-72">
-            Add another computer to see and start its agents here, over SSH.
-            They run on that computer, and continue when this one sleeps.
+            Add another computer to start agents on it from here. They continue
+            while this one sleeps.
           </p>
           <AddMachineButton />
         </div>
