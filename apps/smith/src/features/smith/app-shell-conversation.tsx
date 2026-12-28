@@ -403,6 +403,10 @@ function ConversationEarlierMessages({
 
   React.useEffect(() => {
     if (!viewport || isLoading || scrollable.start) return
+    // A hidden conversation (another tab on the phone, another machine) has
+    // no size and looks scrolled to the top. Each page would ask for the
+    // next one, until the whole history is on the page.
+    if (viewport.clientHeight === 0) return
     if (viewport.scrollTop > HISTORY_AUTOLOAD_THRESHOLD_PX) return
     load()
   }, [isLoading, load, scrollable.start, viewport])

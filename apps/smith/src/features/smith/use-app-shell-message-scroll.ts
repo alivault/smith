@@ -99,6 +99,11 @@ function nextMessageJumpTop(viewport: HTMLElement) {
 // synthetic wheel event reuses that path for other reader signals.
 /** How long after a jump the rest of a trackpad fling is dropped. */
 const MOMENTUM_GUARD_MS = 900
+/** A fling sends wheel events without a gap longer than this. */
+const WHEEL_GAP_MS = 150
+
+/** The time of the last wheel event of each conversation. */
+const lastWheelTimes = new WeakMap<HTMLElement, number>()
 
 /**
  * Stop the scroll momentum of a fling, so a jump lands where it should. A
@@ -107,13 +112,20 @@ const MOMENTUM_GUARD_MS = 900
  *   moment.
  * - Trackpad: the system sends the rest of the fling as wheel events with
  *   falling deltas. Drop them for a short time, until a delta grows again,
- *   which is a new gesture of the reader.
+ *   which is a new gesture of the reader. Only during a fling: this
+ *   listener is not passive, and Safari computes the style of every element
+ *   of the conversation again when it gets one.
  */
 function stopMomentum(viewport: HTMLElement) {
   const overflow = viewport.style.overflowY
   viewport.style.overflowY = "hidden"
   void viewport.offsetHeight
   viewport.style.overflowY = overflow
+
+  const lastWheel = lastWheelTimes.get(viewport)
+  if (lastWheel === undefined || performance.now() - lastWheel > WHEEL_GAP_MS) {
+    return
+  }
 
   const until = performance.now() + MOMENTUM_GUARD_MS
   let last = Number.POSITIVE_INFINITY
@@ -229,6 +241,7 @@ export function useAppShellMessageScroll() {
     // above the bottom is how the reader leaves a new turn that the
     // scroller holds at the top.
     const handleDownwardWheel = (event: WheelEvent) => {
+      if (event.isTrusted) lastWheelTimes.set(viewport, performance.now())
       if (event.deltaY <= 0 || !event.isTrusted) return
       const maxScrollTop = viewport.scrollHeight - viewport.clientHeight
       if (viewport.scrollTop < maxScrollTop - 1) return
