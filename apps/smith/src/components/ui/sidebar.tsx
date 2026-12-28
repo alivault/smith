@@ -88,7 +88,6 @@ type SidebarContextProps = {
   // The width on screen. It is smaller than sidebarWidth when the window has
   // too little room for all columns.
   sidebarDisplayWidth: string
-  sidebarMaxWidth: string
   setSidebarWidth: (width: string) => void
   toggleSidebar: () => void
 }
@@ -285,7 +284,6 @@ function SidebarProvider({
   const open = openProp ?? uncontrolledOpen
   const leftShown = useShellLayout((layout) => layout.leftShown)
   const leftDisplayWidth = useShellLayout((layout) => layout.leftWidth)
-  const leftMaxWidth = useShellLayout((layout) => layout.leftMaxWidth)
   const hasStrip = useCollapsedSidebar() === "icons" && !isMobile
   React.useLayoutEffect(() => {
     updateShellLayout({
@@ -359,10 +357,6 @@ function SidebarProvider({
   const state = shown ? "expanded" : "collapsed"
   const sidebarDisplayWidth =
     !isMobile && leftShown ? `${leftDisplayWidth}px` : sidebarWidth
-  const sidebarMaxWidth = `${Math.min(
-    parseCssLengthToPixels(SIDEBAR_WIDTH_MAX, 512),
-    leftMaxWidth
-  )}px`
 
   const contextValue: SidebarContextProps = {
     state,
@@ -378,7 +372,6 @@ function SidebarProvider({
     setSidebarResizing,
     sidebarWidth,
     sidebarDisplayWidth,
-    sidebarMaxWidth,
     setSidebarWidth,
     toggleSidebar,
   }
@@ -664,9 +657,15 @@ function SidebarRail({
     setSidebarResizing,
     setSidebarWidth,
     sidebarDisplayWidth,
-    sidebarMaxWidth,
     state,
   } = useSidebar()
+  // Read here, not in the context: it changes with each move of a handle
+  // between the panes, and the context renders the whole app.
+  const leftMaxWidth = useShellLayout((layout) => layout.leftMaxWidth)
+  const sidebarMaxWidth = `${Math.min(
+    parseCssLengthToPixels(SIDEBAR_WIDTH_MAX, 512),
+    leftMaxWidth
+  )}px`
   const { handleClick, handlePointerDown } = useSidebarResize({
     isMobile,
     maxWidth: sidebarMaxWidth,
