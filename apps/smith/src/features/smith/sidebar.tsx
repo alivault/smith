@@ -3459,8 +3459,12 @@ function useAppSidebarView({
   const collapseAllKeys = [PINNED_AGENT_GROUP_COLLAPSE_KEY, ...visibleProjects]
 
   React.useLayoutEffect(() => {
-    selectedAgentKeyStore.setKeys(selectedAgentKeys)
-  }, [selectedAgentKeyStore, selectedAgentKeys])
+    // One selected agent is the agent of the shell. Behind a page, its row
+    // is not the current one.
+    selectedAgentKeyStore.setKeys(
+      covered && selectedAgentKeys.length === 1 ? [] : selectedAgentKeys
+    )
+  }, [covered, selectedAgentKeyStore, selectedAgentKeys])
 
   React.useLayoutEffect(() => {
     activeAgentStore.setActive({
