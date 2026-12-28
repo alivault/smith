@@ -25,6 +25,7 @@ import {
 import { arrayMove } from "@dnd-kit/sortable"
 
 import { useLatestRef } from "@/features/smith/app-shell-common"
+import { ConversationReadPosition } from "@/features/smith/conversation-read-position"
 import {
   ConversationRowProvider,
   type PaneRow,
@@ -536,7 +537,12 @@ export function PaneArea({
               style={placeOf(main.rect, main.hasStrip ? PANE_STRIP_HEIGHT : 0)}
               {...focusOnUse(main.pane.id)}
             >
-              {conversation}
+              <ConversationReadPosition
+                className="size-full"
+                width={pixelsOf(main.rect, area).width}
+              >
+                {conversation}
+              </ConversationReadPosition>
             </div>
           </ConversationRowProvider>
           {/* Always in the page, also while it is empty: in WebKit, adding a
