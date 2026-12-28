@@ -173,10 +173,7 @@ function GitRepositorySummary({
     .join(" · ")
 
   return (
-    <div
-      className="flex min-w-0 items-center gap-1.5 text-xs leading-5"
-      title={title}
-    >
+    <div className="flex min-w-0 items-center gap-1.5 text-sm" title={title}>
       {synced ? (
         <CheckIcon className="size-3 shrink-0 text-emerald-500" />
       ) : null}
@@ -197,15 +194,16 @@ function GitRepositorySummary({
         <>
           <span className="shrink-0 text-muted-foreground">→</span>
           {onBranchClick ? (
-            <button
+            <Button
               type="button"
+              variant="ghost"
               aria-label="Switch branch"
-              className="-mx-1 inline-flex min-w-0 items-center gap-1 rounded-md px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="-mx-1 min-w-0 shrink font-normal text-muted-foreground"
               onClick={onBranchClick}
             >
               <span className="min-w-0 truncate">{branchLabel}</span>
-              <ChevronsUpDownIcon className="size-3 shrink-0" />
-            </button>
+              <ChevronsUpDownIcon className="size-3.5" />
+            </Button>
           ) : (
             <span className="min-w-0 truncate text-muted-foreground">
               {branchLabel}
