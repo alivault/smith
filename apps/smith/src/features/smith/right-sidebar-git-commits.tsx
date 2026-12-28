@@ -89,7 +89,6 @@ import {
   GIT_COMMITS_PAGE_SIZE,
   copyGitCommitValue,
   formatGitCommitDetailTime,
-  formatGitRelativeDateCompact,
   formatGitCommitFullDate,
   gitChangesQueryOptions,
   gitCommitsSearchQueryOptions,
@@ -147,14 +146,15 @@ const GIT_GRAPH_LANE_COLORS = [
   "#14b8a6",
 ]
 const GIT_GRAPH_NULL_VERTEX_ID = -1
-const GIT_GRAPH_ROW_HEIGHT = 32
+// Two lines of text: the title, then the hash, the author and the age.
+const GIT_GRAPH_ROW_HEIGHT = 52
 const GIT_GRAPH_COMMIT_DETAILS_HEIGHT = 200
-const GIT_GRAPH_LANE_WIDTH = 16
-const GIT_GRAPH_OFFSET_X = 14
+const GIT_GRAPH_LANE_WIDTH = 18
+const GIT_GRAPH_OFFSET_X = 22
 // The author avatar at each commit, in place of a dot.
-const GIT_GRAPH_AVATAR_SIZE = 16
+const GIT_GRAPH_AVATAR_SIZE = 24
 // The space between the right lane's avatar and the commit title.
-const GIT_GRAPH_TITLE_GAP = 4
+const GIT_GRAPH_TITLE_GAP = 10
 
 /** The width of the graph column: the commit titles start after it. */
 function gitCommitGraphWidth(maxLaneCount: number) {
@@ -1367,8 +1367,6 @@ function useGitCommitRowView({
   } = useScrollGradients<HTMLDivElement>()
   const title = parsed.subject.trim()
   const time = formatGitCommitDetailTime(parsed.relativeDate)
-  // The row's own short age ("2h"), before the chevron.
-  const compactTime = formatGitRelativeDateCompact(parsed.relativeDate)
   const fullTime = formatGitCommitFullDate(parsed.fullDate)
   const shortHash = parsed.hash || parsed.fullHash.slice(0, 7)
   const canRunCommitAction = Boolean(viewerContextId && cwd && parsed.fullHash)
@@ -1578,7 +1576,10 @@ function useGitCommitRowView({
 
   if (!parsed.hash && !parsed.subject) {
     return (
-      <div className="flex h-8 max-w-full min-w-0 items-center text-[13px] leading-5">
+      <div
+        className="flex max-w-full min-w-0 items-center text-[13px] leading-5"
+        style={{ height: GIT_GRAPH_ROW_HEIGHT }}
+      >
         {parsed.subject ? (
           <span className="min-w-0 flex-1 truncate text-foreground">
             {parsed.subject}
@@ -1591,28 +1592,31 @@ function useGitCommitRowView({
   const trigger = (
     <AccordionTrigger
       headerClassName="min-w-0"
-      className={cn(
-        "h-8 min-h-8 w-full items-center gap-2 rounded-none px-1.5 py-0 text-[13px] leading-5 font-normal transition-[background-color,box-shadow,color] hover:no-underline focus-visible:ring-0 aria-expanded:bg-muted/50 **:data-[slot=accordion-trigger-icon]:size-4"
-      )}
+      className="w-full items-center gap-2 rounded-none py-0 pr-2.5 pl-0 text-[13px] leading-5 font-normal transition-[background-color,box-shadow,color] hover:bg-muted/50 hover:no-underline focus-visible:ring-0 aria-expanded:bg-muted/50 **:data-[slot=accordion-trigger-icon]:size-4"
+      style={{ height: GIT_GRAPH_ROW_HEIGHT }}
     >
       <span
-        className="min-w-0 flex-1 truncate text-foreground"
+        className="grid min-w-0 flex-1 gap-px"
         style={{ paddingLeft: graphWidth }}
       >
-        {title ? (
-          <GitSearchHighlight text={title} query={highlight} />
-        ) : (
-          parsed.hash || "Commit"
-        )}
-      </span>
-      {compactTime ? (
-        <span
-          className="shrink-0 text-[11px] text-muted-foreground tabular-nums"
-          title={fullTime || undefined}
-        >
-          {compactTime}
+        <span className="truncate font-medium text-foreground">
+          {title ? (
+            <GitSearchHighlight text={title} query={highlight} />
+          ) : (
+            parsed.hash || "Commit"
+          )}
         </span>
-      ) : null}
+        <span className="truncate text-xs text-muted-foreground">
+          <span className="font-mono">{shortHash}</span>
+          {parsed.author ? ` · ${parsed.author}` : null}
+          {time ? (
+            <>
+              {" · "}
+              <span title={fullTime || undefined}>{time}</span>
+            </>
+          ) : null}
+        </span>
+      </span>
     </AccordionTrigger>
   )
 
@@ -1771,7 +1775,8 @@ function useGitCommitRowView({
         >
           <div
             className="grid content-start gap-1.5 pt-1 text-xs leading-4"
-            style={{ paddingLeft: graphWidth }}
+            // The border of the row above is 1px.
+            style={{ paddingLeft: graphWidth + 1 }}
           >
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-sans">
               <Button
@@ -1784,48 +1789,24 @@ function useGitCommitRowView({
                 <FileDiffIcon />
                 View diff
               </Button>
+              {parsed.fullHash ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  aria-label={hashCopied ? "Copied" : "Copy full commit hash"}
+                  onClick={copyFullHashInline}
+                >
+                  {hashCopied ? (
+                    <CheckIcon className="text-emerald-500" />
+                  ) : (
+                    <CopyIcon />
+                  )}
+                  Copy hash
+                </Button>
+              ) : null}
               <GitCommitActionsMenu {...commitActionProps} />
             </div>
-            {parsed.author || time || parsed.fullHash ? (
-              <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
-                {parsed.author ? <span>{parsed.author}</span> : null}
-                {parsed.author && time ? <span aria-hidden>·</span> : null}
-                {time ? (
-                  <TitleTooltip title={fullTime} side="top">
-                    <span>{time}</span>
-                  </TitleTooltip>
-                ) : null}
-                {(parsed.author || time) && parsed.fullHash ? (
-                  <span aria-hidden>·</span>
-                ) : null}
-                {parsed.fullHash ? (
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <span className="min-w-0 truncate">{shortHash}</span>
-                    <TitleTooltip
-                      title={hashCopied ? "Copied" : "Copy full commit hash"}
-                      side="top"
-                    >
-                      <button
-                        type="button"
-                        aria-label="Copy full commit hash"
-                        className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        onClick={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          copyFullHashInline()
-                        }}
-                      >
-                        {hashCopied ? (
-                          <CheckIcon className="size-3.5 text-emerald-500" />
-                        ) : (
-                          <CopyIcon className="size-3.5" />
-                        )}
-                      </button>
-                    </TitleTooltip>
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
             <GitCommitMessage
               viewerContextId={viewerContextId}
               cwd={cwd}
