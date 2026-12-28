@@ -37,6 +37,8 @@ export type QueueScroll = {
    * the end of the conversation, the view stays at the end.
    */
   settle: () => void
+  /** Keep this still from now on, not from the next scroll or new line. */
+  hold: (element: HTMLElement | null) => void
   /** Bring a row into view, with the least movement. */
   reveal: (row: HTMLElement) => void
   /** Bring a message that the user queued just now into view. */
@@ -52,8 +54,9 @@ export type QueueScroll = {
  * who scrolled up stays where he is, and a new turn at the top of the view
  * stays there too.
  *
- * `pinned` gives a row that must not move while the view does not follow the
- * end: the message that the user edits, below an answer that grows.
+ * `pinned` gives what must not move while the view does not follow the end,
+ * below an answer that grows: the message that the user edits, or the list
+ * while he drags in it.
  */
 export function useQueueScroll({
   autoScroll,
@@ -69,6 +72,7 @@ export function useQueueScroll({
 }): QueueScroll {
   const { scrollToEnd } = useMessageScroller()
   const followsRef = React.useRef(false)
+  const pinRef = React.useRef<{ row: HTMLElement; top: number } | null>(null)
   const getPinned = React.useEffectEvent(pinned)
 
   React.useLayoutEffect(() => {
@@ -79,12 +83,13 @@ export function useQueueScroll({
     if (!shown || !viewport || !content) return
 
     let last = viewport.scrollTop
-    let pin: { row: HTMLElement; top: number } | null = null
     const atEnd = () =>
       viewport.scrollTop >= maxScrollTop(viewport) - END_THRESHOLD_PX
     const measurePin = () => {
       const row = getPinned()
-      pin = row ? { row, top: row.getBoundingClientRect().top } : null
+      pinRef.current = row
+        ? { row, top: row.getBoundingClientRect().top }
+        : null
     }
     // The rows of this commit can already be below the view: the scroller
     // knows best whether it was at the end before them.
@@ -113,6 +118,7 @@ export function useQueueScroll({
       if (event.target === viewport && SCROLL_KEYS.has(event.key)) release()
     }
     const observer = new ResizeObserver(() => {
+      const pin = pinRef.current
       if (followsRef.current && !hasSpacer(viewport)) {
         const max = maxScrollTop(viewport)
         if (Math.abs(viewport.scrollTop - max) > 0.5) viewport.scrollTop = max
@@ -145,6 +151,12 @@ export function useQueueScroll({
     viewport.scrollTop = maxScrollTop(viewport)
   }
 
+  const hold = (element: HTMLElement | null) => {
+    pinRef.current = element
+      ? { row: element, top: element.getBoundingClientRect().top }
+      : null
+  }
+
   const reveal = (row: HTMLElement) => {
     const viewport = viewportOf(row)
     if (!viewport) return
@@ -168,7 +180,7 @@ export function useQueueScroll({
     reveal(row)
   }
 
-  return { reveal, revealQueued, settle }
+  return { hold, reveal, revealQueued, settle }
 }
 
 /**

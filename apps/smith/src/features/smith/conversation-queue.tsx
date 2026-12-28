@@ -251,7 +251,7 @@ function AgentQueue({
   const scroll = useQueueScroll({
     autoScroll,
     listRef,
-    pinned: () => rowElement(editKey),
+    pinned: () => (sorting ? listRef.current : rowElement(editKey)),
     shown: rows.length > 0,
   })
 
@@ -266,7 +266,10 @@ function AgentQueue({
   })
   const drag = useQueueDrag({
     listRef,
-    onSort: (next) => flushSync(() => setSorting(next)),
+    onSort: (next) => {
+      flushSync(() => setSorting(next))
+      scroll.hold(next ? listRef.current : rowElement(editKey))
+    },
     onDrop: (key, place, clear) => {
       animateQueueRows(listRef.current, () => {
         move(key, place)
@@ -349,7 +352,16 @@ function AgentQueue({
     scroll.settle()
     const row = rowElement(key)
     if (row) scroll.reveal(row)
+    scroll.hold(row)
     return true
+  }
+
+  const showEdit = () => {
+    const row = rowElement(editKey)
+    const viewport = row?.closest("[data-conversation-viewport]")
+    // The field of a very long message scrolls to its cursor by itself.
+    if (row && viewport && row.offsetHeight < viewport.clientHeight)
+      scroll.reveal(row)
   }
 
   const endEdit = (save: boolean) => {
@@ -427,6 +439,7 @@ function AgentQueue({
                 queue={queue}
                 row={row}
                 onBeginEdit={beginEdit}
+                onEditGrow={showEdit}
                 onEndEdit={endEdit}
                 onRemove={remove}
                 onStep={step}
@@ -502,6 +515,7 @@ const QueuedMessage = React.memo(function QueuedMessage({
   editable,
   editing,
   onBeginEdit,
+  onEditGrow,
   onEndEdit,
   onRemove,
   onStep,
@@ -514,6 +528,7 @@ const QueuedMessage = React.memo(function QueuedMessage({
   editable: boolean
   editing: boolean
   onBeginEdit: (key: string) => boolean
+  onEditGrow: () => void
   onEndEdit: (save: boolean) => void
   onRemove: (key: string, byKeyboard: boolean) => void
   onStep: (key: string, direction: -1 | 1) => void
@@ -556,6 +571,7 @@ const QueuedMessage = React.memo(function QueuedMessage({
           queue={queue}
           row={row}
           onEnd={onEndEdit}
+          onGrow={onEditGrow}
         />
       ) : (
         <UserMessageCard waiting item={item} actions={actions} />

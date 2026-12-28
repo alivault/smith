@@ -70,11 +70,14 @@ function useAboveKeyboard(rowRef: React.RefObject<HTMLElement | null>) {
 export function QueuedMessageEdit({
   item,
   onEnd,
+  onGrow,
   queue,
   row,
 }: {
   item: Extract<ConversationItem, { kind: "user" }>
   onEnd: (save: boolean) => void
+  /** The field got a line or an image: the buttons below it moved. */
+  onGrow: () => void
   queue: ConversationQueueState
   row: QueueRow
 }) {
@@ -104,6 +107,14 @@ export function QueuedMessageEdit({
     field.style.height = "auto"
     field.style.height = `${field.scrollHeight}px`
   }, [text])
+
+  const heightRef = React.useRef<number | null>(null)
+  const grow = React.useEffectEvent(onGrow)
+  React.useLayoutEffect(() => {
+    const height = fieldRef.current?.parentElement?.offsetHeight ?? 0
+    if (heightRef.current !== null && height > heightRef.current) grow()
+    heightRef.current = height
+  }, [images, text])
 
   const changeImages = (
     update: (current: Array<PromptImage>) => Array<PromptImage>
