@@ -11,9 +11,11 @@ import { cn } from "@/lib/utils"
 /*
  * Trace, from shadcn/ui (https://ui.shadcn.com/r/styles/base-nova/trace.json):
  * one line for each step of the agent's work, which can open to show more.
- * As upstream, with two Smith additions: `TraceSummary` (the detail after a
- * title, as the command of "Bash"), and `rail={false}` on the content for
- * content that sits in its own box.
+ * As upstream, with three Smith changes: `TraceSummary` (the detail after a
+ * title, as the command of "Bash"), `rail={false}` on the content for
+ * content that sits in its own box, and a running line that shimmers as a
+ * whole, not only its title. Only the counts with a color of their own (as
+ * the lines of an edit) stay out of the shimmer.
  */
 
 function Trace({ className, ...props }: React.ComponentProps<"div">) {
@@ -43,7 +45,7 @@ function TraceLine({
       data-slot="trace-line"
       data-status={status}
       className={cn(
-        "flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive data-[status=pending]:opacity-60 data-[status=running]:*:data-[slot=trace-title]:shimmer",
+        "flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive data-[status=pending]:opacity-60 data-[status=running]:shimmer data-[status=running]:**:in-data-[slot=trace-description]:[-webkit-text-fill-color:currentColor]",
         className
       )}
       {...props}
@@ -69,7 +71,7 @@ function TraceTitle({ className, ...props }: React.ComponentProps<"span">) {
   return (
     <span
       data-slot="trace-title"
-      className={cn("min-w-0 truncate motion-reduce:shimmer-none", className)}
+      className={cn("min-w-0 truncate", className)}
       {...props}
     />
   )
