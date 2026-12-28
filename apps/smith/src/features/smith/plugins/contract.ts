@@ -83,7 +83,54 @@ export type RightSidebarDocumentKind = RequiredFeature & {
   >
 }
 
+/**
+ * A column of the Projects page (`projects-page.tsx`), with the facts that a
+ * plugin knows about the projects of a machine. The page keeps the facts and
+ * says when to load them; the plugin asks its own server part.
+ */
+export type ProjectsColumn<Facts = unknown> = {
+  title: string
+  /** The machines that have the data. */
+  feature: string
+  load(request: ProjectsColumnRequest): Promise<ProjectsColumnAnswer<Facts>>
+  /** Two short lines. `openTab` shows a tab of the latest agent. */
+  Cell(
+    this: void,
+    props: {
+      facts: Facts
+      openTab?: (tab: RightSidebarPluginTabId) => void
+    }
+  ): React.ReactNode
+  /** What the search of the page finds, for example the branch. */
+  searchText(facts: Facts): Array<string>
+  /** Parts for the line that sums up all projects. */
+  summary(facts: Array<Facts>): Array<string>
+  /** The tab in the menu of a project whose facts say yes. */
+  tab?: {
+    id: RightSidebarPluginTabId
+    title: string
+    shows(facts: Facts): boolean
+  }
+}
+
+export type ProjectsColumnRequest = {
+  machineId: string
+  viewerContextId: string
+  projects: ReadonlyArray<string>
+  /** After a git event: do not use an answer from before it. */
+  fresh: boolean
+  signal?: AbortSignal
+}
+
+export type ProjectsColumnAnswer<Facts = unknown> = {
+  facts: Record<string, Facts>
+  /** These take longer: the page asks for them again soon. */
+  pending: Array<string>
+}
+
 export type SmithWebPluginContributions = {
+  /** The code loads with the Projects page. */
+  projectsColumn(load: () => Promise<ProjectsColumn>): void
   toolRenderer(name: string, renderer: ToolRenderer): void
   rightSidebarTab(tab: RightSidebarPluginTab): void
   rightSidebarDocument(kind: RightSidebarDocumentKind): void

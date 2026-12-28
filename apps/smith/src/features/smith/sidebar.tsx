@@ -451,6 +451,8 @@ type AppSidebarProps = {
   agentSearch: string
   onOpenAgentsDialog: () => void
   visibleProjects: Array<string>
+  /** Also the projects that a state filter hides. */
+  allProjects: Array<string>
   projectAgentsStore: ProjectAgentsStore
   matchingAgentCount: number
   selectedAgentKeys: Array<string>
@@ -1047,8 +1049,9 @@ type ProjectAgentsSnapshot = {
 type ProjectAgentsState = {
   agentKeysByProject: Record<string, Array<string>>
   entriesByKey: Map<string, AgentListEntry>
-  /** Also the agents that a state filter hides, for the inbox. */
+  /** Also the agents that a state filter hides, for the pages of the window. */
   allEntriesByKey: Map<string, AgentListEntry>
+  allAgentKeysByProject: Record<string, Array<string>>
   /** Nesting depth per subagent; see `buildAgentDepths`. */
   depthByKey: Map<string, number>
   /** The subagents of each agent, for the Pinned group. */
@@ -1268,9 +1271,14 @@ function buildProjectAgentsState(
   allAgentsByProject = agentsByProject
 ): ProjectAgentsState {
   const entriesByKey = buildProjectAgentEntryMap(agentsByProject)
+  const agentKeysByProject = buildProjectAgentKeys(agentsByProject)
   return {
-    agentKeysByProject: buildProjectAgentKeys(agentsByProject),
+    agentKeysByProject,
     entriesByKey,
+    allAgentKeysByProject:
+      allAgentsByProject === agentsByProject
+        ? agentKeysByProject
+        : buildProjectAgentKeys(allAgentsByProject),
     allEntriesByKey:
       allAgentsByProject === agentsByProject
         ? entriesByKey
@@ -1386,7 +1394,7 @@ function useProjectAgents(store: ProjectAgentsStore, project: string) {
 }
 
 function useProjectAgentEntry(store: ProjectAgentsStore, entryKey: string) {
-  return useSelector(store, (state) => state.entriesByKey.get(entryKey), {
+  return useSelector(store, (state) => state.allEntriesByKey.get(entryKey), {
     compare: sameProjectAgentEntry,
   })
 }
@@ -1676,22 +1684,23 @@ export function ProjectAgentRows({
   const busyAgentKeys = useSelector(
     projectAgentsStore,
     (state) => {
-      const keys = state.agentKeysByProject[project] ?? EMPTY_PROJECT_AGENT_KEYS
+      const keys =
+        state.allAgentKeysByProject[project] ?? EMPTY_PROJECT_AGENT_KEYS
       const keyById = new Map<string, string>()
       for (const entryKey of keys) {
-        const id = state.entriesByKey.get(entryKey)?.id
+        const id = state.allEntriesByKey.get(entryKey)?.id
         if (id) keyById.set(id, entryKey)
       }
       const busy = new Set<string>()
       for (const entryKey of keys) {
-        let entry = state.entriesByKey.get(entryKey)
+        let entry = state.allEntriesByKey.get(entryKey)
         if (!entry || !agentMatchesStatusFilter(entry, BUSY_STATUS_FILTERS))
           continue
         let key: string | undefined = entryKey
         while (key && entry && !busy.has(key)) {
           busy.add(key)
           key = entry.parent ? keyById.get(entry.parent) : undefined
-          entry = key ? state.entriesByKey.get(key) : undefined
+          entry = key ? state.allEntriesByKey.get(key) : undefined
         }
       }
       return keys.filter((entryKey) => busy.has(entryKey))
@@ -1760,6 +1769,74 @@ export function ProjectAgentRows({
   )
 }
 
+type ProjectMenuItemProps = {
+  disabled?: boolean
+  variant?: "destructive"
+  onClick?: () => void
+  children: React.ReactNode
+}
+
+/**
+ * The actions of a project, for a dropdown menu and a context menu (`Item`
+ * is the item of the menu): the same in the sidebar and on the Projects page.
+ */
+export function ProjectMenuItems({
+  Item,
+  project,
+  store,
+  actions: {
+    onCreateAgentInProject,
+    onDeleteOldAgentsInProject,
+    onMarkAgentsRead,
+    onRemoveProject,
+    onMoveProject,
+  },
+  children,
+}: {
+  Item: React.ComponentType<ProjectMenuItemProps>
+  project: string
+  store: ProjectAgentsStore
+  actions: SidebarProjectActions
+  /** More items, after New agent. */
+  children?: React.ReactNode
+}) {
+  const hasUnreadAgents = useSelector(
+    store,
+    (state) => projectUnreadAgents(state, project).length > 0
+  )
+  return (
+    <>
+      {onCreateAgentInProject ? (
+        <Item onClick={() => onCreateAgentInProject(project)}>New agent</Item>
+      ) : null}
+      {children}
+      {onDeleteOldAgentsInProject ? (
+        <Item onClick={() => onDeleteOldAgentsInProject(project)}>
+          Archive old agents…
+        </Item>
+      ) : null}
+      {onMarkAgentsRead ? (
+        <Item
+          disabled={!hasUnreadAgents}
+          onClick={() =>
+            void onMarkAgentsRead(projectUnreadAgents(store.state, project))
+          }
+        >
+          Mark all as read
+        </Item>
+      ) : null}
+      {onMoveProject ? (
+        <Item onClick={() => onMoveProject(project)}>Move project…</Item>
+      ) : null}
+      {onRemoveProject ? (
+        <Item variant="destructive" onClick={() => onRemoveProject(project)}>
+          Remove from sidebar
+        </Item>
+      ) : null}
+    </>
+  )
+}
+
 const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
   project,
   projectAgentsStore,
@@ -1819,15 +1896,6 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
     project,
     searchActive
   )
-  const hasUnreadAgents = useSelector(
-    projectAgentsStore,
-    (state) => projectUnreadAgents(state, project).length > 0
-  )
-  const markAgentsRead = () => {
-    void onMarkAgentsRead?.(
-      projectUnreadAgents(projectAgentsStore.state, project)
-    )
-  }
   const pinnedAgentKeySet = usePinnedAgentTreeKeys(
     projectAgentsStore,
     pinnedAgentKeys
@@ -1862,6 +1930,18 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
       onRemoveProject ||
       onMoveProject
     )
+
+  const menu = {
+    project,
+    store: projectAgentsStore,
+    actions: {
+      onCreateAgentInProject,
+      onDeleteOldAgentsInProject,
+      onMarkAgentsRead,
+      onRemoveProject,
+      onMoveProject,
+    },
+  }
 
   const projectHeader = (
     // Left item-pad puts the folder icon on the sidebar icon column. The
@@ -1948,39 +2028,7 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
             <EllipsisVerticalIcon className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            {onCreateAgentInProject ? (
-              <DropdownMenuItem onClick={() => onCreateAgentInProject(project)}>
-                New agent
-              </DropdownMenuItem>
-            ) : null}
-            {onDeleteOldAgentsInProject ? (
-              <DropdownMenuItem
-                onClick={() => onDeleteOldAgentsInProject(project)}
-              >
-                Archive old agents…
-              </DropdownMenuItem>
-            ) : null}
-            {onMarkAgentsRead ? (
-              <DropdownMenuItem
-                disabled={!hasUnreadAgents}
-                onClick={markAgentsRead}
-              >
-                Mark all as read
-              </DropdownMenuItem>
-            ) : null}
-            {onMoveProject ? (
-              <DropdownMenuItem onClick={() => onMoveProject(project)}>
-                Move project…
-              </DropdownMenuItem>
-            ) : null}
-            {onRemoveProject ? (
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() => onRemoveProject(project)}
-              >
-                Remove from sidebar
-              </DropdownMenuItem>
-            ) : null}
+            <ProjectMenuItems Item={DropdownMenuItem} {...menu} />
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
@@ -2016,41 +2064,7 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
           <ContextMenu>
             <ContextMenuTrigger render={projectHeader} />
             <ContextMenuContent className="w-48">
-              {onCreateAgentInProject ? (
-                <ContextMenuItem
-                  onClick={() => onCreateAgentInProject(project)}
-                >
-                  New agent
-                </ContextMenuItem>
-              ) : null}
-              {onDeleteOldAgentsInProject ? (
-                <ContextMenuItem
-                  onClick={() => onDeleteOldAgentsInProject(project)}
-                >
-                  Archive old agents…
-                </ContextMenuItem>
-              ) : null}
-              {onMarkAgentsRead ? (
-                <ContextMenuItem
-                  disabled={!hasUnreadAgents}
-                  onClick={markAgentsRead}
-                >
-                  Mark all as read
-                </ContextMenuItem>
-              ) : null}
-              {onMoveProject ? (
-                <ContextMenuItem onClick={() => onMoveProject(project)}>
-                  Move project…
-                </ContextMenuItem>
-              ) : null}
-              {onRemoveProject ? (
-                <ContextMenuItem
-                  variant="destructive"
-                  onClick={() => onRemoveProject(project)}
-                >
-                  Remove from sidebar
-                </ContextMenuItem>
-              ) : null}
+              <ProjectMenuItems Item={ContextMenuItem} {...menu} />
             </ContextMenuContent>
           </ContextMenu>
         ) : (
@@ -3019,6 +3033,7 @@ function useOtherMachineSidebar(machine: MachineInfo) {
 
   return {
     grouped,
+    allProjects: projectList,
     stores,
     pinnedAgentKeys,
     agentActions,
@@ -3210,6 +3225,8 @@ export type SidebarAgentSource = {
   activeAgentStore: ActiveSidebarAgentStore
   selectedAgentKeyStore: SelectedAgentKeyStore
   projects: Array<string>
+  /** Also the projects that a state filter hides. */
+  allProjects: Array<string>
   pinnedAgentKeys: Array<string>
   moveTargetProjects: Array<string>
   agentActions: SidebarAgentActions
@@ -3260,6 +3277,7 @@ function useRegisterSidebarAgentSource(source: SidebarAgentSource) {
   const signature = [
     source.machineId,
     source.projects.join("\n"),
+    source.allProjects.join("\n"),
     source.pinnedAgentKeys.join("\n"),
     source.moveTargetProjects.join("\n"),
     actionNames(source.agentActions),
@@ -3361,6 +3379,7 @@ export function useProjectHasActiveAgent(
 export function OtherMachineAgentSource({ machine }: { machine: MachineInfo }) {
   const {
     grouped,
+    allProjects,
     stores,
     pinnedAgentKeys,
     agentActions,
@@ -3374,6 +3393,7 @@ export function OtherMachineAgentSource({ machine }: { machine: MachineInfo }) {
     activeAgentStore: stores.active,
     selectedAgentKeyStore: stores.selected,
     projects: grouped.projects,
+    allProjects,
     pinnedAgentKeys,
     moveTargetProjects: NO_MOVE_TARGET_PROJECTS,
     agentActions,
@@ -3391,6 +3411,7 @@ function useAppSidebarView({
   agentSearch,
   onOpenAgentsDialog,
   visibleProjects,
+  allProjects,
   projectAgentsStore,
   matchingAgentCount,
   selectedAgentKeys,
@@ -3705,6 +3726,7 @@ function useAppSidebarView({
     activeAgentStore,
     selectedAgentKeyStore,
     projects: visibleProjects,
+    allProjects,
     pinnedAgentKeys,
     moveTargetProjects: visibleProjects,
     agentActions,

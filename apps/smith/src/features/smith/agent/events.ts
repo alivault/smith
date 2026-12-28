@@ -76,6 +76,12 @@ export type SmithEventMap = {
   "smith:open-job-terminal": { jobId: string }
   /** Show a job's row in the Background jobs tab. */
   "smith:reveal-job": { jobId: string }
+  /** The repository of a folder of a machine changed. */
+  "smith:git-changed": {
+    machineId: string
+    cwd: string
+    repositoryRoot?: string
+  }
   /** Another device changed the shared sidebar layout in local storage. */
   "smith:sidebar-state": {
     machineId: string

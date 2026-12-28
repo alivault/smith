@@ -1,5 +1,6 @@
 import { registerToolRenderer } from "@/features/smith/tool-renderers/registry"
 import type {
+  ProjectsColumn,
   RightSidebarDocumentKind,
   RightSidebarPluginTab,
   SmithWebPlugin,
@@ -11,6 +12,8 @@ const PLUGIN_ID = /^[a-z][a-z0-9-]*$/
 const installed = new Set<string>()
 const tabs = new Map<RightSidebarPluginTab["id"], RightSidebarPluginTab>()
 const documentKinds = new Map<string, RightSidebarDocumentKind>()
+const projectsColumns: Array<() => Promise<ProjectsColumn>> = []
+let loadedProjectsColumns: Promise<Array<ProjectsColumn>> | undefined
 
 /** Install one of the web plugins compiled into Smith. */
 export function installSmithWebPlugin(plugin: SmithWebPlugin) {
@@ -22,6 +25,9 @@ export function installSmithWebPlugin(plugin: SmithWebPlugin) {
 
   plugin.contribute({
     toolRenderer: (name, renderer) => registerToolRenderer(name, renderer),
+    projectsColumn: (load) => {
+      projectsColumns.push(load)
+    },
     rightSidebarTab: (tab) => {
       if (
         tab.id !== `plugin:${plugin.id}` &&
@@ -45,6 +51,12 @@ export function installSmithWebPlugin(plugin: SmithWebPlugin) {
       })
     },
   })
+}
+
+/** The columns that web plugins add to the Projects page. One promise. */
+export function loadProjectsColumns(): Promise<ReadonlyArray<ProjectsColumn>> {
+  loadedProjectsColumns ??= Promise.all(projectsColumns.map((load) => load()))
+  return loadedProjectsColumns
 }
 
 /** The tabs that available web plugins add to the right sidebar. */
