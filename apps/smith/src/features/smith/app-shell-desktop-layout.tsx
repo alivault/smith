@@ -424,8 +424,8 @@ function AppShellDesktopResizeHandle({
  * The panes of the desktop: the conversation and the tools, each at its box
  * of the layout (`areaBoxes`). Both boxes are always in the page and only
  * their place changes, so the conversation keeps its DOM nodes at any place.
- * The children come as props: a resize or a change of the layout renders
- * this component, not the conversation.
+ * The conversation comes as a prop, so a change of the layout renders this
+ * component and not the conversation.
  */
 function AppShellDesktopPanes({
   conversation,
