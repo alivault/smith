@@ -19,7 +19,7 @@ export function WindowPageRow({
     <div
       data-page-row
       className={cn(
-        "group/row relative flex h-10 items-center gap-3 rounded-md pr-1 pl-2 hover:bg-muted/50",
+        "group/row @container relative flex h-10 items-center gap-3 rounded-md pr-1 pl-2 hover:bg-muted/50",
         isOpen && "bg-muted/50",
         className
       )}
@@ -71,8 +71,8 @@ const STATUSES = [
 
 /**
  * The agents that wait, work, or are done and unread. Each state has its own
- * place, so it is at the same position in all lines; a phone has no space for
- * empty places.
+ * place, so it is at the same position in all lines; a narrow line has no
+ * space for empty places.
  */
 export function AgentStatusCounts({
   counts,
@@ -80,11 +80,11 @@ export function AgentStatusCounts({
   counts: Record<(typeof STATUSES)[number]["status"], number>
 }) {
   return (
-    <span className="flex shrink-0 items-center gap-3 text-xs sm:gap-1">
+    <span className="flex shrink-0 items-center gap-3 text-xs @lg:gap-1">
       {STATUSES.map(({ status, icon, title, className }) => {
         const count = counts[status]
         return (
-          <span key={status} className="empty:hidden sm:w-9 sm:empty:block">
+          <span key={status} className="empty:hidden @lg:w-9 @lg:empty:block">
             {count > 0 ? (
               <TitleTooltip title={`${count} ${title}`}>
                 <span

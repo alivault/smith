@@ -404,7 +404,7 @@ function ProjectRow({
         <span
           key={column.feature}
           data-project-column={column.feature}
-          className="flex shrink-0 justify-end text-xs text-muted-foreground sm:w-20"
+          className="flex shrink-0 justify-end text-xs text-muted-foreground empty:hidden @lg:w-20 @lg:empty:flex"
         >
           {project in facts ? (
             <column.Cell facts={facts[project]} openTab={openTab} />
