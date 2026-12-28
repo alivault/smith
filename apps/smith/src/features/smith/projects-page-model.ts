@@ -157,13 +157,15 @@ export const worktreeCountText = (count: number) => plural(count, "worktree")
 
 export const jobCountText = (count: number) => plural(count, "job")
 
-/** The projects of all machines in one line. Empty when all is quiet. */
+/** The projects of all machines in one line, without the zeros. */
 export function projectsSummary(
+  projects: number,
   statuses: Pick<LiveProject["statuses"], "waiting" | "working">,
   more: ReadonlyArray<string>
 ) {
   const { waiting, working } = statuses
   return [
+    plural(projects, "project"),
     ...(waiting > 0
       ? [`${plural(waiting, "agent waits", "agents wait")} for you`]
       : []),

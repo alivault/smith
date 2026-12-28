@@ -159,13 +159,13 @@ test("a git event is for the projects in the repository and around it", () => {
 })
 
 test("the summary has only what is worth a look", () => {
-  expect(projectsSummary({ waiting: 0, working: 0 }, [])).toBe("")
+  expect(projectsSummary(7, { waiting: 0, working: 0 }, [])).toBe("7 projects")
   expect(
-    projectsSummary({ waiting: 1, working: 3 }, [
+    projectsSummary(1, { waiting: 1, working: 3 }, [
       "4 projects have uncommitted changes",
     ])
   ).toBe(
-    "1 agent waits for you · 3 agents work · 4 projects have uncommitted changes"
+    "1 project · 1 agent waits for you · 3 agents work · 4 projects have uncommitted changes"
   )
   expect(agentCountText(0)).toBe("No agents")
 })

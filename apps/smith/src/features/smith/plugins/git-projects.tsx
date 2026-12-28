@@ -110,14 +110,17 @@ function GitCell({
         {changedFiles > 0 ? (
           openTab ? (
             <ProjectCellButton
-              className="font-medium"
+              aria-label={changedFilesText(changedFiles)}
               onClick={() => openTab(GIT_CHANGES_TAB)}
             >
-              {changedFilesText(changedFiles)}
+              {changedFiles} changed
             </ProjectCellButton>
           ) : (
-            <span className="shrink-0 font-medium tabular-nums">
-              {changedFilesText(changedFiles)}
+            <span
+              title={changedFilesText(changedFiles)}
+              className="shrink-0 tabular-nums"
+            >
+              {changedFiles} changed
             </span>
           )
         ) : null}
