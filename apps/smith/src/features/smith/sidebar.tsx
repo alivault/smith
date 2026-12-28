@@ -2623,6 +2623,7 @@ type AppSidebarProjectsHeaderProps = {
   matchingAgentCount: number
   collapsed: boolean
   groupByStatus: boolean
+  hasProjects: boolean
   onOpenAddProjectDialog: () => void
 }
 
@@ -2631,6 +2632,7 @@ function AppSidebarProjectsHeader({
   matchingAgentCount,
   collapsed,
   groupByStatus,
+  hasProjects,
   onOpenAddProjectDialog,
 }: AppSidebarProjectsHeaderProps) {
   const searchActive = agentSearch.trim().length > 0
@@ -2658,7 +2660,10 @@ function AppSidebarProjectsHeader({
           )
         ) : null}
       </CollapsibleTrigger>
-      <ProjectActions onOpenAddProjectDialog={onOpenAddProjectDialog} />
+      <ProjectActions
+        alwaysVisible={!hasProjects}
+        onOpenAddProjectDialog={onOpenAddProjectDialog}
+      />
     </SidebarGroupLabel>
   )
 }
@@ -2668,14 +2673,22 @@ function AppSidebarProjectsHeader({
  * when the sidebar has a group for each machine. The shortcut adds a
  * project on the machine that shows, so only its button shows the key.
  */
+/**
+ * Add project, in the heading of the projects or of a machine. As the New
+ * agent button of a project row, it shows only on hover or keyboard focus,
+ * and always on a touch screen.
+ */
 export function ProjectActions({
   onOpenAddProjectDialog,
   title = "Add project",
   showShortcut = true,
+  alwaysVisible = false,
 }: {
   onOpenAddProjectDialog: () => void
   title?: string
   showShortcut?: boolean
+  /** Without projects, nothing else shows how to add one. */
+  alwaysVisible?: boolean
 }) {
   return (
     <span className="flex items-center gap-1">
@@ -2686,7 +2699,11 @@ export function ProjectActions({
         <Button
           variant="ghost"
           size="icon"
-          className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+          className={cn(
+            "hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground",
+            !alwaysVisible &&
+              "opacity-0 group-hover/heading:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          )}
           onClick={onOpenAddProjectDialog}
           aria-label={title}
         >
@@ -4451,6 +4468,7 @@ function useAppSidebarView({
                     <SidebarGroupLabel className="group/heading justify-between gap-3 pr-0">
                       <span className="min-w-0 truncate">Projects</span>
                       <ProjectActions
+                        alwaysVisible={visibleProjects.length === 0}
                         onOpenAddProjectDialog={onOpenAddProjectDialog}
                       />
                     </SidebarGroupLabel>
@@ -4563,6 +4581,7 @@ function useAppSidebarView({
                     >
                       {showProjectsHeader ? (
                         <AppSidebarProjectsHeader
+                          hasProjects={visibleProjects.length > 0}
                           agentSearch={agentSearch}
                           matchingAgentCount={matchingAgentCount}
                           collapsed={projectsCollapsed}
