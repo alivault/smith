@@ -61,13 +61,22 @@ const TAIL_LIMIT = 8_192
 
 const BOOTSTRAP = [
   'import { pathToFileURL } from "node:url"',
+  'import { syncBuiltinESMExports } from "node:module"',
+  'import os from "node:os"',
+  'import v8 from "node:v8"',
   "let tools = []",
   "let commands = []",
   'const send = (message) => { if (typeof process.send === "function") process.send(message) }',
-  "for (const name of ['kill', '_kill']) {",
-  "  Object.defineProperty(process, name, {",
+  // The permission model does not cover these. `_debugProcess` opens the
+  // debugger of any process of the user, which can then run code there.
+  "for (const [target, name] of [",
+  "  [process, 'kill'], [process, '_kill'],",
+  "  [process, '_debugProcess'], [process, '_debugEnd'],",
+  "  [os, 'setPriority'], [v8, 'setFlagsFromString'],",
+  "]) {",
+  "  Object.defineProperty(target, name, {",
   "    value() {",
-  "      const error = new Error('A Smith plugin may not signal processes')",
+  "      const error = new Error('A Smith plugin may not use ' + name)",
   "      error.code = 'ERR_ACCESS_DENIED'",
   "      throw error",
   "    },",
@@ -76,6 +85,7 @@ const BOOTSTRAP = [
   "    writable: false,",
   "  })",
   "}",
+  "syncBuiltinESMExports()",
   'process.on("message", async (message) => {',
   "  if (!message || typeof message !== 'object') return",
   "  const id = message.id",
@@ -257,7 +267,7 @@ export class ExternalWorker {
       }
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
-          this.#child.kill()
+          this.#child.kill("SIGKILL")
           resolve()
         }, 500)
         this.#child.once("exit", () => {
@@ -320,7 +330,7 @@ export class ExternalWorker {
     if (this.#failure) return
     this.#failure = error
     this.#rejectAll(error)
-    if (!this.#exited) this.#child.kill()
+    if (!this.#exited) this.#child.kill("SIGKILL")
   }
 
   #rejectAll(error: Error) {

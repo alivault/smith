@@ -240,7 +240,7 @@ function useTodoChange(viewerContextId: string, agentId: string | undefined) {
       machineId,
       viewerContextId,
       agentId,
-      "/api/plugins/todo/change",
+      "/api/agent/todo",
       body
     )
       .catch((error: unknown) => toast.error(errorText(error)))

@@ -69,7 +69,9 @@ import { saveUpload } from "./services/uploads.ts"
 import { serverUpdate, webBuildId } from "./services/build-info.ts"
 import type { McpPluginService } from "./plugins/builtin/mcp.ts"
 import type { JobsPluginService } from "./plugins/builtin/jobs/plugin.ts"
+import { pluginEnabled } from "./plugins/index.ts"
 import { matchesConfigPattern } from "./plugins/manifest.ts"
+import { validSize } from "./services/containment.ts"
 import type { Updater } from "./services/self-update.ts"
 import { TailscaleDevices } from "./services/tailscale-devices.ts"
 import type { Presence } from "./services/presence.ts"
@@ -316,29 +318,39 @@ export function createApi(api: ApiContext) {
   }))
 
   const pluginCatalog = () => {
-    const disabled = new Set(runtime.settings.data.disabledPlugins)
     const active = new Set(runtime.plugins.features())
-    return runtime.pluginCatalog.map(({ manifest, source }) => ({
-      ...manifest,
-      source,
-      enabled: !disabled.has(manifest.id),
-      active: active.has(manifest.id),
-      config: runtime.settings.data.pluginConfig[manifest.id] ?? {},
-    }))
+    return runtime.pluginCatalog.map((entry) => {
+      const { manifest, source } = entry
+      const enabled = pluginEnabled(entry, runtime.settings.data)
+      const error = enabled ? runtime.pluginErrors.get(manifest.id) : undefined
+      return {
+        ...manifest,
+        source,
+        enabled,
+        active: active.has(manifest.id),
+        ...(error ? { error } : {}),
+        config: runtime.settings.data.pluginConfig[manifest.id] ?? {},
+      }
+    })
+  }
+  const pluginsResponse = () => {
+    const plugins = pluginCatalog()
+    return {
+      ok: true,
+      plugins,
+      // A plugin that failed to load fails again: a restart is no help.
+      restartRequired: plugins.some(
+        (plugin) => plugin.enabled !== plugin.active && !plugin.error
+      ),
+    }
   }
 
-  router.get("/api/plugins", () => ({
-    ok: true,
-    plugins: pluginCatalog(),
-    restartRequired: pluginCatalog().some(
-      (plugin) => plugin.enabled !== plugin.active
-    ),
-  }))
+  router.get("/api/plugins", pluginsResponse)
 
   router.post("/api/plugins/:id/enabled", async (request) => {
     const id = request.params.id ?? ""
-    if (!runtime.pluginCatalog.some((entry) => entry.manifest.id === id))
-      throw notFound(`Unknown plugin: ${id}`)
+    const entry = runtime.pluginCatalog.find((item) => item.manifest.id === id)
+    if (!entry) throw notFound(`Unknown plugin: ${id}`)
     const body = await request.body<{ enabled?: unknown }>()
     if (typeof body.enabled !== "boolean")
       throw badRequest("enabled must be true or false")
@@ -346,18 +358,14 @@ export function createApi(api: ApiContext) {
       const refusal = runtime.plugins.disableRefusal(id)
       if (refusal) throw badRequest(refusal)
     }
-    const disabled = new Set(runtime.settings.data.disabledPlugins)
-    if (body.enabled) disabled.delete(id)
-    else disabled.add(id)
-    runtime.settings.update({ disabledPlugins: [...disabled].sort() })
-    const plugins = pluginCatalog()
-    return {
-      ok: true,
-      plugins,
-      restartRequired: plugins.some(
-        (plugin) => plugin.enabled !== plugin.active
-      ),
-    }
+    // Each list holds the plugins that differ from the default of their kind.
+    const key =
+      entry.source === "external" ? "enabledExternalPlugins" : "disabledPlugins"
+    const ids = new Set(runtime.settings.data[key])
+    if (body.enabled === (entry.source === "external")) ids.add(id)
+    else ids.delete(id)
+    runtime.settings.update({ [key]: [...ids].sort() })
+    return pluginsResponse()
   })
 
   router.post("/api/plugins/:id/config", async (request) => {
@@ -411,12 +419,7 @@ export function createApi(api: ApiContext) {
     runtime.settings.update({
       pluginConfig: { ...runtime.settings.data.pluginConfig, [id]: next },
     })
-    const plugins = pluginCatalog()
-    return {
-      ok: true,
-      plugins,
-      restartRequired: plugins.some((entry) => entry.enabled !== entry.active),
-    }
+    return pluginsResponse()
   })
 
   router.get("/api/system/health", () => ({
@@ -2697,6 +2700,22 @@ export function createApi(api: ApiContext) {
       throw badRequest("compactAtTokens must be 0 (off) or at least 10000")
     text("ntfyUrl", (value) => /^https?:\/\//.test(value))
     text("publicUrl", (value) => /^https?:\/\//.test(value))
+    // The Jobs plugin owns these; the iPhone app sets them here.
+    const jobLimits: Record<string, string> = {}
+    for (const key of ["jobMemoryHigh", "jobMemoryMax"]) {
+      const value = body[key]
+      if (typeof value !== "string") continue
+      if (value.trim() && !validSize(value.trim()))
+        throw badRequest(`Invalid ${key}`)
+      jobLimits[key] = value.trim()
+    }
+    if (Object.keys(jobLimits).length > 0) {
+      const { pluginConfig } = runtime.settings.data
+      change.pluginConfig = {
+        ...pluginConfig,
+        jobs: { ...pluginConfig.jobs, ...jobLimits },
+      }
+    }
     if (Array.isArray(body.worktreeCopy))
       change.worktreeCopy = body.worktreeCopy
         .filter((item): item is string => typeof item === "string")
@@ -2878,47 +2897,88 @@ export function createApi(api: ApiContext) {
     }
   })
 
-  router.get("/api/plugins/:pluginId/:command", async (request) => {
+  const runPluginCommand = async (
+    request: Request,
+    pluginId: string,
+    command: string,
+    body: Record<string, unknown>
+  ) => {
     const id = requireAgent(request)
-    const pluginId = request.params.pluginId ?? ""
-    const command = request.params.command ?? ""
-    if (!runtime.plugins.canRead(pluginId, command))
-      throw notFound(`Unknown plugin command: ${pluginId}/${command}`)
-    try {
-      return await runtime.plugins.run(pluginId, command, {
-        agentId: id,
-        conversationId: conversationIdOf(id),
-        body: Object.fromEntries(request.query),
-      })
-    } catch (error) {
-      if (error instanceof PluginCommandError) throw badRequest(error.message)
-      throw error
-    }
-  })
-
-  router.post("/api/plugins/:pluginId/:command", async (request) => {
-    const id = requireAgent(request)
-    const pluginId = request.params.pluginId ?? ""
-    const command = request.params.command ?? ""
     if (!runtime.plugins.hasCommand(pluginId, command))
       throw notFound(`Unknown plugin command: ${pluginId}/${command}`)
-    const body = await request.body<unknown>()
-    if (!body || typeof body !== "object" || Array.isArray(body))
-      throw badRequest("Plugin command body must be an object")
     try {
       const result = await runtime.plugins.run(pluginId, command, {
         agentId: id,
         conversationId: conversationIdOf(id),
-        body: body as Record<string, unknown>,
+        body,
       })
       // A command may change files or other state that has no session event.
-      agents.extensionStateChanged(id, pluginId)
+      if (!runtime.plugins.canRead(pluginId, command))
+        agents.extensionStateChanged(id, pluginId)
       return result
     } catch (error) {
       if (error instanceof PluginCommandError) throw badRequest(error.message)
       throw error
     }
+  }
+  const pluginCommandBody = async (request: Request) => {
+    const body = await request.body<unknown>()
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw badRequest("Plugin command body must be an object")
+    return body as Record<string, unknown>
+  }
+
+  router.get("/api/plugins/:pluginId/:command", (request) => {
+    const pluginId = request.params.pluginId ?? ""
+    const command = request.params.command ?? ""
+    if (!runtime.plugins.canRead(pluginId, command))
+      throw notFound(`Unknown plugin command: ${pluginId}/${command}`)
+    return runPluginCommand(
+      request,
+      pluginId,
+      command,
+      Object.fromEntries(request.query)
+    )
   })
+
+  router.post("/api/plugins/:pluginId/:command", async (request) =>
+    runPluginCommand(
+      request,
+      request.params.pluginId ?? "",
+      request.params.command ?? "",
+      await pluginCommandBody(request)
+    )
+  )
+
+  // The addresses of these commands since before plugins. The iPhone app uses
+  // them, and so does the web client: machines with an older Smith have only
+  // these.
+  for (const [path, pluginId, command] of [
+    ["/api/agent/todo", "todo", "change"],
+    ["/api/agent/timer/cancel", "timers", "cancel"],
+    ["/api/agent/job/stop", "jobs", "stop"],
+  ] as const)
+    router.post(path, async (request) =>
+      runPluginCommand(
+        request,
+        pluginId,
+        command,
+        await pluginCommandBody(request)
+      )
+    )
+  for (const [method, path, pluginId, command] of [
+    ["get", "/api/agent/job/log", "jobs", "log"],
+    ["get", "/api/agent/scratch", "scratchpad", "get"],
+    ["delete", "/api/agent/scratch", "scratchpad", "delete"],
+  ] as const)
+    router[method](path, (request) =>
+      runPluginCommand(
+        request,
+        pluginId,
+        command,
+        Object.fromEntries(request.query)
+      )
+    )
 
   router.post("/api/agent/rename", async (request) => {
     const body = await request.body<{ path?: string; name?: string }>()
@@ -3168,6 +3228,8 @@ function agentSettings(runtime: Runtime) {
     maxSubagentDepth: data.maxSubagentDepth,
     worktreeCopy: data.worktreeCopy,
     compactAtTokens: data.compactAtTokens,
+    jobMemoryHigh: data.pluginConfig.jobs?.jobMemoryHigh ?? "",
+    jobMemoryMax: data.pluginConfig.jobs?.jobMemoryMax ?? "",
   }
 }
 

@@ -31,6 +31,8 @@ type PluginInfo = {
   source?: string
   enabled: boolean
   active: boolean
+  /** Why the plugin did not load. */
+  error?: string
   configuration?: Array<PluginConfigField>
   config?: Record<string, unknown>
 }
@@ -109,11 +111,13 @@ function PluginsSettingsPage({ viewerContextId }: SettingsPageProps) {
         description: [
           plugin.source === "external" ? "External" : undefined,
           `Version ${plugin.version}`,
-          plugin.enabled === plugin.active
-            ? undefined
-            : plugin.enabled
-              ? "Enabled after restart"
-              : "Disabled after restart",
+          plugin.error
+            ? `Could not start: ${plugin.error}`
+            : plugin.enabled === plugin.active
+              ? undefined
+              : plugin.enabled
+                ? "Enabled after restart"
+                : "Disabled after restart",
         ]
           .filter(Boolean)
           .join(" · "),

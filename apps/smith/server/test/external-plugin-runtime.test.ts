@@ -6,7 +6,7 @@ import { test } from "node:test"
 
 import { tempDir } from "./support.ts"
 
-void test("the server discovers an enabled external plugin and its configuration", async () => {
+void test("external plugins are opt-in, and a broken one does not stop the server", async () => {
   const data = await tempDir("smith-external-server-")
   const plugin = join(data, "plugins", "external")
   await mkdir(plugin, { recursive: true })
@@ -54,6 +54,34 @@ void test("the server discovers an enabled external plugin and its configuration
       entry: "index.mjs",
     })
   )
+  // Enabled, but they cannot load: a syntax error, and a tool of Smith.
+  const broken = {
+    syntax: "export default {",
+    duplicate:
+      'export default { tools: [{ name: "todo", description: "Mine", parameters: { type: "object" }, async execute() { return { text: "" } } }] }',
+    off: 'import { writeFileSync } from "node:fs"\nexport default {}',
+  }
+  for (const [id, code] of Object.entries(broken)) {
+    const folder = join(data, "plugins", id)
+    await mkdir(folder, { recursive: true })
+    await writeFile(
+      join(folder, "plugin.json"),
+      JSON.stringify({
+        id,
+        title: id,
+        version: "1.0.0",
+        apiVersion: 1,
+        entry: "index.mjs",
+      })
+    )
+    await writeFile(join(folder, "index.mjs"), code)
+  }
+  await writeFile(
+    join(data, "settings.json"),
+    JSON.stringify({
+      enabledExternalPlugins: ["duplicate", "external", "syntax"],
+    })
+  )
   const child = spawn(
     process.execPath,
     [
@@ -93,11 +121,13 @@ void test("the server discovers an enabled external plugin and its configuration
     const url = `http://127.0.0.1:${port}`
     const catalog = (await (await fetch(`${url}/api/plugins`)).json()) as {
       ok: true
+      restartRequired: boolean
       plugins: Array<{
         id: string
         source: string
         enabled: boolean
         active: boolean
+        error?: string
         configuration?: Array<{ key: string }>
         config: Record<string, unknown>
       }>
@@ -112,6 +142,32 @@ void test("the server discovers an enabled external plugin and its configuration
       ["prefix"]
     )
     assert.ok(!catalog.plugins.some((entry) => entry.id === "future"))
+
+    const found = (id: string) =>
+      catalog.plugins.find((entry) => entry.id === id)
+    assert.equal(found("syntax")?.active, false)
+    assert.match(found("syntax")?.error ?? "", /Unexpected end of input/)
+    assert.equal(found("duplicate")?.active, false)
+    assert.match(found("duplicate")?.error ?? "", /already registered/)
+    assert.equal(found("todo")?.active, true)
+    assert.equal(found("off")?.enabled, false)
+    assert.equal(found("off")?.active, false)
+    assert.equal(catalog.restartRequired, false)
+
+    const enable = async (id: string, enabled: boolean) => {
+      const response = await fetch(`${url}/api/plugins/${id}/enabled`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      })
+      return (await response.json()) as typeof catalog
+    }
+    const off = await enable("syntax", false)
+    const syntax = off.plugins.find((entry) => entry.id === "syntax")
+    assert.equal(syntax?.enabled, false)
+    assert.equal(syntax?.error, undefined)
+    assert.equal(off.restartRequired, false)
+    assert.equal((await enable("off", true)).restartRequired, true)
 
     const configured = await fetch(`${url}/api/plugins/external/config`, {
       method: "POST",

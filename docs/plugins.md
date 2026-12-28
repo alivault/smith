@@ -23,11 +23,18 @@ POST /api/plugins/<id>/enabled   { "enabled": false }
 
 Changes apply when Smith starts again.
 
+Built-in plugins are on by default. External plugins are off until you turn
+them on.
+
 ## External plugins
 
-External plugins are untrusted code. Each one runs in its own Node process
-under Node's permission model and talks to Smith over a versioned, JSON-only
-IPC protocol.
+Each external plugin runs in its own Node process under Node's permission
+model and talks to Smith over a versioned, JSON-only IPC protocol. This limits
+what a plugin can reach, but Node does not promise that its permission model
+stops malicious code. Turn on only plugins that you trust.
+
+When an external plugin cannot load, Smith starts without it. The log and
+**Settings → Agent → Plugins** show the reason.
 
 ### Install
 
@@ -186,7 +193,9 @@ The worker process is granted:
 
 It is not granted network access, child processes, worker threads, or FFI.
 Smith gives it no environment variables, and the bootstrap disables
-`process.kill` so it cannot signal the host. The process has a 256 MiB heap
+the functions that Node's permission model leaves open: signals
+(`process.kill`), the debugger of other processes, process priority, and V8
+flags. The process has a 256 MiB heap
 limit. A tool call has 120 seconds and a command 60 seconds; a worker that
 misses the limit is stopped.
 

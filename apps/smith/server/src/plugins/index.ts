@@ -53,11 +53,18 @@ export async function installedPlugins(
   return installed
 }
 
-/** Choose the installed plugins that the host has not disabled. */
-export function enabledInstalledPlugins<T extends { manifest: { id: string } }>(
-  installed: readonly T[],
-  disabled: readonly string[]
-): T[] {
-  const off = new Set(disabled)
-  return installed.filter((entry) => !off.has(entry.manifest.id))
+/**
+ * Whether the user wants a plugin to run. Built-in plugins are on until the
+ * user turns them off; external ones are off until the user turns them on.
+ */
+export function pluginEnabled(
+  entry: { manifest: { id: string }; source: InstalledPlugin["source"] },
+  settings: {
+    disabledPlugins: readonly string[]
+    enabledExternalPlugins: readonly string[]
+  }
+) {
+  return entry.source === "external"
+    ? settings.enabledExternalPlugins.includes(entry.manifest.id)
+    : !settings.disabledPlugins.includes(entry.manifest.id)
 }

@@ -40,6 +40,8 @@ export type SmithSettingsData = {
   browserHeadless: boolean
   /** Plugin ids not loaded by the host. They stay installed for a later start. */
   disabledPlugins: string[]
+  /** External plugins the user turned on. They are off until then. */
+  enabledExternalPlugins: string[]
   /** Per-plugin configuration values, validated by the plugin host. */
   pluginConfig: Record<string, Record<string, unknown>>
   /** The user's tool profiles, added to the built-in ones by name. */
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: SmithSettingsData = {
   publicUrl: "",
   browserHeadless: true,
   disabledPlugins: [],
+  enabledExternalPlugins: [],
   pluginConfig: {},
   profiles: {},
   compactAtTokens: 0,

@@ -508,8 +508,17 @@ void test("Jobs owns its memory settings and cannot be disabled while a job runs
     const agentSettings = (await (
       await fetch(`${url}/api/settings/agent`)
     ).json()) as Record<string, unknown>
-    assert.equal("jobMemoryHigh" in agentSettings, false)
-    assert.equal("jobMemoryMax" in agentSettings, false)
+    // The iPhone app still reads and sets the limits here.
+    assert.equal(agentSettings.jobMemoryHigh, "4G")
+    assert.equal(agentSettings.jobMemoryMax, "off")
+    const changedLimit = await fetch(`${url}/api/settings/agent`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jobMemoryHigh: "5G" }),
+    })
+    const changedLimits = (await changedLimit.json()) as Record<string, unknown>
+    assert.equal(changedLimits.jobMemoryHigh, "5G")
+    assert.equal(changedLimits.jobMemoryMax, "off")
 
     const start = await cli([
       "agent",
@@ -542,6 +551,55 @@ void test("Jobs owns its memory settings and cannot be disabled while a job runs
       after.plugins.find((plugin) => plugin.id === "jobs")?.enabled,
       true
     )
+
+    // The addresses from before plugins: the iPhone app and the web use them.
+    const list = await cli(["agent", "list", "--json"])
+    const agent = (JSON.parse(list.output) as Array<{ id: string }>)[0]!.id
+    const old = async (
+      method: string,
+      path: string,
+      body?: Record<string, unknown>
+    ) => {
+      const response = await fetch(
+        `${url}${path}${path.includes("?") ? "&" : "?"}agent=${agent}`,
+        {
+          method,
+          ...(body
+            ? {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(body),
+              }
+            : {}),
+        }
+      )
+      return {
+        status: response.status,
+        body: (await response.json()) as Record<string, unknown>,
+      }
+    }
+    const added = await old("POST", "/api/agent/todo", {
+      op: "add",
+      text: "From the phone",
+    })
+    assert.equal(added.status, 200)
+    assert.match(JSON.stringify(added.body.items), /From the phone/)
+    const cancel = await old("POST", "/api/agent/timer/cancel", { id: "1" })
+    assert.equal(cancel.status, 200)
+    const cleared = await old("DELETE", "/api/agent/scratch?all=1")
+    assert.deepEqual(cleared, { status: 200, body: { ok: true, deleted: 0 } })
+    const missing = await old("GET", "/api/agent/scratch?id=none")
+    assert.equal(missing.status, 400)
+    assert.match(String(missing.body.error), /No scratch entry/)
+    const extensions = await old("GET", "/api/agent/extensions")
+    const jobId = /"id":"([^"]+)"/.exec(
+      JSON.stringify((extensions.body.state as Record<string, unknown>).jobs)
+    )?.[1]
+    assert.ok(jobId, JSON.stringify(extensions.body))
+    const log = await old("GET", `/api/agent/job/log?jobId=${jobId}&tail=10`)
+    assert.equal(log.status, 200)
+    assert.equal(typeof log.body.text, "string")
+    const stopped = await old("POST", "/api/agent/job/stop", { jobId })
+    assert.deepEqual(stopped, { status: 200, body: { ok: true } })
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM")

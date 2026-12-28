@@ -29,8 +29,9 @@ export async function discoverExternalPlugins(
   try {
     folders = await readdir(root, { withFileTypes: true })
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
-    throw error
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      console.warn("[smith] could not read the external plugins:", error)
+    return []
   }
   const result: InstalledPlugin[] = []
   for (const folder of folders.sort((left, right) =>

@@ -14,10 +14,10 @@ import {
 } from "@/components/ui/alert-dialog"
 import {
   agentExtensionsQueryKey,
-  postAgentJson,
   useAgentExtensions,
   type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
+import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
   clearScratchDescription,
   formatBytes,
@@ -58,12 +58,14 @@ function useScratchDelete(viewerContextId: string, agentId: string) {
         : state
     )
     try {
-      await postAgentJson(
-        machineId,
-        viewerContextId,
-        agentId,
-        "/api/plugins/scratchpad/delete",
-        target === "all" ? { all: true } : { id: target.id }
+      await fetchJson(
+        buildRequestUrl("/api/agent/scratch", {
+          machineId,
+          contextId: viewerContextId,
+          agentId,
+          searchParams: target === "all" ? { all: "1" } : { id: target.id },
+        }),
+        { method: "DELETE" }
       )
     } catch (error) {
       toast.error(errorText(error))
@@ -129,7 +131,7 @@ function ScratchSection({ agentId, state, viewerContextId }: ScratchProps) {
             if (!next) setOpen(null)
           }}
           title={`${open.name} · ${open.lines} ${open.lines === 1 ? "line" : "lines"}`}
-          path="/api/plugins/scratchpad/get"
+          path="/api/agent/scratch"
           searchParams={{ id: open.id }}
           agentId={agentId}
           viewerContextId={viewerContextId}

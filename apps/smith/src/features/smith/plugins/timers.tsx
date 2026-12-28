@@ -95,7 +95,7 @@ function useCancelTimer(viewerContextId: string, agentId: string | undefined) {
       machineId,
       viewerContextId,
       agentId,
-      "/api/plugins/timers/cancel",
+      "/api/agent/timer/cancel",
       { id }
     ).catch((error: unknown) => toast.error(errorText(error)))
   }

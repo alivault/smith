@@ -53,6 +53,7 @@ void test("an external plugin runs in a restricted worker with only its own capa
     [
       'import { readFileSync, writeFileSync } from "node:fs"',
       'import { execFileSync } from "node:child_process"',
+      'import { setPriority } from "node:os"',
       'import { join } from "node:path"',
       "const blocked = (run) => {",
       "  try { return run() } catch (error) { return error?.code || error?.message || String(error) }",
@@ -81,6 +82,8 @@ void test("an external plugin runs in a restricted worker with only its own capa
       '        checks.push("read:" + blocked(() => { readFileSync("/etc/hosts", "utf8"); return "allowed" }))',
       `        checks.push(await fetch(${JSON.stringify(url)}).then((response) => "net:" + response.status).catch((error) => "net:" + (error?.cause?.code || error?.code || "failed")))`,
       '        checks.push("child:" + blocked(() => { execFileSync("echo", ["hi"]); return "allowed" }))',
+      '        checks.push("debugger:" + blocked(() => { process._debugProcess(process.ppid); return "allowed" }))',
+      '        checks.push("priority:" + blocked(() => { setPriority(process.ppid, 0); return "allowed" }))',
       '        checks.push("kill:" + blocked(() => { process.kill(process.ppid, 0); return "allowed" }))',
       '        const file = join(context.dataDir, "probe.txt")',
       '        writeFileSync(file, "ok")',
@@ -179,24 +182,14 @@ void test("an external plugin runs in a restricted worker with only its own capa
       conversationId: conversation.id,
       body: {},
     })) as { checks: string[] }
-    assert.ok(
-      probe.checks.some(
-        (check) => check.startsWith("read:") && check !== "read:allowed"
+    for (const name of ["read", "child", "debugger", "priority", "kill"])
+      assert.ok(
+        probe.checks.includes(`${name}:ERR_ACCESS_DENIED`),
+        `${name} is open: ${probe.checks.join(", ")}`
       )
-    )
     assert.ok(
       probe.checks.some(
         (check) => check.startsWith("net:") && check !== "net:200"
-      )
-    )
-    assert.ok(
-      probe.checks.some(
-        (check) => check.startsWith("child:") && check !== "child:allowed"
-      )
-    )
-    assert.ok(
-      probe.checks.some(
-        (check) => check.startsWith("kill:") && check !== "kill:allowed"
       )
     )
     assert.ok(probe.checks.includes("data:ok"))

@@ -39,7 +39,7 @@ import { ResourceCache } from "./resources.ts"
 import { SmithSettings } from "./settings.ts"
 import { SidebarState } from "./sidebar-state.ts"
 import { SmithPluginHost } from "../plugins/host.ts"
-import { enabledInstalledPlugins, installedPlugins } from "../plugins/index.ts"
+import { installedPlugins, pluginEnabled } from "../plugins/index.ts"
 import type { InstalledPlugin } from "../plugins/installed.ts"
 import {
   keepingOriginals,
@@ -66,6 +66,8 @@ export type Runtime = {
   readonly plugins: SmithPluginHost
   /** Every plugin installed for this machine, loaded or not. */
   readonly pluginCatalog: readonly InstalledPlugin[]
+  /** Why an enabled external plugin did not load, by plugin id. */
+  readonly pluginErrors: ReadonlyMap<string, string>
   /** Full-size originals of the images that the model gets smaller. */
   readonly originals?: OriginalImages
   /** Pi's global settings: default model, thinking level, compaction, retry. */
@@ -229,12 +231,23 @@ export async function openRuntime(
     agentDir,
     host,
   })
+  const pluginErrors = new Map<string, string>()
   try {
-    await plugins.load(
-      enabledInstalledPlugins(pluginCatalog, settings.data.disabledPlugins).map(
-        (entry) => entry.plugin
-      )
-    )
+    for (const entry of pluginCatalog) {
+      if (!pluginEnabled(entry, settings.data)) continue
+      try {
+        await plugins.load([entry.plugin])
+      } catch (error) {
+        // Smith cannot run without a sound built-in plugin. An external one
+        // must not keep Smith, and the setting that turns it off, from starting.
+        if (entry.source === "builtin") throw error
+        const message = error instanceof Error ? error.message : String(error)
+        pluginErrors.set(entry.manifest.id, message)
+        console.warn(
+          `[smith] could not load the external plugin ${entry.manifest.id}: ${message}`
+        )
+      }
+    }
     await plugins.start()
   } catch (error) {
     await plugins.close().catch(() => {})
@@ -252,6 +265,7 @@ export async function openRuntime(
     agentDir,
     plugins,
     pluginCatalog,
+    pluginErrors,
     originals,
     piSettings: currentPiSettings,
     compactionPolicy: (model) =>
