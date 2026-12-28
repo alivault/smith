@@ -3,12 +3,13 @@ import type { GitCommitSearchMode } from "@/lib/smith/api"
 export const GIT_COMMIT_SEARCH_MODES: Array<{
   value: GitCommitSearchMode
   label: string
-  placeholder: string
+  /** The end of the placeholder, after "Search 2,100 commits". */
+  suffix: string
 }> = [
-  { value: "message", label: "Message", placeholder: "Search messages" },
-  { value: "code", label: "Code", placeholder: "Search code changes" },
-  { value: "author", label: "Author", placeholder: "Search authors" },
-  { value: "file", label: "File", placeholder: "Search a file’s history" },
+  { value: "message", label: "Message", suffix: "" },
+  { value: "code", label: "Code", suffix: " by code" },
+  { value: "author", label: "Author", suffix: " by author" },
+  { value: "file", label: "File", suffix: " by file" },
 ]
 
 export const GIT_COMMIT_SEARCH_MAX_LENGTH = 200

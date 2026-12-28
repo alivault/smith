@@ -89,6 +89,7 @@ import {
   gitFileStatusTone,
   gitFileStatusToneClass,
   gitCommitRefsToShow,
+  gitCommitEntryCount,
   gitCommitsSummaryText,
   invalidateGitQueries,
   parseGitCommitGraphLine,
@@ -2119,15 +2120,22 @@ function GitCommitRows({
   )
 }
 
+/** The header of the History tab: the search, with how many commits it has. */
 function GitCommitSearchBar({
   mode,
   input,
+  commitsText,
+  matches,
   loading,
   onModeChange,
   onInputChange,
 }: {
   mode: GitCommitSearchMode
   input: string
+  /** "2,100 commits". */
+  commitsText: string
+  /** How many commits match, or nothing while that is not known. */
+  matches: number | undefined
   loading: boolean
   onModeChange: (mode: GitCommitSearchMode) => void
   onInputChange: (value: string) => void
@@ -2139,8 +2147,8 @@ function GitCommitSearchBar({
     GIT_COMMIT_SEARCH_MODES[0]!
 
   return (
-    <div className="flex shrink-0 items-center bg-background px-2 pt-2 pb-1.5">
-      <InputGroup className={cn("h-8 flex-1", isMobile && "h-11")}>
+    <div className="flex min-h-10 shrink-0 items-center border-b border-border/70 bg-background px-1.5 py-1">
+      <InputGroup className={cn("h-7 flex-1", isMobile && "h-11")}>
         <InputGroupAddon>
           <DropdownMenu>
             {/* Only the icon, as the search scope menu in Mail: the
@@ -2192,7 +2200,7 @@ function GitCommitSearchBar({
           maxLength={GIT_COMMIT_SEARCH_MAX_LENGTH}
           className="[&::-webkit-search-cancel-button]:appearance-none"
           aria-label={`Search commits by ${current.label.toLowerCase()}`}
-          placeholder={current.placeholder}
+          placeholder={`Search ${commitsText || "commits"}${current.suffix}`}
           value={input}
           onChange={(event) => onInputChange(event.target.value)}
           onKeyDown={(event) => {
@@ -2207,6 +2215,14 @@ function GitCommitSearchBar({
           <InputGroupAddon align="inline-end">
             {loading ? (
               <Spinner size="xs" aria-label="Searching commits" />
+            ) : input && matches !== undefined ? (
+              <span
+                role="status"
+                aria-label={`${matches} matching`}
+                className="text-xs tabular-nums"
+              >
+                {matches.toLocaleString()}
+              </span>
             ) : null}
             {input ? (
               <InputGroupButton
@@ -2358,16 +2374,13 @@ export function GitCommitsSection({
   const listFetching = searching
     ? searchQuery.isFetching
     : commitsQuery.isFetching
-  const listLines = searching ? searchLines : commits
-  const listTotal = searching
-    ? searchStale
-      ? undefined
-      : searchData?.commitsTotal
-    : commitsData?.commitsTotal
-  const meta =
-    Array.isArray(listLines) && !(searching && searchStale)
-      ? gitCommitsSummaryText(listLines, listTotal, searching)
-      : ""
+  const commitsText = Array.isArray(commits)
+    ? gitCommitsSummaryText(commits, commitsData?.commitsTotal)
+    : ""
+  const matches =
+    searching && !searchStale && Array.isArray(searchLines)
+      ? (searchData?.commitsTotal ?? gitCommitEntryCount(searchLines))
+      : undefined
   useGitErrorToast(active, commitsQuery.error, commitsQuery.errorUpdatedAt)
   const unpushedCommitHashes = new Set(
     (searching ? searchData : commitsData)?.unpushedCommitHashes ?? []
@@ -2430,10 +2443,17 @@ export function GitCommitsSection({
       <GitCommitSearchBar
         mode={searchMode}
         input={searchInput}
+        commitsText={commitsText}
+        matches={matches}
         loading={searchLoading}
         onModeChange={setSearchMode}
         onInputChange={setSearchInput}
       />
+    ) : commitsText ? (
+      // An older server has no search.
+      <div className="flex min-h-10 shrink-0 items-center border-b border-border/70 px-3 text-xs text-muted-foreground tabular-nums">
+        {commitsText}
+      </div>
     ) : null
   const searchContent = !searching ? null : searchQuery.error && !searchData ? (
     <GitSectionNote tone="destructive" className="px-3 py-2.5">
@@ -2532,18 +2552,6 @@ export function GitCommitsSection({
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex min-h-10 items-center gap-3 border-b border-border/70 bg-background px-3 py-1.5">
-        <div className="flex min-w-0 items-baseline gap-3">
-          <div className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-            History
-          </div>
-          {meta ? (
-            <div className="min-w-0 truncate text-xs text-muted-foreground/80">
-              {meta}
-            </div>
-          ) : null}
-        </div>
-      </div>
       {/* The search stays above the list, outside its scroll area. */}
       {searchBar}
       <div className="safe-scroll-end min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain">

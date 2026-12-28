@@ -500,7 +500,7 @@ export function gitRemoteBranchParts(name: string | undefined) {
   }
 }
 
-function gitCommitEntryCount(commits: Array<string>) {
+export function gitCommitEntryCount(commits: Array<string>) {
   return commits.reduce(
     (count, line) => count + (line.includes("\t") ? 1 : 0),
     0
@@ -509,14 +509,11 @@ function gitCommitEntryCount(commits: Array<string>) {
 
 export function gitCommitsSummaryText(
   commits: Array<string>,
-  total?: number | null,
-  searching = false
+  total?: number | null
 ) {
   const count = total ?? gitCommitEntryCount(commits)
-  const noun = searching ? "match" : "commit"
-  const plural = searching ? "matches" : "commits"
   if (count <= 0) return ""
-  return `${count.toLocaleString()} ${count === 1 ? noun : plural}`
+  return `${count.toLocaleString()} ${count === 1 ? "commit" : "commits"}`
 }
 
 /**
