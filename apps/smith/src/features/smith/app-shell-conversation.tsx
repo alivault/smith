@@ -493,20 +493,27 @@ function ConversationHistoryUnloader({
         `[data-slot="message-scroller-content"] [data-search-message="${key}"]`
       )
     }
+    const content = view.querySelector<HTMLElement>(
+      '[data-slot="message-scroller-content"]'
+    )
+    if (!content) return false
     const last = starts.findIndex((start) => {
       const row = rowOf(start)
       return row !== null && row.getBoundingClientRect().top <= limit
     })
-    if (last < 0) return false
+    const hasHead = agentState.headCount > 0
+    // Without a message to start with, only the head goes.
     const start =
-      starts[Math.max(last, starts.length - 1 - UNLOAD_STEP_MESSAGES)]
-    const row = rowOf(start)
-    if (!start || !row) return false
-    if (start === items[0] && agentState.headCount === 0) return false
-    const top = row.getBoundingClientRect().top
-    flushSync(() => onUnload(start))
+      last >= 0
+        ? starts[Math.max(last, starts.length - 1 - UNLOAD_STEP_MESSAGES)]
+        : content.getBoundingClientRect().top <= limit
+          ? items[0]
+          : undefined
+    if (!start || (start === items[0] && !hasHead)) return false
     // Keep the rows where the reader sees them.
-    const moved = row.getBoundingClientRect().top - top
+    const bottom = content.getBoundingClientRect().bottom
+    flushSync(() => onUnload(start))
+    const moved = content.getBoundingClientRect().bottom - bottom
     if (Math.abs(moved) >= 1) view.scrollTop += moved
     return true
   })
