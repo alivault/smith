@@ -78,6 +78,7 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { openConversationDevLink } from "./conversation-dev-link"
 import { openConversationGitHubLink } from "./conversation-github-link"
 import { openGitHubItem } from "./right-sidebar-prs-data"
+import { useTurnStartedAt } from "./sidebar-store-context"
 import { useToolRenderContext } from "./tool-renderers/registry"
 import type { GhRepo } from "@/lib/smith/api"
 import { normalizeCwd } from "./right-sidebar-shared"
@@ -1257,10 +1258,12 @@ function AppShellMessagesWorkingIndicator({
                 ) : (
                   <span className="sr-only">Working…</span>
                 )}
-                {/* A compaction counts up from its start. */}
+                {/* The time of the whole turn, or of a compaction. */}
                 {state.startedAt !== undefined ? (
                   <Elapsed
-                    className="leading-5"
+                    // A screen reader must not read each second.
+                    aria-live="off"
+                    className="leading-5 tabular-nums"
                     data-working-duration="true"
                     startedAt={state.startedAt}
                   />
@@ -1832,14 +1835,22 @@ function AppShellConversationWorkingFooter({
   // "Working…" shows for the whole turn, also while a step runs, so the
   // long gaps between steps never look idle.
   const workingState = useSelector(workingStateStore)
+  const { agentId } = useToolRenderContext()
+  const turnStartedAt = useTurnStartedAt(agentId)
 
   if (!hasMessages || !workingState) return null
+
+  // Not while the agent waits for an answer: that is not work.
+  const state =
+    workingState.label === "Working…" && turnStartedAt
+      ? { ...workingState, startedAt: turnStartedAt }
+      : workingState
 
   return (
     <div className={conversationMessageColumnClassName}>
       <AppShellMessagesWorkingIndicator
         onCancel={onCancelCompaction}
-        state={workingState}
+        state={state}
       />
     </div>
   )

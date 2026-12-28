@@ -21,6 +21,22 @@ const SidebarStoreContext = React.createContext<AppShellSidebarStore | null>(
 
 export const SidebarStoreProvider = SidebarStoreContext.Provider
 
+/**
+ * When the current turn of an agent started, in epoch milliseconds, or 0. The
+ * same time as in its sidebar row.
+ */
+export function useTurnStartedAt(agentId: string | undefined) {
+  const store = React.useContext(SidebarStoreContext)
+  const source: typeof EMPTY_STORE = store ?? EMPTY_STORE
+  return useSelector(source, (snapshot) => {
+    const agent = agentId
+      ? snapshot.derived?.sidebarAgents.find((entry) => entry.id === agentId)
+      : undefined
+    if (!agent?.streaming || !agent.turnStartedAt) return 0
+    return Date.parse(agent.turnStartedAt) || 0
+  })
+}
+
 export type BranchAgent = { id: string; title: string }
 
 /** For a part outside a shell: no agents. */
