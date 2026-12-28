@@ -46,7 +46,7 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
     new Map(machines.map((machine) => [machine.id, machine.label]))
   )
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center pt-[env(safe-area-inset-top)] pb-(--sidebar-gutter)">
+    <div className="flex min-h-0 flex-1 flex-col items-center pt-[env(safe-area-inset-top)]">
       {/* The window's sidebar button is over this row, which is as high as
           the conversation header. */}
       <div className="h-12 w-full shrink-0 border-b border-border/70" />
@@ -83,7 +83,7 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
       <div
         key={`strip-bottom:${shownMachineId}`}
         ref={sidebarSlotRef("strip-bottom", shownMachineId)}
-        className="flex shrink-0 flex-col gap-1"
+        className="flex h-12 w-full shrink-0 items-center border-t border-border/70 pl-(--sidebar-gutter)"
       />
     </div>
   )

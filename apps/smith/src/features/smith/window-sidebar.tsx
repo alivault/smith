@@ -102,6 +102,15 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             machineGroups
           )}
         </SidebarContent>
+        {/* The same place and size as in the icon strip, so its button does
+            not move when the sidebar collapses. */}
+        {isMobile ? null : (
+          <div
+            key={`bottom:${shownMachineId}`}
+            ref={sidebarSlotRef("bottom", shownMachineId)}
+            className="flex h-12 shrink-0 items-center border-t border-border/70 px-(--sidebar-gutter)"
+          />
+        )}
         {/* In the modal sheet, the menus of the rows render here. */}
         {isMobile ? (
           <div

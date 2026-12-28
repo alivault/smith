@@ -2563,9 +2563,10 @@ type AppSidebarHeaderProps = {
 }
 
 /**
- * The top of the sidebar: the app's mark and name, then New agent, Search agents,
- * the sidebar view, and More (Archived agents, Commands, Settings, version). They cover all machines, so
- * they are here, above the machines. It has the height of the conversation header, so their bottom
+ * The top of the sidebar: the app's mark and name, then New agent, Search
+ * agents and the sidebar view. On a phone also More, which is at the bottom
+ * on the desktop. They cover all machines, so they are here, above the
+ * machines. It has the height of the conversation header, so their bottom
  * borders meet.
  */
 function AppSidebarHeader({
@@ -2573,6 +2574,7 @@ function AppSidebarHeader({
   onOpenAgentsDialog,
   onOpenArchivedAgents,
 }: AppSidebarHeaderProps) {
+  const { isMobile } = useSidebar()
   return (
     // On the desktop, the window's sidebar button is over the start of the
     // row (see `WindowSidebar`).
@@ -2587,7 +2589,9 @@ function AppSidebarHeader({
           onOpenAgentsDialog={onOpenAgentsDialog}
         />
         <SidebarViewMenu />
-        <SidebarMoreMenu onOpenArchivedAgents={onOpenArchivedAgents} />
+        {isMobile ? (
+          <SidebarMoreMenu onOpenArchivedAgents={onOpenArchivedAgents} />
+        ) : null}
       </span>
     </div>
   )
@@ -2647,9 +2651,11 @@ function SidebarMainButtons({
 function SidebarMoreMenu({
   onOpenArchivedAgents,
   side,
+  align = "end",
 }: Pick<AppSidebarHeaderProps, "onOpenArchivedAgents"> & {
   /** The side of the tooltip and the menu. */
-  side?: "right"
+  side?: "right" | "top"
+  align?: "start" | "end"
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const machineId = useMachineId()
@@ -2676,7 +2682,7 @@ function SidebarMoreMenu({
           ) : null}
         </DropdownMenuTrigger>
       </TitleTooltip>
-      <DropdownMenuContent side={side} align="end" className="w-56">
+      <DropdownMenuContent side={side} align={align} className="w-56">
         {onOpenArchivedAgents ? (
           <>
             <DropdownMenuItem
@@ -4499,6 +4505,7 @@ function useAppSidebarView({
   // (`window-sidebar.tsx`). This shell fills the slots of its machine when
   // its machine shows.
   const topSlot = useSidebarSlot("top", machineId)
+  const bottomSlot = useSidebarSlot("bottom", machineId)
   const stripTopSlot = useSidebarSlot("strip-top", machineId)
   const stripBottomSlot = useSidebarSlot("strip-bottom", machineId)
   // A click on a job dot selects the agent and shows the job in its
@@ -4561,6 +4568,16 @@ function useAppSidebarView({
               onOpenArchivedAgents={onOpenArchivedAgents}
             />,
             topSlot
+          )
+        : null}
+      {bottomSlot
+        ? createPortal(
+            <SidebarMoreMenu
+              onOpenArchivedAgents={onOpenArchivedAgents}
+              side="top"
+              align="start"
+            />,
+            bottomSlot
           )
         : null}
       {stripTopSlot
