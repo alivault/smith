@@ -88,11 +88,14 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
                   machineLabel={machineLabel}
                   source={source}
                   open={openKey === `${source.machineId}\n${project}`}
-                  onOpenChange={(open) =>
-                    setOpenKey(
-                      open ? `${source.machineId}\n${project}` : undefined
+                  anyOpen={openKey !== undefined}
+                  onOpenChange={(open) => {
+                    const key = `${source.machineId}\n${project}`
+                    // A late close must not close the next project.
+                    setOpenKey((current) =>
+                      open ? key : current === key ? undefined : current
                     )
-                  }
+                  }}
                 />
               ))}
             </MachineProvider>
@@ -115,13 +118,23 @@ const STATUS_DOT_CLASS = {
   done: "bg-primary",
 }
 
-/** A project in the strip. A click shows its agents in a
- * popover, a right click its menu. */
+/** The pointer rests on a project for this long before its agents show. */
+const OPEN_DELAY_MS = 150
+/** The same while the agents of another project show. */
+const NEXT_OPEN_DELAY_MS = 40
+/** The time to go from the icon to the popover. */
+const CLOSE_DELAY_MS = 150
+
+/**
+ * A project in the strip. The pointer or a click shows its agents in a popover,
+ * a right click its menu.
+ */
 function StripProject({
   project,
   machineLabel,
   source,
   open,
+  anyOpen,
   onOpenChange,
 }: {
   project: string
@@ -129,6 +142,8 @@ function StripProject({
   machineLabel: string
   source: SidebarAgentSource
   open: boolean
+  /** The popover of this or another project shows. */
+  anyOpen: boolean
   /** Closes also the popover of another project. */
   onOpenChange: (open: boolean) => void
 }) {
@@ -138,60 +153,79 @@ function StripProject({
     source.activeAgentStore,
     project
   )
+  // After a click on the icon or in the popover, it stays when the pointer
+  // leaves, for example to the menu of an agent.
+  const keepsOpenRef = React.useRef(false)
   const status = stripProjectStatus(counts)
   const statusText = stripStatusText(counts)
   const name = [formatFolderName(project) || project, machineLabel]
     .filter(Boolean)
     .join(" · ")
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        const isPress = details.reason === "trigger-press"
+        if (!nextOpen && isPress && !keepsOpenRef.current) {
+          // The pointer opened it before the click.
+          keepsOpenRef.current = true
+          return
+        }
+        if (
+          !nextOpen &&
+          details.reason === "trigger-hover" &&
+          keepsOpenRef.current
+        )
+          return
+        keepsOpenRef.current = nextOpen && isPress
+        onOpenChange(nextOpen)
+      }}
+    >
       <ContextMenu onOpenChange={(menuOpen) => menuOpen && onOpenChange(false)}>
-        <TitleTooltip
-          group={stripTooltips}
-          title={[name, statusText].filter(Boolean).join(" – ")}
-        >
-          <ContextMenuTrigger
-            render={
-              <PopoverTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={[name, statusText].filter(Boolean).join(", ")}
-                    aria-current={active || undefined}
-                    className={cn(
-                      "relative shrink-0 hover:bg-sidebar-accent/50 aria-expanded:bg-sidebar-accent data-popup-open:bg-sidebar-accent",
-                      active && "bg-sidebar-accent hover:bg-sidebar-accent"
-                    )}
-                  />
-                }
-              />
-            }
-          >
-            <ProjectIcon
-              project={project}
-              letterHue={projectHue(source.machineId, project)}
+        <ContextMenuTrigger
+          render={
+            <PopoverTrigger
+              openOnHover
+              delay={anyOpen ? NEXT_OPEN_DELAY_MS : OPEN_DELAY_MS}
+              closeDelay={CLOSE_DELAY_MS}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={[name, statusText].filter(Boolean).join(", ")}
+                  aria-current={active || undefined}
+                  className={cn(
+                    "relative shrink-0 hover:bg-sidebar-accent/50 aria-expanded:bg-sidebar-accent data-popup-open:bg-sidebar-accent",
+                    active && "bg-sidebar-accent hover:bg-sidebar-accent"
+                  )}
+                />
+              }
             />
-            {status === "working" ? (
-              // Its center is the center of the dots.
-              <span
-                aria-hidden="true"
-                data-status={status}
-                className="absolute top-0.5 right-0.5 rounded-full bg-sidebar"
-              >
-                <Spinner size="xs" strokeWidth={3} />
-              </span>
-            ) : status ? (
-              <span
-                data-status={status}
-                className={cn(
-                  "absolute top-1 right-1 size-2 rounded-full ring-2 ring-sidebar",
-                  STATUS_DOT_CLASS[status]
-                )}
-              />
-            ) : null}
-          </ContextMenuTrigger>
-        </TitleTooltip>
+          }
+        >
+          <ProjectIcon
+            project={project}
+            letterHue={projectHue(source.machineId, project)}
+          />
+          {status === "working" ? (
+            // Its center is the center of the dots.
+            <span
+              aria-hidden="true"
+              data-status={status}
+              className="absolute top-0.5 right-0.5 rounded-full bg-sidebar"
+            >
+              <Spinner size="xs" strokeWidth={3} />
+            </span>
+          ) : status ? (
+            <span
+              data-status={status}
+              className={cn(
+                "absolute top-1 right-1 size-2 rounded-full ring-2 ring-sidebar",
+                STATUS_DOT_CLASS[status]
+              )}
+            />
+          ) : null}
+        </ContextMenuTrigger>
         <ContextMenuContent className="w-52">
           <ContextMenuGroup>
             {/* The strip shows only an icon. */}
@@ -209,6 +243,9 @@ function StripProject({
         side="right"
         align="start"
         aria-label={`Agents in ${name}`}
+        onPointerDown={() => {
+          keepsOpenRef.current = true
+        }}
         className="max-h-[min(36rem,var(--available-height))] w-80 gap-1 bg-sidebar p-1.5 text-sidebar-foreground"
       >
         <StripProjectAgents
