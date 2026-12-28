@@ -545,7 +545,9 @@ export function createApi(api: ApiContext) {
     const cover = pageCover(request)
     viewers.setCovered(contextId, cover)
     const shown = cover.covered ? undefined : agents.current(agent)
-    if (shown && agents.has(shown)) agents.setRead(shown, true)
+    // Not when it is read already: each change goes to all pages.
+    if (shown && viewers.isUnread(shown) && agents.has(shown))
+      agents.setRead(shown, true)
     return { ok: true }
   })
 
