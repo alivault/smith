@@ -2286,6 +2286,31 @@ export class Agents implements HostAgents {
     }
   }
 
+  /**
+   * Tell the clients that write a new agent about new defaults. A draft with
+   * its own model or thinking level keeps it.
+   */
+  publishDraftDefaults(
+    drafts: ReadonlyArray<{ contextId: string; draft: DraftSelection }>
+  ) {
+    for (const { contextId, draft } of drafts) {
+      const modelRef = draft.model ?? this.defaultModel()
+      this.#hub.push(
+        {
+          type: "state_sync",
+          agentKey: draft.agentKey,
+          cwd: draft.cwd,
+          draft: true,
+          ...(modelRef ? { model: this.#modelOption(modelRef) } : {}),
+          thinkingLevel: draft.thinkingLevel ?? this.defaultThinkingLevel(),
+          availableThinkingLevels: this.thinkingLevels(modelRef),
+          availableModels: this.availableModels(),
+        },
+        { contextId }
+      )
+    }
+  }
+
   /** Send the agent's state to the clients that show it. */
   async publishState(id: string, options: EditorContent = {}) {
     if (!this.#metas.has(id)) return

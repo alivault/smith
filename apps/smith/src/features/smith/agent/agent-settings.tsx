@@ -3,7 +3,7 @@
  * notifications, context and subagents, and tools.
  */
 import * as React from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
 
 import {
@@ -23,7 +23,13 @@ import {
   type PushTestResult,
 } from "@/features/smith/agent/push"
 import { errorText } from "@/features/smith/agent/shared"
+import {
+  useAgentSettings,
+  type AgentSettings,
+} from "@/features/smith/agent/use-agent-settings"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { shortModelLabel, thinkingLabel } from "@/features/smith/model-label"
+import { modelCatalog, providerLabel } from "@/features/smith/model-picker"
 import {
   registerSettingsPage,
   SettingsEditPage,
@@ -34,21 +40,7 @@ import {
 } from "@/features/smith/settings-pages"
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
-
-export type AgentSettings = {
-  notifyTurnDone: boolean
-  notifyNeedsInput: boolean
-  /** Only on the hub: no push notifications while a computer is active. */
-  silencePhoneAtComputer: boolean
-  ntfyUrl: string
-  publicUrl: string
-  browserHeadless: boolean
-  scratchSpillKb: number
-  maxSubagents: number
-  maxSubagentDepth: number
-  worktreeCopy: Array<string>
-  compactAtTokens: number
-}
+import type { ModelOption } from "@/lib/smith"
 
 /** "200k" or "1.5M" as tokens; empty is 0. Undefined when it is not a count. */
 function parseTokenCount(value: string) {
@@ -65,39 +57,6 @@ function formatTokenCount(value: number) {
   if (value % 1_000_000 === 0) return `${value / 1_000_000}M`
   if (value % 1_000 === 0) return `${value / 1_000}k`
   return String(value)
-}
-
-/** The settings of the shown machine, or of `machine` (the hub: "local"). */
-function useAgentSettings(viewerContextId: string, machine?: string) {
-  const shownMachineId = useMachineId()
-  const machineId = machine ?? shownMachineId
-  const queryClient = useQueryClient()
-  const queryKey = ["smith", "agent-settings", machineId, viewerContextId]
-  const url = buildRequestUrl("/api/settings/agent", {
-    machineId,
-    contextId: viewerContextId,
-  })
-  const query = useQuery({
-    queryKey,
-    queryFn: () => fetchJson<AgentSettings & { ok: true }>(url),
-  })
-  const mutation = useMutation({
-    mutationFn: (change: Partial<AgentSettings>) =>
-      fetchJson<AgentSettings & { ok: true }>(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(change),
-      }),
-    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
-  })
-  return {
-    settings: query.data,
-    save: (change: Partial<AgentSettings>) =>
-      mutation.mutate(change, {
-        onError: (error) => toast.error(errorText(error)),
-      }),
-    saveAsync: (change: Partial<AgentSettings>) => mutation.mutateAsync(change),
-  }
 }
 
 /** A setting that the edit page changes. */
@@ -618,6 +577,130 @@ function ApnsDevicePage({ viewerContextId, params }: SettingsPageProps) {
   )
 }
 
+/** The models of the shown machine that an agent can use. */
+function useAvailableModels(viewerContextId: string) {
+  const machineId = useMachineId()
+  return useQuery({
+    queryKey: ["smith", "available-models", machineId, viewerContextId],
+    queryFn: async () =>
+      (
+        await fetchJson<{ availableModels: Array<ModelOption> }>(
+          buildRequestUrl("/api/models/refresh", {
+            machineId,
+            contextId: viewerContextId,
+          }),
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            // Only when the list is old.
+            body: JSON.stringify({ force: false }),
+          }
+        )
+      ).availableModels,
+  })
+}
+
+function DefaultModelPage({ viewerContextId }: SettingsPageProps) {
+  const open = useOpenSettingsPage()
+  const { settings } = useAgentSettings(viewerContextId)
+  const models = useAvailableModels(viewerContextId)
+  const model = settings?.defaultModel
+  return (
+    <SettingsListPage
+      title="Default model"
+      subtitle="What new agents start with. Your open agents keep their model."
+      loading={!settings || models.isPending}
+      groups={[
+        {
+          items: [
+            {
+              id: "model",
+              title: "Model",
+              value: model
+                ? shortModelLabel(
+                    { id: model.modelId, provider: model.provider },
+                    models.data ?? []
+                  )
+                : "None",
+              submenu: true,
+              onSelect: () => open({ key: "agent-default-model-list" }),
+            },
+            ...(settings && settings.defaultThinkingLevels.length > 1
+              ? [
+                  {
+                    id: "reasoning",
+                    title: "Reasoning",
+                    value: thinkingLabel(settings.defaultThinkingLevel),
+                    submenu: true,
+                    onSelect: () => open({ key: "agent-default-reasoning" }),
+                  },
+                ]
+              : []),
+          ],
+        },
+      ]}
+      note="Pi in the terminal uses the same default. Each machine has its own."
+    />
+  )
+}
+
+function DefaultModelListPage({ viewerContextId }: SettingsPageProps) {
+  const close = useCloseSettingsPage()
+  const { settings, save } = useAgentSettings(viewerContextId)
+  const models = useAvailableModels(viewerContextId)
+  const chosen = settings?.defaultModel
+  const rows = modelCatalog(models.data ?? [])
+  return (
+    <SettingsListPage
+      title="Models"
+      subtitle="The model of new agents."
+      loading={!settings || models.isPending}
+      emptyText="No models found."
+      groups={[...new Set(rows.map((row) => row.provider))].map((provider) => ({
+        heading: providerLabel(provider),
+        items: rows
+          .filter((row) => row.provider === provider)
+          .map((row) => ({
+            id: row.key,
+            title: row.label,
+            keywords: [row.search],
+            chosen:
+              row.provider === chosen?.provider && row.id === chosen.modelId,
+            onSelect: () => {
+              save({ defaultModel: { provider, modelId: row.id } })
+              close()
+            },
+          })),
+      }))}
+    />
+  )
+}
+
+function DefaultReasoningPage({ viewerContextId }: SettingsPageProps) {
+  const close = useCloseSettingsPage()
+  const { settings, save } = useAgentSettings(viewerContextId)
+  return (
+    <SettingsListPage
+      title="Reasoning"
+      subtitle="How long new agents think."
+      loading={!settings}
+      groups={[
+        {
+          items: (settings?.defaultThinkingLevels ?? []).map((level) => ({
+            id: level,
+            title: thinkingLabel(level),
+            chosen: level === settings?.defaultThinkingLevel,
+            onSelect: () => {
+              save({ defaultThinkingLevel: level })
+              close()
+            },
+          })),
+        },
+      ]}
+    />
+  )
+}
+
 function ContextPage({ viewerContextId }: SettingsPageProps) {
   const { settings } = useAgentSettings(viewerContextId)
   const textItem = useTextItem(settings)
@@ -707,6 +790,26 @@ registerSettingsPage({
     ],
     order: 10,
   },
+})
+registerSettingsPage({
+  key: "agent-default-model",
+  Component: DefaultModelPage,
+  entry: {
+    group: "Agent",
+    title: "Default model",
+    description: "The model and reasoning of new agents.",
+    keywords: ["model", "default", "reasoning", "thinking", "new agent"],
+    order: 5,
+    feature: "default-model",
+  },
+})
+registerSettingsPage({
+  key: "agent-default-model-list",
+  Component: DefaultModelListPage,
+})
+registerSettingsPage({
+  key: "agent-default-reasoning",
+  Component: DefaultReasoningPage,
 })
 registerSettingsPage({ key: "agent-push-devices", Component: PushDevicesPage })
 registerSettingsPage({ key: "agent-push-device", Component: PushDevicePage })

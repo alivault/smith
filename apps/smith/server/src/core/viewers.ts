@@ -199,6 +199,14 @@ export class Viewers {
     this.#save()
   }
 
+  /** The new agents that an open tab shows. */
+  drafts(): Array<{ contextId: string; draft: DraftSelection }> {
+    return [...this.#attached.keys()].flatMap((contextId) => {
+      const draft = this.#contexts.get(contextId)?.activeDraft
+      return draft ? [{ contextId, draft }] : []
+    })
+  }
+
   updateDraft(id: string, change: Partial<DraftSelection>) {
     const context = this.#ensure(id)
     if (!context.activeDraft) return

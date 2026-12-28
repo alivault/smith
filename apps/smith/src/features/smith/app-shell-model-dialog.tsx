@@ -34,8 +34,15 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { useMachineReadOnly } from "@/features/smith/machine-store"
+import { Button } from "@/components/ui/button"
+import { useAgentSettings } from "@/features/smith/agent/use-agent-settings"
 import {
+  useMachineFeature,
+  useMachineReadOnly,
+} from "@/features/smith/machine-store"
+import { shortModelLabel, thinkingLabel } from "@/features/smith/model-label"
+import {
+  shallow,
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
@@ -63,6 +70,7 @@ function ModelMenu({
   isMobile,
   refreshing,
   refresh,
+  footer,
   select,
 }: {
   models: ModelOption[]
@@ -70,6 +78,8 @@ function ModelMenu({
   isMobile: boolean
   refreshing: boolean
   refresh: () => void
+  /** Below the list. */
+  footer: React.ReactNode
   select: (key: string) => void
 }) {
   const machineId = useMachineId()
@@ -293,7 +303,79 @@ function ModelMenu({
           </div>
         )}
       </CommandList>
+      {footer}
     </Command>
+  )
+}
+
+/** What new agents start with, and a button to start them as this one. */
+function DefaultModelRow({
+  agentStore,
+  viewerContextId,
+}: {
+  agentStore: SmithStore<AgentState>
+  viewerContextId: string
+}) {
+  const { settings, save } = useAgentSettings(viewerContextId)
+  const { availableModels, levels, model, thinkingLevel } = useSelector(
+    agentStore,
+    (state) => ({
+      availableModels: state.availableModels,
+      levels: state.availableThinkingLevels,
+      model: state.model,
+      thinkingLevel: state.thinkingLevel,
+    }),
+    { compare: shallow }
+  )
+  if (!settings) return null
+  const current = settings.defaultModel
+  const label = (option: ModelOption, level: string | undefined) =>
+    [
+      shortModelLabel(option, availableModels),
+      ...(level ? [thinkingLabel(level)] : []),
+    ].join(", ")
+  // A model without reasoning says nothing about the reasoning of others.
+  const level = levels.length > 1 ? thinkingLevel : undefined
+  const provider = model?.provider
+  const same =
+    !provider ||
+    (current?.provider === provider &&
+      current?.modelId === model.id &&
+      (!level || level === settings.defaultThinkingLevel))
+  return (
+    <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/70 px-3 py-1.5 text-xs text-muted-foreground">
+      <span className="min-w-0 truncate">
+        Default:{" "}
+        {current
+          ? label(
+              { id: current.modelId, provider: current.provider },
+              settings.defaultThinkingLevels.length > 1
+                ? settings.defaultThinkingLevel
+                : undefined
+            )
+          : "no model"}
+      </span>
+      {same ? null : (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="min-w-0 text-foreground"
+          onKeyDown={(event) => {
+            // Don't let the command list select a model instead.
+            if (event.key === "Enter") event.stopPropagation()
+          }}
+          onClick={() =>
+            save({
+              defaultModel: { provider, modelId: model.id },
+              ...(level ? { defaultThinkingLevel: level } : {}),
+            })
+          }
+        >
+          <span className="truncate">Set {label(model, level)} as default</span>
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -327,6 +409,7 @@ export function AppShellModelDialog({
   )
 
   const machineId = useMachineId()
+  const hasDefaultModel = useMachineFeature("default-model")
   const [refreshing, setRefreshing] = React.useState(false)
   const refresh = async (force: boolean) => {
     if (disabled || refreshing) return
@@ -389,6 +472,14 @@ export function AppShellModelDialog({
       isMobile={isMobile}
       refreshing={refreshing}
       refresh={() => void refresh(true)}
+      footer={
+        hasDefaultModel ? (
+          <DefaultModelRow
+            agentStore={agentStore}
+            viewerContextId={viewerContextId}
+          />
+        ) : null
+      }
       select={(key) => {
         if (disabled) return
         onSelectModel(key)

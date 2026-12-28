@@ -21,6 +21,7 @@ const FEATURES = [
   "conversation-tree",
   "model-selection",
   "thinking-selection",
+  "default-model",
   "compaction",
   "directory-discovery",
   "path-completions",

@@ -8,6 +8,7 @@ import { join } from "node:path"
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { CodemodeSandbox } from "@earendil-works/pi-codemode"
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai"
 import {
   getAgentDir,
   ModelRuntime,
@@ -54,6 +55,11 @@ import { Thumbnails } from "../services/thumbnails.ts"
  */
 const CODEMODE_INLINE_BUDGET = 0
 
+export type PiDefaults = {
+  model?: { provider: string; modelId: string }
+  thinkingLevel?: ModelThinkingLevel
+}
+
 export type Runtime = {
   readonly harness: Harness
   readonly models: ModelRuntime
@@ -75,6 +81,8 @@ export type Runtime = {
   readonly thumbnails?: Thumbnails
   /** Pi's global settings: default model, thinking level, compaction, retry. */
   piSettings(): SettingsManager
+  /** Save the model and thinking level of new agents, for Pi and Smith. */
+  savePiDefaults(change: PiDefaults): Promise<void>
   /** The compaction policy that the harness uses for a model. */
   compactionPolicy(model: {
     provider: string
@@ -106,6 +114,21 @@ export async function openRuntime(
       piSettingsLoadedAt = Date.now()
     }
     return piSettings
+  }
+  const savePiDefaults = async (change: PiDefaults) => {
+    // The file as it is now: Pi, or the user, can have changed it.
+    const next = SettingsManager.create(homedir(), agentDir)
+    if (change.model)
+      next.setDefaultModelAndProvider(
+        change.model.provider,
+        change.model.modelId
+      )
+    if (change.thinkingLevel) next.setDefaultThinkingLevel(change.thinkingLevel)
+    await next.flush()
+    const [failed] = next.drainErrors()
+    if (failed) throw failed.error
+    piSettings = next
+    piSettingsLoadedAt = Date.now()
   }
 
   const models = await ModelRuntime.create({
@@ -277,6 +300,7 @@ export async function openRuntime(
         }
       : {}),
     piSettings: currentPiSettings,
+    savePiDefaults,
     compactionPolicy: (model) =>
       modelCompactionPolicy(currentCompaction(), model),
     openPreviewHarness: () =>

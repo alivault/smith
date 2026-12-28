@@ -23,7 +23,7 @@ import type { ModelRefresh } from "./core/model-refresh.ts"
 import { searchHistory } from "./core/history-search.ts"
 import { PromptTokenCounter } from "./core/prompt-tokens.ts"
 import { scopeText } from "./core/system-prompt.ts"
-import type { Runtime } from "./core/runtime.ts"
+import type { PiDefaults, Runtime } from "./core/runtime.ts"
 import type { SidebarStateChange } from "./core/sidebar-state.ts"
 import {
   conversationIdOf,
@@ -2430,7 +2430,7 @@ export function createApi(api: ApiContext) {
 
   router.get("/api/settings/agent", () => ({
     ok: true,
-    ...agentSettings(runtime),
+    ...agentSettings(runtime, agents),
   }))
 
   router.post("/api/settings/agent", async (request) => {
@@ -2489,13 +2489,37 @@ export function createApi(api: ApiContext) {
         .filter((item): item is string => typeof item === "string")
         .map((item) => item.trim())
         .filter(Boolean)
+    const defaults: PiDefaults = {}
+    if (body.defaultModel !== undefined) {
+      const ref = body.defaultModel as {
+        provider?: unknown
+        modelId?: unknown
+      } | null
+      const provider = stringField(ref?.provider)
+      const modelId = stringField(ref?.modelId)
+      if (
+        !agents
+          .availableModels()
+          .some((model) => model.provider === provider && model.id === modelId)
+      )
+        throw badRequest("defaultModel is not an available model")
+      defaults.model = { provider: provider!, modelId: modelId! }
+    }
+    if (body.defaultThinkingLevel !== undefined)
+      defaults.thinkingLevel = agents.validateThinkingLevel(
+        String(body.defaultThinkingLevel)
+      )
     const compactAtChanged =
       change.compactAtTokens !== undefined &&
       change.compactAtTokens !== runtime.settings.data.compactAtTokens
+    if (defaults.model || defaults.thinkingLevel) {
+      await runtime.savePiDefaults(defaults)
+      agents.publishDraftDefaults(viewers.drafts())
+    }
     runtime.settings.update(change as never)
     // The context usage of each agent shows the compaction level.
     if (compactAtChanged) await agents.publishWatchedStates()
-    return { ok: true, ...agentSettings(runtime) }
+    return { ok: true, ...agentSettings(runtime, agents) }
   })
 
   // ---------------------------------------------------------------------------
@@ -2982,9 +3006,14 @@ function releaseStatus(updater: Updater) {
   }
 }
 
-function agentSettings(runtime: Runtime) {
+function agentSettings(runtime: Runtime, agents: Agents) {
   const data = runtime.settings.data
+  const defaultModel = agents.defaultModel()
   return {
+    // Pi's own settings: what new agents start with.
+    defaultModel: defaultModel ?? null,
+    defaultThinkingLevel: agents.defaultThinkingLevel(),
+    defaultThinkingLevels: agents.thinkingLevels(defaultModel),
     notifyTurnDone: data.notifyTurnDone,
     notifyNeedsInput: data.notifyNeedsInput,
     silencePhoneAtComputer: data.silencePhoneAtComputer,
