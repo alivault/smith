@@ -29,15 +29,19 @@ const TAB_ROW_SELECTOR = "[data-tab-row]"
 const TAB_ROW_END_COVER = 48
 const TAB_ROW_START_GAP = 8
 
-/** Scroll the row so that the tab shows, and the "+" does not cover it. */
+/**
+ * Scroll the row so that the tab shows, and the "+" does not cover it.
+ * `startGap`: the space that stays at the left of the tab.
+ */
 export function revealTabInRow(
   tab: HTMLElement,
-  row = tab.closest<HTMLElement>(TAB_ROW_SELECTOR)
+  row = tab.closest<HTMLElement>(TAB_ROW_SELECTOR),
+  startGap = TAB_ROW_START_GAP
 ) {
   if (!row) return
   const rowRect = row.getBoundingClientRect()
   const tabRect = tab.getBoundingClientRect()
-  const start = rowRect.left + TAB_ROW_START_GAP
+  const start = rowRect.left + startGap
   const end = rowRect.right - TAB_ROW_END_COVER
   const delta =
     tabRect.left < start

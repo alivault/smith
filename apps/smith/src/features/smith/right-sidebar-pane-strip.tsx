@@ -14,6 +14,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import { useSidebar } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import {
   PaneRowStart,
@@ -93,6 +94,9 @@ function ConversationTab({
     />
   )
 }
+
+/** The width of the gradient at the left end of the tabs (`w-8`). */
+const START_FADE_WIDTH = 32
 
 /** One tab as the strip and the drag preview draw it. */
 export function SidebarTab({
@@ -340,18 +344,24 @@ export function PaneTabStrip({
   pane: LayoutPane
   row: PaneRow
 } & Omit<React.ComponentProps<"div">, "children" | "ref">) {
-  const {
-    element,
-    hidesEnd: stripHidesTabs,
-    ref: stripRef,
-  } = useScrollEndHidden()
+  const { element, hidesEnd, hidesStart, ref: stripRef } = useHiddenEnds()
+  // The tabs scroll to the edge of the pane, over the padding of the row, or
+  // to the buttons that start the row (`SidebarPaneRowStart`; closed, it has
+  // a margin of -1).
+  const { hasStrip, state: sidebarState } = useSidebar()
+  const toEdge =
+    hasStrip || !row.corner
+      ? "-ml-2"
+      : sidebarState === "expanded"
+        ? "-ml-1"
+        : "ml-0"
 
   // A tab that starts to show is in view, also in a narrow pane.
   React.useEffect(() => {
     const tab = [
       ...(element?.querySelectorAll<HTMLElement>("[data-tab-item]") ?? []),
     ].find((candidate) => candidate.dataset.tabItem === pane.shown)
-    if (element && tab) revealTabInRow(tab, element)
+    if (element && tab) revealTabInRow(tab, element, START_FADE_WIDTH)
   }, [element, pane.shown])
 
   return (
@@ -366,8 +376,18 @@ export function PaneTabStrip({
       <PaneRowStart row={row}>{newAgentButton}</PaneRowStart>
       <div
         ref={stripRef}
-        className="-my-2 no-scrollbar flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-x-auto"
+        className={cn(
+          "-my-2 no-scrollbar flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-x-auto transition-[margin] duration-200 ease-linear",
+          toEdge
+        )}
       >
+        {/* The space before the first tab. It sticks to the left end, and the
+          tabs fade out under its gradient. */}
+        <div
+          aria-hidden="true"
+          data-fade={hidesStart ? "" : undefined}
+          className="pointer-events-none sticky left-0 z-10 -mr-2 w-2 shrink-0 self-stretch before:absolute before:inset-y-0 before:left-0 before:w-8 before:bg-linear-to-r before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
+        />
         <SortableContext
           items={pane.tabs}
           strategy={horizontalListSortingStrategy}
@@ -399,7 +419,7 @@ export function PaneTabStrip({
         {/* The "+" sticks to the right end of the tabs, which fade out under
           a gradient at its left. */}
         <div
-          data-fade={stripHidesTabs ? "" : undefined}
+          data-fade={hidesEnd ? "" : undefined}
           className="sticky right-0 flex shrink-0 items-center self-stretch bg-background px-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
         >
           <AddTabButton
@@ -414,19 +434,19 @@ export function PaneTabStrip({
   )
 }
 
-/**
- * Whether a sideways scroller hides content past its right end: it
- * overflows and is not scrolled to the end.
- */
-function useScrollEndHidden() {
+/** Whether a sideways scroller hides content past its left and right ends. */
+function useHiddenEnds() {
   const [element, setElement] = React.useState<HTMLElement | null>(null)
+  const [hidesStart, setHidesStart] = React.useState(false)
   const [hidesEnd, setHidesEnd] = React.useState(false)
   React.useLayoutEffect(() => {
     if (!element) return
-    const update = () =>
+    const update = () => {
+      setHidesStart(element.scrollLeft > 1)
       setHidesEnd(
         element.scrollLeft + element.clientWidth < element.scrollWidth - 1
       )
+    }
     update()
     const resize = new ResizeObserver(update)
     resize.observe(element)
@@ -440,5 +460,5 @@ function useScrollEndHidden() {
       element.removeEventListener("scroll", update)
     }
   }, [element])
-  return { element, ref: setElement, hidesEnd }
+  return { element, ref: setElement, hidesStart, hidesEnd }
 }
