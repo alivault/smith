@@ -8,7 +8,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { TitleTooltip } from "@/components/ui/tooltip"
+import { GroupTooltip, TitleTooltip } from "@/components/ui/tooltip"
 import {
   formatDisplayPath,
   formatFolderName,
@@ -26,10 +26,13 @@ import {
 import { SidebarAgentJobsContext } from "@/features/smith/sidebar-agent-jobs"
 import { sidebarSlotRef } from "@/features/smith/sidebar-slots"
 import {
+  projectHues,
+  projectKey,
   stripGroups,
   stripProjectStatus,
   stripStatusText,
 } from "@/features/smith/sidebar-strip-model"
+import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
@@ -45,6 +48,7 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
     useOrderedAgentSources(machines),
     new Map(machines.map((machine) => [machine.id, machine.label]))
   )
+  const hues = projectHues(groups.map(({ source }) => source))
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center pt-[env(safe-area-inset-top)]">
       {/* The window's sidebar button is over this row, which is as high as
@@ -72,6 +76,7 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
                 <StripProject
                   key={project}
                   project={project}
+                  hue={hues.get(projectKey(source.machineId, project))}
                   machineLabel={machineLabel}
                   source={source}
                 />
@@ -85,6 +90,7 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
         ref={sidebarSlotRef("strip-bottom", shownMachineId)}
         className="flex h-12 w-full shrink-0 items-center border-t border-border/70 pl-(--sidebar-gutter)"
       />
+      <GroupTooltip group={stripTooltips} side="right" />
     </div>
   )
 }
@@ -100,10 +106,13 @@ const STATUS_DOT_CLASS = {
 /** A project in the strip. A click shows its agents in a popover. */
 function StripProject({
   project,
+  hue,
   machineLabel,
   source,
 }: {
   project: string
+  /** The color of its letter. */
+  hue: number | undefined
   /** The machine of the project, when the strip shows more than one. */
   machineLabel: string
   source: SidebarAgentSource
@@ -123,9 +132,8 @@ function StripProject({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <TitleTooltip
-        side="right"
+        group={stripTooltips}
         title={[name, statusText].filter(Boolean).join(" – ")}
-        openWhen={(trigger) => !trigger.hasAttribute("data-popup-open")}
       >
         <PopoverTrigger
           render={
@@ -141,7 +149,7 @@ function StripProject({
             />
           }
         >
-          <ProjectIcon project={project} />
+          <ProjectIcon project={project} letterHue={hue} />
           {status ? (
             <span
               data-status={status}

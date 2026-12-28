@@ -174,6 +174,7 @@ import {
 } from "@/features/smith/tanstack-store-utils"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
 import { useWindowPage } from "@/features/smith/window-pages"
 import { sortSidebarAgents } from "@/features/smith/agent-order"
@@ -2421,7 +2422,7 @@ function SidebarStripButtons({
     <>
       <TitleTooltip
         title="New agent"
-        side="right"
+        group={stripTooltips}
         kbd={formatShortcutLabel(appShortcut("N"))}
       >
         <Button
@@ -2458,7 +2459,7 @@ function SearchAgentsButton({
   return (
     <TitleTooltip
       title="Search agents"
-      side={side}
+      group={side === "right" ? stripTooltips : undefined}
       kbd={formatShortcutLabel(appShortcut("S"))}
     >
       <Button
@@ -2494,7 +2495,11 @@ function SidebarMoreMenu({
   const updateReady = useServerUpdateReady(machineId)
   return (
     <DropdownMenu>
-      <TitleTooltip title="More" side={side}>
+      <TitleTooltip
+        title="More"
+        side={side}
+        group={side === "right" ? stripTooltips : undefined}
+      >
         <DropdownMenuTrigger
           render={
             <Button
