@@ -123,6 +123,7 @@ import {
   problemText,
 } from "@/features/smith/machine-setup"
 import { ApproveInTailscaleButton } from "@/features/smith/tailscale-approve-button"
+import { swapInOrder } from "@/features/smith/machines-page-model"
 import { MoveProjectController } from "@/features/smith/move-project-dialog"
 import {
   canUpdateMachine,
@@ -177,7 +178,7 @@ type UpdatePlanEntry = {
  * the machine list shows the progress, and `MachinesDialogController`
  * shows a toast when an update ends.
  */
-async function updateMachines(ids: Array<string>) {
+export async function updateMachines(ids: Array<string>) {
   try {
     const result = await fetchJson<{
       plan?: Array<UpdatePlanEntry>
@@ -244,7 +245,7 @@ function MachineUpdateButton({
   )
 }
 
-async function machineAction(
+export async function machineAction(
   id: string,
   action: "retry" | "rename" | "enable" | "disable" | "remove",
   body: Record<string, unknown> = {}
@@ -316,12 +317,13 @@ export function isMachineAgentUnread(agent: MachineAgentSummary) {
 }
 
 /** Count only the agents that the sidebar shows: those in its projects. */
-function agentCounts(machine: MachineInfo) {
+export function agentCounts(machine: MachineInfo) {
   const projects = new Set(machine.summary?.projects ?? [])
   const agents = (machine.summary?.agents ?? []).filter((agent) =>
     projects.has(agent.project || agent.cwd)
   )
   return {
+    total: agents.length,
     working: agents.filter((agent) => agent.busy && !agent.needsInput).length,
     // Not done yet, but not working.
     pending: agents.filter(
@@ -791,12 +793,14 @@ function canResetLabel(machine: MachineInfo) {
 }
 
 /** A text field that renames a machine. Return saves; Escape cancels. */
-function MachineLabelField({
+export function MachineLabelField({
   machine,
   onDone,
+  className,
 }: {
   machine: MachineInfo
   onDone: () => void
+  className?: string
 }) {
   const ref = React.useRef<HTMLInputElement>(null)
   const doneRef = React.useRef(false)
@@ -823,7 +827,7 @@ function MachineLabelField({
       defaultValue={machine.label}
       placeholder={machine.defaultLabel}
       aria-label={`Name of ${machine.label}`}
-      className="h-6 min-w-0 flex-1 px-1.5 text-xs md:text-xs"
+      className={cn("h-6 min-w-0 flex-1 px-1.5 text-xs md:text-xs", className)}
       onBlur={() => finish(true)}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
@@ -899,6 +903,15 @@ async function copyText(text: string, what: string) {
   } catch {
     toast.error(`Could not copy ${what}`)
   }
+}
+
+export function copySshTarget(machine: MachineInfo) {
+  void copyText(machine.target, "the SSH target")
+}
+
+export function copyMachineLink(machine: MachineInfo) {
+  const url = new URL(machinePageUrl(machine.id), window.location.origin)
+  void copyText(url.toString(), "the link")
 }
 
 /**
@@ -1085,27 +1098,13 @@ function MachineContextMenu({
                 >
                   Repair Connection…
                 </ContextMenuItem>
-                <ContextMenuItem
-                  onClick={() =>
-                    void copyText(machine.target, "the SSH target")
-                  }
-                >
+                <ContextMenuItem onClick={() => copySshTarget(machine)}>
                   Copy SSH target
                   <ContextMenuShortcut className="max-w-28 truncate">
                     {machine.target}
                   </ContextMenuShortcut>
                 </ContextMenuItem>
-                <ContextMenuItem
-                  onClick={() =>
-                    void copyText(
-                      new URL(
-                        machinePageUrl(machine.id),
-                        window.location.origin
-                      ).toString(),
-                      "the link"
-                    )
-                  }
-                >
+                <ContextMenuItem onClick={() => copyMachineLink(machine)}>
                   Copy link to {machine.label}
                 </ContextMenuItem>
               </ContextMenuSubContent>
@@ -1206,7 +1205,7 @@ function setMachineSidebarPrefs(next: MachineSidebarPrefs) {
   for (const listener of prefsListeners) listener()
 }
 
-function useMachineSidebarPrefs() {
+export function useMachineSidebarPrefs() {
   return React.useSyncExternalStore(
     (listener) => {
       prefsListeners.add(listener)
@@ -1243,10 +1242,25 @@ function visibleMachines(
   )
 }
 
-function setMachineHidden(id: string, hidden: boolean) {
+export function setMachineHidden(id: string, hidden: boolean) {
   const prefs = getMachineSidebarPrefs()
   const rest = prefs.hidden.filter((entry) => entry !== id)
   setMachineSidebarPrefs({ ...prefs, hidden: hidden ? [...rest, id] : rest })
+}
+
+/** Two machines change places in the order of the user. */
+export function swapMachines(left: string, right: string) {
+  const prefs = getMachineSidebarPrefs()
+  const order = orderMachines(currentMachines(), prefs.order).map(
+    (machine) => machine.id
+  )
+  setMachineSidebarPrefs({ ...prefs, order: swapInOrder(order, left, right) })
+}
+
+/** All machines, also the hidden ones, in the order of the user. */
+export function useOrderedMachines() {
+  const { machines } = useMachines()
+  return orderMachines(machines, useMachineSidebarPrefs().order)
 }
 
 /** The machines that the sidebar shows, in the order of the user. */
