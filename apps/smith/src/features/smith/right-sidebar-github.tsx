@@ -15,7 +15,10 @@ import { OpenRunContext } from "@/features/smith/right-sidebar-actions-data"
 import { EmptyState, IssuesPanel } from "@/features/smith/right-sidebar-issues"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import { PrsPanel } from "@/features/smith/right-sidebar-prs"
-import { useRequestedPr } from "@/features/smith/right-sidebar-prs-data"
+import {
+  useGitHubItemRequests,
+  type RequestedGitHubItem,
+} from "@/features/smith/right-sidebar-prs-data"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import { getErrorMessage } from "@/features/smith/right-sidebar-shared"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -42,7 +45,9 @@ export function GitHubPanel({
   const prsAvailable = useMachineFeature("github-prs")
   const actionsAvailable = useMachineFeature("github-actions")
   const [stored, setStored] = React.useState<Segment>(readSegment)
-  const requested = useRequestedPr()
+  const [requested, setRequested] = React.useState<RequestedGitHubItem | null>(
+    null
+  )
   const [requestedRun, setRequestedRun] = React.useState<{
     id: number
     at: number
@@ -61,15 +66,15 @@ export function GitHubPanel({
   const choose = (value: Segment) => {
     setStored(value)
     safeLocalStorageSetItem(SEGMENT_STORAGE_KEY, value)
-    // A run that a check opened does not open again on a later visit.
+    // What a link or a check opened does not open again on a later visit.
+    setRequested(null)
     setRequestedRun(null)
   }
 
-  React.useEffect(() => {
-    if (!requested) return
-    setStored("prs")
-    safeLocalStorageSetItem(SEGMENT_STORAGE_KEY, "prs")
-  }, [requested])
+  useGitHubItemRequests((item) => {
+    choose(item.kind === "pr" ? "prs" : "issues")
+    setRequested(item)
+  })
 
   // A check of a pull request opens its run in the Actions segment.
   const openRun = React.useCallback((id: number) => {
@@ -136,7 +141,7 @@ export function GitHubPanel({
           cwd={cwd}
           repo={repo}
           active={active}
-          requested={requested}
+          requested={requested?.kind === "pr" ? requested : null}
         />
       )
     }
@@ -183,6 +188,7 @@ export function GitHubPanel({
             viewerContextId={viewerContextId}
             cwd={cwd}
             active={active}
+            requested={requested?.kind === "issue" ? requested : null}
           />
         ) : (
           <OpenRunContext value={actionsAvailable ? openRun : null}>

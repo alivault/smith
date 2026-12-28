@@ -71,7 +71,7 @@ export type SmithEventMap = {
     tab: Exclude<RightSidebarTabValue, "document">
   }
   /** Open a pull request in the GitHub tab (see `right-sidebar-prs-data.ts`). */
-  "smith:open-github-pr": { machineId: string; number: number }
+  "smith:open-github-item": { machineId: string }
   /** Show a background job in the Terminal tab. */
   "smith:open-job-terminal": { jobId: string }
   /** Show a job's row in the Background jobs tab. */

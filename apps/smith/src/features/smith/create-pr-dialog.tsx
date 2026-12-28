@@ -33,7 +33,7 @@ import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import {
-  openGitHubPullRequest,
+  openGitHubItem,
   useBranchPrs,
 } from "@/features/smith/right-sidebar-prs-data"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
@@ -133,7 +133,8 @@ function CreatePrDialog({
       await queryClient.invalidateQueries({
         queryKey: ["smith", "gh-prs", viewerContextId],
       })
-      if (data.number) openGitHubPullRequest(machineId, data.number)
+      if (data.number)
+        openGitHubItem(machineId, { kind: "pr", number: data.number })
     },
     onError: (error) =>
       toast.error(getErrorMessage(error, "Could not create the pull request")),

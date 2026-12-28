@@ -16,12 +16,8 @@ export function conversationDevAddress(href: string) {
   return { port, path: `${url.pathname}${url.search}${url.hash}` }
 }
 
-/** Only a click in the transcript can start a forward, never rendering a message. */
-export async function openConversationDevLink(
-  event: MouseEvent,
-  machineId: string,
-  preview: { agentId: string; cwd: string } | undefined
-) {
+/** The link of a real click in the transcript, never of rendering a message. */
+export function clickedConversationLink(event: MouseEvent) {
   if (
     !event.isTrusted ||
     event.defaultPrevented ||
@@ -31,21 +27,28 @@ export async function openConversationDevLink(
     return
   const link =
     event.target instanceof Element ? event.target.closest("a[href]") : null
-  if (
-    !link ||
-    !event.currentTarget.contains(link) ||
-    link.hasAttribute("download")
-  )
-    return
+  return link &&
+    event.currentTarget.contains(link) &&
+    !link.hasAttribute("download")
+    ? link
+    : undefined
+}
+
+/** A click without a key that asks for a browser tab. */
+export const isPlainClick = (event: MouseEvent) =>
+  event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey
+
+/** Only a click in the transcript can start a forward. */
+export async function openConversationDevLink(
+  event: MouseEvent,
+  machineId: string,
+  preview: { agentId: string; cwd: string } | undefined
+) {
+  const link = clickedConversationLink(event)
+  if (!link) return
   const address = conversationDevAddress(link.getAttribute("href") ?? "")
   if (!address) return
-  if (
-    preview &&
-    event.button === 0 &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey
-  ) {
+  if (preview && isPlainClick(event)) {
     event.preventDefault()
     try {
       const { showPreview } = await import("./agent/browser-preview")

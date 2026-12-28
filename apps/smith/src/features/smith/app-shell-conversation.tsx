@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { flushSync } from "react-dom"
 import { DnaLoader } from "@/components/ui/dna-loader-view"
 import {
@@ -71,10 +72,14 @@ import {
   useMessageJumpValue,
   type MessageJumpStateStore,
 } from "@/features/smith/use-app-shell-message-scroll"
-import { smithAgentScopeKey } from "@/features/smith/query-keys"
+import { smithAgentScopeKey, smithQueryKeys } from "@/features/smith/query-keys"
 import { useMachineFeature } from "@/features/smith/machine-store"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { openConversationDevLink } from "./conversation-dev-link"
+import { openConversationGitHubLink } from "./conversation-github-link"
+import { openGitHubItem } from "./right-sidebar-prs-data"
+import { useToolRenderContext } from "./tool-renderers/registry"
+import type { GhRepo } from "@/lib/smith/api"
 import { normalizeCwd } from "./right-sidebar-shared"
 import {
   hasItemsToUnload,
@@ -850,7 +855,20 @@ function AppShellConversationScroller({
   } = useAppShellMessageScroll()
   const machineId = useMachineId()
   const previewAvailable = useMachineFeature("browser")
+  const pullRequests = useMachineFeature("github-prs")
+  const queryClient = useQueryClient()
+  const { viewerContextId } = useToolRenderContext()
   const onLinkClick = (event: React.MouseEvent) => {
+    openConversationGitHubLink(
+      event,
+      // The agent header reads it. Until then, the browser opens the link.
+      pullRequests
+        ? queryClient.getQueryData<GhRepo>(
+            smithQueryKeys.ghRepo(viewerContextId, normalizeCwd(agentState.cwd))
+          )
+        : undefined,
+      (item) => openGitHubItem(machineId, item)
+    )
     void openConversationDevLink(
       event,
       machineId,

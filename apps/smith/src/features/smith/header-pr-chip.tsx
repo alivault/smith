@@ -9,7 +9,7 @@ import { useGitHubLive, useWake, WakeMenu } from "@/features/smith/github-live"
 import { ChecksIcon, PrStateIcon } from "@/features/smith/right-sidebar-prs"
 import {
   checksTitle,
-  openGitHubPullRequest,
+  openGitHubItem,
   useCurrentBranchPr,
 } from "@/features/smith/right-sidebar-prs-data"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
@@ -96,7 +96,9 @@ export function HeaderPrChip({
           className={cn(
             "inline-flex shrink-0 items-center gap-1 rounded-sm text-xs whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           )}
-          onClick={() => openGitHubPullRequest(machineId, pr.number)}
+          onClick={() =>
+            openGitHubItem(machineId, { kind: "pr", number: pr.number })
+          }
         >
           <PrStateIcon pr={pr} className="size-3" />
           <span className="tabular-nums">#{pr.number}</span>

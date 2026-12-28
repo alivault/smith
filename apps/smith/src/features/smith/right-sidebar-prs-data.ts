@@ -322,50 +322,53 @@ export function checksTitle(checks: GhCheckSummary) {
 }
 
 // ---------------------------------------------------------------------------
-// Open a pull request in the GitHub tab from elsewhere (the agent header)
+// Open a pull request or an issue in the GitHub tab from elsewhere (the agent
+// header, a link in the conversation)
 
-let pendingOpenPr: { machineId: string; number: number; at: number } | null =
-  null
+export type GitHubItem = { kind: "pr" | "issue"; number: number }
+/** An item to open. Each request is a new object. */
+export type RequestedGitHubItem = GitHubItem & { at: number }
+
+let pendingItem: (RequestedGitHubItem & { machineId: string }) | null = null
 /** A request that no shown tab took in this time is old. */
-const OPEN_PR_TTL_MS = 10_000
+const OPEN_ITEM_TTL_MS = 10_000
 
 /**
- * Show the GitHub tab with a pull request. The tab may mount or show after
- * this call, so the request also waits until a shown tab takes it.
+ * Show the GitHub tab with a pull request or an issue. The tab may mount or
+ * show after this call, so the request also waits until a shown tab takes it.
  */
-export function openGitHubPullRequest(machineId: string, number: number) {
-  pendingOpenPr = { machineId, number, at: Date.now() }
+export function openGitHubItem(
+  machineId: string,
+  { kind, number }: GitHubItem
+) {
+  pendingItem = { machineId, kind, number, at: Date.now() }
   emitSmithEvent("smith:open-sidebar-tab", { tab: "issues" })
-  emitSmithEvent("smith:open-github-pr", { machineId, number })
+  emitSmithEvent("smith:open-github-item", { machineId })
 }
 
 /**
- * The pull request that the GitHub tab must open, with a new value per
- * request. Only effects take a request: a tab in a hidden Activity (a
- * closed sidebar, another tab) renders but runs no effects, and a render
- * can be thrown away. Effects run again each time the tab shows.
+ * Calls `onRequest` with the item that the GitHub tab must open. Only
+ * effects take a request: a tab in a hidden Activity (a closed sidebar,
+ * another tab) renders but runs no effects, and a render can be thrown away.
+ * Effects run again each time the tab shows.
  */
-export function useRequestedPr() {
+export function useGitHubItemRequests(
+  onRequest: (item: RequestedGitHubItem) => void
+) {
   const machineId = useMachineId()
-  const [requested, setRequested] = React.useState<{
-    number: number
-    at: number
-  } | null>(null)
-  const take = React.useCallback(() => {
-    const pending = pendingOpenPr
+  const take = React.useEffectEvent(() => {
+    const pending = pendingItem
     if (!pending || pending.machineId !== machineId) return
     // Read the fields before the reset: the minifier inlines `pending` as
-    // `pendingOpenPr`.
-    const { number, at } = pending
-    pendingOpenPr = null
-    if (Date.now() - at > OPEN_PR_TTL_MS) return
-    setRequested({ number, at })
-  }, [machineId])
+    // `pendingItem`.
+    const { kind, number, at } = pending
+    pendingItem = null
+    if (Date.now() - at <= OPEN_ITEM_TTL_MS) onRequest({ kind, number, at })
+  })
   React.useEffect(() => {
     take()
-  }, [take])
-  useSmithEvent("smith:open-github-pr", (detail) => {
+  }, [machineId])
+  useSmithEvent("smith:open-github-item", (detail) => {
     if (detail.machineId === machineId) take()
   })
-  return requested
 }

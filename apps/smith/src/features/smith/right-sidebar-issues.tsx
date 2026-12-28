@@ -1513,10 +1513,13 @@ export function IssuesPanel({
   viewerContextId,
   cwd,
   active,
+  requested,
 }: {
   viewerContextId: string
   cwd: string
   active: boolean
+  /** An issue to open, from a link. */
+  requested: { number: number } | null
 }) {
   const repoQuery = useGitHubRepo({ viewerContextId, cwd, enabled: active })
   const repo = repoQuery.data?.available ? repoQuery.data : undefined
@@ -1566,6 +1569,10 @@ export function IssuesPanel({
     setSearchInput("")
     setSearch("")
   }, [cwd])
+
+  React.useEffect(() => {
+    if (requested) setOpenNumber(requested.number)
+  }, [requested])
 
   const createIssue = async (input: {
     title: string

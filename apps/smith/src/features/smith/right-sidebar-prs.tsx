@@ -1788,7 +1788,7 @@ export function PrsPanel({
   cwd: string
   repo: AvailableRepo
   active: boolean
-  /** A pull request to open, from the agent header. */
+  /** A pull request to open, from the agent header or a link. */
   requested: { number: number; at: number } | null
 }) {
   const [filter, setFilterState] = React.useState<PrFilter>(readFilter)
