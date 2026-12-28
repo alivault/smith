@@ -8,7 +8,7 @@
  * conversation that shares the entries before the edit, so their stars stay.
  */
 import { homedir } from "node:os"
-import { join, resolve } from "node:path"
+import { join, relative, resolve } from "node:path"
 
 import type { Context } from "@earendil-works/chord/context"
 import {
@@ -52,6 +52,7 @@ const PAGE_SIZE = 60
 const MAX_PAGE_SIZE = 2000
 /** How much of a user message a group shows. */
 const REQUEST_CHARS = 300
+const MAX_SEARCH_CHARS = 300
 /** New images of a moment make one event. */
 const EVENT_DELAY_MS = 250
 
@@ -155,14 +156,18 @@ async function catalog(
   }
 
   const used = new Map<string, CatalogRequest>()
+  /** The whole text of the user messages, for the search. */
+  const texts = new Map<string, string>()
   const images = [...found.values()].sort(compareImages).map((image) => {
     const request = requestOf(requests, image.entry)
-    if (request && !used.has(String(request.entry)))
+    if (request && !used.has(String(request.entry))) {
+      texts.set(String(request.entry), request.text)
       used.set(String(request.entry), {
         id: String(request.entry),
         text: request.text.slice(0, REQUEST_CHARS),
         ...(request.at ? { at: request.at } : {}),
       })
+    }
     return {
       id: imageId(image),
       agentId: image.agentId,
@@ -185,7 +190,46 @@ async function catalog(
       ...(request ? { request: String(request.entry) } : {}),
     } satisfies CatalogImage
   })
-  return { images, requests: used }
+  return { images, requests: used, texts }
+}
+
+/** A path without the folders that most images of an agent share. */
+function pathToSearch(path: string, cwd: string) {
+  for (const folder of [cwd, homedir()]) {
+    const inside = relative(folder, path)
+    if (inside && !inside.startsWith("..")) return inside
+  }
+  return path
+}
+
+const forSearch = (text: string) => text.normalize("NFC").toLowerCase()
+
+/**
+ * Whether an image has all words of a search: in its file, its title (the
+ * address of a browser page), its subagent, or the message of its group.
+ */
+function imageSearch(
+  query: string,
+  cwd: string,
+  texts: ReadonlyMap<string, string>
+): (image: CatalogImage) => boolean {
+  const words = forSearch(query).split(/\s+/).filter(Boolean)
+  // Many images have the same message.
+  const messages = new Map<string, string>()
+  const messageOf = (id: string) => {
+    let text = messages.get(id)
+    if (text === undefined)
+      messages.set(id, (text = forSearch(texts.get(id) ?? "")))
+    return text
+  }
+  return ({ path, title, subagent, request }) => {
+    if (words.length === 0) return true
+    const own = forSearch(
+      [path ? pathToSearch(path, cwd) : "", title, subagent].join("\n")
+    )
+    const message = request ? messageOf(request) : ""
+    return words.every((word) => own.includes(word) || message.includes(word))
+  }
 }
 
 function absolutePath(
@@ -216,15 +260,21 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
         MAX_PAGE_SIZE,
         Math.max(1, Math.floor(Number(body.limit)) || PAGE_SIZE)
       )
-      const { images, requests } = await catalog(
+      const { images, requests, texts } = await catalog(
         index,
         services,
         agentId,
         context
       )
+      const found = imageSearch(
+        typeof body.q === "string" ? body.q.slice(0, MAX_SEARCH_CHARS) : "",
+        services.agents.meta(agentId).cwd,
+        texts
+      )
       const matching: CatalogImage[] = []
       const counts = { all: 0, agent: 0, subagents: 0, user: 0, starred: 0 }
       for (const image of images) {
+        if (!found(image)) continue
         const from = originOf(image)
         const fromMatches = !origin || from === origin
         if (fromMatches && image.starred) counts.starred += 1
@@ -241,9 +291,9 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
         ok: true,
         images: page,
         requests: [...requests.values()].filter(({ id }) => named.has(id)),
-        /** How many images the filter has, over all pages. */
+        /** How many images the filter and the search have, over all pages. */
         total: matching.length,
-        /** All images, without a filter. */
+        /** All images, without a filter or a search. */
         all: images.length,
         /** How many images each choice of the filter would show. */
         counts,

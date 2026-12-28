@@ -8,7 +8,11 @@
  * moves. A hidden tab does no work.
  */
 import * as React from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import {
   ArrowUpIcon,
   CopyIcon,
@@ -19,6 +23,7 @@ import {
   ListFilterIcon,
   MessageSquareIcon,
   PaperclipIcon,
+  SearchIcon,
   StarIcon,
 } from "lucide-react"
 
@@ -33,6 +38,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { postAgentJson } from "@/features/smith/agent/agent-extensions"
@@ -72,6 +82,8 @@ import { cn } from "@/lib/utils"
 const PAGE_SIZE = 30
 /** The next page loads this far before its place comes into view. */
 const LOAD_MARGIN_PX = 1000
+/** The search starts when the user stops typing for this long. */
+const SEARCH_MS = 200
 /** Closer to the top than this, new images show at once. */
 const TOP_PX = 8
 
@@ -87,6 +99,8 @@ type CatalogScope = {
   agentId: string
   viewerContextId: string
   filter: ImageFilter
+  /** The text that the images must match. Empty for all. */
+  search: string
 }
 
 /**
@@ -94,7 +108,7 @@ type CatalogScope = {
  * read) run one after the other, so an old answer never replaces a new one.
  */
 function useCatalog(
-  { agentId, viewerContextId, filter }: CatalogScope,
+  { agentId, viewerContextId, filter, search }: CatalogScope,
   active: boolean
 ) {
   const machineId = useMachineId()
@@ -106,6 +120,7 @@ function useCatalog(
     agentId,
     filter.from,
     filter.starred,
+    search,
   ]
   const load = (searchParams: { limit: number; before?: string }) =>
     fetchJson<Catalog>(
@@ -116,6 +131,7 @@ function useCatalog(
         searchParams: {
           from: filter.from,
           ...(filter.starred ? { starred: "1" } : {}),
+          ...(search ? { q: search } : {}),
           ...searchParams,
         },
       })
@@ -126,6 +142,8 @@ function useCatalog(
     enabled: active,
     // The events of the server tell when to read it again.
     staleTime: Infinity,
+    // The images stay until those of the new search or filter come.
+    placeholderData: keepPreviousData,
   })
 
   const lineRef = React.useRef<Promise<unknown>>(Promise.resolve())
@@ -157,6 +175,11 @@ function useCatalog(
   // images as the tab shows already.
   const refreshWaitsRef = React.useRef(false)
   const refresh = () => {
+    if (!queryClient.getQueryData(queryKey)) {
+      // The first read still runs, and can miss the change: start it again.
+      void queryClient.refetchQueries({ queryKey, exact: true })
+      return
+    }
     if (refreshWaitsRef.current) return
     refreshWaitsRef.current = true
     change((catalog) => {
@@ -169,7 +192,7 @@ function useCatalog(
 
   const onShow = React.useEffectEvent(() => {
     // A tab that comes back missed the events; the first read is the query's.
-    if (query.data) refresh()
+    if (query.data && !query.isPlaceholderData) refresh()
   })
   const scope = queryKey.join("\n")
   React.useEffect(() => {
@@ -222,15 +245,19 @@ export function ImagesTab({
   )
 }
 
-/** How many images show, and why not all of them; the filter in one button. */
+/** The search, which says how many images there are, and the filter. */
 function ImagesHeader({
   catalog,
   filter,
   onFilterChange,
+  searchText,
+  onSearchTextChange,
 }: {
   catalog: Catalog | undefined
   filter: ImageFilter
   onFilterChange: (filter: ImageFilter) => void
+  searchText: string
+  onSearchTextChange: (text: string) => void
 }) {
   const origin = ORIGINS.find(({ value }) => value === filter.from)!
   const active = [
@@ -243,17 +270,37 @@ function ImagesHeader({
     </span>
   )
   return (
-    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 pr-1.5 pl-3 text-xs">
-      {active.length > 0 ? (
-        <span className="min-w-0 truncate font-medium">
-          {active.join(" · ")}
-        </span>
-      ) : null}
-      <span className="shrink-0 text-muted-foreground tabular-nums">
-        {catalog
-          ? `${catalog.total.toLocaleString()} ${catalog.total === 1 ? "image" : "images"}`
-          : null}
-      </span>
+    <header className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border/60 px-1.5">
+      <InputGroup className="h-7 min-w-0 flex-1">
+        <InputGroupAddon>
+          <SearchIcon />
+        </InputGroupAddon>
+        <InputGroupInput
+          type="search"
+          value={searchText}
+          placeholder={[
+            catalog && !searchText
+              ? `Search ${catalog.total.toLocaleString()} ${catalog.total === 1 ? "image" : "images"}`
+              : "Search images",
+            ...active,
+          ].join(" · ")}
+          aria-label="Search images"
+          onChange={(event) => onSearchTextChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !searchText) return
+            event.preventDefault()
+            event.stopPropagation()
+            onSearchTextChange("")
+          }}
+        />
+        {searchText && catalog ? (
+          <InputGroupAddon align="inline-end">
+            <span role="status" className="text-xs tabular-nums">
+              {catalog.total.toLocaleString()}
+            </span>
+          </InputGroupAddon>
+        ) : null}
+      </InputGroup>
       <DropdownMenu>
         <TitleTooltip title="Filter">
           <DropdownMenuTrigger
@@ -263,7 +310,6 @@ function ImagesHeader({
                 variant="ghost"
                 aria-label="Filter images"
                 className={cn(
-                  "ml-auto",
                   active.length > 0 &&
                     "bg-primary/10 text-primary hover:text-primary"
                 )}
@@ -314,13 +360,15 @@ function ImagesPanel({
   filter,
   onFilterChange,
   viewerContextId,
-}: CatalogScope & {
+}: Omit<CatalogScope, "search"> & {
   active: boolean
   onFilterChange: (filter: ImageFilter) => void
 }) {
   const machineId = useMachineId()
+  const [searchText, setSearchText] = React.useState("")
+  const [search, setSearch] = React.useState("")
   const { query, loadMore, moreFailed, star } = useCatalog(
-    { agentId, viewerContextId, filter },
+    { agentId, viewerContextId, filter, search },
     active
   )
   const catalog = query.data
@@ -353,6 +401,16 @@ function ImagesPanel({
     showNewest()
     onFilterChange(next)
   }
+  const applySearch = React.useEffectEvent(() => {
+    const next = searchText.trim()
+    if (next === search) return
+    showNewest()
+    setSearch(next)
+  })
+  React.useEffect(() => {
+    const timer = window.setTimeout(applySearch, searchText ? SEARCH_MS : 0)
+    return () => window.clearTimeout(timer)
+  }, [searchText])
 
   const [openIndex, setOpenIndex] = React.useState<number | null>(null)
   const [menu, setMenu] = React.useState<ImageMenu | null>(null)
@@ -414,6 +472,8 @@ function ImagesPanel({
           catalog={catalog}
           filter={filter}
           onFilterChange={changeFilter}
+          searchText={searchText}
+          onSearchTextChange={setSearchText}
         />
       )}
       <div className="relative min-h-0 flex-1">
@@ -449,13 +509,18 @@ function ImagesPanel({
                 "No images yet. The screenshots that the agent looks at, and the images that you send, appear here."
               ) : (
                 <>
-                  {filter.starred
-                    ? "No starred images here. Star the ones that you want to find again."
-                    : "No images here."}
+                  {search
+                    ? `No image matches “${search}”.`
+                    : filter.starred
+                      ? "No starred images here. Star the ones that you want to find again."
+                      : "No images here."}
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => changeFilter(NO_FILTER)}
+                    onClick={() => {
+                      setSearchText("")
+                      changeFilter(NO_FILTER)
+                    }}
                   >
                     Show all images
                   </Button>

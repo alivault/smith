@@ -34,9 +34,9 @@ export type CatalogRequest = { id: string; text: string; at?: number }
 export type Catalog = {
   images: Array<CatalogImage>
   requests: Array<CatalogRequest>
-  /** The images of the filter, over all pages. */
+  /** The images of the filter and the search, over all pages. */
   total: number
-  /** All images, without a filter. */
+  /** All images, without a filter or a search. */
   all: number
   /** How many images each choice of the filter would show. */
   counts: Record<ImageFilter["from"] | "starred", number>

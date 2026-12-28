@@ -349,6 +349,24 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
       400
     )
 
+    // The search: the file, the title, the subagent and the user message.
+    const search = async (text: string, more = "") =>
+      list(url, main, `&q=${encodeURIComponent(text)}${more}`)
+    assert.deepEqual(names(await search("SHOTS/one")), ["one.png"])
+    assert.equal((await search("the plan")).images[0]?.title, "The plan")
+    assert.deepEqual(names(await search("contrast")), ["sub.png"])
+    const darker = await search(" darker ")
+    assert.deepEqual(names(darker), ["user", "four.png"])
+    assert.deepEqual(names(await search("darker four")), ["four.png"])
+    assert.equal((await search("darker", "&from=user")).total, 1)
+    assert.deepEqual(
+      [darker.total, darker.all, darker.counts.all, darker.counts.user],
+      [2, 11, 2, 1]
+    )
+    const none = await search("darker one.png")
+    assert.deepEqual([none.total, none.all], [0, 11])
+    assert.equal((await search("like this", "&limit=2")).images.length, 2)
+
     // Every image of the list has data on the image route, also small.
     for (const { agentId, entryId, index } of page.images)
       for (const size of ["", "?size=thumb", "?size=full"]) {
