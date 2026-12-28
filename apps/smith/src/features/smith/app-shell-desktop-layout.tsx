@@ -26,7 +26,17 @@ import {
 import type { PhoneSidebarProps } from "@/features/smith/phone-sidebar"
 import type { PhoneSidebarState } from "@/features/smith/phone-sidebar-state"
 import type { DesktopSidebarProps } from "@/features/smith/right-sidebar"
-import type { DesktopSidebarStore } from "@/features/smith/right-sidebar-layout-state"
+import {
+  areaBoxes,
+  isConversationPane,
+  MIN_TOOL_WIDTH,
+  setToolWidth,
+  toolWidth,
+} from "@/features/smith/right-sidebar-layout"
+import {
+  changeLayout,
+  type DesktopSidebarStore,
+} from "@/features/smith/right-sidebar-layout-state"
 import type { OpenProjectFileOptions } from "@/features/smith/right-sidebar-types"
 import { MachineConnectionBanner } from "@/features/smith/machines"
 import { JobFocusWatcher } from "@/features/smith/agent/job-state"
@@ -42,16 +52,9 @@ import {
 } from "@/hooks/use-sidebar-resize"
 import {
   focusShellSide,
-  SHELL_RIGHT_MIN_WIDTH,
   updateShellLayout,
   useShellLayout,
 } from "@/hooks/use-shell-layout"
-import { useMachineId } from "@/lib/smith/machine-context"
-import {
-  DEFAULT_SIDEBAR_WIDTH,
-  resizeSidebarWidth,
-  visitSidebarWidth,
-} from "@/features/smith/right-sidebar-widths"
 import type { AgentState } from "@/lib/smith"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
@@ -246,7 +249,8 @@ const AppShellPhoneSidebar = React.memo(function AppShellPhoneSidebar({
   )
 })
 
-function AppShellDesktopSidebar({
+// A new conversation element also renders the panes, but not the tools.
+const AppShellDesktopSidebar = React.memo(function AppShellDesktopSidebar({
   active,
   agentStore,
   routeAgentId,
@@ -284,7 +288,7 @@ function AppShellDesktopSidebar({
       </React.Suspense>
     </aside>
   )
-}
+})
 
 function clampDesktopPanelSize(value: number, min: number, max: number) {
   if (!Number.isFinite(value)) return min
@@ -297,18 +301,18 @@ function AppShellDesktopResizeHandle({
   label,
   max,
   min,
+  onPreview,
   onResize,
-  onResizeEnd,
-  onResizeStart,
   size,
 }: {
   agentId: string | undefined
   label: string
   max: number
   min: number
+  /** Show a size while the pointer drags; null ends the drag. */
+  onPreview: (size: number | null) => void
+  /** Keep a size. */
   onResize: (size: number) => void
-  onResizeEnd?: () => void
-  onResizeStart?: () => void
   size: number
 }) {
   // Stop the document drag if the sidebar closes or changes agent mid-drag.
@@ -317,9 +321,8 @@ function AppShellDesktopResizeHandle({
   const propsRef = useLatestRef({
     max,
     min,
+    onPreview,
     onResize,
-    onResizeEnd,
-    onResizeStart,
     size,
   })
   const [horizontalResizeCursor, setHorizontalResizeCursor] =
@@ -346,10 +349,8 @@ function AppShellDesktopResizeHandle({
       ? "cursor-ew-resize"
       : "cursor-col-resize"
 
-  const resizeTo = (nextSize: number) => {
-    const current = propsRef.current
-    current.onResize(clampDesktopPanelSize(nextSize, current.min, current.max))
-  }
+  const clampSize = (nextSize: number) =>
+    clampDesktopPanelSize(nextSize, propsRef.current.min, propsRef.current.max)
 
   return (
     <div
@@ -368,31 +369,33 @@ function AppShellDesktopResizeHandle({
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
         event.preventDefault()
         const delta = event.shiftKey ? 48 : 16
-        resizeTo(
-          propsRef.current.size + (event.key === "ArrowLeft" ? delta : -delta)
+        const { onResize, size: current } = propsRef.current
+        onResize(
+          clampSize(current + (event.key === "ArrowLeft" ? delta : -delta))
         )
       }}
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.preventDefault()
 
-        const current = propsRef.current
         const startX = event.clientX
-        const startSize = current.size
+        const startSize = propsRef.current.size
+        let nextSize = startSize
 
         const cursor = getSidebarHorizontalResizeCursor()
         const previousCursor = document.body.style.cursor
         const previousUserSelect = document.body.style.userSelect
         const cleanupGlobalResizeCursor = installGlobalResizeCursor(cursor)
 
-        current.onResizeStart?.()
+        propsRef.current.onPreview(startSize)
         Object.assign(document.body.style, {
           userSelect: "none",
           cursor,
         })
 
         const handlePointerMove = (moveEvent: PointerEvent) => {
-          resizeTo(startSize + startX - moveEvent.clientX)
+          nextSize = clampSize(startSize + startX - moveEvent.clientX)
+          propsRef.current.onPreview(nextSize)
         }
         const handlePointerUp = () => {
           stopDrag.current = null
@@ -404,7 +407,8 @@ function AppShellDesktopResizeHandle({
           document.removeEventListener("pointermove", handlePointerMove)
           document.removeEventListener("pointerup", handlePointerUp)
           document.removeEventListener("pointercancel", handlePointerUp)
-          propsRef.current.onResizeEnd?.()
+          if (nextSize !== startSize) propsRef.current.onResize(nextSize)
+          propsRef.current.onPreview(null)
         }
 
         stopDrag.current = handlePointerUp
@@ -413,6 +417,122 @@ function AppShellDesktopResizeHandle({
         document.addEventListener("pointercancel", handlePointerUp)
       }}
     />
+  )
+}
+
+/**
+ * The panes of the desktop: the conversation and the tools, each at its box
+ * of the layout (`areaBoxes`). Both boxes are always in the page and only
+ * their place changes, so the conversation keeps its DOM nodes at any place.
+ * The children come as props: a resize or a change of the layout renders
+ * this component, not the conversation.
+ */
+function AppShellDesktopPanes({
+  conversation,
+  open,
+  routeAgentId,
+  store,
+  ...sidebarProps
+}: Omit<
+  React.ComponentProps<typeof AppShellDesktopSidebar>,
+  "active" | "store"
+> & {
+  conversation: React.ReactNode
+  /**
+   * The user wants the tools open. They can still be hidden when the window
+   * is too narrow (see use-shell-layout.ts).
+   */
+  open: boolean
+  store: DesktopSidebarStore
+}) {
+  const root = useSelector(store, (state) => state.layout.root)
+  const chosenWidth = useSelector(store, (state) => toolWidth(state.layout))
+  const [draggedWidth, setDraggedWidth] = React.useState<number | null>(null)
+  const width = draggedWidth ?? chosenWidth
+  const rightShown = useShellLayout((layout) => layout.rightShown)
+  const fittedWidth = useShellLayout((layout) => layout.rightWidth)
+  const maxWidth = useShellLayout((layout) => layout.rightMaxWidth)
+  const shown = open && rightShown
+  const shownWidth = shown ? fittedWidth : 0
+  const [mounted, setMounted] = React.useState(shown)
+  if (shown && !mounted) setMounted(true)
+
+  React.useEffect(preloadRightSidebarWhenIdle, [])
+  React.useLayoutEffect(() => {
+    updateShellLayout({
+      rightOpen: open,
+      rightWidth: width,
+      rightMinWidth: MIN_TOOL_WIDTH,
+    })
+  }, [open, width])
+
+  const boxes = areaBoxes(root, () => shownWidth)
+  const conversationBox = boxes.find(({ node }) => isConversationPane(node))
+  const toolsBox = boxes.find(({ node }) => !isConversationPane(node))
+  const transitionClassName =
+    draggedWidth === null
+      ? "transition-[left,right,width] duration-200 ease-linear"
+      : ""
+
+  return (
+    <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div
+        data-desktop-panel="conversation"
+        className={`absolute overflow-hidden max-md:inset-0! ${transitionClassName}`}
+        style={conversationBox?.box}
+      >
+        {conversation}
+      </div>
+
+      {/* The aside is always in the page, also while it is empty and
+          closed: in WebKit, adding or removing this sibling of the
+          conversation made the browser lay out the whole conversation
+          again (about 500 ms for a long one). Its width only changes. */}
+      <aside
+        aria-label="Desktop side workspace"
+        aria-hidden={!shown}
+        data-state={shown ? "open" : "closed"}
+        data-desktop-panel="side-workspace"
+        className={`absolute hidden overflow-visible bg-background pt-[env(safe-area-inset-top)] data-[state=closed]:pointer-events-none md:flex ${transitionClassName}`}
+        style={toolsBox?.box}
+      >
+        {mounted ? (
+          <div
+            data-desktop-panel="git"
+            className={`relative h-full min-h-0 min-w-0 shrink-0 overflow-visible ${transitionClassName}`}
+            style={{ width: shownWidth }}
+          >
+            {shown ? (
+              <AppShellDesktopResizeHandle
+                agentId={routeAgentId}
+                label="Resize right sidebar"
+                min={Math.min(MIN_TOOL_WIDTH, maxWidth)}
+                max={maxWidth}
+                size={shownWidth}
+                onPreview={(size) => {
+                  // Tools that the user resizes get priority over the left
+                  // sidebar.
+                  if (size !== null) focusShellSide("right")
+                  setDraggedWidth(size)
+                }}
+                onResize={(size) => {
+                  focusShellSide("right")
+                  changeLayout(store, (layout) => setToolWidth(layout, size))
+                }}
+              />
+            ) : null}
+            <div className="h-full min-h-0 min-w-0 overflow-hidden">
+              <AppShellDesktopSidebar
+                {...sidebarProps}
+                active={shown}
+                routeAgentId={routeAgentId}
+                store={store}
+              />
+            </div>
+          </div>
+        ) : null}
+      </aside>
+    </div>
   )
 }
 
@@ -543,28 +663,6 @@ function useAppShellTabsControllerView({
     currentTab === "terminal"
       ? "min-h-0 flex-1 overflow-hidden pb-(--safe-bottom) md:hidden"
       : "hidden"
-  // The user wants the right sidebar open. It can still be hidden when the
-  // window is too narrow (see use-shell-layout.ts).
-  const desktopGitPanelRequested = !isMobile && gitPanelOpen
-  const rightShown = useShellLayout((layout) => layout.rightShown)
-  const desktopSideWorkspaceFittedWidth = useShellLayout(
-    (layout) => layout.rightWidth
-  )
-  const desktopSideWorkspaceMaxWidth = useShellLayout(
-    (layout) => layout.rightMaxWidth
-  )
-  const desktopGitPanelOpen = desktopGitPanelRequested && rightShown
-  const desktopSideWorkspaceOpen = desktopGitPanelOpen
-  const machineId = useMachineId()
-  const [sidebarWidth, setSidebarWidth] = React.useState(DEFAULT_SIDEBAR_WIDTH)
-  React.useLayoutEffect(() => {
-    if (!isMobile) {
-      setSidebarWidth(visitSidebarWidth(machineId, agentPaneAgentId))
-    }
-  }, [machineId, agentPaneAgentId, isMobile])
-  const [desktopGitPanelMounted, setDesktopGitPanelMounted] =
-    React.useState(desktopGitPanelOpen)
-  const [desktopPanelResizing, setDesktopPanelResizing] = React.useState(false)
 
   const agentPane = (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -656,53 +754,6 @@ function useAppShellTabsControllerView({
     </div>
   )
 
-  React.useLayoutEffect(() => {
-    if (isMobile) {
-      setDesktopGitPanelMounted(false)
-      return
-    }
-
-    if (desktopSideWorkspaceOpen) {
-      setDesktopGitPanelMounted(true)
-    }
-  }, [desktopSideWorkspaceOpen, isMobile])
-
-  React.useEffect(() => {
-    if (!isMobile) preloadRightSidebarWhenIdle()
-  }, [isMobile])
-
-  const desktopGitPanelRendered =
-    desktopSideWorkspaceOpen || desktopGitPanelMounted || desktopGitPanelOpen
-  // The agent's width stays the same across tabs, including open files.
-  React.useLayoutEffect(() => {
-    updateShellLayout({
-      rightOpen: desktopGitPanelRequested,
-      rightWidth: sidebarWidth,
-      rightMinWidth: SHELL_RIGHT_MIN_WIDTH,
-    })
-  }, [desktopGitPanelRequested, sidebarWidth])
-  const desktopSideWorkspaceRendered =
-    desktopSideWorkspaceOpen || desktopGitPanelMounted
-  const desktopSideWorkspaceWidth = desktopSideWorkspaceOpen
-    ? desktopSideWorkspaceFittedWidth
-    : 0
-  const desktopTransitionClassName = !desktopPanelResizing
-    ? "transition-[width] duration-200 ease-linear"
-    : ""
-  const desktopResizeStart = () => {
-    setDesktopPanelResizing(true)
-  }
-  const desktopResizeEnd = () => {
-    setDesktopPanelResizing(false)
-  }
-  const setDesktopSideWorkspaceWidth = (nextSize: number) => {
-    // A sidebar that the user resizes gets priority over the left sidebar.
-    focusShellSide("right")
-    setSidebarWidth(
-      resizeSidebarWidth(machineId, agentPaneAgentId, sidebarWidth, nextSize)
-    )
-  }
-
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden"
@@ -728,73 +779,20 @@ function useAppShellTabsControllerView({
       {isMobile ? (
         <div className="flex min-h-0 flex-1 overflow-hidden">{agentPane}</div>
       ) : (
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <div
-            data-desktop-panel="conversation"
-            className={`h-full min-h-0 min-w-0 shrink-0 overflow-hidden max-md:w-full! ${desktopTransitionClassName}`}
-            style={{
-              width: desktopSideWorkspaceOpen
-                ? `calc(100% - ${desktopSideWorkspaceWidth}px)`
-                : "100%",
-            }}
-          >
-            {agentPane}
-          </div>
-
-          {/* The aside is always in the page, also while it is empty and
-                closed: in WebKit, adding or removing this sibling of the
-                conversation made the browser lay out the whole conversation
-                again (about 500 ms for a long one). Its width only changes. */}
-          <aside
-            aria-label="Desktop side workspace"
-            aria-hidden={!desktopSideWorkspaceOpen}
-            data-state={desktopSideWorkspaceOpen ? "open" : "closed"}
-            data-desktop-panel="side-workspace"
-            className={`hidden h-full min-h-0 min-w-0 shrink-0 overflow-visible bg-background pt-[env(safe-area-inset-top)] data-[state=closed]:pointer-events-none md:flex ${desktopTransitionClassName}`}
-            style={{ width: `${desktopSideWorkspaceWidth}px` }}
-          >
-            {desktopSideWorkspaceRendered && desktopGitPanelRendered ? (
-              <div
-                data-desktop-panel="git"
-                className={`relative h-full min-h-0 min-w-0 shrink-0 overflow-visible ${desktopTransitionClassName}`}
-                style={{ width: `${desktopSideWorkspaceWidth}px` }}
-              >
-                {desktopGitPanelOpen ? (
-                  <AppShellDesktopResizeHandle
-                    agentId={agentPaneAgentId}
-                    label="Resize right sidebar"
-                    min={Math.min(
-                      SHELL_RIGHT_MIN_WIDTH,
-                      desktopSideWorkspaceMaxWidth
-                    )}
-                    max={desktopSideWorkspaceMaxWidth}
-                    size={desktopSideWorkspaceWidth}
-                    onResize={setDesktopSideWorkspaceWidth}
-                    onResizeStart={desktopResizeStart}
-                    onResizeEnd={desktopResizeEnd}
-                  />
-                ) : null}
-                <div className="h-full min-h-0 min-w-0 overflow-hidden">
-                  {desktopGitPanelRendered ? (
-                    <AppShellDesktopSidebar
-                      viewerContextId={viewerContextId}
-                      agentStore={agentStore}
-                      active={desktopGitPanelOpen}
-                      diffLineComments={diffLineComments}
-                      onAddDiffLineComment={onAddDiffLineComment}
-                      onChangeQuietly={onChangeSidebarQuietly}
-                      onCloseTabs={onCloseSidebarTabs}
-                      onHideTerminal={onHideTerminal}
-                      onOpenFile={onOpenFileViewTab}
-                      routeAgentId={routeAgentId}
-                      store={desktopSidebarStore}
-                    />
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-          </aside>
-        </div>
+        <AppShellDesktopPanes
+          conversation={agentPane}
+          open={gitPanelOpen}
+          viewerContextId={viewerContextId}
+          agentStore={agentStore}
+          diffLineComments={diffLineComments}
+          onAddDiffLineComment={onAddDiffLineComment}
+          onChangeQuietly={onChangeSidebarQuietly}
+          onCloseTabs={onCloseSidebarTabs}
+          onHideTerminal={onHideTerminal}
+          onOpenFile={onOpenFileViewTab}
+          routeAgentId={routeAgentId}
+          store={desktopSidebarStore}
+        />
       )}
     </div>
   )

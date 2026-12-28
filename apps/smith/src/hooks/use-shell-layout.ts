@@ -16,7 +16,6 @@ import * as React from "react"
 
 export const SHELL_LEFT_MIN_WIDTH = 240
 export const SHELL_CENTER_MIN_WIDTH = 440
-export const SHELL_RIGHT_MIN_WIDTH = 240
 
 // Below this window width, the app uses the compact layout. Tailwind uses the
 // same value for the `md` breakpoint (`--breakpoint-md: 42.5rem` in
@@ -152,7 +151,8 @@ let shellLayoutInput: ShellLayoutInput = {
   leftWidth: 320,
   rightOpen: false,
   rightWidth: 320,
-  rightMinWidth: SHELL_RIGHT_MIN_WIDTH,
+  // The panes set the width and its minimum when they show.
+  rightMinWidth: 0,
   priority: "left",
 }
 let shellLayout = solveShellLayout(shellLayoutInput)

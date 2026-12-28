@@ -1,5 +1,6 @@
 /**
- * The live state of the desktop sidebar: the layout of the shown agent, and
+ * The live state of the desktop panes: the layout of the shown agent (the
+ * conversation, the tools, and their sizes), and
  * short-lived requests to the tabs. The layout is the only truth of which
  * tab is where and which tab a pane shows. The phone layout has its own
  * state (phone-sidebar-state.ts), so neither changes the other.

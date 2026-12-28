@@ -1,24 +1,30 @@
 /**
- * The right sidebar of each agent on the desktop, in storage: open or
- * closed, and its layout (right-sidebar-layout.ts). When the user goes to
- * an agent, the sidebar shows as the user left it there.
+ * The panes of each agent on the desktop, in storage: the tool side open or
+ * closed, and the layout with its sizes (right-sidebar-layout.ts). When the
+ * user goes to an agent, the panes show as the user left them there.
  *
  * - One key of the agent's machine keeps the layouts of the newest
  *   `AGENT_LIMIT` agents, so the entries of deleted agents go.
  * - One global key keeps the last used layout. An agent takes it on its
  *   first visit, without the file and document tabs. A draft uses it, and
  *   keeps its own files, so the agent that it becomes starts the same way.
+ *   Its width is the last one that the user set, for any agent.
  *
  * Older versions kept only a selected tab for each agent, and which tabs are
- * open for the window. Their keys are read once, for an agent or a window
- * that has no layout. The phone layout still uses the keys of the window.
+ * open for the window; later ones kept the width of the tools in keys of its
+ * own. Their keys are read once, for an agent or a window that has no layout
+ * or no width in it. The phone layout still uses the keys of the window.
  */
 import {
   arriveTab,
   createLayout,
   inheritedLayout,
   isDocument,
+  layoutPanes,
+  mapPanes,
   parseLayout,
+  setToolWidth,
+  toolWidth,
   type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
 import { currentTabItem } from "@/features/smith/right-sidebar-layout-migration"
@@ -39,6 +45,7 @@ import { cleanFileTreeHistory } from "@/lib/smith/file-tree-nav"
 import {
   RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_AGENTS_STORAGE_KEY,
+  RIGHT_SIDEBAR_AGENT_WIDTHS_STORAGE_KEY,
   RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY,
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
@@ -48,6 +55,7 @@ import {
   RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
   RIGHT_SIDEBAR_TAB_ORDER_STORAGE_KEY,
+  RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY,
   machineLocalStorageGetItem,
   machineLocalStorageSetItem,
   safeLocalStorageGetItem,
@@ -119,7 +127,7 @@ function readLast(): LastSidebar {
   const { open, layout, draftMachine } = record(
     parseJson(safeLocalStorageGetItem(RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY))
   )
-  const parsed = parseLayout(layout)
+  const parsed = parseLayout(layout, legacyWidth())
   if (parsed)
     return {
       open: open === true,
@@ -129,7 +137,8 @@ function readLast(): LastSidebar {
   return {
     open: safeLocalStorageGetItem(RIGHT_SIDEBAR_OPEN_STORAGE_KEY) === "1",
     layout: legacyLayout(
-      safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY)
+      safeLocalStorageGetItem(RIGHT_SIDEBAR_ACTIVE_TAB_STORAGE_KEY),
+      legacyWidth()
     ),
   }
 }
@@ -157,14 +166,15 @@ export function visitAgentSidebar(
       return last.draftMachine === machineId
         ? { open: last.open, layout: last.layout }
         : { open: last.open, layout: inheritedLayout(last.layout) }
+    const width = legacyAgentWidth(machineId, agentId) ?? toolWidth(last.layout)
     const entry = readEntries(machineId)[agentId]
-    const layout = entry ? parseLayout(entry.layout) : null
+    const layout = entry ? parseLayout(entry.layout, width) : null
     if (entry && layout) return { open: entry.open, layout }
     return (
       continued ??
-      legacyAgentSidebar(machineId, agentId) ?? {
+      legacyAgentSidebar(machineId, agentId, width) ?? {
         open: last.open,
-        layout: inheritedLayout(last.layout),
+        layout: setToolWidth(inheritedLayout(last.layout), width),
       }
     )
   }
@@ -179,34 +189,71 @@ export function visitAgentSidebar(
   if (agentId) {
     writeEntry(machineId, readEntries(machineId), agentId, sidebar)
     // The draft is an agent now: the next draft does not get its files.
-    if (continued) writeLast(sidebar)
+    if (continued) writeLast(sidebar, false)
   }
   return sidebar
 }
 
-function writeLast(sidebar: LastSidebar) {
+/** Only a resize changes the width of the last used sidebar. */
+function writeLast(sidebar: LastSidebar, resized: boolean) {
+  const layout = resized
+    ? sidebar.layout
+    : setToolWidth(sidebar.layout, toolWidth(readLast().layout))
   safeLocalStorageSetItem(
     RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY,
-    JSON.stringify(sidebar)
+    JSON.stringify({ ...sidebar, layout })
   )
 }
 
 /**
  * Keep the sidebar of an agent or a draft. A change of the user is also the
  * last used sidebar; a change that came by itself is only the agent's.
+ * `resized`: the change set the width of the tools.
  */
 export function rememberAgentSidebar(
   machineId: string,
   agentId: string | undefined,
   sidebar: StoredSidebar,
-  byUser: boolean
+  byUser: boolean,
+  resized = false
 ) {
   if (byUser)
-    writeLast(agentId ? sidebar : { ...sidebar, draftMachine: machineId })
+    writeLast(
+      agentId ? sidebar : { ...sidebar, draftMachine: machineId },
+      resized
+    )
   if (agentId) writeEntry(machineId, readEntries(machineId), agentId, sidebar)
 }
 
 // The keys of older versions.
+
+function widthOf(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined
+}
+
+/**
+ * The width of the tools for new agents. The oldest versions kept one width
+ * for files and one for the rest: this takes the regular one.
+ */
+function legacyWidth() {
+  const stored = parseJson(
+    safeLocalStorageGetItem(RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY)
+  )
+  return widthOf(stored) ?? widthOf(record(stored).gitPanelWidth)
+}
+
+function legacyAgentWidth(machineId: string, agentId: string) {
+  const stored = parseJson(
+    machineLocalStorageGetItem(
+      machineId,
+      RIGHT_SIDEBAR_AGENT_WIDTHS_STORAGE_KEY
+    )
+  )
+  const entry = (Array.isArray(stored) ? stored : [])
+    .map(record)
+    .find((other) => other.agentId === agentId)
+  return widthOf(entry?.width) ?? widthOf(record(entry?.widths).gitPanelWidth)
+}
 
 const LEGACY_TOOL_ORDER: ReadonlyArray<SidebarTabItem> = [
   GIT_CHANGES_TAB,
@@ -244,7 +291,10 @@ export function readToolTabOrder(): Array<SidebarTabItem> {
  * One pane with the tabs that the window had. Changes was always open, and
  * the history was a tab only by choice.
  */
-function legacyLayout(storedTab: unknown): SidebarLayout {
+function legacyLayout(
+  storedTab: unknown,
+  width: number | undefined
+): SidebarLayout {
   const shown = currentTabItem(storedTab)
   const on = (key: string) => safeLocalStorageGetItem(key) === "1"
   const open = new Set<SidebarTabItem>([GIT_CHANGES_TAB])
@@ -267,7 +317,8 @@ function legacyLayout(storedTab: unknown): SidebarLayout {
             isPluginRightSidebarTab(item) &&
             !closedPlugins.includes(item))
       ),
-      shownTool
+      shownTool,
+      width
     ),
     closedPlugins: closedPlugins.filter((id) => id !== shownTool),
   }
@@ -304,7 +355,8 @@ function legacyAgentFiles(machineId: string, agentId: string) {
 /** One pane with the tabs that an agent had in an older version. */
 function legacyAgentSidebar(
   machineId: string,
-  agentId: string
+  agentId: string,
+  width: number
 ): StoredSidebar | undefined {
   const { open, tab } = record(
     record(
@@ -314,16 +366,16 @@ function legacyAgentSidebar(
     )[agentId]
   )
   if (typeof open !== "boolean") return undefined
-  const layout = legacyLayout(tab)
+  const layout = legacyLayout(tab, width)
   const files = legacyAgentFiles(machineId, agentId)
-  if (!files || layout.root.type !== "pane") return { open, layout }
+  if (!files) return { open, layout }
   const preview =
     files.preview && !files.tabs.includes(files.preview)
       ? fileTabRowItem(files.preview)
       : undefined
   const tabs = [
     ...new Set([
-      ...layout.root.tabs,
+      ...layoutPanes(layout.root).flatMap((pane) => pane.tabs),
       ...files.tabs.map(fileTabRowItem),
       ...(preview ? [preview] : []),
     ]),
@@ -334,13 +386,13 @@ function legacyAgentSidebar(
       ...layout,
       cwd: files.cwd,
       treeHistory: files.treeHistory,
-      root: {
-        ...layout.root,
+      root: mapPanes(layout.root, (pane) => ({
+        ...pane,
         tabs,
-        shown: tabs.find((item) => item === tab) ?? layout.root.shown,
+        shown: tabs.find((item) => item === tab) ?? pane.shown,
         ...(preview ? { preview } : {}),
         ...(files.treeShown ? { tree: true } : {}),
-      },
+      })),
     },
   }
 }

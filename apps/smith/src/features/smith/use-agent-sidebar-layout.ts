@@ -1,5 +1,5 @@
 /**
- * Show the right sidebar of each agent as the user left it, and keep each
+ * Show the panes of each agent as the user left them, and keep each
  * change (see right-sidebar-layout-storage.ts).
  *
  * The stores of the shell stay the live state. When the agent changes, the
@@ -22,6 +22,7 @@ import {
   closeTabs,
   layoutFilePaths,
   layoutForFolder,
+  toolWidth,
 } from "@/features/smith/right-sidebar-layout"
 import {
   changeLayout,
@@ -67,8 +68,16 @@ function createMemory(
     if (!target) return
     const next = current()
     if (seen?.open === next.open && seen.layout === next.layout) return
+    const resized =
+      seen !== null && toolWidth(seen.layout) !== toolWidth(next.layout)
     seen = next
-    rememberAgentSidebar(target.machineId, target.agentId, next, byUser)
+    rememberAgentSidebar(
+      target.machineId,
+      target.agentId,
+      next,
+      byUser,
+      resized
+    )
   }
   const withoutRecord = (change: () => void) => {
     quiet += 1

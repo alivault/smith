@@ -11,7 +11,10 @@ import {
   createLayout,
   layoutPanes,
   openTab,
+  setToolWidth,
   splitWithTab,
+  toolSide,
+  toolWidth,
   type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
 import {
@@ -130,6 +133,71 @@ describe("per-agent layout", () => {
   })
 })
 
+describe("the width of the tools", () => {
+  const widthOf = (agentId?: string, machineId?: string) =>
+    toolWidth(visit(agentId, machineId).layout)
+  const resize = (agentId: string | undefined, width: number) =>
+    rememberAgentSidebar(
+      LOCAL_MACHINE_ID,
+      agentId,
+      { open: true, layout: setToolWidth(visit(agentId).layout, width) },
+      true,
+      true
+    )
+
+  test("each agent keeps its width; a new agent takes the last resize", () => {
+    expect(widthOf("a")).toBe(320)
+    resize("b", 450)
+    expect(widthOf("a")).toBe(320)
+    expect(widthOf("b")).toBe(450)
+    expect(widthOf("new")).toBe(450)
+    expect(widthOf("a", "remote")).toBe(450)
+    // Another change of the agent does not change it for new agents.
+    remember("a", setToolWidth(split, 320))
+    expect(widthOf("a")).toBe(320)
+    expect(widthOf("c")).toBe(450)
+    expect(tabsOf(visit("c").layout)).toEqual([[CHANGES], ["files"]])
+    resize(undefined, 500)
+    expect(widthOf()).toBe(500)
+    expect(widthOf("d")).toBe(500)
+  })
+
+  test("the keys of older versions: the regular width, for old layouts", () => {
+    items.set(
+      "smith-right-sidebar-widths",
+      JSON.stringify({ gitPanelWidth: 400, fileViewWidth: 840 })
+    )
+    items.set(
+      "smith-right-sidebar-agent-widths",
+      JSON.stringify([
+        { agentId: "a", width: 612 },
+        { agentId: "b", widths: { gitPanelWidth: 510, fileViewWidth: 1260 } },
+        { agentId: "bad", width: "wide" },
+        7,
+      ])
+    )
+    const layout = { ...split, root: toolSide(split) }
+    items.set(
+      "smith-right-sidebar-layouts",
+      JSON.stringify({ a: { open: true, layout, at: 1 } })
+    )
+    expect(visit("a")).toEqual({
+      open: true,
+      layout: setToolWidth(split, 612),
+    })
+    expect(widthOf("b")).toBe(510)
+    expect(widthOf("bad")).toBe(400)
+    expect(widthOf("new")).toBe(400)
+    // The new width replaces the old one.
+    resize("a", 700)
+    expect(widthOf("a")).toBe(700)
+    items.set("smith-right-sidebar-widths", "{")
+    items.set("smith-right-sidebar-agent-widths", "{")
+    items.delete("smith-right-sidebar-last-layout")
+    expect(widthOf("e")).toBe(320)
+  })
+})
+
 describe("the tabs of the Git plugin", () => {
   const GIT_TABS = [CHANGES, HISTORY] as const
   const visitWithGit = (agentId?: string) =>
@@ -157,7 +225,7 @@ describe("the tabs of the Git plugin", () => {
   })
 
   test("a new window has both, and shows Changes", () => {
-    expect(visitWithGit("a").root).toMatchObject({
+    expect(toolSide(visitWithGit("a"))).toMatchObject({
       tabs: [CHANGES, HISTORY],
       shown: CHANGES,
     })
@@ -216,13 +284,13 @@ describe("the keys of older versions", () => {
     expect(readLastSidebarOpen()).toBe(true)
     const { open, layout } = visit("a")
     expect(open).toBe(true)
-    expect(layout.root).toMatchObject({
+    expect(toolSide(layout)).toMatchObject({
       type: "pane",
       tabs: ["files", CHANGES, HISTORY],
       shown: HISTORY,
     })
     items.set("smith-right-sidebar-active-tab", "nonsense")
-    expect(visit("b").layout.root).toMatchObject({ shown: CHANGES })
+    expect(toolSide(visit("b").layout)).toMatchObject({ shown: CHANGES })
   })
 
   test("the choice and the files of an agent stay", () => {
@@ -244,18 +312,18 @@ describe("the keys of older versions", () => {
         },
       })
     )
-    expect(visit("a").layout).toMatchObject({
-      cwd: "/project",
-      root: {
-        tabs: [CHANGES, "file:a.ts", "file:b.ts"],
-        shown: "file:b.ts",
-        preview: "file:b.ts",
-        tree: true,
-      },
+    const { layout } = visit("a")
+    expect(layout.cwd).toBe("/project")
+    expect(toolSide(layout)).toMatchObject({
+      tabs: [CHANGES, "file:a.ts", "file:b.ts"],
+      shown: "file:b.ts",
+      preview: "file:b.ts",
+      tree: true,
     })
-    expect(visit("b")).toMatchObject({
-      open: false,
-      layout: { root: { tabs: [CHANGES, "issues"], shown: "issues" } },
+    expect(visit("b").open).toBe(false)
+    expect(toolSide(visit("b").layout)).toMatchObject({
+      tabs: [CHANGES, "issues"],
+      shown: "issues",
     })
     // The new layout replaces the old choice.
     remember("a", createLayout([CHANGES]))

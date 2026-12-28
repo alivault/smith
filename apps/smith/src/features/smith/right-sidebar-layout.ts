@@ -1,11 +1,24 @@
 /**
- * The panes of the right sidebar on the desktop, as plain data and pure
- * functions.
+ * The panes to the right of the agent list on the desktop: the conversation
+ * and the tools. Plain data and pure functions.
  *
  * A layout is a tree. A split puts its children in a row or a column, with
- * a size for each child (fractions, together 1). A pane has tabs in order
- * and shows one of them. A tab is in exactly one pane. A pane without a tab
- * closes; only a layout that has no tab at all has one empty pane.
+ * a size for each child. A pane has tabs in order and shows one of them. A
+ * tab is in exactly one pane. A pane without a tab closes; only a layout
+ * without a tool tab has one empty pane.
+ *
+ * The conversation is one item of the tree, exactly once. For now it is
+ * fixed in place (`ConversationPane`): the root is a row of its pane and the
+ * tool side, a pane or a split with all the other tabs.
+ *
+ * Sizes: the conversation takes the space that the others leave. In a split
+ * that has the conversation, at any depth, the other children have pixels,
+ * so they keep their size when the window changes, on each side of the
+ * conversation and also above or below it. The number of the child with the
+ * conversation is 0 and has no meaning. A split of tools only has fractions
+ * (together 1), so its panes keep their proportions when it gets another
+ * size. For this reason, a row of tools next to the conversation stays a
+ * row of its own in that row.
  *
  * A layout keeps each tab that the user opened, also a tab that cannot show
  * now (the feature of a machine that is away, an agent tab in a draft).
@@ -35,6 +48,10 @@ import {
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
 
+const DEFAULT_TOOL_WIDTH = 320
+/** The least width of the tool side next to the conversation. */
+export const MIN_TOOL_WIDTH = 240
+const MAX_TOOL_WIDTH = 8000
 const MIN_PANE_WIDTH = 220
 const MIN_PANE_HEIGHT = 160
 /** The height of the tab strip of a pane. */
@@ -76,16 +93,34 @@ export type LayoutPane = {
   tree?: true
 }
 
+/**
+ * The pane of the conversation. THE CONVERSATION IS FIXED IN PLACE, and this
+ * type with `isConversationPane` is the one place that says so: the pane has
+ * no other tab, and `layoutPanes` and `mapPanes` leave it out. So no change
+ * can find it, move it, close it or put a tab into it. In storage it is a
+ * pane as any other. To let it move, make "conversation" an item of
+ * `LayoutPane` and remove this type.
+ */
+type ConversationPane = {
+  type: "pane"
+  id: string
+  tabs: ["conversation"]
+  shown: "conversation"
+}
+
 type LayoutSplit = {
   type: "split"
   id: string
   direction: SplitDirection
   children: Array<LayoutNode>
-  /** The part of each child; together 1. */
+  /**
+   * Pixels in a split that has the conversation, which takes the rest; else
+   * fractions, together 1.
+   */
   sizes: Array<number>
 }
 
-export type LayoutNode = LayoutPane | LayoutSplit
+export type LayoutNode = LayoutPane | ConversationPane | LayoutSplit
 
 export type SidebarLayout = {
   root: LayoutNode
@@ -119,8 +154,43 @@ type TerminalPlace = {
 
 // Reading.
 
+export function isConversationPane(node: LayoutNode): node is ConversationPane {
+  return (
+    node.type === "pane" &&
+    (node.tabs as Array<string>).includes("conversation")
+  )
+}
+
+function hasConversation(node: LayoutNode): boolean {
+  return node.type === "pane"
+    ? isConversationPane(node)
+    : node.children.some(hasConversation)
+}
+
+/** The panes of the tools. */
 export function layoutPanes(node: LayoutNode): Array<LayoutPane> {
-  return node.type === "pane" ? [node] : node.children.flatMap(layoutPanes)
+  if (node.type === "split") return node.children.flatMap(layoutPanes)
+  return isConversationPane(node) ? [] : [node]
+}
+
+function toolSideIndex(layout: SidebarLayout) {
+  return layout.root.type === "split"
+    ? layout.root.children.findIndex((child) => !hasConversation(child))
+    : -1
+}
+
+/** The pane or split next to the conversation, with all the tools. */
+export function toolSide(layout: SidebarLayout): LayoutNode {
+  return layout.root.type === "split"
+    ? layout.root.children[toolSideIndex(layout)]
+    : layout.root
+}
+
+/** The width of the tool side that the user chose, in pixels. */
+export function toolWidth(layout: SidebarLayout) {
+  return layout.root.type === "split"
+    ? layout.root.sizes[toolSideIndex(layout)]
+    : DEFAULT_TOOL_WIDTH
 }
 
 function findPane(layout: SidebarLayout, paneId: string) {
@@ -189,19 +259,54 @@ export function isDocument(item: SidebarTabItem) {
 
 // Building.
 
+function emptyPane(id: string): LayoutPane {
+  return { type: "pane", id, tabs: [], shown: null, recent: [] }
+}
+
+function cleanToolWidth(width: unknown, fallback = DEFAULT_TOOL_WIDTH) {
+  return typeof width === "number" && Number.isFinite(width)
+    ? Math.round(Math.min(MAX_TOOL_WIDTH, Math.max(MIN_TOOL_WIDTH, width)))
+    : fallback
+}
+
+/** The full tree: the conversation, and the tools next to it. */
+function withConversation(
+  tools: LayoutNode,
+  width: number,
+  conversationFirst = true
+): LayoutSplit {
+  // `newId` starts at 1, so only a repaired tree can have used a zero.
+  const used = nodeIds(tools)
+  const conversation: ConversationPane = {
+    type: "pane",
+    id: used.includes("p0") ? newId("p", tools) : "p0",
+    tabs: ["conversation"],
+    shown: "conversation",
+  }
+  return {
+    type: "split",
+    id: used.includes("s0") ? newId("s", tools) : "s0",
+    direction: "row",
+    children: conversationFirst ? [conversation, tools] : [tools, conversation],
+    sizes: conversationFirst ? [0, width] : [width, 0],
+  }
+}
+
 export function createLayout(
   tabs: ReadonlyArray<SidebarTabItem> = [],
-  shown: SidebarTabItem | null = null
+  shown: SidebarTabItem | null = null,
+  width?: number
 ): SidebarLayout {
   const all = [...new Set(tabs)]
   return {
-    root: {
-      type: "pane",
-      id: "p1",
-      tabs: all,
-      shown: shown && all.includes(shown) ? shown : (all[0] ?? null),
-      recent: [],
-    },
+    root: withConversation(
+      {
+        ...emptyPane("p1"),
+        tabs: all,
+        shown: shown && all.includes(shown) ? shown : (all[0] ?? null),
+      },
+      cleanToolWidth(width)
+    ),
     focus: ["p1"],
     cwd: "",
     documents: [],
@@ -222,11 +327,13 @@ function newId(prefix: "p" | "s", ...nodes: Array<LayoutNode>) {
   return `${prefix}${Math.max(0, ...used) + 1}`
 }
 
-function mapPanes(
+/** Change the panes of the tools. */
+export function mapPanes(
   node: LayoutNode,
   change: (pane: LayoutPane) => LayoutPane
 ): LayoutNode {
-  if (node.type === "pane") return change(node)
+  if (node.type === "pane")
+    return isConversationPane(node) ? node : change(node)
   const children = node.children.map((child) => mapPanes(child, change))
   return children.every((child, index) => child === node.children[index])
     ? node
@@ -244,14 +351,21 @@ function withPane(
   return root === layout.root ? layout : { ...layout, root }
 }
 
-/** A split with one child is that child; a row in a row is one row. */
+/**
+ * A split with one child is that child; a row in a row is one row. The tools
+ * next to the conversation stay together (see Sizes above).
+ */
 function simplify(node: LayoutNode): LayoutNode {
   if (node.type === "pane") return node
   const children: Array<LayoutNode> = []
   const sizes: Array<number> = []
   node.children.forEach((child, index) => {
     const next = simplify(child)
-    if (next.type === "split" && next.direction === node.direction) {
+    if (
+      next.type === "split" &&
+      next.direction === node.direction &&
+      !hasConversation(node)
+    ) {
       children.push(...next.children)
       sizes.push(...next.sizes.map((size) => size * node.sizes[index]))
     } else {
@@ -262,14 +376,25 @@ function simplify(node: LayoutNode): LayoutNode {
   return children.length === 1 ? children[0] : { ...node, children, sizes }
 }
 
-/** The tree without the panes that have no tab. A neighbour takes the space. */
-function withoutEmptyPanes(node: LayoutNode): LayoutNode | null {
-  if (node.type === "pane") return node.tabs.length > 0 ? node : null
+/**
+ * The tree without the panes that have no tab, but with `keptId`. A
+ * neighbour takes the space.
+ */
+function withoutEmptyPanes(
+  node: LayoutNode,
+  keptId: string | undefined
+): LayoutNode | null {
+  if (node.type === "pane")
+    return node.tabs.length > 0
+      ? node
+      : node.id === keptId
+        ? emptyPane(node.id)
+        : null
   const children: Array<LayoutNode> = []
   const sizes: Array<number> = []
   let free = 0
   node.children.forEach((child, index) => {
-    const next = withoutEmptyPanes(child)
+    const next = withoutEmptyPanes(child, keptId)
     if (next) {
       children.push(next)
       // Space before the first pane that stays goes to that pane.
@@ -284,7 +409,12 @@ function withoutEmptyPanes(node: LayoutNode): LayoutNode | null {
 }
 
 function collapse(layout: SidebarLayout): SidebarLayout {
-  const root = simplify(withoutEmptyPanes(layout.root) ?? createLayout().root)
+  const panes = layoutPanes(layout.root)
+  // Without a tool tab, one empty pane stays next to the conversation.
+  const keptId = panes.some((pane) => pane.tabs.length > 0)
+    ? undefined
+    : panes[0].id
+  const root = simplify(withoutEmptyPanes(layout.root, keptId) ?? layout.root)
   const ids = new Set(layoutPanes(root).map((pane) => pane.id))
   const focus = layout.focus.filter((id) => ids.has(id))
   return {
@@ -314,7 +444,8 @@ function insertBeside(
       return { type: "split", id, direction, children: pair(node), sizes }
     if (node.type === "pane") return node
     const index = node.children.findIndex((child) => child.id === besideId)
-    if (index < 0 || node.direction !== direction)
+    // Next to the conversation, the two share the pixels of the one.
+    if (index < 0 || node.direction !== direction || hasConversation(node))
       return { ...node, children: node.children.map(visit) }
     // A pane beside another in the same row is one more pane of the row.
     return {
@@ -660,6 +791,22 @@ export function resizePanes(
   return { ...layout, root: visit(layout.root) }
 }
 
+/** Set the width of the tool side, in pixels. */
+export function setToolWidth(
+  layout: SidebarLayout,
+  width: number
+): SidebarLayout {
+  const next = cleanToolWidth(width)
+  if (layout.root.type === "pane" || next === toolWidth(layout)) return layout
+  return {
+    ...layout,
+    root: {
+      ...layout.root,
+      sizes: layout.root.sizes.with(toolSideIndex(layout), next),
+    },
+  }
+}
+
 /** Show or hide the tree next to the open files of a pane. */
 export function setPaneTree(
   layout: SidebarLayout,
@@ -725,7 +872,8 @@ function terminalPlace(
 ): TerminalPlace | undefined {
   if (node.type === "pane") return undefined
   const index = node.children.findIndex((child) => child.id === paneId)
-  if (index < 0)
+  // Next to the conversation, the pane is the only one of the tools.
+  if (index < 0 || hasConversation(node))
     return node.children
       .map((child) => terminalPlace(child, paneId))
       .find(Boolean)
@@ -773,8 +921,8 @@ export function inheritedLayout(layout: SidebarLayout): SidebarLayout {
 // The screen.
 
 /**
- * The layout without the tabs that cannot show now, and without the panes
- * that have no other tab. When no tab can show, it is one empty pane.
+ * The layout without the tool tabs that cannot show now, and without the
+ * panes that have no other tab. When no tool can show, one empty pane stays.
  * `isVisible` also gets whether the pane shows the tab. Sizes keep their
  * proportions.
  */
@@ -784,6 +932,7 @@ export function visibleLayout(
 ): SidebarLayout {
   const visit = (node: LayoutNode): LayoutNode | null => {
     if (node.type === "pane") {
+      if (isConversationPane(node)) return node
       const hidden = node.tabs.filter(
         (item) => !isVisible(item, item === node.shown)
       )
@@ -805,9 +954,72 @@ export function visibleLayout(
       sizes: kept.map(({ size }) => size / total),
     }
   }
-  const root = visit(layout.root) ?? createLayout().root
+  const tools = visit(toolSide(layout))
+  const root =
+    layout.root.type === "pane"
+      ? layout.root
+      : {
+          ...layout.root,
+          children: layout.root.children.with(
+            toolSideIndex(layout),
+            tools ?? emptyPane(layoutPanes(layout.root)[0].id)
+          ),
+        }
   const ids = new Set(layoutPanes(root).map((pane) => pane.id))
   return { ...layout, root, focus: layout.focus.filter((id) => ids.has(id)) }
+}
+
+/** Pixels from the edges of the area. A box with a size has no far edge. */
+export type AreaBox = {
+  left?: number
+  right?: number
+  top?: number
+  bottom?: number
+  width?: number
+  height?: number
+}
+
+/**
+ * Where the conversation and each group of tools next to it are in the area,
+ * for CSS: the area can get another size without a new layout. `fit` gives
+ * the pixels that a group gets on the screen.
+ */
+export function areaBoxes(
+  root: LayoutNode,
+  fit: (pixels: number) => number = (pixels) => pixels
+) {
+  const boxes: Array<{ node: LayoutNode; box: AreaBox }> = []
+  const visit = (node: LayoutNode, box: AreaBox) => {
+    if (node.type === "pane" || !hasConversation(node)) {
+      boxes.push({ node, box })
+      return
+    }
+    const [near, far, size] =
+      node.direction === "row"
+        ? (["left", "right", "width"] as const)
+        : (["top", "bottom", "height"] as const)
+    const rest = node.children.findIndex(hasConversation)
+    const pixels = node.sizes.map(fit)
+    const sum = (from: number, to?: number) =>
+      pixels.slice(from, to).reduce((total, value) => total + value, 0)
+    node.children.forEach((child, index) => {
+      const start = (box[near] ?? 0) + sum(0, index)
+      const end = (box[far] ?? 0) + sum(index + 1)
+      visit(
+        child,
+        index === rest
+          ? { ...box, [near]: start, [far]: end }
+          : {
+              ...box,
+              [near]: index < rest ? start : undefined,
+              [far]: index < rest ? undefined : end,
+              [size]: pixels[index],
+            }
+      )
+    })
+  }
+  visit(root, { left: 0, right: 0, top: 0, bottom: 0 })
+  return boxes
 }
 
 /** A line between two neighbours of a split. All numbers are fractions. */
@@ -827,13 +1039,13 @@ export type LayoutDivider = {
   share: number
 }
 
-/** Where each pane and divider is, as fractions of the whole area. */
+/** Where each pane and divider of the tools is, as fractions of their side. */
 export function layoutRects(layout: SidebarLayout) {
   const panes: Array<{ pane: LayoutPane; rect: Rect }> = []
   const dividers: Array<LayoutDivider> = []
   const visit = (node: LayoutNode, rect: Rect) => {
     if (node.type === "pane") {
-      panes.push({ pane: node, rect })
+      if (!isConversationPane(node)) panes.push({ pane: node, rect })
       return
     }
     const row = node.direction === "row"
@@ -870,7 +1082,7 @@ export function layoutRects(layout: SidebarLayout) {
       offset += size
     })
   }
-  visit(layout.root, { x: 0, y: 0, width: 1, height: 1 })
+  visit(toolSide(layout), { x: 0, y: 0, width: 1, height: 1 })
   return { panes, dividers }
 }
 
@@ -1045,8 +1257,15 @@ function parseDocument(value: unknown): SidebarDocument | null {
 /**
  * A layout from storage, also from an older version. It repairs what it can:
  * unknown and double tabs go, and a pane without a tab closes.
+ *
+ * It reads the tools, and puts them next to a new conversation pane, so the
+ * result has the conversation exactly once. Older versions stored the tools
+ * only, and their width in another key: `width` is for them.
  */
-export function parseLayout(value: unknown): SidebarLayout | null {
+export function parseLayout(
+  value: unknown,
+  width?: number
+): SidebarLayout | null {
   const stored = record(value)
   if (!stored) return null
   const documents = currentDocuments(stored).flatMap(
@@ -1120,13 +1339,31 @@ export function parseLayout(value: unknown): SidebarLayout | null {
       sizes: sizes.map((size) => size / total),
     }
   }
+  const storedRoot = record(stored.root)
+  const sides = list(storedRoot?.children)
+  const conversationIndex = sides.findIndex((side) =>
+    list(record(side)?.tabs).includes("conversation")
+  )
+  const full =
+    storedRoot?.direction === "row" &&
+    sides.length === 2 &&
+    conversationIndex >= 0
+  const toolIndex = 1 - conversationIndex
+  const storedTools = full ? sides[toolIndex] : storedRoot
   // The user closed all tabs.
-  const empty = Array.isArray(record(stored.root)?.tabs)
-  const root = visit(stored.root, 0) ?? (empty ? createLayout().root : null)
-  if (!root) return null
+  const empty = Array.isArray(record(storedTools)?.tabs)
+  const tools = visit(storedTools, 0) ?? (empty ? emptyPane("p1") : null)
+  if (!tools) return null
   const place = record(stored.terminalPlace)
   return collapse({
-    root,
+    root: withConversation(
+      tools,
+      cleanToolWidth(
+        full ? list(storedRoot?.sizes)[toolIndex] : undefined,
+        cleanToolWidth(width)
+      ),
+      !full || conversationIndex === 0
+    ),
     focus: list(stored.focus).filter(
       (id): id is string => typeof id === "string"
     ),
