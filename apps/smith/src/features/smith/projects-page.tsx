@@ -123,6 +123,9 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
   const data = useProjectsPageData(machines, sources, columns)
   const search = useProjectsSearch()
   const count = data.reduce((sum, { projects }) => sum + projects.length, 0)
+  // A machine that is away can have projects that nobody knows of here.
+  const empty =
+    count === 0 && data.every(({ machine }) => machine.state === "online")
   const searchable = count >= SEARCH_MIN_PROJECTS
   const query = searchable ? search.trim() : ""
   const groups = data.map((group) => ({
@@ -145,7 +148,7 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
     <WindowPageFrame
       shownMachineId={shownMachineId}
       width="88rem"
-      className="@container/projects"
+      className="@container/projects text-sm"
       initialFocus={() => projectButtons()[0]}
       onKeyDown={moveFocus}
       actions={
@@ -182,7 +185,7 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
         ) : null}
         {count > 0 ? <Summary groups={data} /> : null}
         {groups.map((group) =>
-          query && group.matching.length === 0 ? null : (
+          empty || (query && group.matching.length === 0) ? null : (
             <MachineProvider
               key={group.machine.id}
               machineId={group.machine.id}
@@ -201,7 +204,7 @@ export function ProjectsPage({ shownMachineId }: WindowPageProps) {
             No project matches “{query}”.
           </p>
         ) : null}
-        {count === 0 && machines.length < 2 ? (
+        {empty ? (
           <div className="flex flex-col items-center gap-4 px-4 py-16 text-center">
             <p className="max-w-sm text-muted-foreground">
               No projects yet. Add a folder, and Smith shows its agents, its
@@ -687,7 +690,10 @@ function ProjectRow({
             </span>
           ) : (
             <ProjectCellDetail title={formatDisplayPath(project)}>
-              <span className="truncate">{formatDisplayPath(project)}</span>
+              {/* A long path loses its start: its end tells projects apart. */}
+              <span className="truncate [direction:rtl]">
+                <bdi>{formatDisplayPath(project)}</bdi>
+              </span>
             </ProjectCellDetail>
           )}
         </div>
@@ -787,7 +793,7 @@ function ProjectRow({
         </div>
       ))}
 
-      <div className="absolute top-1 right-1 z-1 flex items-center @4xl/projects:static @4xl/projects:col-start-[-2] @4xl/projects:row-start-1 @4xl/projects:-my-0.5 @4xl/projects:justify-end">
+      <div className="absolute top-0.5 right-1 z-1 flex items-center @4xl/projects:static @4xl/projects:col-start-[-2] @4xl/projects:row-start-1 @4xl/projects:-my-1.5 @4xl/projects:justify-end">
         {createAgent ? (
           <TitleTooltip title={`New agent in ${name}`}>
             <Button
