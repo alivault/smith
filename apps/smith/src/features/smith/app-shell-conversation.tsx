@@ -895,11 +895,14 @@ function AppShellConversationScroller({
       // work group. Mount their blocks before measuring the destination.
       const expand = (parent: Element | null) => {
         const trigger = parent?.querySelector<HTMLElement>(
-          '[data-conversation-tool-collapsible-trigger][aria-expanded="false"]'
+          "[data-conversation-tool-collapsible-trigger]"
         )
-        if (trigger) flushSync(() => trigger.click())
+        if (trigger?.getAttribute("aria-expanded") === "false")
+          flushSync(() => trigger.click())
       }
-      expand(view.querySelector(`[data-work-items~="${key}"]`))
+      // While the agent works, a message can have more than one group.
+      for (const group of view.querySelectorAll(`[data-work-items~="${key}"]`))
+        expand(group)
       const rows = Array.from(
         view.querySelectorAll<HTMLElement>(
           `[data-search-message="${key}"], [data-conversation-assistant-block-key^="${key}/"]`
@@ -1339,6 +1342,7 @@ function ConversationGroupView({
   hideToolBlocks,
   messageId,
   store,
+  turnRunning,
   workingFooter,
 }: {
   className: string
@@ -1348,6 +1352,8 @@ function ConversationGroupView({
   hideToolBlocks: boolean
   messageId: string
   store: ConversationItemsStore
+  /** The agent works, and this is the last group. */
+  turnRunning?: boolean
   workingFooter?: React.ReactNode
 }) {
   if (group.kind === "compaction") {
@@ -1418,6 +1424,7 @@ function ConversationGroupView({
         hideThinking={hideThinking}
         hideToolBlocks={hideToolBlocks}
         store={store}
+        turnRunning={turnRunning}
       />
       {workingFooter}
     </ConversationRow>
@@ -1538,6 +1545,7 @@ function ConversationAssistantGroupView({
   hideThinking,
   hideToolBlocks,
   store,
+  turnRunning = false,
 }: {
   className: string
   groupKey: string
@@ -1545,6 +1553,7 @@ function ConversationAssistantGroupView({
   hideThinking: boolean
   hideToolBlocks: boolean
   store: ConversationItemsStore
+  turnRunning?: boolean
 }) {
   const parts = useConversationGroupParts(store, groupKey)
   const [assistantMessagesStore] =
@@ -1583,6 +1592,7 @@ function ConversationAssistantGroupView({
       className={className}
       hideFooter={hideFooter}
       store={assistantMessagesStore}
+      turnRunning={turnRunning}
     />
   )
 }
@@ -1646,6 +1656,7 @@ function AppShellConversationItemGroups({
           hideToolBlocks={hideToolBlocks}
           messageId={rowKey(group)}
           store={conversationItemsStore}
+          turnRunning={streaming && index === lastGroupIndex}
           workingFooter={index === lastGroupIndex ? workingFooter : null}
         />
       ))}

@@ -9,6 +9,8 @@ export type AssistantConversationBlock = Extract<
 export type AssistantBlockDescriptor = {
   key: string
   blockType: AssistantConversationBlock["type"]
+  /** A tool call that the user must see or act on, as a question. */
+  standsOut?: boolean
 }
 
 function toolArgsKey(args: unknown) {
@@ -84,19 +86,51 @@ export function assistantBlockIsVisible({
 
 export function assistantBlockDescriptors(
   blocks: Array<AssistantConversationBlock>,
-  keys: Array<string>
+  keys: Array<string>,
+  standsOut: (
+    block: AssistantConversationBlock & { type: "tool" }
+  ) => boolean = () => false
 ): Array<AssistantBlockDescriptor> {
   return blocks.map((block, index) => ({
     key: keys[index]!,
     blockType: block.type,
+    ...(block.type === "tool" && standsOut(block) ? { standsOut: true } : {}),
   }))
+}
+
+/**
+ * The rows of an assistant message: each run of steps (tool calls and hidden
+ * thinking) is one row, and each other block has its own.
+ */
+export function assistantBlockRuns(
+  blocks: Array<AssistantBlockDescriptor>,
+  hideThinking: boolean
+) {
+  const runs: Array<{
+    steps: boolean
+    blocks: Array<AssistantBlockDescriptor>
+  }> = []
+  for (const block of blocks) {
+    const steps =
+      block.blockType === "tool"
+        ? !block.standsOut
+        : block.blockType === "thinking" && hideThinking
+    const last = runs.at(-1)
+    if (steps && last?.steps) last.blocks.push(block)
+    else runs.push({ steps, blocks: [block] })
+  }
+  return runs
 }
 
 function sameAssistantBlockDescriptor(
   left: AssistantBlockDescriptor,
   right: AssistantBlockDescriptor
 ) {
-  return left.key === right.key && left.blockType === right.blockType
+  return (
+    left.key === right.key &&
+    left.blockType === right.blockType &&
+    left.standsOut === right.standsOut
+  )
 }
 
 /**

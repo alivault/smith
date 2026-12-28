@@ -46,7 +46,10 @@ import {
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
   TraceChevron,
+  TraceDescription,
   TraceIcon,
+  TraceLine,
+  TraceTitle,
 } from "@/components/ui/trace"
 import {
   ChainOfThought,
@@ -55,6 +58,7 @@ import {
 } from "@/components/ai-elements/chain-of-thought"
 import {
   Reasoning,
+  ReasoningLine,
   ReasoningText,
   ReasoningTrigger,
 } from "@/components/ai-elements/reasoning"
@@ -66,7 +70,13 @@ import {
   TestResultsCounts,
 } from "@/components/ai-elements/test-results"
 import { Elapsed } from "@/components/ai-elements/elapsed"
-import { Tool, ToolContent, ToolHeader } from "@/components/ai-elements/tool"
+import {
+  Tool,
+  ToolContent,
+  ToolHeader,
+  ToolLine,
+} from "@/components/ai-elements/tool"
+import { RollingLine } from "@/features/smith/rolling-line"
 import { Badge } from "@/components/ui/badge"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message"
@@ -84,6 +94,7 @@ import {
   assistantBlockIsVisible,
   assistantBlockKey,
   assistantBlockRenderKeys,
+  assistantBlockRuns,
   reconcileAssistantBlockDescriptors,
   type AssistantBlockDescriptor,
   type AssistantConversationBlock,
@@ -96,7 +107,10 @@ import {
 } from "@/lib/smith/tool-output-detect"
 import { cn } from "@/lib/utils"
 import "@/features/smith/agent/register"
-import { toolRenderer } from "@/features/smith/tool-renderers/registry"
+import {
+  toolRenderer,
+  toolStandsOut,
+} from "@/features/smith/tool-renderers/registry"
 import { formatDuration } from "@/lib/smith/duration"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
@@ -543,7 +557,7 @@ function buildAssistantBlockSnapshot(
 ): AssistantBlockStoreSnapshot {
   const blockByKey = new Map<string, AssistantConversationBlock>()
   const keys = assistantBlockRenderKeys(blocks)
-  const groups = assistantBlockDescriptors(blocks, keys)
+  const groups = assistantBlockDescriptors(blocks, keys, toolStandsOut)
 
   blocks.forEach((block, index) => {
     const key = keys[index]!
@@ -624,7 +638,12 @@ function visibleAssistantBlocksFromSnapshot(
         return []
       }
       const blockKey =
-        block.renderKey || block.blockKey || assistantBlockKey(block)
+        // The key of a call changes when its message is complete. Its ID does
+        // not, so the row stays the same element.
+        (block.type === "tool" && block.callId && `tool:${block.callId}`) ||
+        block.renderKey ||
+        block.blockKey ||
+        assistantBlockKey(block)
       return [{ ...block, renderKey: `${itemKey}/${blockKey}` }]
     })
   })
@@ -1635,6 +1654,38 @@ function CustomToolBlockCard({
   )
 }
 
+/** The line of a tool call, in its card and among the steps. */
+function toolLineProps(
+  header: ToolBlockHeaderSnapshot,
+  blockKey: string,
+  store: AssistantBlockStore
+): React.ComponentProps<typeof ToolLine> {
+  const CustomSummary = toolRenderer(header.name)?.Summary
+  return {
+    callStartedAt: header.callStartedAt,
+    endedAt: header.endedAt,
+    isError: header.isError,
+    label: header.label,
+    running: header.running,
+    startedAt: header.startedAt,
+    summary: CustomSummary ? (
+      <ToolBlockStoreSummary
+        blockKey={blockKey}
+        store={store}
+        Summary={CustomSummary}
+      />
+    ) : (
+      <ToolSummaryText summary={header.summary} file={header.file} />
+    ),
+    summaryClassName: header.name === "write" ? "tabular-nums" : undefined,
+    children: header.editStats ? (
+      <EditDiffStatCountsView stats={header.editStats} />
+    ) : header.testCounts ? (
+      <TestResultsCounts summary={header.testCounts} />
+    ) : null,
+  }
+}
+
 function ToolBlockCardContent({
   blockKey,
   header,
@@ -1647,7 +1698,6 @@ function ToolBlockCardContent({
   const [isOpen, setIsOpen] = useRememberedToolCollapsibleOpen(
     header.openStateKey
   )
-  const CustomSummary = toolRenderer(header.name)?.Summary
 
   return (
     <Tool
@@ -1655,32 +1705,7 @@ function ToolBlockCardContent({
       onOpenChange={setIsOpen}
       data-tool-call-id={header.callId}
     >
-      <ToolHeader
-        callStartedAt={header.callStartedAt}
-        endedAt={header.endedAt}
-        isError={header.isError}
-        label={header.label}
-        running={header.running}
-        startedAt={header.startedAt}
-        summary={
-          CustomSummary ? (
-            <ToolBlockStoreSummary
-              blockKey={blockKey}
-              store={store}
-              Summary={CustomSummary}
-            />
-          ) : (
-            <ToolSummaryText summary={header.summary} file={header.file} />
-          )
-        }
-        summaryClassName={header.name === "write" ? "tabular-nums" : undefined}
-      >
-        {header.editStats ? (
-          <EditDiffStatCountsView stats={header.editStats} />
-        ) : header.testCounts ? (
-          <TestResultsCounts summary={header.testCounts} />
-        ) : null}
-      </ToolHeader>
+      <ToolHeader {...toolLineProps(header, blockKey, store)} />
       {/* The panel unmounts its content when closed, after the close
           animation, so a closed row does not read its block. */}
       <ToolContent>
@@ -2401,6 +2426,31 @@ function OpenThinkingBlockBody({
  * again. A closed row reads only the label, so streamed thinking text does
  * not render it again.
  */
+/** The line of hidden thinking, in its row and among the steps. */
+function useThinkingLineProps(
+  store: AssistantBlockStore,
+  blockKey: string,
+  /** Only the thinking that streams now shimmers. */
+  streaming: boolean
+): React.ComponentProps<typeof ReasoningLine> {
+  const label = useThinkingBlockLabel(store, blockKey)
+  const startedAt = useThinkingBlockTime(store, blockKey, "startedAt")
+  const endedAt = useThinkingBlockTime(store, blockKey, "endedAt")
+  return {
+    label: label || "Thinking",
+    streaming,
+    // It counts up while it streams: a start without an end.
+    children:
+      startedAt !== undefined ? (
+        <Elapsed
+          data-thinking-duration="true"
+          endedAt={endedAt}
+          startedAt={startedAt}
+        />
+      ) : null,
+  }
+}
+
 function CollapsedThinkingBlock({
   blockKey,
   isLast,
@@ -2412,29 +2462,14 @@ function CollapsedThinkingBlock({
   store: AssistantBlockStore
   streaming: boolean
 }) {
-  const label = useThinkingBlockLabel(store, blockKey)
-  const startedAt = useThinkingBlockTime(store, blockKey, "startedAt")
-  const endedAt = useThinkingBlockTime(store, blockKey, "endedAt")
+  const lineProps = useThinkingLineProps(store, blockKey, streaming && isLast)
   const [isOpen, setIsOpen] = useRememberedToolCollapsibleOpen(
     `thinking:${blockKey}`
   )
 
   return (
     <Reasoning open={isOpen} onOpenChange={setIsOpen}>
-      <ReasoningTrigger
-        label={label || "Thinking"}
-        // Only the thinking that streams now shimmers.
-        streaming={streaming && isLast}
-      >
-        {/* It counts up while it streams: a start without an end. */}
-        {startedAt !== undefined ? (
-          <Elapsed
-            data-thinking-duration="true"
-            endedAt={endedAt}
-            startedAt={startedAt}
-          />
-        ) : null}
-      </ReasoningTrigger>
+      <ReasoningTrigger {...lineProps} />
       <TraceCollapsibleContent>
         <OpenThinkingBlockBody
           blockKey={blockKey}
@@ -2500,16 +2535,12 @@ function finalAnswerStartIndex(groups: Array<AssistantBlockDescriptor>) {
 
 /** The work before the final answer, in one collapsed row. */
 function AssistantWorkGroup({
-  itemKeys,
-  callIds,
+  ids,
   children,
   label,
   openStateKey,
 }: {
-  /** The tool calls in the group, so "Show in chat" of the image gallery
-   * can open the group (see `conversation-image-gallery.tsx`). */
-  callIds: string
-  itemKeys: string
+  ids: ReturnType<typeof workGroupIds>
   children: React.ReactNode
   label: string
   openStateKey: string
@@ -2520,8 +2551,7 @@ function AssistantWorkGroup({
     <div
       data-conversation-assistant-block="true"
       data-conversation-assistant-block-type="work"
-      data-work-call-ids={callIds || undefined}
-      data-work-items={itemKeys}
+      {...ids}
     >
       <ChainOfThought open={isOpen} onOpenChange={setIsOpen}>
         <ChainOfThoughtHeader label={label} />
@@ -2535,31 +2565,280 @@ function AssistantWorkGroup({
   )
 }
 
+/** One step of the agent, as the line that rolls by. */
+function StepLine({
+  blockKey,
+  store,
+  streaming,
+}: {
+  blockKey: string
+  store: AssistantBlockStore
+  streaming: boolean
+}) {
+  const block = store.getBlock(blockKey)
+  return block?.type === "thinking" ? (
+    <ThinkingStepLine blockKey={blockKey} store={store} streaming={streaming} />
+  ) : (
+    <ToolStepLine blockKey={blockKey} store={store} />
+  )
+}
+
+function ThinkingStepLine({
+  blockKey,
+  store,
+  streaming,
+}: {
+  blockKey: string
+  store: AssistantBlockStore
+  streaming: boolean
+}) {
+  return <ReasoningLine {...useThinkingLineProps(store, blockKey, streaming)} />
+}
+
+function ToolStepLine({
+  blockKey,
+  store,
+}: {
+  blockKey: string
+  store: AssistantBlockStore
+}) {
+  const header = useAssistantToolBlockHeader(store, blockKey)
+  if (!header) return null
+  return (
+    <ToolLine
+      {...toolLineProps(
+        // The whole line is one button, so no link in it. A failed step is
+        // red only in the open list: agents correct most of them themselves.
+        { ...header, file: null, isError: false },
+        blockKey,
+        store
+      )}
+    />
+  )
+}
+
+/**
+ * The step that shows while the agent works: the newest one that runs, or the
+ * last one. And how many more run at the same time.
+ */
+function useCurrentStep(
+  store: AssistantBlockStore,
+  blocks: Array<AssistantBlockDescriptor>
+) {
+  const lastKey = blocks.at(-1)!.key
+  const getSnapshot = () => {
+    let running = 0
+    let current = ""
+    if (store.getBlock(lastKey)?.type !== "thinking")
+      for (let index = blocks.length - 1; index >= 0; index -= 1) {
+        const { key } = blocks[index]!
+        const block = store.getBlock(key)
+        if (block?.type !== "tool" || !block.running) continue
+        running += 1
+        current ||= key
+      }
+    return `${Math.max(0, running - 1)} ${current || lastKey}`
+  }
+  const snapshot = React.useSyncExternalStore(
+    (listener) =>
+      store.subscribeBlocks(
+        blocks.map((block) => block.key),
+        listener
+      ),
+    getSnapshot,
+    getSnapshot
+  )
+  const space = snapshot.indexOf(" ")
+  return {
+    moreRunning: Number(snapshot.slice(0, space)),
+    currentKey: snapshot.slice(space + 1),
+  }
+}
+
+/** "23 steps", and how long they took together. */
+function StepsSummary({
+  blocks,
+  live,
+  store,
+}: {
+  blocks: Array<AssistantBlockDescriptor>
+  live: boolean
+  store: AssistantBlockStore
+}) {
+  const getSnapshot = () => {
+    let start = 0
+    let end = 0
+    for (const { key } of blocks) {
+      const block = store.getBlock(key)
+      if (block?.type !== "tool" && block?.type !== "thinking") continue
+      start ||=
+        (block.type === "tool" ? block.callStartedAt : undefined) ??
+        block.startedAt ??
+        0
+      end = Math.max(end, block.endedAt ?? 0)
+    }
+    return `${start} ${end}`
+  }
+  const [startedAt = 0, endedAt = 0] = React.useSyncExternalStore(
+    (listener) =>
+      store.subscribeBlocks(
+        blocks.map((block) => block.key),
+        listener
+      ),
+    getSnapshot,
+    getSnapshot
+  )
+    .split(" ")
+    .map(Number)
+  return (
+    <TraceLine>
+      <TraceTitle className="tabular-nums">{stepsLabel(blocks)}</TraceTitle>
+      {startedAt && (live || endedAt) ? (
+        <Elapsed startedAt={startedAt} endedAt={live ? undefined : endedAt} />
+      ) : null}
+    </TraceLine>
+  )
+}
+
+function stepsLabel(blocks: Array<unknown>) {
+  return blocks.length === 1 ? "1 step" : `${blocks.length} steps`
+}
+
+const STEPS_SUMMARY = "summary"
+
+/**
+ * The steps between two messages of the agent, as one line. While the agent
+ * works on them, the line shows the step of now, and each new step pushes the
+ * previous one out. It opens to a line for each step.
+ */
+function AssistantStepsGroup({
+  blocks,
+  children,
+  live,
+  onOpenChange,
+  store,
+  streaming,
+}: {
+  blocks: Array<AssistantBlockDescriptor>
+  children: React.ReactNode
+  /** The agent works on these steps now. */
+  live: boolean
+  onOpenChange: (open: boolean) => void
+  store: AssistantBlockStore
+  streaming: boolean
+}) {
+  const [isOpen, setIsOpen] = useRememberedToolCollapsibleOpen(
+    `steps:${blocks[0]!.key}`
+  )
+  const { currentKey, moreRunning } = useCurrentStep(store, blocks)
+  const lastKey = blocks.at(-1)!.key
+  const rolls = live && !isOpen
+  const summary = <StepsSummary blocks={blocks} live={live} store={store} />
+
+  return (
+    <div
+      className="@container"
+      data-conversation-assistant-block="true"
+      data-conversation-assistant-block-type="steps"
+      {...workGroupIds(blocks, store)}
+    >
+      <ChainOfThought
+        open={isOpen}
+        onOpenChange={(open) => {
+          setIsOpen(open)
+          onOpenChange(open)
+        }}
+      >
+        <TraceCollapsibleTrigger
+          data-conversation-tool-collapsible-trigger="true"
+          // The count and the arrow stay at the end while the lines change.
+          className={cn(rolls && "w-full")}
+        >
+          {isOpen ? (
+            summary
+          ) : (
+            <RollingLine
+              className="flex-auto"
+              exists={(key) =>
+                key === STEPS_SUMMARY || store.getBlock(key) !== undefined
+              }
+              lineKey={live ? currentKey : STEPS_SUMMARY}
+              renderLine={(key) =>
+                key === STEPS_SUMMARY ? (
+                  summary
+                ) : (
+                  <StepLine
+                    blockKey={key}
+                    store={store}
+                    streaming={streaming && key === lastKey}
+                  />
+                )
+              }
+            />
+          )}
+          {rolls && blocks.length > 1 ? (
+            <TraceDescription className="flex gap-2 pl-2 text-sm">
+              {moreRunning > 0 ? (
+                <span className="@max-md:hidden">+{moreRunning} running</span>
+              ) : null}
+              <span>{stepsLabel(blocks)}</span>
+            </TraceDescription>
+          ) : null}
+        </TraceCollapsibleTrigger>
+        <ChainOfThoughtContent>
+          <div className={cn("flex flex-col gap-4", COMPACT_ROWS_CLASS)}>
+            {children}
+          </div>
+        </ChainOfThoughtContent>
+      </ChainOfThought>
+    </div>
+  )
+}
+
+/**
+ * What a closed group has, for what must open it: the search (messages) and
+ * "Show in chat" of the image gallery (tool calls).
+ */
+function workGroupIds(
+  blocks: Array<AssistantBlockDescriptor>,
+  store: AssistantBlockStore
+) {
+  const callIds: string[] = []
+  const itemKeys = new Set<string>()
+  for (const { key, blockType } of blocks) {
+    itemKeys.add(key.split("/", 1)[0]!)
+    if (blockType !== "tool") continue
+    const block = store.getBlock(key)
+    if (block?.type === "tool" && block.callId) callIds.push(block.callId)
+  }
+  return {
+    "data-work-call-ids": callIds.join(" ") || undefined,
+    "data-work-items": [...itemKeys].join(" "),
+  }
+}
+
 function AssistantBlockGroupsView({
   hideThinking,
   store,
   streaming,
+  working,
   workLabel,
 }: {
   hideThinking: boolean
   store: AssistantBlockStore
   streaming: boolean
+  working: boolean
   workLabel: string
 }) {
+  const machineId = useMachineId()
   const renderedBlocks = useAssistantBlockGroups(store)
+  const runs = React.useMemo(
+    () => assistantBlockRuns(renderedBlocks, hideThinking),
+    [renderedBlocks, hideThinking]
+  )
   const answerStart = workLabel ? finalAnswerStartIndex(renderedBlocks) : -1
   const workGroups = answerStart > 0 ? renderedBlocks.slice(0, answerStart) : []
-  // Only when the blocks change, not on each streamed token.
-  const workCallIds = React.useMemo(() => {
-    if (answerStart <= 0) return ""
-    const ids: string[] = []
-    for (const descriptor of renderedBlocks.slice(0, answerStart)) {
-      if (descriptor.blockType !== "tool") continue
-      const block = store.getBlock(descriptor.key)
-      if (block?.type === "tool" && block.callId) ids.push(block.callId)
-    }
-    return ids.join(" ")
-  }, [answerStart, renderedBlocks, store])
+  const workOpenKey = `work:${renderedBlocks[0]?.key}`
 
   const lastGroup = renderedBlocks.at(-1)
   const renderGroup = (descriptor: AssistantBlockDescriptor) => (
@@ -2573,17 +2852,42 @@ function AssistantBlockGroupsView({
     />
   )
 
-  if (workGroups.length === 0) return <>{renderedBlocks.map(renderGroup)}</>
+  if (workGroups.length === 0)
+    return (
+      <>
+        {runs.flatMap((run) => {
+          const live = working && run === runs.at(-1)
+          // One step that ended is its own line.
+          if (!run.steps || (run.blocks.length === 1 && !live))
+            return run.blocks.map(renderGroup)
+          return (
+            <AssistantStepsGroup
+              key={`steps:${run.blocks[0]!.key}`}
+              blocks={run.blocks}
+              live={live}
+              // Steps that the user reads stay open when the turn ends.
+              onOpenChange={(open) =>
+                rememberToolCollapsibleOpenKey(
+                  `${machineId}:${workOpenKey}`,
+                  open
+                )
+              }
+              store={store}
+              streaming={streaming}
+            >
+              {run.blocks.map(renderGroup)}
+            </AssistantStepsGroup>
+          )
+        })}
+      </>
+    )
 
   return (
     <>
       <AssistantWorkGroup
-        callIds={workCallIds}
-        itemKeys={Array.from(
-          new Set(workGroups.map((group) => group.key.split("/", 1)[0]))
-        ).join(" ")}
+        ids={workGroupIds(workGroups, store)}
         label={workLabel}
-        openStateKey={`work:${workGroups[0]!.key}`}
+        openStateKey={workOpenKey}
       >
         {workGroups.map(renderGroup)}
       </AssistantWorkGroup>
@@ -2696,10 +3000,16 @@ export function AssistantMessagesStoreCard({
   className,
   hideFooter = false,
   store,
+  turnRunning = false,
 }: {
   className?: string
   hideFooter?: boolean
   store: AssistantMessagesStore
+  /**
+   * The agent works on this message. The message itself does not work in the
+   * moment between a step that ended and the first token of the next one.
+   */
+  turnRunning?: boolean
 }) {
   const [{ assistantBlockStore, shellStore }] = React.useState<{
     assistantBlockStore: AssistantBlockStore
@@ -2756,6 +3066,7 @@ export function AssistantMessagesStoreCard({
             hideThinking={shellSnapshot.hideThinking}
             store={assistantBlockStore}
             streaming={shellSnapshot.streaming}
+            working={turnRunning || shellSnapshot.working}
             workLabel={shellSnapshot.workLabel}
           />
         ) : null}
