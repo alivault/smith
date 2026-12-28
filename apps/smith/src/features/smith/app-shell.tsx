@@ -2876,8 +2876,9 @@ function useAppShellAgentWorkspaceView({
         showConversation()
         break
     }
-    const draft = action.draft
+    const { draft, tab } = action
     void createAgent(action.project).then(() => {
+      if (tab) emitSmithEvent("smith:open-sidebar-tab", { tab })
       if (!draft) return
       // The prompt that the user wrote in another machine's composer before
       // choosing a project of this machine.

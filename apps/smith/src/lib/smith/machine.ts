@@ -272,6 +272,8 @@ export type MachineAction =
       type: "new-agent"
       project?: string
       draft?: { text: string; images: Array<PromptImage> }
+      /** A tab of a plugin to show beside the new agent. */
+      tab?: `plugin:${string}`
     }
   | { type: "insert-prompt"; text: string }
   | { type: "add-project" }

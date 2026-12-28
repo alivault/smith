@@ -1137,6 +1137,11 @@ export function useAppShellAgentSync({
           cwd,
           scopes: new Set(payload.scopes ?? ["status", "files", "refs"]),
         })
+        emitSmithEvent("smith:git-changed", {
+          machineId,
+          cwd,
+          repositoryRoot: payload.repositoryRoot,
+        })
       }
       return
     }
