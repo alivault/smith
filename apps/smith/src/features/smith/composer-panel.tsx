@@ -396,7 +396,7 @@ export function ComposerPanel({
         {notice}
 
         <div
-          className={`overflow-visible rounded-[18px] border bg-card transition-colors ${
+          className={`overflow-visible rounded-[calc(18px*var(--corner-scale,1))] border bg-card transition-colors ${
             isDraggingImage ? "border-primary ring-2 ring-primary/30" : ""
           }`}
           {...dropHandlers}
@@ -1029,7 +1029,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
       data-expanded={expanded ? "true" : "false"}
       // A page in the background does not reload then (new-web-build.ts).
       data-unsent={hasSubmittableContent || undefined}
-      className={`relative grid cursor-text grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 overflow-visible rounded-[18px] bg-card ${
+      className={`relative grid cursor-text grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 overflow-visible rounded-[calc(18px*var(--corner-scale,1))] bg-card ${
         expanded ? "gap-y-2 px-2 pt-3 pb-2" : "p-2"
       }`}
       style={{ gridTemplateAreas }}

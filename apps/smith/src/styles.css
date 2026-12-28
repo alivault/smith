@@ -213,12 +213,17 @@
  *   (tailwindlabs/tailwindcss#19298).
  * - Every rounded box gets smooth corners by default (base layer), so the
  *   rounded-* utilities need no second class. A box without a radius is
- *   unchanged. superellipse(1.5) is between round (1) and squircle (2).
+ *   unchanged. superellipse(1.7) is between round (1) and squircle (2).
  * - A smooth corner looks smaller than a round one of the same radius, so
- *   the theme radii grow by --corner-scale where smoothing works.
+ *   the theme radii grow by --corner-scale where smoothing works. A fixed
+ *   size of 10px or more does the same:
+ *   rounded-[calc(18px*var(--corner-scale,1))].
+ * - Both numbers follow the corners of Apple: the curve starts 1.528 times
+ *   the radius from the corner, and 1.7 puts its middle where a round
+ *   corner has it, so a box looks as round as before.
  * - Circles stay circles: rounded-full keeps the round shape. A traced shape
  *   that must keep its arc (the message bubble) uses corner-round.
- * Browsers without corner-shape (Safari for now) keep round corners and the
+ * Browsers without corner-shape (Safari before 27.3) keep round corners and the
  *   old radii.
  */
 @utility corner-* {
@@ -232,16 +237,16 @@
   );
 }
 
-@supports (corner-shape: superellipse(1.5)) {
+@supports (corner-shape: superellipse(1.7)) {
   @layer base {
     :root {
-      --corner-scale: 1.25;
+      --corner-scale: 1.528;
     }
 
     *,
     ::before,
     ::after {
-      corner-shape: superellipse(1.5);
+      corner-shape: superellipse(1.7);
     }
   }
 }

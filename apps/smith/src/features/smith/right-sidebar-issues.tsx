@@ -1482,7 +1482,7 @@ function IssueDetail({
             placeholder="Comment"
             rows={1}
             value={comment}
-            className="field-sizing-content max-h-40 min-h-9 resize-none rounded-[18px] px-3.5 py-2"
+            className="field-sizing-content max-h-40 min-h-9 resize-none rounded-[calc(18px*var(--corner-scale,1))] px-3.5 py-2"
             onChange={(event) => setComment(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {

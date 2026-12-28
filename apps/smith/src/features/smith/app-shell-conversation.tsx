@@ -108,10 +108,10 @@ import {
 import { collectConversationImages } from "@/features/smith/conversation-images"
 
 /**
- * The column of the messages. The composer is 80ch wide with round corners of
- * 18px. The messages keep 20px from its sides, so they scroll behind the
- * straight part of its top edge. In a small window, the paddings do the same
- * (`px-9` here, `px-4` at the composer).
+ * The column of the messages. The composer is 80ch wide, and its top edge is
+ * straight (to about 0.1px) from 20px inside its sides. The messages keep
+ * these 20px, so they scroll behind the straight part. In a small window, the
+ * paddings do the same (`px-9` here, `px-4` at the composer).
  */
 const CONVERSATION_COLUMN_CLASS = "mx-auto w-full max-w-[calc(80ch-2.5rem)]"
 

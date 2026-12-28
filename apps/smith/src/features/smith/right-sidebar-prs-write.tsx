@@ -567,7 +567,7 @@ export function PrFooter({
           placeholder="Comment"
           rows={1}
           value={comment}
-          className="field-sizing-content max-h-40 min-h-9 resize-none rounded-[18px] py-2 pr-11 pl-3.5"
+          className="field-sizing-content max-h-40 min-h-9 resize-none rounded-[calc(18px*var(--corner-scale,1))] py-2 pr-11 pl-3.5"
           onChange={(change) => setComment(change.target.value)}
           onKeyDown={(key) => {
             if (key.key === "Enter" && (key.metaKey || key.ctrlKey)) {
