@@ -1,10 +1,14 @@
 import * as React from "react"
 
 import type { LetterKey } from "@tanstack/react-hotkeys"
-import { InboxIcon } from "lucide-react"
+import { InboxIcon, ServerIcon } from "lucide-react"
 
 import { inboxLabel } from "@/features/smith/inbox-model"
 import { useInboxCount } from "@/features/smith/inbox-state"
+import {
+  useMachineCount,
+  useMachinesAttention,
+} from "@/features/smith/machines-page-state"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
 /**
@@ -34,6 +38,10 @@ export type WindowPage = {
   keywords: Array<string>
   /** The number on its button and beside its title. A hook. */
   useCount?: () => number
+  /** The number beside its title, when its button has none. A hook. */
+  useTitleCount?: () => number
+  /** What is wrong, in words; its button then has a small mark. A hook. */
+  useAttention?: () => string | undefined
   /** The button in words, for its label. */
   label?: (count: number) => string
   /** The page: a `WindowPageFrame` with the content. Its code loads later. */
@@ -41,7 +49,7 @@ export type WindowPage = {
   preload: () => Promise<unknown>
 }
 
-export type WindowPageId = "inbox"
+export type WindowPageId = "inbox" | "machines"
 
 export type WindowPageProps = {
   /** The machine of the shell behind the page. */
@@ -51,6 +59,11 @@ export type WindowPageProps = {
 const inboxPage = preloadableLazy(async () => {
   const module = await import("@/features/smith/inbox-page")
   return module.InboxPage
+})
+
+const machinesPage = preloadableLazy(async () => {
+  const module = await import("@/features/smith/machines-page")
+  return module.MachinesPage
 })
 
 /** In the order of the sidebar. */
@@ -66,6 +79,18 @@ export const WINDOW_PAGES: ReadonlyArray<WindowPage> = [
     label: inboxLabel,
     Component: inboxPage.Component,
     preload: inboxPage.preload,
+  },
+  {
+    id: "machines",
+    title: "Machines",
+    icon: ServerIcon,
+    shortcutKey: "U",
+    description: "Show how your computers do, update and repair them",
+    keywords: ["computer", "ssh", "remote", "hub", "host", "update", "ports"],
+    useTitleCount: useMachineCount,
+    useAttention: useMachinesAttention,
+    Component: machinesPage.Component,
+    preload: machinesPage.preload,
   },
 ]
 

@@ -5,6 +5,26 @@
  */
 import * as React from "react"
 
+import { useMachines } from "@/features/smith/machine-store"
+import { hubVersion } from "@/features/smith/machine-update"
+import { machineNeedsAttention } from "@/features/smith/machines-page-model"
+
+/** For the title of the page. */
+export function useMachineCount() {
+  return useMachines().machines.length
+}
+
+/** The machines that need the user, in words, for the page's button. */
+export function useMachinesAttention() {
+  const { machines } = useMachines()
+  const hub = hubVersion(machines)
+  const names = machines
+    .filter((machine) => machineNeedsAttention(machine, hub))
+    .map((machine) => machine.label)
+  if (names.length === 0) return undefined
+  return `${names.join(", ")} ${names.length === 1 ? "needs" : "need"} attention`
+}
+
 type Request = { machineId: string }
 
 let request: Request | undefined

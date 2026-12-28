@@ -60,6 +60,7 @@ export function WindowPageFrame({
   const { isMobile } = useSidebar()
   const pages = useWindowPages()
   const page = findWindowPage(useWindowPage())
+  const titleCount = page?.useTitleCount ?? page?.useCount
   const frameRef = React.useRef<HTMLElement>(null)
   const [byKeyboard] = React.useState(pages.takeKeyboardOpen)
   const focusOnOpen = React.useEffectEvent(() => {
@@ -105,7 +106,7 @@ export function WindowPageFrame({
         )}
         <h1 className="ml-1 flex min-w-0 flex-1 items-baseline gap-2 text-[13px] leading-tight font-semibold">
           <span className="truncate">{page?.title}</span>
-          {page?.useCount ? <TitleCount useCount={page.useCount} /> : null}
+          {titleCount ? <TitleCount useCount={titleCount} /> : null}
         </h1>
         <div className="flex shrink-0 items-center gap-1">{actions}</div>
       </div>
