@@ -96,7 +96,6 @@ import {
   appShortcut,
   formatShortcutLabel,
 } from "@/features/smith/keyboard-shortcuts"
-import { useSidebarView } from "@/features/smith/sidebar-display-settings"
 import { cn } from "@/lib/utils"
 import {
   hasLiveJob,
@@ -413,14 +412,10 @@ function MachineCounts({
 }) {
   const { working, pending, waiting, done, live } = agentCounts(machine)
   const online = machine.state === "online"
-  // Grouped by state, the state groups replace the filters. In the split
-  // layout, the agent list has the state groups.
-  const groupByStatus = useSidebarView() !== "project"
-  // A machine that goes offline, or that groups its agents by state,
-  // shows all its agents again.
+  // A machine that goes offline shows all its agents again.
   React.useEffect(() => {
-    if (!online || groupByStatus) setAgentStatusFilter(machine.id, null)
-  }, [machine.id, online, groupByStatus])
+    if (!online) setAgentStatusFilter(machine.id, null)
+  }, [machine.id, online])
   if (!online) {
     return (
       <span className="truncate text-[11px] font-normal text-sidebar-foreground/50">
@@ -428,7 +423,6 @@ function MachineCounts({
       </span>
     )
   }
-  if (groupByStatus) return null
   // An open machine shows its agents by project, so only a collapsed
   // machine shows its counts. An open machine keeps the button of the
   // filter that is on, so you can remove it.

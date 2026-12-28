@@ -22,9 +22,7 @@ import {
   OtherMachineProjects,
   ProjectActions,
 } from "@/features/smith/sidebar"
-import { useSidebarLayout } from "@/features/smith/sidebar-display-settings"
 import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
-import { SplitSidebarBody } from "@/features/smith/sidebar-split-layout"
 import {
   CornerInbox,
   InboxButton,
@@ -54,33 +52,12 @@ import { cn } from "@/lib/utils"
 export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   const { hasStrip, isMobile, state } = useSidebar()
   useSidebarSwipe()
-  const split = useSidebarLayout() === "split"
   const machines = useSidebarMachines(shownMachineId)
   const triggerRef = React.useRef<HTMLButtonElement>(null)
   const inboxSlot = useSidebarSlot("inbox", shownMachineId)
   const portalsSlot = useSidebarSlot("portals", shownMachineId)
   const portalContainer = usePortalContainer()
   const collapsed = !isMobile && state === "collapsed"
-  const machineGroups = (
-    <SidebarMachineGroups
-      shownMachineId={shownMachineId}
-      shownContent={
-        <div
-          key={`content:${shownMachineId}`}
-          ref={sidebarSlotRef("content", shownMachineId)}
-          className="contents"
-        />
-      }
-      renderContent={(machine) => (
-        <MachineProvider machineId={machine.id}>
-          <OtherMachineProjects machine={machine} />
-        </MachineProvider>
-      )}
-      renderActions={(machine, shown) => (
-        <MachineProjectActions machine={machine} shown={shown} />
-      )}
-    />
-  )
   return (
     <>
       <InboxFeed machines={machines} />
@@ -110,8 +87,7 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
         }
         className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
       >
-        {/* In the split layout, its two parts scroll, not the whole sidebar. */}
-        {/* The header (mark, Search, sidebar view) covers all machines. It
+        {/* The header (mark, Search, inbox) covers all machines. It
           stays above their groups and does not scroll. */}
         <div
           key={`top:${shownMachineId}`}
@@ -128,17 +104,25 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
               )
             : null}
         </PortalContainerProvider>
-        <SidebarContent
-          className={split ? "overflow-hidden pb-safe-0" : "safe-scroll-end"}
-        >
-          {split ? (
-            <SplitSidebarBody
-              shownMachineId={shownMachineId}
-              projects={machineGroups}
-            />
-          ) : (
-            machineGroups
-          )}
+        <SidebarContent className="safe-scroll-end">
+          <SidebarMachineGroups
+            shownMachineId={shownMachineId}
+            shownContent={
+              <div
+                key={`content:${shownMachineId}`}
+                ref={sidebarSlotRef("content", shownMachineId)}
+                className="contents"
+              />
+            }
+            renderContent={(machine) => (
+              <MachineProvider machineId={machine.id}>
+                <OtherMachineProjects machine={machine} />
+              </MachineProvider>
+            )}
+            renderActions={(machine, shown) => (
+              <MachineProjectActions machine={machine} shown={shown} />
+            )}
+          />
         </SidebarContent>
         {/* The same place and size as in the icon strip, so its button does
             not move when the sidebar collapses. */}

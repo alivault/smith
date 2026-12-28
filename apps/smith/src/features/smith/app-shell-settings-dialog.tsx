@@ -29,16 +29,11 @@ import {
 } from "@/features/smith/agent-file-settings"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
-  SIDEBAR_VIEWS,
   setCollapsedSidebar,
   setShowAgentPreviews,
-  setSidebarView,
-  sidebarViewLabel,
   useCollapsedSidebar,
   useShowAgentPreviews,
-  useSidebarView,
   type CollapsedSidebar,
-  type SidebarView,
 } from "@/features/smith/sidebar-display-settings"
 import type { DesktopNotificationPermission } from "@/features/smith/agent-done-notifications"
 import type {
@@ -442,9 +437,6 @@ type SettingsCommandGroupsOptions = Pick<
   hasFeature: (feature: string | undefined) => boolean
   showAgentPreviews: boolean
   openAgentFiles: boolean
-  /** How the sidebar shows the agents of this machine. */
-  sidebarView: SidebarView
-  onSidebarViewChange: (view: SidebarView) => void
   /** What stays of the collapsed sidebar on the desktop. */
   collapsedSidebar: CollapsedSidebar
   piTransport: PiTransport
@@ -494,8 +486,6 @@ function getSettingsCommandGroups({
   hasFeature,
   showAgentPreviews,
   openAgentFiles,
-  sidebarView,
-  onSidebarViewChange,
   collapsedSidebar,
   piTransport,
   piCacheRetention,
@@ -609,29 +599,6 @@ function getSettingsCommandGroups({
           toggled: showAgentPreviews,
           keywords: ["sidebar", "agent", "preview", "last message"],
           onSelect: () => setShowAgentPreviews(!showAgentPreviews),
-        },
-        {
-          id: "sidebar-view",
-          title: "Sidebar view",
-          description:
-            "Show the agents in their projects, in groups by state, or in one list under the projects.",
-          valueLabel: sidebarViewLabel(sidebarView),
-          keywords: [
-            "sidebar",
-            "group",
-            "status",
-            "state",
-            "project",
-            "split",
-            "layout",
-            "herdr",
-          ],
-          onSelect: () => {
-            const index = SIDEBAR_VIEWS.indexOf(sidebarView)
-            onSidebarViewChange(
-              SIDEBAR_VIEWS[(index + 1) % SIDEBAR_VIEWS.length]
-            )
-          },
         },
         {
           id: "collapsed-sidebar",
@@ -1089,7 +1056,6 @@ function AppShellSettingsDialog({
   const queryClient = useQueryClient()
   const showAgentPreviews = useShowAgentPreviews()
   const openAgentFiles = useOpenAgentFiles()
-  const sidebarView = useSidebarView()
   const collapsedSidebar = useCollapsedSidebar()
   const performanceQuery = useQuery({
     queryKey: smithQueryKeys.piPerformance(viewerContextId),
@@ -1234,8 +1200,6 @@ function AppShellSettingsDialog({
     onLogoutProviders,
     showAgentPreviews,
     openAgentFiles,
-    sidebarView,
-    onSidebarViewChange: (view) => setSidebarView(view),
     collapsedSidebar,
     piTransport: performance?.transport ?? "auto",
     piCacheRetention: performance?.cacheRetention ?? "standard",

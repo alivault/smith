@@ -1,6 +1,6 @@
 /**
  * The Pinned group draws each pinned agent with its subagent tree. The
- * project and state groups do not show these agents again.
+ * project groups do not show these agents again.
  */
 import { sortSidebarAgents } from "@/features/smith/agent-order"
 import type { AgentListEntry } from "@/lib/smith/api"

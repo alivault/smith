@@ -109,9 +109,8 @@ export function agentMatchesStatusFilter(
 }
 
 /**
- * A sidebar group when the sidebar groups agents by state. Each agent is in
- * exactly one group. "live" is not a group: a live agent can also work or
- * be done.
+ * The one state of an agent, for the inbox. "live" is not such a state: a
+ * live agent can also work or be done.
  */
 export type AgentStatusGroup =
   | "waiting"
@@ -119,15 +118,6 @@ export type AgentStatusGroup =
   | "working"
   | "pending"
   | "idle"
-
-/** The groups in sidebar order: the agents that need you come first. */
-export const AGENT_STATUS_GROUPS: ReadonlyArray<AgentStatusGroup> = [
-  "waiting",
-  "done",
-  "working",
-  "pending",
-  "idle",
-]
 
 /** The group of an agent, with the same rules as the filter. */
 export function agentStatusGroup(entry: AgentListEntry): AgentStatusGroup {

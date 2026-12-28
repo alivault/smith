@@ -38,12 +38,9 @@ import {
   EllipsisVerticalIcon,
   FolderIcon,
   FolderPlusIcon,
-  FolderTreeIcon,
   GitForkIcon,
-  ListTodoIcon,
   MessageCircleQuestionIcon,
   PinIcon,
-  Rows2Icon,
   SearchIcon,
   SquarePenIcon,
 } from "lucide-react"
@@ -77,8 +74,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -91,16 +86,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { Kbd } from "@/components/ui/kbd"
-import {
-  SIDEBAR_VIEWS,
-  setSidebarView,
-  sidebarViewLabel,
-  useShowAgentPreviews,
-  useSidebarGroupBy,
-  useSidebarLayout,
-  useSidebarView,
-  type SidebarView,
-} from "@/features/smith/sidebar-display-settings"
+import { useShowAgentPreviews } from "@/features/smith/sidebar-display-settings"
 import { Spinner } from "@/components/ui/spinner"
 import {
   PortalContainerProvider,
@@ -187,12 +173,9 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import { cn } from "@/lib/utils"
-import { MachineProvider, useMachineId } from "@/lib/smith/machine-context"
+import { useMachineId } from "@/lib/smith/machine-context"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
-import {
-  compareSidebarAgents,
-  sortSidebarAgents,
-} from "@/features/smith/agent-order"
+import { sortSidebarAgents } from "@/features/smith/agent-order"
 import {
   buildAgentTree,
   pinnedAgentRows,
@@ -201,15 +184,12 @@ import {
   type AgentTree,
 } from "@/features/smith/pinned-agent-tree"
 import {
-  AGENT_STATUS_GROUPS,
-  agentStatusGroup,
   filterProjectAgentsByStatus,
   agentMatchesStatusFilter,
   BUSY_STATUS_FILTERS,
   withBusyAgents,
   type AgentStatusFilter,
   type AgentStatusFilters,
-  type AgentStatusGroup,
   useAgentStatusFilter,
 } from "@/features/smith/agent-status-filter"
 
@@ -308,8 +288,6 @@ function useAltKeyHeld() {
 const PINNED_AGENT_GROUP_COLLAPSE_KEY = "__smith_pinned_sessions__"
 // Stored name: do not change.
 const PROJECTS_AGENT_GROUP_COLLAPSE_KEY = "__smith_directories__"
-// The state groups do not collapse.
-const NO_GROUP_COLLAPSE_KEYS: Array<string> = []
 
 function isMacPlatform() {
   if (typeof window === "undefined") return false
@@ -665,12 +643,6 @@ type SidebarAgentItemProps = {
    * its project. The Pinned group gives the depth under the pinned agent.
    */
   depth?: number
-  /** Show the project of the agent under its title, as pinned rows do. */
-  showProjectLabel?: boolean
-  /** The machine of the agent, after its project, in a list of machines. */
-  machineLabel?: string
-  /** The machine of the agent is not online: its state can be old. */
-  dimmed?: boolean
   isMobile: boolean
   overlay: boolean
   /** False for an agent of another machine: it cannot move here. */
@@ -737,9 +709,6 @@ function SidebarAgentItem({
   selectedAgentKeyStore,
   isPinned,
   depth,
-  showProjectLabel = false,
-  machineLabel,
-  dimmed = false,
   isMobile,
   overlay,
   agentDraggable = true,
@@ -801,7 +770,7 @@ function SidebarAgentItem({
     : ""
   // A subagent row does not repeat the project: its parent shows it.
   const projectLabel =
-    (isPinned || showProjectLabel) && subagentDepth === 0
+    isPinned && subagentDepth === 0
       ? formatFolderName(entry.cwd?.trim() || entry.path?.trim() || "")
       : ""
   const exactTimestamp =
@@ -909,10 +878,7 @@ function SidebarAgentItem({
               ) : (
                 <FolderIcon className="size-3 shrink-0" aria-label="Folder" />
               )}
-              <span className="truncate">
-                {projectLabel}
-                {machineLabel ? ` · ${machineLabel}` : ""}
-              </span>
+              <span className="truncate">{projectLabel}</span>
             </span>
           ) : null}
         </span>
@@ -978,7 +944,7 @@ function SidebarAgentItem({
   )
 
   return (
-    <SidebarMenuItem className={cn(dimmed && "opacity-60")}>
+    <SidebarMenuItem>
       {hasAgentActions ? (
         <ContextMenu>
           <ContextMenuTrigger render={agentRow} />
@@ -1065,8 +1031,6 @@ type ProjectAgentsSnapshot = {
 
 type ProjectAgentsState = {
   agentKeysByProject: Record<string, Array<string>>
-  /** All agents in groups by state; see `buildStatusAgentKeys`. */
-  agentKeysByStatus: Record<AgentStatusGroup, Array<string>>
   entriesByKey: Map<string, AgentListEntry>
   /** Also the agents that a state filter hides, for the inbox. */
   allEntriesByKey: Map<string, AgentListEntry>
@@ -1283,64 +1247,14 @@ function buildProjectAgentKeys(
   return agentKeysByProject
 }
 
-/**
- * The keys of all agents in their state groups, in sidebar order. An agent
- * tree (a top-level agent and all its subagents) stays together and shows
- * one time, in the group of its most urgent agent. The status icon of each
- * row shows its own state.
- */
-function buildStatusAgentKeys(entriesByKey: Map<string, AgentListEntry>) {
-  const entries = [...entriesByKey.values()]
-  const byId = new Map<string, AgentListEntry>()
-  for (const entry of entries) {
-    if (entry.id && !byId.has(entry.id)) byId.set(entry.id, entry)
-  }
-  const parentOf = (entry: AgentListEntry) =>
-    entry.parent && entry.parent !== entry.id
-      ? byId.get(entry.parent)
-      : undefined
-  const rootOf = (entry: AgentListEntry) => {
-    const seen = new Set<AgentListEntry>()
-    let current = entry
-    for (;;) {
-      seen.add(current)
-      const parent = parentOf(current)
-      if (!parent || seen.has(parent)) return current
-      current = parent
-    }
-  }
-  const ordered = nestSubagents(sortSidebarAgents(entries))
-  // The most urgent group in each tree, by the order of the groups.
-  const rankOfRoot = new Map<AgentListEntry, number>()
-  const rootOfEntry = new Map<AgentListEntry, AgentListEntry>()
-  for (const entry of ordered) {
-    const root = rootOf(entry)
-    rootOfEntry.set(entry, root)
-    const rank = AGENT_STATUS_GROUPS.indexOf(agentStatusGroup(entry))
-    rankOfRoot.set(root, Math.min(rankOfRoot.get(root) ?? rank, rank))
-  }
-  const keys = Object.fromEntries(
-    AGENT_STATUS_GROUPS.map((status) => [status, [] as Array<string>])
-  ) as Record<AgentStatusGroup, Array<string>>
-  for (const entry of ordered) {
-    const key = agentListEntryKey(entry)
-    const root = rootOfEntry.get(entry)
-    if (!key || !root) continue
-    keys[AGENT_STATUS_GROUPS[rankOfRoot.get(root) ?? 0] ?? "idle"].push(key)
-  }
-  return keys
-}
-
 function buildProjectAgentsState(
   agentsByProject: Record<string, Array<AgentListEntry>>,
   loadingByProject: Record<string, boolean>,
   allAgentsByProject = agentsByProject
 ): ProjectAgentsState {
   const entriesByKey = buildProjectAgentEntryMap(agentsByProject)
-  const statusKeys = buildStatusAgentKeys(entriesByKey)
   return {
     agentKeysByProject: buildProjectAgentKeys(agentsByProject),
-    agentKeysByStatus: statusKeys,
     entriesByKey,
     allEntriesByKey:
       allAgentsByProject === agentsByProject
@@ -1354,7 +1268,7 @@ function buildProjectAgentsState(
 
 /**
  * The keys that the Pinned group draws: the pinned agents and their
- * subagent trees. The project and state groups do not show them.
+ * subagent trees. The project groups do not show them.
  */
 function usePinnedAgentTreeKeys(
   store: ProjectAgentsStore,
@@ -1400,16 +1314,6 @@ function sameProjectAgentsState(
     ) {
       return false
     }
-  }
-
-  for (const status of AGENT_STATUS_GROUPS) {
-    if (
-      !projectOrderEqual(
-        left.agentKeysByStatus[status],
-        right.agentKeysByStatus[status]
-      )
-    )
-      return false
   }
 
   return (
@@ -2373,193 +2277,6 @@ function PinnedAgentGroup({
   )
 }
 
-type StatusAgentGroupsProps = {
-  projectAgentsStore: ProjectAgentsStore
-  searchActive: boolean
-  moveTargetProjects: Array<string>
-  activeAgentStore: ActiveSidebarAgentStore
-  selectedAgentKeyStore: SelectedAgentKeyStore
-  pinnedAgentKeys: Array<string>
-  isMobile: boolean
-  setOpenMobile: (open: boolean) => void
-  onAgentClick?: (entry: AgentListEntry, modifiers: AgentClickModifiers) => void
-  onRenameAgent?: (entry: AgentListEntry) => void
-  onDeleteAgent?: (
-    entry: AgentListEntry,
-    options?: { removeWorktree?: boolean }
-  ) => void
-  onSetAgentUnread?: (entry: AgentListEntry, unread: boolean) => void
-  onMoveAgent?: (entry: AgentListEntry, project: string) => void
-  onMoveAgentAnyProject?: (entry: AgentListEntry) => void
-  onTogglePinnedAgent?: (entry: AgentListEntry) => void
-}
-
-/**
- * The agents of all projects in the order of their state, when the sidebar
- * groups by state: needs input, done, working, then idle. The status icon
- * of each row shows its state, so the groups have no headers. Only the
- * first idle agents show, with "Show N more".
- */
-function StatusAgentGroups(props: StatusAgentGroupsProps) {
-  const { projectAgentsStore, pinnedAgentKeys, searchActive } = props
-  const { hasAgents, isLoading } = useSelector(
-    projectAgentsStore,
-    (state) => {
-      const pinned = pinnedAgentTreeKeys(state.agentTree, pinnedAgentKeys)
-      return {
-        hasAgents: AGENT_STATUS_GROUPS.some((status) =>
-          state.agentKeysByStatus[status].some((key) => !pinned.has(key))
-        ),
-        isLoading: Object.values(state.loadingByProject).some(Boolean),
-      }
-    },
-    {
-      compare: (left, right) =>
-        left.hasAgents === right.hasAgents &&
-        left.isLoading === right.isLoading,
-    }
-  )
-  const showLoadingSpinner = useDelayedTrue(
-    isLoading,
-    SIDEBAR_LOADING_SPINNER_DELAY_MS
-  )
-
-  if (!hasAgents) {
-    return (
-      <div className="flex items-center gap-2 p-2 text-sm text-sidebar-foreground/70">
-        {isLoading ? (
-          <>
-            {showLoadingSpinner ? (
-              <Spinner size="xs" />
-            ) : (
-              <span className="size-4" aria-hidden="true" />
-            )}
-            Loading agents…
-          </>
-        ) : pinnedAgentKeys.length === 0 ? (
-          searchActive ? (
-            "No matching agents."
-          ) : (
-            "No agents."
-          )
-        ) : searchActive ? (
-          "No matching unpinned agents."
-        ) : (
-          "No unpinned agents."
-        )}
-      </div>
-    )
-  }
-
-  return AGENT_STATUS_GROUPS.map((status) => (
-    <StatusAgentGroup key={status} status={status} {...props} />
-  ))
-}
-
-const StatusAgentGroup = React.memo(function StatusAgentGroup({
-  status,
-  projectAgentsStore,
-  searchActive,
-  moveTargetProjects,
-  activeAgentStore,
-  selectedAgentKeyStore,
-  pinnedAgentKeys,
-  isMobile,
-  setOpenMobile,
-  onAgentClick,
-  onRenameAgent,
-  onDeleteAgent,
-  onSetAgentUnread,
-  onMoveAgent,
-  onMoveAgentAnyProject,
-  onTogglePinnedAgent,
-}: StatusAgentGroupsProps & { status: AgentStatusGroup }) {
-  // Only the idle agents can be many, so only they show a part at a time.
-  const limited = status === "idle" && !searchActive
-  const [renderCount, setRenderCount] = useGroupRenderCount(
-    useMachineId(),
-    `status:${status}`
-  )
-  const agentKeys = useSelector(
-    projectAgentsStore,
-    (state) => state.agentKeysByStatus[status],
-    { compare: projectOrderEqual }
-  )
-  const altKeyHeld = useAltKeyHeld()
-  const pinnedAgentKeySet = usePinnedAgentTreeKeys(
-    projectAgentsStore,
-    pinnedAgentKeys
-  )
-  const unpinnedAgentKeys = agentKeys.filter(
-    (entryKey) => !pinnedAgentKeySet.has(entryKey)
-  )
-  const visibleCount = limited
-    ? Math.min(unpinnedAgentKeys.length, renderCount)
-    : unpinnedAgentKeys.length
-  const visibleAgentKeys = unpinnedAgentKeys.slice(0, visibleCount)
-  const hasMoreAgents = visibleCount < unpinnedAgentKeys.length
-  // Holding Option turns "Show N more" into "Show less".
-  const showLess =
-    altKeyHeld && limited && visibleCount > INITIAL_PROJECT_AGENT_RENDER_COUNT
-
-  if (unpinnedAgentKeys.length === 0) return null
-
-  return (
-    <div data-sidebar-agent-group="" className="flex flex-col">
-      <SidebarMenu>
-        {visibleAgentKeys.map((entryKey) => (
-          <SidebarAgentItem
-            key={entryKey}
-            entryKey={entryKey}
-            showProjectLabel
-            projectAgentsStore={projectAgentsStore}
-            activeAgentStore={activeAgentStore}
-            selectedAgentKeyStore={selectedAgentKeyStore}
-            isPinned={false}
-            isMobile={isMobile}
-            overlay={false}
-            // No project groups show, so there is no drop target.
-            agentDraggable={false}
-            moveTargetProjects={moveTargetProjects}
-            setOpenMobile={setOpenMobile}
-            onAgentClick={onAgentClick}
-            onRenameAgent={onRenameAgent}
-            onDeleteAgent={onDeleteAgent}
-            onSetAgentUnread={onSetAgentUnread}
-            onMoveAgent={onMoveAgent}
-            onMoveAgentAnyProject={onMoveAgentAnyProject}
-            onTogglePinnedAgent={onTogglePinnedAgent}
-          />
-        ))}
-      </SidebarMenu>
-
-      {hasMoreAgents || showLess ? (
-        <div
-          className="flex flex-col"
-          style={agentTreeStyle(0) as React.CSSProperties}
-        >
-          <Button
-            variant="ghost"
-            className="h-8 justify-start pl-(--agent-text-left) text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            onClick={() =>
-              setRenderCount(
-                nextRenderCount(renderCount, unpinnedAgentKeys.length, showLess)
-              )
-            }
-          >
-            {showLess
-              ? "Show less"
-              : `Show ${Math.min(
-                  PROJECT_AGENT_LOAD_MORE_COUNT,
-                  unpinnedAgentKeys.length - visibleCount
-                )} more`}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  )
-})
-
 /**
  * New agent on a project row. It shows while the pointer is on the row, on
  * keyboard focus, and always on a touch screen. It keeps its space, so the
@@ -2620,7 +2337,6 @@ function AppSidebarHeader({
           onCreateAgent={onCreateAgent}
           onOpenAgentsDialog={onOpenAgentsDialog}
         />
-        <SidebarViewMenu />
         {/* The window draws the inbox button here: it covers all machines. */}
         <span
           key={`inbox:${machineId}`}
@@ -2778,7 +2494,6 @@ type AppSidebarProjectsHeaderProps = {
   agentSearch: string
   matchingAgentCount: number
   collapsed: boolean
-  groupByStatus: boolean
   hasProjects: boolean
   onOpenAddProjectDialog: () => void
 }
@@ -2787,7 +2502,6 @@ function AppSidebarProjectsHeader({
   agentSearch,
   matchingAgentCount,
   collapsed,
-  groupByStatus,
   hasProjects,
   onOpenAddProjectDialog,
 }: AppSidebarProjectsHeaderProps) {
@@ -2804,9 +2518,7 @@ function AppSidebarProjectsHeader({
         <span className="min-w-0 truncate">
           {searchActive
             ? `${matchingAgentCount} matching agent${matchingAgentCount === 1 ? "" : "s"}`
-            : groupByStatus
-              ? "Agents"
-              : "Projects"}
+            : "Projects"}
         </span>
         {!searchActive ? (
           collapsed ? (
@@ -2867,52 +2579,6 @@ export function ProjectActions({
         </Button>
       </TitleTooltip>
     </span>
-  )
-}
-
-const SIDEBAR_VIEW_ICONS: Record<SidebarView, React.ComponentType> = {
-  project: FolderTreeIcon,
-  status: ListTodoIcon,
-  split: Rows2Icon,
-}
-
-/** A menu with the 3 sidebar views. Its icon shows the current view. */
-export function SidebarViewMenu() {
-  const view = useSidebarView()
-  const Icon = SIDEBAR_VIEW_ICONS[view]
-  return (
-    <DropdownMenu>
-      <TitleTooltip title="Sidebar view">
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-              aria-label="Sidebar view"
-            />
-          }
-        >
-          <Icon />
-        </DropdownMenuTrigger>
-      </TitleTooltip>
-      <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuRadioGroup
-          value={view}
-          onValueChange={(value: SidebarView) => setSidebarView(value)}
-        >
-          {SIDEBAR_VIEWS.map((entry) => {
-            const EntryIcon = SIDEBAR_VIEW_ICONS[entry]
-            return (
-              <DropdownMenuRadioItem key={entry} value={entry}>
-                <EntryIcon />
-                {sidebarViewLabel(entry)}
-              </DropdownMenuRadioItem>
-            )
-          })}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }
 
@@ -3076,11 +2742,7 @@ export function OtherMachineProjects({ machine }: { machine: MachineInfo }) {
   // The window keeps the data of the machine (`OtherMachineAgentSource`),
   // so its agents also show when the group is folded.
   const source = useSidebarAgentSource(machine.id)
-  const split = useSidebarLayout() === "split"
   if (!source) return null
-  // In the split layout, the group shows only the project rows.
-  if (split)
-    return <SplitOtherMachineProjects machine={machine} source={source} />
   return <OtherMachineGroupedProjects machine={machine} source={source} />
 }
 
@@ -3277,11 +2939,7 @@ function OtherMachineGroupedProjects({
   const statusFilter = useAgentStatusFilter(machine.id)
   // The same store as the shell of the machine.
   const collapsedProjectStore = collapsedProjectStoreFor(machine.id)
-  const groupByStatus = useSidebarGroupBy() === "status"
-  const collapseAllKeys = [
-    PINNED_AGENT_GROUP_COLLAPSE_KEY,
-    ...(groupByStatus ? [] : projects),
-  ]
+  const collapseAllKeys = [PINNED_AGENT_GROUP_COLLAPSE_KEY, ...projects]
   useSmithEvent("smith:collapse-projects", (detail) => {
     if (detail.machineId === machine.id)
       collapsedProjectStore.setAll(collapseAllKeys, detail.collapsed)
@@ -3313,9 +2971,13 @@ function OtherMachineGroupedProjects({
         agentsDraggable={false}
         {...agentActions}
       />
-      {groupByStatus ? (
-        <StatusAgentGroups
+      {projects.map((project) => (
+        <ProjectAgentGroup
+          key={project}
+          project={project}
           projectAgentsStore={store}
+          collapsedProjectStore={collapsedProjectStore}
+          collapseAllKeys={collapseAllKeys}
           searchActive={Boolean(statusFilter)}
           moveTargetProjects={NO_MOVE_TARGET_PROJECTS}
           activeAgentStore={activeAgentStore}
@@ -3323,29 +2985,11 @@ function OtherMachineGroupedProjects({
           pinnedAgentKeys={pinnedAgentKeys}
           isMobile={isMobile}
           setOpenMobile={setOpenMobile}
+          agentsDraggable={false}
           {...agentActions}
+          {...projectActions}
         />
-      ) : (
-        projects.map((project) => (
-          <ProjectAgentGroup
-            key={project}
-            project={project}
-            projectAgentsStore={store}
-            collapsedProjectStore={collapsedProjectStore}
-            collapseAllKeys={collapseAllKeys}
-            searchActive={Boolean(statusFilter)}
-            moveTargetProjects={NO_MOVE_TARGET_PROJECTS}
-            activeAgentStore={activeAgentStore}
-            selectedAgentKeyStore={selectedAgentKeyStore}
-            pinnedAgentKeys={pinnedAgentKeys}
-            isMobile={isMobile}
-            setOpenMobile={setOpenMobile}
-            agentsDraggable={false}
-            {...agentActions}
-            {...projectActions}
-          />
-        ))
-      )}
+      ))}
     </SidebarAgentJobsContext>
   )
 }
@@ -3396,11 +3040,9 @@ function AddFirstProjectButton({ onClick }: { onClick: () => void }) {
 }
 
 // ---------------------------------------------------------------------------
-// The split layout ("Projects and agents"). As in Herdr, the projects of all
-// machines are at the top of the sidebar, and one list of the agents of all
-// machines is at the bottom. Each machine gives its agents as a source: the
-// shell of the shown machine gives its live data, and the window gives the
-// hub summaries of the other machines.
+// The agent sources: each machine gives its agents to the window. The shell
+// of the shown machine gives its live data, and the window gives the hub
+// summaries of the other machines.
 
 type SidebarAgentActions = Pick<
   SidebarAgentItemProps,
@@ -3443,8 +3085,7 @@ const PROJECT_ACTION_NAMES = [
 /**
  * The agents of one machine with their actions, for the parts of the
  * sidebar that the window draws: the groups of the other machines, the
- * agent list of the split layout, and the icon strip of a collapsed
- * sidebar.
+ * icon strip of a collapsed sidebar, and the inbox.
  */
 export type SidebarAgentSource = {
   machineId: string
@@ -3568,29 +3209,6 @@ function useSidebarAgentSource(machineId: string) {
   return useSelector(sidebarAgentSources, (sources) => sources.get(machineId))
 }
 
-/**
- * The agent that a click on a project row opens: the top-level agent of the
- * project with the newest activity. Undefined when the project has no
- * agents.
- */
-function newestProjectAgent(state: ProjectAgentsState, project: string) {
-  let newest: AgentListEntry | undefined
-  let newestTime = -1
-  for (const key of state.agentKeysByProject[project] ?? []) {
-    if (state.depthByKey.get(key)) continue
-    const entry = state.entriesByKey.get(key)
-    if (!entry) continue
-    const value =
-      entry.lastMessageAt || entry.modified || entry.lastUserMessageAt
-    const time = value ? new Date(value).getTime() : 0
-    if (Number.isFinite(time) && time > newestTime) {
-      newest = entry
-      newestTime = time
-    }
-  }
-  return newest
-}
-
 /** The open agent of the shown machine is in the project. */
 export function useProjectHasActiveAgent(
   store: ProjectAgentsStore,
@@ -3616,287 +3234,6 @@ export function useProjectHasActiveAgent(
       )
     })
   })
-}
-
-/**
- * The state of the agents of a project, as small counts. They are not
- * buttons: a click on the row filters the agent list.
- */
-function SplitProjectCounts({
-  store,
-  project,
-}: {
-  store: ProjectAgentsStore
-  project: string
-}) {
-  const counts = useProjectStatusCounts(store, project)
-  const total = useSelector(
-    store,
-    (state) => (state.agentKeysByProject[project] ?? []).length
-  )
-  const parts: Array<React.ReactNode> = []
-  if (counts.waiting > 0)
-    parts.push(
-      <span key="waiting" className="flex items-center gap-1 text-amber-500">
-        <MessageCircleQuestionIcon
-          className="size-3"
-          aria-label="Waiting for you"
-        />
-        {counts.waiting}
-      </span>
-    )
-  if (counts.working > 0)
-    parts.push(
-      <span key="working" className="flex items-center gap-1">
-        <Spinner size="xs" aria-label="Working" />
-        {counts.working}
-      </span>
-    )
-  if (counts.pending > 0)
-    parts.push(
-      <span key="pending" className="flex items-center gap-1">
-        <ClockIcon className="size-3" aria-label={PENDING_AGENTS_LABEL} />
-        {counts.pending}
-      </span>
-    )
-  if (counts.done > 0)
-    parts.push(
-      <span key="done" className="flex items-center gap-1">
-        <span className="size-2 rounded-full bg-primary" aria-label="Done" />
-        {counts.done}
-      </span>
-    )
-  return (
-    <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px] font-normal text-sidebar-foreground/50">
-      {parts.length > 0 ? (
-        parts
-      ) : total > 0 ? (
-        <span aria-label={`${total} agents`}>{total}</span>
-      ) : null}
-    </span>
-  )
-}
-
-type SplitProjectRowProps = {
-  project: string
-  store: ProjectAgentsStore
-  actions: SidebarProjectActions
-  /** Opens an agent of the project. */
-  onOpenAgent?: (entry: AgentListEntry) => void
-  /** The open agent of the shown machine, to mark its project. */
-  activeAgentStore?: ActiveSidebarAgentStore
-  isMobile: boolean
-  setOpenMobile?: (open: boolean) => void
-  overlay?: boolean
-  isDragging?: boolean
-  attributes?: Record<string, unknown>
-  listeners?: Record<string, unknown>
-}
-
-/**
- * A project in the split layout: one line with its state. As in Herdr, a
- * click goes to the project: it opens its newest agent, or starts an agent
- * in a project without agents.
- */
-function SplitProjectRow({
-  project,
-  store,
-  actions,
-  onOpenAgent,
-  activeAgentStore,
-  isMobile,
-  setOpenMobile,
-  overlay = false,
-  isDragging = false,
-  attributes,
-  listeners,
-}: SplitProjectRowProps) {
-  const machineId = useMachineId()
-  const active = useProjectHasActiveAgent(store, activeAgentStore, project)
-  const hasUnreadAgents = useSelector(
-    store,
-    (state) => projectUnreadAgents(state, project).length > 0
-  )
-  const {
-    onCreateAgentInProject,
-    onDeleteOldAgentsInProject,
-    onMarkAgentsRead,
-    onRemoveProject,
-    onMoveProject,
-  } = actions
-  const markAgentsRead = () => {
-    void onMarkAgentsRead?.(projectUnreadAgents(store.state, project))
-  }
-  const hasActions =
-    !overlay &&
-    Boolean(
-      onCreateAgentInProject ||
-      onDeleteOldAgentsInProject ||
-      onMarkAgentsRead ||
-      onRemoveProject ||
-      onMoveProject
-    )
-  const menuItems = [
-    onCreateAgentInProject
-      ? {
-          label: "New agent",
-          onClick: () => onCreateAgentInProject(project),
-        }
-      : null,
-    onDeleteOldAgentsInProject
-      ? {
-          label: "Archive old agents…",
-          onClick: () => onDeleteOldAgentsInProject(project),
-        }
-      : null,
-    onMarkAgentsRead
-      ? {
-          label: "Mark all as read",
-          disabled: !hasUnreadAgents,
-          onClick: markAgentsRead,
-        }
-      : null,
-    onMoveProject
-      ? {
-          label: "Move project…",
-          onClick: () => onMoveProject(project),
-        }
-      : null,
-    onRemoveProject
-      ? {
-          label: "Remove from sidebar",
-          destructive: true,
-          onClick: () => onRemoveProject(project),
-        }
-      : null,
-  ].filter((item) => item !== null)
-
-  const row = (
-    <div
-      // `ui_show` finds, scrolls to, and highlights the row.
-      data-sidebar-project={overlay ? undefined : project}
-      data-sidebar-machine={overlay ? undefined : machineId}
-      className={cn(
-        "group/project-row relative flex items-center rounded-md transition-colors duration-500 data-ui-show-highlight:bg-sidebar-accent",
-        overlay &&
-          "rounded-md bg-sidebar shadow-lg ring-1 ring-sidebar-border/70",
-        isDragging && !overlay && "opacity-0"
-      )}
-    >
-      <SidebarMenuButton
-        type="button"
-        isActive={active}
-        aria-pressed={active}
-        className="min-w-0 flex-1 gap-2"
-        onClick={() => {
-          if (overlay) return
-          const newest = newestProjectAgent(store.state, project)
-          if (newest && onOpenAgent) {
-            onOpenAgent(newest)
-            if (isMobile) setOpenMobile?.(false)
-          } else if (!newest) {
-            actions.onCreateAgentInProject?.(project)
-          }
-        }}
-        {...(attributes ?? {})}
-        {...(listeners ?? {})}
-      >
-        <ProjectIcon project={project} />
-        <span className="min-w-0 truncate">
-          {formatFolderName(project) || project}
-        </span>
-        <SplitProjectCounts store={store} project={project} />
-      </SidebarMenuButton>
-      {onCreateAgentInProject && !overlay && !isMobile ? (
-        <ProjectNewAgentButton
-          project={project}
-          onClick={() => onCreateAgentInProject(project)}
-        />
-      ) : null}
-      {hasActions && isMobile ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                size="icon"
-                variant="ghost"
-                className="shrink-0 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-                aria-label={`Project actions for ${project}`}
-              />
-            }
-          >
-            <EllipsisVerticalIcon className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            {menuItems.map((item) => (
-              <DropdownMenuItem
-                key={item.label}
-                disabled={item.disabled}
-                variant={item.destructive ? "destructive" : undefined}
-                onClick={item.onClick}
-              >
-                {item.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-    </div>
-  )
-
-  if (!hasActions || isMobile) return row
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger render={row} />
-      <ContextMenuContent className="w-48">
-        {menuItems.map((item) => (
-          <ContextMenuItem
-            key={item.label}
-            disabled={item.disabled}
-            variant={item.destructive ? "destructive" : undefined}
-            onClick={item.onClick}
-          >
-            {item.label}
-          </ContextMenuItem>
-        ))}
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
-/** The project rows of another machine in the split layout. */
-function SplitOtherMachineProjects({
-  machine,
-  source,
-}: {
-  machine: MachineInfo
-  source: SidebarAgentSource
-}) {
-  const { isMobile, setOpenMobile } = useSidebar()
-  if (source.projects.length === 0) {
-    if (machine.state !== "online") return null
-    return <OtherMachineAddProjectButton machineId={machine.id} />
-  }
-  return (
-    <div className="flex flex-col gap-0.5">
-      {source.projects.map((project) => (
-        <SplitProjectRow
-          key={project}
-          project={project}
-          store={source.store}
-          actions={source.projectActions}
-          onOpenAgent={(entry) =>
-            source.agentActions.onAgentClick?.(entry, {
-              multiSelectKey: false,
-              shiftKey: false,
-            })
-          }
-          isMobile={isMobile}
-          setOpenMobile={setOpenMobile}
-        />
-      ))}
-    </div>
-  )
 }
 
 /**
@@ -3927,340 +3264,6 @@ export function OtherMachineAgentSource({ machine }: { machine: MachineInfo }) {
     jobActions,
   })
   return dialogs
-}
-
-type SplitAgentRow = {
-  machineId: string
-  key: string
-  /** The depth under a pinned agent. Other rows use their depth. */
-  depth?: number
-}
-
-type SplitAgentRows = {
-  pinned: Array<SplitAgentRow>
-  byStatus: Record<AgentStatusGroup, Array<SplitAgentRow>>
-  isLoading: boolean
-}
-
-/**
- * The rows of the agent list: the pinned agents of each machine, then the
- * agents of all machines in their state groups. In a group, an agent tree
- * stays together, and the trees of all machines are in sidebar order
- * (`compareSidebarAgents`), so the newest come first.
- */
-function buildSplitAgentRows(
-  sources: Array<SidebarAgentSource>
-): SplitAgentRows {
-  const pinned: Array<SplitAgentRow> = []
-  const chunksByStatus = Object.fromEntries(
-    AGENT_STATUS_GROUPS.map((status) => [
-      status,
-      [] as Array<{ root: AgentListEntry; rows: Array<SplitAgentRow> }>,
-    ])
-  ) as Record<
-    AgentStatusGroup,
-    Array<{ root: AgentListEntry; rows: Array<SplitAgentRow> }>
-  >
-  let isLoading = false
-  for (const source of sources) {
-    const state = source.store.state
-    if (Object.values(state.loadingByProject).some(Boolean)) isLoading = true
-    for (const row of pinnedAgentRows(state.agentTree, source.pinnedAgentKeys))
-      pinned.push({
-        machineId: source.machineId,
-        key: row.key,
-        depth: row.depth,
-      })
-    const pinnedKeys = pinnedAgentTreeKeys(
-      state.agentTree,
-      source.pinnedAgentKeys
-    )
-    for (const status of AGENT_STATUS_GROUPS) {
-      let chunk: { root: AgentListEntry; rows: Array<SplitAgentRow> } | null =
-        null
-      for (const key of state.agentKeysByStatus[status]) {
-        if (pinnedKeys.has(key)) continue
-        const entry = state.entriesByKey.get(key)
-        if (!entry) continue
-        if (!chunk || !state.depthByKey.get(key)) {
-          chunk = { root: entry, rows: [] }
-          chunksByStatus[status].push(chunk)
-        }
-        chunk.rows.push({ machineId: source.machineId, key })
-      }
-    }
-  }
-  const byStatus = Object.fromEntries(
-    AGENT_STATUS_GROUPS.map((status) => [
-      status,
-      chunksByStatus[status]
-        .toSorted((left, right) => compareSidebarAgents(left.root, right.root))
-        .flatMap((chunk) => chunk.rows),
-    ])
-  ) as Record<AgentStatusGroup, Array<SplitAgentRow>>
-  return { pinned, byStatus, isLoading }
-}
-
-function splitAgentRowsSignature(rows: SplitAgentRows) {
-  const part = (list: Array<SplitAgentRow>) =>
-    list.map((row) => `${row.machineId}\t${row.key}\t${row.depth ?? ""}`)
-  return JSON.stringify([
-    part(rows.pinned),
-    AGENT_STATUS_GROUPS.map((status) => part(rows.byStatus[status])),
-    rows.isLoading,
-  ])
-}
-
-/** Keeps the last rows while they stay the same, so the list does not draw again. */
-function createSplitAgentRowsCache() {
-  let last: { signature: string; rows: SplitAgentRows } | null = null
-  return (sources: Array<SidebarAgentSource>) => {
-    const rows = buildSplitAgentRows(sources)
-    const signature = splitAgentRowsSignature(rows)
-    if (last?.signature === signature) return last.rows
-    last = { signature, rows }
-    return rows
-  }
-}
-
-function useSplitAgentRows(sources: Array<SidebarAgentSource>) {
-  const [getRows] = React.useState(createSplitAgentRowsCache)
-  const subscribe = (listener: () => void) => {
-    const subscriptions = sources.map((source) =>
-      source.store.subscribe(listener)
-    )
-    return () => {
-      for (const subscription of subscriptions) subscription.unsubscribe()
-    }
-  }
-  const getSnapshot = () => getRows(sources)
-  return React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-}
-
-type SplitAgentRowViewProps = {
-  row: SplitAgentRow
-  source: SidebarAgentSource
-  pinned: boolean
-  machineLabel?: string
-  dimmed: boolean
-  isMobile: boolean
-  setOpenMobile: (open: boolean) => void
-}
-
-function SplitAgentRowView({
-  row,
-  source,
-  pinned,
-  machineLabel,
-  dimmed,
-  isMobile,
-  setOpenMobile,
-}: SplitAgentRowViewProps) {
-  return (
-    <MachineProvider machineId={row.machineId}>
-      <SidebarAgentJobsContext value={source.jobActions}>
-        <SidebarAgentItem
-          entryKey={row.key}
-          inProject={pinned}
-          depth={row.depth}
-          showProjectLabel
-          machineLabel={machineLabel}
-          dimmed={dimmed}
-          projectAgentsStore={source.store}
-          activeAgentStore={source.activeAgentStore}
-          selectedAgentKeyStore={source.selectedAgentKeyStore}
-          isPinned={pinned}
-          isMobile={isMobile}
-          overlay={false}
-          // The project rows are in another part of the sidebar, so an
-          // agent moves with its menu.
-          agentDraggable={false}
-          moveTargetProjects={source.moveTargetProjects}
-          setOpenMobile={setOpenMobile}
-          {...source.agentActions}
-        />
-      </SidebarAgentJobsContext>
-    </MachineProvider>
-  )
-}
-
-type SplitAgentGroupProps = {
-  rows: Array<SplitAgentRow>
-  sources: ReadonlyMap<string, SidebarAgentSource>
-  machineLabels: ReadonlyMap<string, string> | null
-  /** The machines that are not online. */
-  dimmedMachines: ReadonlySet<string>
-  pinned?: boolean
-  /** Show only the first rows, with "Show N more". */
-  limited?: boolean
-  isMobile: boolean
-  setOpenMobile: (open: boolean) => void
-}
-
-const SplitAgentGroup = React.memo(function SplitAgentGroup({
-  rows,
-  sources,
-  machineLabels,
-  dimmedMachines,
-  pinned = false,
-  limited = false,
-  isMobile,
-  setOpenMobile,
-}: SplitAgentGroupProps) {
-  const [renderCount, setRenderCount] = React.useState(
-    INITIAL_PROJECT_AGENT_RENDER_COUNT
-  )
-  const altKeyHeld = useAltKeyHeld()
-  const visibleCount = limited
-    ? Math.min(rows.length, renderCount)
-    : rows.length
-  const hasMoreAgents = visibleCount < rows.length
-  // Holding Option turns "Show N more" into "Show less".
-  const showLess =
-    altKeyHeld && limited && visibleCount > INITIAL_PROJECT_AGENT_RENDER_COUNT
-  if (rows.length === 0) return null
-  return (
-    <div data-sidebar-agent-group="" className="relative flex flex-col">
-      {pinned ? <SidebarTreeLine level={0} /> : null}
-      <SidebarMenu>
-        {rows.slice(0, visibleCount).map((row) => {
-          const source = sources.get(row.machineId)
-          if (!source) return null
-          return (
-            <SplitAgentRowView
-              key={`${row.machineId}\t${row.key}`}
-              row={row}
-              source={source}
-              pinned={pinned}
-              machineLabel={machineLabels?.get(row.machineId)}
-              dimmed={dimmedMachines.has(row.machineId)}
-              isMobile={isMobile}
-              setOpenMobile={setOpenMobile}
-            />
-          )
-        })}
-      </SidebarMenu>
-      {hasMoreAgents || showLess ? (
-        <div
-          className="flex flex-col"
-          style={agentTreeStyle(0) as React.CSSProperties}
-        >
-          <Button
-            variant="ghost"
-            className="h-8 justify-start pl-(--agent-text-left) text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            onClick={() => {
-              if (showLess) {
-                setRenderCount(INITIAL_PROJECT_AGENT_RENDER_COUNT)
-                return
-              }
-              setRenderCount((current) =>
-                Math.min(rows.length, current + PROJECT_AGENT_LOAD_MORE_COUNT)
-              )
-            }}
-          >
-            {showLess
-              ? "Show less"
-              : `Show ${Math.min(
-                  PROJECT_AGENT_LOAD_MORE_COUNT,
-                  rows.length - visibleCount
-                )} more`}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  )
-})
-
-/**
- * The bottom part of the split layout: the heading, then the agents of all
- * machines, in their own scroll area. `machines` gives the order of the
- * machines; the rows of a machine show its label when there is more than
- * one.
- */
-export function SplitAgentList({
-  shownMachineId,
-  machines,
-}: {
-  shownMachineId: string
-  machines: Array<MachineInfo>
-}) {
-  const { isMobile, setOpenMobile } = useSidebar()
-  const sources = useOrderedAgentSources(machines)
-  const sourceMap = new Map(sources.map((source) => [source.machineId, source]))
-  const rows = useSplitAgentRows(sources)
-  const machineLabels =
-    sources.length > 1
-      ? new Map(machines.map((machine) => [machine.id, machine.label]))
-      : null
-  const dimmedMachines = new Set(
-    machines
-      .filter(
-        (machine) => machine.id !== shownMachineId && machine.state !== "online"
-      )
-      .map((machine) => machine.id)
-  )
-  const hasRows =
-    rows.pinned.length > 0 ||
-    AGENT_STATUS_GROUPS.some((status) => rows.byStatus[status].length > 0)
-  const showLoadingSpinner = useDelayedTrue(
-    rows.isLoading && !hasRows,
-    SIDEBAR_LOADING_SPINNER_DELAY_MS
-  )
-  const shared = {
-    sources: sourceMap,
-    machineLabels,
-    dimmedMachines,
-    isMobile,
-    setOpenMobile,
-  }
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <SidebarGroup className="shrink-0 pb-0">
-        <SidebarGroupLabel className="group/heading justify-between gap-2 pr-0">
-          <span className="min-w-0 truncate">Agents</span>
-        </SidebarGroupLabel>
-      </SidebarGroup>
-      <div className="no-scrollbar min-h-0 flex-1 overflow-auto">
-        <SidebarGroup className="pt-0">
-          {rows.pinned.length > 0 ? (
-            <div className="flex flex-col pb-1">
-              <div className="flex h-(--sidebar-item-size) items-center gap-2 pl-(--sidebar-item-pad) text-sm text-sidebar-foreground">
-                <PinIcon className="size-4 shrink-0 text-sidebar-foreground/50" />
-                <span className="min-w-0 truncate">Pinned</span>
-              </div>
-              <SplitAgentGroup rows={rows.pinned} pinned {...shared} />
-            </div>
-          ) : null}
-          {AGENT_STATUS_GROUPS.map((status) => (
-            <SplitAgentGroup
-              key={status}
-              rows={rows.byStatus[status]}
-              // Only the idle agents can be many.
-              limited={status === "idle"}
-              {...shared}
-            />
-          ))}
-          {!hasRows ? (
-            <div className="flex items-center gap-2 p-2 text-sm text-sidebar-foreground/70">
-              {rows.isLoading ? (
-                <>
-                  {showLoadingSpinner ? (
-                    <Spinner size="xs" />
-                  ) : (
-                    <span className="size-4" aria-hidden="true" />
-                  )}
-                  Loading agents…
-                </>
-              ) : (
-                "No agents."
-              )}
-            </div>
-          ) : null}
-        </SidebarGroup>
-      </div>
-    </div>
-  )
 }
 
 export function AppSidebar(props: AppSidebarProps) {
@@ -4321,15 +3324,7 @@ function useAppSidebarView({
   // A search or a state filter shows all matching agents, with their
   // groups open, and stops the drag to reorder.
   const listFiltered = searchActive || statusFilterActive
-  // In the split layout, the project rows are in the top part of the
-  // sidebar, and the window shows the agents of all machines under them.
-  const split = useSidebarLayout() === "split"
-  // Grouped by state, no project groups show: the drag to reorder
-  // projects and to move agents stops.
-  const groupBy = useSidebarGroupBy()
-  const groupByStatus = !split && groupBy === "status"
-  const projectOrderingEnabled =
-    !listFiltered && !groupByStatus && visibleProjects.length > 1
+  const projectOrderingEnabled = !listFiltered && visibleProjects.length > 1
   const [activeProject, setActiveProject] = React.useState<string | null>(null)
   const [activeAgentDrag, setActiveAgentDrag] = React.useState<{
     entryKey: string
@@ -4359,13 +3354,7 @@ function useAppSidebarView({
   )
   // An Option-click on the pinned group or a project expands or collapses
   // all of them.
-  const groupCollapseKeys = groupByStatus
-    ? NO_GROUP_COLLAPSE_KEYS
-    : visibleProjects
-  const collapseAllKeys = [
-    PINNED_AGENT_GROUP_COLLAPSE_KEY,
-    ...groupCollapseKeys,
-  ]
+  const collapseAllKeys = [PINNED_AGENT_GROUP_COLLAPSE_KEY, ...visibleProjects]
 
   React.useLayoutEffect(() => {
     selectedAgentKeyStore.setKeys(selectedAgentKeys)
@@ -4585,8 +3574,8 @@ function useAppSidebarView({
       emitSmithEvent("smith:move-project", { machineId, project })
     },
   }
-  // The window draws the agents of this machine in the split layout and in
-  // the icon strip.
+  // The window draws the agents of this machine in the icon strip and in the
+  // inbox.
   useRegisterSidebarAgentSource({
     machineId,
     store: projectAgentsStore,
@@ -4649,7 +3638,7 @@ function useAppSidebarView({
         : null}
       {contentSlot
         ? createPortal(
-            split ? (
+            <SidebarAgentJobsContext value={jobActions}>
               <DndContext
                 sensors={sensors}
                 collisionDetection={closestCenter}
@@ -4658,275 +3647,199 @@ function useAppSidebarView({
                 onDragEnd={handleDragEnd}
                 onDragCancel={handleDragCancel}
               >
-                <SidebarGroup
-                  className={showProjectsHeader ? "py-1" : "pt-0 pb-1"}
-                >
-                  {showProjectsHeader ? (
-                    <SidebarGroupLabel className="group/heading justify-between gap-3 pr-0">
-                      <span className="min-w-0 truncate">Projects</span>
-                      <ProjectActions
-                        alwaysVisible={visibleProjects.length === 0}
-                        onOpenAddProjectDialog={onOpenAddProjectDialog}
-                      />
-                    </SidebarGroupLabel>
-                  ) : null}
-                  {visibleProjects.length === 0 ? (
-                    <div className="p-2 text-sm text-sidebar-foreground/70">
-                      {emptyStateText}
-                    </div>
-                  ) : (
-                    <SortableContext
-                      items={orderedVisibleProjects}
-                      strategy={verticalListSortingStrategy}
-                    >
-                      <div className="flex flex-col gap-0.5">
-                        {orderedVisibleProjects.map((project) => (
-                          <SortableProjectGroup
-                            key={project}
-                            id={project}
-                            disabled={!projectOrderingEnabled}
-                          >
-                            {({ attributes, listeners, isDragging }) => (
-                              <SplitProjectRow
-                                project={project}
-                                store={projectAgentsStore}
-                                actions={projectActions}
-                                onOpenAgent={(entry) =>
-                                  onAgentClick?.(entry, {
-                                    multiSelectKey: false,
-                                    shiftKey: false,
-                                  })
-                                }
-                                activeAgentStore={activeAgentStore}
-                                isMobile={isMobile}
-                                setOpenMobile={setOpenMobile}
-                                isDragging={isDragging}
-                                attributes={attributes}
-                                listeners={listeners}
-                              />
-                            )}
-                          </SortableProjectGroup>
-                        ))}
-                      </div>
-                    </SortableContext>
-                  )}
-                </SidebarGroup>
-                <DragOverlay>
-                  {activeProject ? (
-                    <SplitProjectRow
-                      project={activeProject}
-                      store={projectAgentsStore}
-                      actions={projectActions}
-                      isMobile={isMobile}
-                      overlay
-                    />
-                  ) : null}
-                </DragOverlay>
-              </DndContext>
-            ) : (
-              <SidebarAgentJobsContext value={jobActions}>
-                <DndContext
-                  sensors={sensors}
-                  collisionDetection={closestCenter}
-                  onDragStart={handleDragStart}
-                  onDragOver={handleDragOver}
-                  onDragEnd={handleDragEnd}
-                  onDragCancel={handleDragCancel}
-                >
-                  <PinnedAgentGroup
-                    pinnedAgentKeys={pinnedAgentKeys}
-                    projectAgentsStore={projectAgentsStore}
-                    collapsedProjectStore={collapsedProjectStore}
-                    collapseAllKeys={collapseAllKeys}
-                    searchActive={listFiltered}
-                    activeAgentStore={activeAgentStore}
-                    selectedAgentKeyStore={selectedAgentKeyStore}
-                    isMobile={isMobile}
-                    moveTargetProjects={visibleProjects}
-                    setOpenMobile={setOpenMobile}
-                    agentsDraggable={!groupByStatus}
-                    onAgentClick={onAgentClick}
-                    onRenameAgent={onRenameAgent}
-                    onDeleteAgent={onDeleteAgent}
-                    onSetAgentUnread={onSetAgentUnread}
-                    onMoveAgent={onMoveAgent}
-                    onTogglePinnedAgent={onTogglePinnedAgent}
-                  />
-                  <Collapsible
-                    open={showProjectsHeader ? !projectsCollapsed : true}
-                    onOpenChange={(open, details) => {
-                      if (searchActive) return
-                      // An Option-click also expands or collapses all projects.
-                      if (isAltChange(details)) {
-                        collapsedProjectStore.setAll(
-                          [
-                            PROJECTS_AGENT_GROUP_COLLAPSE_KEY,
-                            ...groupCollapseKeys,
-                          ],
-                          !open
-                        )
-                        return
-                      }
-                      collapsedProjectStore.setCollapsed(
-                        PROJECTS_AGENT_GROUP_COLLAPSE_KEY,
+                <PinnedAgentGroup
+                  pinnedAgentKeys={pinnedAgentKeys}
+                  projectAgentsStore={projectAgentsStore}
+                  collapsedProjectStore={collapsedProjectStore}
+                  collapseAllKeys={collapseAllKeys}
+                  searchActive={listFiltered}
+                  activeAgentStore={activeAgentStore}
+                  selectedAgentKeyStore={selectedAgentKeyStore}
+                  isMobile={isMobile}
+                  moveTargetProjects={visibleProjects}
+                  setOpenMobile={setOpenMobile}
+                  onAgentClick={onAgentClick}
+                  onRenameAgent={onRenameAgent}
+                  onDeleteAgent={onDeleteAgent}
+                  onSetAgentUnread={onSetAgentUnread}
+                  onMoveAgent={onMoveAgent}
+                  onTogglePinnedAgent={onTogglePinnedAgent}
+                />
+                <Collapsible
+                  open={showProjectsHeader ? !projectsCollapsed : true}
+                  onOpenChange={(open, details) => {
+                    if (searchActive) return
+                    // An Option-click also expands or collapses all projects.
+                    if (isAltChange(details)) {
+                      collapsedProjectStore.setAll(
+                        [PROJECTS_AGENT_GROUP_COLLAPSE_KEY, ...visibleProjects],
                         !open
                       )
-                    }}
+                      return
+                    }
+                    collapsedProjectStore.setCollapsed(
+                      PROJECTS_AGENT_GROUP_COLLAPSE_KEY,
+                      !open
+                    )
+                  }}
+                >
+                  <SidebarGroup
+                    className={showProjectsHeader ? "py-1" : "pt-0 pb-1"}
                   >
-                    <SidebarGroup
-                      className={showProjectsHeader ? "py-1" : "pt-0 pb-1"}
-                    >
-                      {showProjectsHeader ? (
-                        <AppSidebarProjectsHeader
-                          hasProjects={visibleProjects.length > 0}
-                          agentSearch={agentSearch}
-                          matchingAgentCount={matchingAgentCount}
-                          collapsed={projectsCollapsed}
-                          groupByStatus={groupByStatus}
-                          onOpenAddProjectDialog={onOpenAddProjectDialog}
-                        />
-                      ) : null}
-                      <CollapsibleContent>
-                        <SidebarGroupContent>
-                          {visibleProjects.length === 0 &&
-                          hasMachineGroups &&
-                          !searchActive ? (
-                            // The same as the group of the machine when
-                            // another machine shows.
-                            statusFilterActive ? (
-                              pinnedAgentKeys.length === 0 ? (
-                                <NoFilteredAgents />
-                              ) : null
-                            ) : (
-                              <AddFirstProjectButton
-                                onClick={onOpenAddProjectDialog}
-                              />
-                            )
-                          ) : visibleProjects.length === 0 ? (
-                            <div className="p-2">
-                              <Empty className="rounded-xl border border-dashed bg-sidebar-accent/10 py-10">
-                                <EmptyHeader>
-                                  <EmptyMedia variant="icon">
-                                    <FolderIcon />
-                                  </EmptyMedia>
-                                  <EmptyTitle>{emptyStateText}</EmptyTitle>
-                                </EmptyHeader>
-                              </Empty>
-                            </div>
-                          ) : groupByStatus ? (
-                            <StatusAgentGroups
-                              projectAgentsStore={projectAgentsStore}
-                              searchActive={listFiltered}
-                              moveTargetProjects={visibleProjects}
-                              activeAgentStore={activeAgentStore}
-                              selectedAgentKeyStore={selectedAgentKeyStore}
-                              pinnedAgentKeys={pinnedAgentKeys}
-                              isMobile={isMobile}
-                              setOpenMobile={setOpenMobile}
-                              onAgentClick={onAgentClick}
-                              onRenameAgent={onRenameAgent}
-                              onDeleteAgent={onDeleteAgent}
-                              onSetAgentUnread={onSetAgentUnread}
-                              onMoveAgent={onMoveAgent}
-                              onMoveAgentAnyProject={onMoveAgentAnyProject}
-                              onTogglePinnedAgent={onTogglePinnedAgent}
-                            />
+                    {showProjectsHeader ? (
+                      <AppSidebarProjectsHeader
+                        hasProjects={visibleProjects.length > 0}
+                        agentSearch={agentSearch}
+                        matchingAgentCount={matchingAgentCount}
+                        collapsed={projectsCollapsed}
+                        onOpenAddProjectDialog={onOpenAddProjectDialog}
+                      />
+                    ) : null}
+                    <CollapsibleContent>
+                      <SidebarGroupContent>
+                        {visibleProjects.length === 0 &&
+                        hasMachineGroups &&
+                        !searchActive ? (
+                          // The same as the group of the machine when
+                          // another machine shows.
+                          statusFilterActive ? (
+                            pinnedAgentKeys.length === 0 ? (
+                              <NoFilteredAgents />
+                            ) : null
                           ) : (
-                            <SortableContext
-                              items={orderedVisibleProjects}
-                              strategy={verticalListSortingStrategy}
-                            >
-                              {orderedVisibleProjects.map((project) => {
-                                return (
-                                  <SortableProjectGroup
-                                    key={project}
-                                    id={project}
-                                    disabled={!projectOrderingEnabled}
-                                  >
-                                    {({
-                                      attributes,
-                                      listeners,
-                                      isDragging,
-                                    }) => (
-                                      <ProjectAgentGroup
-                                        project={project}
-                                        projectAgentsStore={projectAgentsStore}
-                                        collapsedProjectStore={
-                                          collapsedProjectStore
-                                        }
-                                        collapseAllKeys={collapseAllKeys}
-                                        searchActive={listFiltered}
-                                        moveTargetProjects={visibleProjects}
-                                        activeAgentStore={activeAgentStore}
-                                        selectedAgentKeyStore={
-                                          selectedAgentKeyStore
-                                        }
-                                        pinnedAgentKeys={pinnedAgentKeys}
-                                        isMobile={isMobile}
-                                        setOpenMobile={setOpenMobile}
-                                        isDragging={isDragging}
-                                        isAgentDropTarget={
-                                          agentDropProject === project
-                                        }
-                                        attributes={attributes}
-                                        listeners={listeners}
-                                        onAgentClick={onAgentClick}
-                                        onRenameAgent={onRenameAgent}
-                                        onDeleteAgent={onDeleteAgent}
-                                        onSetAgentUnread={onSetAgentUnread}
-                                        onMoveAgent={onMoveAgent}
-                                        onMoveAgentAnyProject={
-                                          onMoveAgentAnyProject
-                                        }
-                                        onTogglePinnedAgent={
-                                          onTogglePinnedAgent
-                                        }
-                                        onCreateAgentInProject={
-                                          onCreateAgentInProject
-                                        }
-                                        onDeleteOldAgentsInProject={
-                                          onDeleteOldAgentsInProject
-                                        }
-                                        onMarkAgentsRead={onMarkAgentsRead}
-                                        onRemoveProject={
-                                          onRemoveProject
-                                            ? removeProject
-                                            : undefined
-                                        }
-                                        onMoveProject={
-                                          projectActions.onMoveProject
-                                        }
-                                        archivedJobAgents={
-                                          archivedJobAgents?.[project]
-                                        }
-                                        onOpenArchivedJobs={onOpenArchivedJobs}
-                                      />
-                                    )}
-                                  </SortableProjectGroup>
-                                )
-                              })}
-                            </SortableContext>
-                          )}
-                        </SidebarGroupContent>
-                      </CollapsibleContent>
-                    </SidebarGroup>
-                  </Collapsible>
+                            <AddFirstProjectButton
+                              onClick={onOpenAddProjectDialog}
+                            />
+                          )
+                        ) : visibleProjects.length === 0 ? (
+                          <div className="p-2">
+                            <Empty className="rounded-xl border border-dashed bg-sidebar-accent/10 py-10">
+                              <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                  <FolderIcon />
+                                </EmptyMedia>
+                                <EmptyTitle>{emptyStateText}</EmptyTitle>
+                              </EmptyHeader>
+                            </Empty>
+                          </div>
+                        ) : (
+                          <SortableContext
+                            items={orderedVisibleProjects}
+                            strategy={verticalListSortingStrategy}
+                          >
+                            {orderedVisibleProjects.map((project) => {
+                              return (
+                                <SortableProjectGroup
+                                  key={project}
+                                  id={project}
+                                  disabled={!projectOrderingEnabled}
+                                >
+                                  {({ attributes, listeners, isDragging }) => (
+                                    <ProjectAgentGroup
+                                      project={project}
+                                      projectAgentsStore={projectAgentsStore}
+                                      collapsedProjectStore={
+                                        collapsedProjectStore
+                                      }
+                                      collapseAllKeys={collapseAllKeys}
+                                      searchActive={listFiltered}
+                                      moveTargetProjects={visibleProjects}
+                                      activeAgentStore={activeAgentStore}
+                                      selectedAgentKeyStore={
+                                        selectedAgentKeyStore
+                                      }
+                                      pinnedAgentKeys={pinnedAgentKeys}
+                                      isMobile={isMobile}
+                                      setOpenMobile={setOpenMobile}
+                                      isDragging={isDragging}
+                                      isAgentDropTarget={
+                                        agentDropProject === project
+                                      }
+                                      attributes={attributes}
+                                      listeners={listeners}
+                                      onAgentClick={onAgentClick}
+                                      onRenameAgent={onRenameAgent}
+                                      onDeleteAgent={onDeleteAgent}
+                                      onSetAgentUnread={onSetAgentUnread}
+                                      onMoveAgent={onMoveAgent}
+                                      onMoveAgentAnyProject={
+                                        onMoveAgentAnyProject
+                                      }
+                                      onTogglePinnedAgent={onTogglePinnedAgent}
+                                      onCreateAgentInProject={
+                                        onCreateAgentInProject
+                                      }
+                                      onDeleteOldAgentsInProject={
+                                        onDeleteOldAgentsInProject
+                                      }
+                                      onMarkAgentsRead={onMarkAgentsRead}
+                                      onRemoveProject={
+                                        onRemoveProject
+                                          ? removeProject
+                                          : undefined
+                                      }
+                                      onMoveProject={
+                                        projectActions.onMoveProject
+                                      }
+                                      archivedJobAgents={
+                                        archivedJobAgents?.[project]
+                                      }
+                                      onOpenArchivedJobs={onOpenArchivedJobs}
+                                    />
+                                  )}
+                                </SortableProjectGroup>
+                              )
+                            })}
+                          </SortableContext>
+                        )}
+                      </SidebarGroupContent>
+                    </CollapsibleContent>
+                  </SidebarGroup>
+                </Collapsible>
 
-                  <DragOverlay>
-                    {activeProject ? (
-                      <ProjectAgentGroup
-                        project={activeProject}
+                <DragOverlay>
+                  {activeProject ? (
+                    <ProjectAgentGroup
+                      project={activeProject}
+                      projectAgentsStore={projectAgentsStore}
+                      collapsedProjectStore={collapsedProjectStore}
+                      collapseAllKeys={collapseAllKeys}
+                      searchActive={listFiltered}
+                      moveTargetProjects={visibleProjects}
+                      activeAgentStore={activeAgentStore}
+                      selectedAgentKeyStore={selectedAgentKeyStore}
+                      pinnedAgentKeys={pinnedAgentKeys}
+                      isMobile={isMobile}
+                      setOpenMobile={setOpenMobile}
+                      overlay
+                      onAgentClick={onAgentClick}
+                      onRenameAgent={onRenameAgent}
+                      onDeleteAgent={onDeleteAgent}
+                      onSetAgentUnread={onSetAgentUnread}
+                      onMoveAgent={onMoveAgent}
+                      onMoveAgentAnyProject={onMoveAgentAnyProject}
+                      onTogglePinnedAgent={onTogglePinnedAgent}
+                      onCreateAgentInProject={onCreateAgentInProject}
+                      onDeleteOldAgentsInProject={onDeleteOldAgentsInProject}
+                      onMarkAgentsRead={onMarkAgentsRead}
+                      onRemoveProject={
+                        onRemoveProject ? removeProject : undefined
+                      }
+                    />
+                  ) : activeAgentDrag ? (
+                    <SidebarMenu className="w-full rounded-md bg-sidebar shadow-lg ring-1 ring-sidebar-border/70">
+                      <SidebarAgentItem
+                        entryKey={activeAgentDrag.entryKey}
                         projectAgentsStore={projectAgentsStore}
-                        collapsedProjectStore={collapsedProjectStore}
-                        collapseAllKeys={collapseAllKeys}
-                        searchActive={listFiltered}
-                        moveTargetProjects={visibleProjects}
                         activeAgentStore={activeAgentStore}
                         selectedAgentKeyStore={selectedAgentKeyStore}
-                        pinnedAgentKeys={pinnedAgentKeys}
+                        isPinned={pinnedAgentKeys.includes(
+                          activeAgentDrag.entryKey
+                        )}
                         isMobile={isMobile}
-                        setOpenMobile={setOpenMobile}
                         overlay
+                        moveTargetProjects={visibleProjects}
+                        setOpenMobile={setOpenMobile}
                         onAgentClick={onAgentClick}
                         onRenameAgent={onRenameAgent}
                         onDeleteAgent={onDeleteAgent}
@@ -4934,41 +3847,12 @@ function useAppSidebarView({
                         onMoveAgent={onMoveAgent}
                         onMoveAgentAnyProject={onMoveAgentAnyProject}
                         onTogglePinnedAgent={onTogglePinnedAgent}
-                        onCreateAgentInProject={onCreateAgentInProject}
-                        onDeleteOldAgentsInProject={onDeleteOldAgentsInProject}
-                        onMarkAgentsRead={onMarkAgentsRead}
-                        onRemoveProject={
-                          onRemoveProject ? removeProject : undefined
-                        }
                       />
-                    ) : activeAgentDrag ? (
-                      <SidebarMenu className="w-full rounded-md bg-sidebar shadow-lg ring-1 ring-sidebar-border/70">
-                        <SidebarAgentItem
-                          entryKey={activeAgentDrag.entryKey}
-                          projectAgentsStore={projectAgentsStore}
-                          activeAgentStore={activeAgentStore}
-                          selectedAgentKeyStore={selectedAgentKeyStore}
-                          isPinned={pinnedAgentKeys.includes(
-                            activeAgentDrag.entryKey
-                          )}
-                          isMobile={isMobile}
-                          overlay
-                          moveTargetProjects={visibleProjects}
-                          setOpenMobile={setOpenMobile}
-                          onAgentClick={onAgentClick}
-                          onRenameAgent={onRenameAgent}
-                          onDeleteAgent={onDeleteAgent}
-                          onSetAgentUnread={onSetAgentUnread}
-                          onMoveAgent={onMoveAgent}
-                          onMoveAgentAnyProject={onMoveAgentAnyProject}
-                          onTogglePinnedAgent={onTogglePinnedAgent}
-                        />
-                      </SidebarMenu>
-                    ) : null}
-                  </DragOverlay>
-                </DndContext>
-              </SidebarAgentJobsContext>
-            ),
+                    </SidebarMenu>
+                  ) : null}
+                </DragOverlay>
+              </DndContext>
+            </SidebarAgentJobsContext>,
             contentSlot
           )
         : null}

@@ -11,10 +11,7 @@ import type { AgentListEntry } from "@/lib/smith/api"
  * only when its turn starts or ends, or when you prompt it. New messages of a
  * running agent do not move it, so the rows stay in place while agents work.
  */
-export function compareSidebarAgents(
-  left: AgentListEntry,
-  right: AgentListEntry
-) {
+function compareSidebarAgents(left: AgentListEntry, right: AgentListEntry) {
   const byGroup = agentGroup(left) - agentGroup(right)
   if (byGroup) return byGroup
   if (isUnreadDone(left)) {
