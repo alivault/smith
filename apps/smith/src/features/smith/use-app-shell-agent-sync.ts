@@ -38,6 +38,7 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import {
+  createContextId,
   normalizePromptImage,
   promptDraftKey,
   promptDraftKeyMatchesOwner,
@@ -56,6 +57,8 @@ import {
   isStateSyncEvent,
   uiRequestExpectsResponse,
 } from "@/lib/smith/api"
+import { useWindowPage } from "@/features/smith/window-pages"
+import { useMachineFeature } from "@/features/smith/machine-store"
 import { useMachineId } from "@/lib/smith/machine-context"
 import {
   checkServerConnection,
@@ -68,6 +71,7 @@ import {
 const RESUME_RECONNECT_AFTER_MS = 30_000
 const EVENTS_RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10_000]
 const SELECT_RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000]
+const COVER_RETRY_MS = 5000
 const COMPACT_WORKING_LABEL = "Compacting context..."
 const EVENT_SOURCE_LAST_ID_STORAGE_PREFIX = "smith-events-last-id:"
 
@@ -651,6 +655,35 @@ export function useAppShellAgentSync({
   const [selectRetryNonce, setSelectRetryNonce] = React.useState(0)
   const selectFailuresRef = React.useRef(0)
 
+  // A page of the window is in front of the agent (`window-pages.tsx`). The
+  // server then takes the agent as not shown: a finished turn is unread. Each
+  // stream says it when it opens, so it holds after a reconnect and a reload,
+  // and it ends with the stream. A request says a change while it is open.
+  const covered = useWindowPage() !== undefined
+  const coveredRef = React.useRef(covered)
+  const canCover = useMachineFeature("agent-cover")
+  const [pageId] = React.useState(createContextId)
+  /** What the server knows; undefined after a failed request. */
+  const toldCoveredRef = React.useRef<boolean | undefined>(undefined)
+  const coverNonceRef = React.useRef(0)
+  const [coverRetryNonce, setCoverRetryNonce] = React.useState(0)
+  /** The parameters that tell the server. The last one that was sent wins. */
+  const tellCovered = (value: boolean) => {
+    toldCoveredRef.current = value
+    coverNonceRef.current = Math.max(coverNonceRef.current + 1, Date.now())
+    return {
+      page: pageId,
+      covered: value ? 1 : undefined,
+      coverNonce: coverNonceRef.current,
+    }
+  }
+  const tellCoveredEvent = React.useEffectEvent(tellCovered)
+
+  // Before the effects that open the stream and select the agent.
+  React.useEffect(() => {
+    coveredRef.current = covered
+  }, [covered])
+
   React.useEffect(() => {
     currentAgentIdRef.current = agentId
   }, [agentId])
@@ -1051,7 +1084,8 @@ export function useAppShellAgentSync({
             agentId: nextState.agentId,
             agentPath: nextState.agentFile,
             streaming: nextState.streaming,
-            unread: false,
+            // Behind a page of the window, the server says it.
+            ...(coveredRef.current ? {} : { unread: false }),
           })
         }
 
@@ -1347,6 +1381,7 @@ export function useAppShellAgentSync({
         searchParams: {
           lastEventId: eventsLastIdRef.current,
           sidebarProject: bootstrapSidebarProjects,
+          ...tellCoveredEvent(coveredRef.current),
         },
       })
     )
@@ -1408,6 +1443,7 @@ export function useAppShellAgentSync({
         searchParams: {
           selectionNonce,
           agentPath,
+          ...tellCoveredEvent(coveredRef.current),
         },
       }),
       {
@@ -1421,6 +1457,7 @@ export function useAppShellAgentSync({
       .catch((error) => {
         if (abortController.signal.aborted) return
         // Without a retry, the view shows "Loading agent…" until a reload.
+        toldCoveredRef.current = undefined
         const failures = selectFailuresRef.current
         selectFailuresRef.current = failures + 1
         if (failures === 0) {
@@ -1450,6 +1487,38 @@ export function useAppShellAgentSync({
     syncedAgentId,
     viewerContextId,
     agentId,
+  ])
+
+  // The page of the window opened or closed over the same agent. A request
+  // that selects another agent says it itself.
+  React.useEffect(() => {
+    if (!viewerContextId || !canCover || !hasReceivedStateSync) return
+    if (agentId && agentId !== syncedAgentId) return
+    if (toldCoveredRef.current === covered) return
+    const word = tellCoveredEvent(covered)
+    void fetchJson<SimpleOkResponse>(
+      buildRequestUrl("/api/agent/cover", {
+        machineId,
+        contextId: viewerContextId,
+        agentId,
+        searchParams: word,
+      }),
+      { method: "POST" }
+    ).catch(() => {
+      // A later request or stream said it.
+      if (coverNonceRef.current !== word.coverNonce) return
+      toldCoveredRef.current = undefined
+      setTimeout(() => setCoverRetryNonce((nonce) => nonce + 1), COVER_RETRY_MS)
+    })
+  }, [
+    agentId,
+    canCover,
+    coverRetryNonce,
+    covered,
+    hasReceivedStateSync,
+    machineId,
+    syncedAgentId,
+    viewerContextId,
   ])
 
   React.useEffect(() => {

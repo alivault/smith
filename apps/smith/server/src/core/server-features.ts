@@ -14,6 +14,8 @@ const FEATURES = [
   "paginated-conversation-history",
   "conversation-history-after",
   "state-sync",
+  // A page of the window can cover the agent (`/api/agent/cover`).
+  "agent-cover",
   "sse-replay",
   "prompt",
   "prompt-queue",
