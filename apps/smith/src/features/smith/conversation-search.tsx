@@ -82,7 +82,7 @@ export function ConversationSearch({
         (target instanceof Element &&
           target !== document.body &&
           !target.closest(
-            '[data-desktop-panel="conversation"],[data-smith-agent-content]'
+            '[data-tab-body="conversation"],[data-smith-agent-content]'
           ))
       )
         return
