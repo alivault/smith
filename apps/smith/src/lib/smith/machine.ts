@@ -272,9 +272,9 @@ export type MachineAction =
       type: "new-agent"
       project?: string
       draft?: { text: string; images: Array<PromptImage> }
-      /** A tab of a plugin to show beside the new agent. */
-      tab?: `plugin:${string}`
     }
+  /** Show a tab of a plugin when this agent shows. Open the agent with it. */
+  | { type: "open-agent-tab"; agentId: string; tab: `plugin:${string}` }
   | { type: "insert-prompt"; text: string }
   | { type: "add-project" }
   | { type: "open-settings" }

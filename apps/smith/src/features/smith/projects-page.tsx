@@ -74,6 +74,7 @@ import {
   projectsSummary,
   sameLiveProject,
   sortByActivity,
+  splitPath,
   worktreeCountText,
   type ProjectOverview,
   type ProjectStatus,
@@ -601,6 +602,8 @@ function ProjectRow({
   )
   const { agentCount, latest, jobs } = mergeProject(live, overview)
   const name = formatFolderName(project) || project
+  const path = formatDisplayPath(project)
+  const [pathStart, pathEnd] = splitPath(path)
   const missing = overview?.folder === "missing"
   const servers = overview?.servers ?? []
   const worktrees = overview?.worktrees ?? 0
@@ -608,10 +611,11 @@ function ProjectRow({
     ? undefined
     : projectActions.onCreateAgentInProject
   const openTab =
-    online && !missing
+    online && !missing && latest
       ? (tab: `plugin:${string}`) =>
           openMachine(machineId, {
-            action: { type: "new-agent", project, tab },
+            agentId: latest.id,
+            action: { type: "open-agent-tab", agentId: latest.id, tab },
           })
       : undefined
   const tabs = columns.flatMap(({ column, facts }) => {
@@ -670,7 +674,7 @@ function ProjectRow({
               aria-expanded={Boolean(shows)}
               aria-controls={contentId}
               className="min-w-0 truncate text-left font-medium outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-              title={name}
+              title={path}
               onClick={() => setOpenProject(rowId, shows ? undefined : "all")}
             >
               {name}
@@ -689,11 +693,19 @@ function ProjectRow({
               The folder does not exist
             </span>
           ) : (
-            <ProjectCellDetail title={formatDisplayPath(project)}>
-              {/* A long path loses its start: its end tells projects apart. */}
-              <span className="truncate [direction:rtl]">
-                <bdi>{formatDisplayPath(project)}</bdi>
-              </span>
+            <ProjectCellDetail className="gap-0">
+              {pathStart ? (
+                <span
+                  className={cn(
+                    "shrink-[9999] truncate",
+                    // "~…" stays when even the last folders do not fit.
+                    pathStart.length > 3 && "min-w-5"
+                  )}
+                >
+                  {pathStart}
+                </span>
+              ) : null}
+              <span className="min-w-0 truncate">{pathEnd}</span>
             </ProjectCellDetail>
           )}
         </div>

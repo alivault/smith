@@ -93,7 +93,7 @@ export type ProjectsColumn<Facts = unknown> = {
   /** The machines that have the data. */
   feature: string
   load(request: ProjectsColumnRequest): Promise<ProjectsColumnAnswer<Facts>>
-  /** Two short lines. `openTab` shows a tab of the plugin for the project. */
+  /** Two short lines. `openTab` shows a tab of the latest agent. */
   Cell(
     this: void,
     props: {

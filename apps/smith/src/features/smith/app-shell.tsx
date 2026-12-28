@@ -1605,6 +1605,26 @@ function useAppShellAgentWorkspaceView({
     }))
   }, [appUiStore, publishSidebarActiveAgent, agentId, sidebarStore])
 
+  // A tab for an agent that opens (`open-agent-tab`). It waits for the route,
+  // because the panes belong to the agent that shows; this effect runs after
+  // the ones that put the agent's own view back.
+  const [agentTabRequest, setAgentTabRequest] = React.useState<{
+    agentId: string
+    tab: `plugin:${string}`
+    shownAgentId: string | undefined
+  }>()
+  const showRequestedAgentTab = React.useEffectEvent(() => {
+    if (!agentTabRequest) return
+    if (agentId === agentTabRequest.agentId)
+      openRightSidebarTab(agentTabRequest.tab)
+    // The user went to another agent: the request is over.
+    else if (agentId === agentTabRequest.shownAgentId) return
+    setAgentTabRequest(undefined)
+  })
+  React.useEffect(() => {
+    showRequestedAgentTab()
+  }, [agentId, agentTabRequest])
+
   React.useEffect(() => {
     if (isMobile) return
     setCurrentTab((tab) =>
@@ -2917,13 +2937,15 @@ function useAppShellAgentWorkspaceView({
         composerPanelRef.current?.focusPrompt({ preventScroll: true })
         return
       }
+      case "open-agent-tab":
+        setAgentTabRequest({ ...action, shownAgentId: agentId })
+        return
       case "new-agent":
         showConversation()
         break
     }
-    const { draft, tab } = action
+    const { draft } = action
     void createAgent(action.project).then(() => {
-      if (tab) emitSmithEvent("smith:open-sidebar-tab", { tab })
       if (!draft) return
       // The prompt that the user wrote in another machine's composer before
       // choosing a project of this machine.

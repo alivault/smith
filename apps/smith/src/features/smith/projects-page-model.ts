@@ -139,6 +139,18 @@ export function projectMatches(
     .every((word) => text.includes(word))
 }
 
+/**
+ * A path in two parts: when there is no space, the start gives way, and the
+ * last two folders stay.
+ */
+export function splitPath(path: string): [start: string, end: string] {
+  const name = path.lastIndexOf("/")
+  const parent = path.lastIndexOf("/", name - 1)
+  return name > 0 && parent > 0
+    ? [path.slice(0, parent), path.slice(parent)]
+    : ["", path]
+}
+
 const inside = (path: string, folder: string) =>
   path === folder || path.startsWith(`${folder.replace(/\/+$/, "")}/`)
 

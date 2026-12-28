@@ -15,7 +15,6 @@ import {
   WINDOW_PAGES,
   type WindowPage,
 } from "@/features/smith/window-pages"
-import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { cn } from "@/lib/utils"
 
 /**

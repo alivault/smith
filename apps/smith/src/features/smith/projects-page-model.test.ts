@@ -16,6 +16,7 @@ import {
   sameLiveProject,
   sameRepository,
   sortByActivity,
+  splitPath,
   type ProjectOverview,
 } from "@/features/smith/projects-page-model"
 
@@ -202,4 +203,12 @@ describe("the Git column", () => {
       ])
     ).toEqual(["1 project has uncommitted changes"])
   })
+})
+
+test("a path keeps its last two folders", () => {
+  expect(splitPath("~/code/work/app")).toEqual(["~/code", "/work/app"])
+  expect(splitPath("/srv/www/app")).toEqual(["/srv", "/www/app"])
+  expect(splitPath("~/app")).toEqual(["", "~/app"])
+  expect(splitPath("/srv/app")).toEqual(["", "/srv/app"])
+  expect(splitPath("/")).toEqual(["", "/"])
 })
