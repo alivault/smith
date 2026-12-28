@@ -129,6 +129,15 @@ function subagentStatusText(subagent: Subagent, now: number) {
     : "Idle"
 }
 
+/** The start of the last message, without the usual Markdown marks. */
+function previewText({ lastMessagePreview = "" }: Subagent) {
+  return lastMessagePreview
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`/g, "")
+    .replace(/^#{1,6} /, "")
+    .trim()
+}
+
 function SubagentRow({
   subagent,
   now,
@@ -167,7 +176,7 @@ function SubagentRow({
             {subagent.title}
           </ItemTitle>
           <ItemDescription className="line-clamp-1 break-all">
-            {[subagentStatusText(subagent, now), subagent.lastMessagePreview]
+            {[subagentStatusText(subagent, now), previewText(subagent)]
               .filter(Boolean)
               .join(" · ")}
           </ItemDescription>
