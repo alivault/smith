@@ -52,6 +52,7 @@ export function IconAction({
   icon,
   label,
   onClick,
+  pressed,
   size = "icon-sm",
   tone = "default",
 }: {
@@ -60,6 +61,8 @@ export function IconAction({
   icon: React.ReactNode
   label: string
   onClick: () => void
+  /** For an action that switches something on and off. */
+  pressed?: boolean
   size?: "icon-xs" | "icon-sm"
   tone?: "default" | "destructive"
 }) {
@@ -70,6 +73,7 @@ export function IconAction({
         size={size}
         variant="ghost"
         aria-label={label}
+        aria-pressed={pressed}
         disabled={disabled}
         className={cn(
           "text-muted-foreground hover:text-foreground",

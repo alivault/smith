@@ -55,6 +55,17 @@ export type SmithEventMap = {
     note?: string
     callId: string
   }
+  /**
+   * Show the message of a history entry in the conversation, also when it is
+   * not loaded. The entry of a tool result shows its tool call.
+   */
+  "smith:show-message": { machineId: string; agentId: string; entryId: string }
+  /** Attach images to the message that the user writes, as a paste does. */
+  "smith:add-images": {
+    machineId: string
+    agentId: string
+    files: Array<File>
+  }
   /** Show a right sidebar tab. */
   "smith:open-sidebar-tab": {
     tab: Exclude<RightSidebarTabValue, "document">
