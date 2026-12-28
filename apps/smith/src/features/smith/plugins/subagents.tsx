@@ -110,17 +110,14 @@ function SubagentStatus({ subagent }: { subagent: Subagent }) {
         aria-label={agentWaitingLabel(subagent.waiting)}
       />
     )
-  // Done uses the blue dot of the left sidebar. Green is for jobs.
-  const done = Boolean(subagent.lastMessageAt)
-  return (
+  // As in the left sidebar: a blue dot until the user opens it, then nothing.
+  return subagent.unread ? (
     <span
-      className={cn(
-        "size-2 shrink-0 rounded-full",
-        done ? "bg-primary" : "bg-muted-foreground/40"
-      )}
-      aria-label={done ? "Done" : "Idle"}
+      role="img"
+      className="size-2 shrink-0 rounded-full bg-primary"
+      aria-label="Done, unread"
     />
-  )
+  ) : null
 }
 
 function subagentStatusText(subagent: Subagent, now: number) {
