@@ -70,6 +70,8 @@ export function ConversationSearch({
         return
       const button = trigger.current
       if (!button?.closest('[data-conversation-visible="true"]')) return
+      // A page of the window is in front of the conversation.
+      if (button.closest("[inert]")) return
       if (open) {
         event.preventDefault()
         field.current?.focus()

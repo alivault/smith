@@ -14,10 +14,23 @@ import {
   rightSidebarPaneShortcutKeys,
   type RightSidebarShortcutPane,
 } from "./keyboard-shortcuts"
+import { WINDOW_PAGES, type WindowPageId } from "@/features/smith/window-pages"
 import { isInShownMachineShell } from "@/lib/smith/machine-context"
 import { getShownSidebarAgentItems } from "./sidebar-agent-numbers"
 
 const DOUBLE_ESCAPE_INTERVAL_MS = 500
+
+// The app shortcuts that are not for the shown agent: the command palette, a
+// new agent, search, add project, settings, and the pages of the window. The
+// others do nothing while a page of the window covers the agent.
+const WINDOW_SHORTCUT_KEYS = new Set([
+  "k",
+  "n",
+  "s",
+  "d",
+  ",",
+  ...WINDOW_PAGES.map((page) => page.shortcutKey.toLowerCase()),
+])
 
 type ShortcutActions = {
   abortCompact: () => void | Promise<unknown>
@@ -41,7 +54,9 @@ type ShortcutActions = {
   openForkDialog: () => void | Promise<unknown>
   openRenameDialog: () => void
   openAgentsDialog: () => void
-  toggleInbox: () => void
+  toggleWindowPage: (id: WindowPageId) => void
+  /** Show the agent behind the page of the window again. */
+  closeWindowPage: () => void
   openSettingsDialog: () => void
   openTreeDialog: () => void | Promise<unknown>
   forcePushGitChanges: () => void | Promise<unknown>
@@ -63,6 +78,8 @@ export type AppShellShortcutState = {
   agentHasAvailableModels: boolean
   agentHasFile: boolean
   agentIsStreaming: boolean
+  /** A page of the window is in front of the agent (`window-pages.tsx`). */
+  covered: boolean
   sidebarAgentEntriesByKey: Map<string, AgentListEntry>
 }
 
@@ -263,6 +280,13 @@ export function useAppShellShortcuts({
       return
     }
 
+    if (context.covered) {
+      event.preventDefault()
+      lastEscapeKeyDownAtRef.current = 0
+      shortcutActionsRef.current.closeWindowPage()
+      return
+    }
+
     const now = Date.now()
     if (now - lastEscapeKeyDownAtRef.current <= DOUBLE_ESCAPE_INTERVAL_MS) {
       lastEscapeKeyDownAtRef.current = 0
@@ -353,6 +377,7 @@ export function useAppShellShortcuts({
     const context = getShortcutContext(event)
 
     if (
+      context.covered ||
       context.blockingModalOpen ||
       event.defaultPrevented ||
       isTerminalTarget(event.target)
@@ -372,6 +397,7 @@ export function useAppShellShortcuts({
     const context = getShortcutContext(event)
 
     if (
+      context.covered ||
       context.modalOpen ||
       event.defaultPrevented ||
       isTerminalTarget(event.target)
@@ -391,6 +417,7 @@ export function useAppShellShortcuts({
     const context = getShortcutContext(event)
 
     if (
+      context.covered ||
       context.currentTab !== "conversation" ||
       context.modalOpen ||
       event.defaultPrevented ||
@@ -446,7 +473,8 @@ export function useAppShellShortcuts({
   ) => {
     const context = getShortcutContext(event)
 
-    if (context.blockingModalOpen || event.defaultPrevented) return
+    if (context.covered || context.blockingModalOpen || event.defaultPrevented)
+      return
     if (isTerminalTarget(event.target) && !context.commandPaletteOpen) return
 
     event.preventDefault()
@@ -465,6 +493,10 @@ export function useAppShellShortcuts({
     const context = getShortcutContext(event)
 
     if (context.blockingModalOpen || event.defaultPrevented) return
+    const isForWindow =
+      WINDOW_SHORTCUT_KEYS.has(key) ||
+      (key === "x" && context.selectedSidebarAgents.length > 1)
+    if (context.covered && !isForWindow) return
     if (
       isTerminalTarget(event.target) &&
       !context.commandPaletteOpen &&
@@ -529,10 +561,13 @@ export function useAppShellShortcuts({
       return
     }
 
-    if (key === "i") {
+    const page = WINDOW_PAGES.find(
+      ({ shortcutKey }) => shortcutKey.toLowerCase() === key
+    )
+    if (page) {
       event.preventDefault()
       closeCommandPaletteForShortcut(context.commandPaletteOpen)
-      shortcutActionsRef.current.toggleInbox()
+      shortcutActionsRef.current.toggleWindowPage(page.id)
       return
     }
 
@@ -765,7 +800,7 @@ export function useAppShellShortcuts({
         { key: "P", shift: true },
         { key: "N" },
         { key: "S" },
-        { key: "I" },
+        ...WINDOW_PAGES.map((page) => ({ key: page.shortcutKey })),
         { key: "E" },
         { key: "F" },
         { key: "D" },

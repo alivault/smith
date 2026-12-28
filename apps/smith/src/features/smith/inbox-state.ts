@@ -5,7 +5,7 @@ import {
   undismissInboxItems,
   type Inbox,
   type InboxSource,
-} from "@/features/smith/sidebar-inbox-model"
+} from "@/features/smith/inbox-model"
 import {
   createSmithStore,
   setStoreState,
@@ -15,11 +15,10 @@ import {
 /**
  * The state of the inbox: one copy for the window. It holds what the agent
  * lists do not have: the agent that the user opened from the inbox but did
- * not deal with yet, and whether the list shows. The agents come from the
- * agent sources of the sidebar (`InboxFeed` in `sidebar-inbox.tsx`).
+ * not deal with yet, and what Done takes away before the server knows it.
+ * The agents come from the agent sources of the sidebar (`inbox-feed.tsx`).
  */
 const inboxStore = createSmithStore<Inbox>(EMPTY_INBOX)
-const inboxOpenStore = createSmithStore(false)
 let lastSources: ReadonlyArray<InboxSource> = []
 
 export function updateInbox(sources: ReadonlyArray<InboxSource>) {
@@ -48,16 +47,4 @@ export function useInboxItems() {
 
 export function useInboxCount() {
   return useSelector(inboxStore, (inbox) => inbox.count)
-}
-
-export function useInboxOpen() {
-  return useSelector(inboxOpenStore, (open) => open)
-}
-
-export function setInboxOpen(open: boolean) {
-  setStoreState(inboxOpenStore, open)
-}
-
-export function toggleInbox() {
-  setStoreState(inboxOpenStore, (open) => !open)
 }
