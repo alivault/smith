@@ -48,8 +48,6 @@ import {
 } from "./services/browser-extension.ts"
 import { ApiError, sendError, sendJson, serveStatic } from "./http.ts"
 import { GitHubWatcher } from "./services/github-watch.ts"
-import { projectsOverview } from "./services/project-overview.ts"
-import { normalizeStringList } from "./core/sidebar-state.ts"
 import { GitWatcher } from "./services/git.ts"
 import { HighlightService } from "./services/highlight.ts"
 import { remoteTabsHandler } from "./services/remote-tabs.ts"
@@ -476,18 +474,6 @@ export async function startServer(options: {
     ok: true,
     servers: await previewServers.list(),
   }))
-  // What the agent list does not say of the projects, for the Projects page
-  // (services/project-overview.ts). Without `project`, all sidebar projects.
-  router.get("/api/projects/overview", async (request) => {
-    const asked = normalizeStringList(request.query.getAll("project"))
-    return {
-      ok: true,
-      projects: await projectsOverview(
-        asked.length > 0 ? asked : runtime.sidebar.snapshot().projects,
-        { agents, servers: previewServers }
-      ),
-    }
-  })
   // A hub route: the dev servers of all machines, for `smith forward`.
   router.get("/api/preview/forward", async () => ({
     ok: true,

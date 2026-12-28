@@ -141,8 +141,7 @@ void test("with the plugin on, all addresses answer", async () => {
     assert.equal(diff.status, 200)
     assert.equal((await call(`/api/git-status?${cwd}`)).status, 200)
 
-    // The Projects page: this server, and its Git plugin.
-    assert.ok(listed.includes("projects-overview"))
+    // The Projects page.
     assert.ok(listed.includes("git-overview"))
     const plain = join(repo, "..")
     const overview = await call(
@@ -157,19 +156,6 @@ void test("with the plugin on, all addresses answer", async () => {
     assert.equal(folders[repo]?.repository?.branch, "main")
     assert.equal(folders[repo].repository.changedFiles, 1)
     assert.equal(folders[plain]?.state, "none")
-    const projects = await call(
-      `/api/projects/overview?project=${encodeURIComponent(repo)}`
-    )
-    assert.deepEqual(projects.body.projects, {
-      [repo]: {
-        folder: "ok",
-        agentCount: 0,
-        jobs: [],
-        worktrees: 0,
-        servers: [],
-      },
-    })
-    assert.deepEqual((await call("/api/projects/overview")).body.projects, {})
 
     const discarded = await call("/api/git-discard", {
       cwd: repo,

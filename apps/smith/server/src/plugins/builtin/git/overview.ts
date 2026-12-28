@@ -1,18 +1,17 @@
 /**
  * The state of the repositories of many folders, for the Projects page
- * (`GET /api/git-overview`): the branch, the number of changed files, the
- * commits ahead and behind, and the last commit.
+ * (`GET /api/git-overview`): the branch and the number of changed files.
  *
- * It must be cheap and one slow repository must not hold the others: two git
- * commands for each folder, some folders at the same time, each with a
+ * It must be cheap and one slow repository must not hold the others: one git
+ * command for each folder, some folders at the same time, each with a
  * timeout, and one answer for all clients for some seconds. A request does
  * not wait for a slow folder: the answer says that it is `pending`, and the
- * client asks again. The commands take no optional locks, so they never
- * stop a git command of the user or of an agent.
+ * client asks again. The command takes no optional locks, so it never
+ * stops a git command of the user or of an agent.
  */
 import { setTimeout as delay } from "node:timers/promises"
 
-import { git, gitAllowFailure, insideWorkTree } from "../../toolkit.ts"
+import { git, insideWorkTree } from "../../toolkit.ts"
 
 export type GitOverview = {
   /** Absent on a detached HEAD. */
@@ -21,9 +20,6 @@ export type GitOverview = {
   revision?: string
   /** Changed and untracked files, as `git status` lists them. */
   changedFiles: number
-  /** Absent for a branch without an upstream. */
-  upstream?: { name: string; ahead: number; behind: number }
-  lastCommit?: { subject: string; time: string }
 }
 
 export type GitOverviewAnswer =
@@ -87,56 +83,30 @@ export function parseStatus(text: string) {
   }
   const branch = head["branch.head"]
   const oid = head["branch.oid"]
-  const counts = head["branch.ab"]?.match(/^\+(\d+) -(\d+)$/)
-  const upstream = head["branch.upstream"]
   return {
     ...(branch && branch !== "(detached)" ? { branch } : {}),
     ...(oid && oid !== "(initial)" ? { revision: oid.slice(0, 7) } : {}),
     changedFiles,
-    // Without the counts, the upstream is gone (its branch was deleted).
-    ...(upstream && counts
-      ? {
-          upstream: {
-            name: upstream,
-            ahead: Number(counts[1]),
-            behind: Number(counts[2]),
-          },
-        }
-      : {}),
   }
 }
 
 async function readFolder(cwd: string, timeoutMs: number): Promise<Settled> {
-  const run = (command: typeof git, args: string[]) =>
-    within(
-      command(cwd, ["--no-optional-locks", ...args], timeoutMs),
+  try {
+    const { stdout } = await within(
+      git(
+        cwd,
+        [
+          "--no-optional-locks",
+          "status",
+          "--porcelain=v2",
+          "--branch",
+          "-unormal",
+        ],
+        timeoutMs
+      ),
       timeoutMs + 500
     )
-  try {
-    const { stdout } = await run(git, [
-      "status",
-      "--porcelain=v2",
-      "--branch",
-      "-unormal",
-    ])
-    const status = parseStatus(stdout)
-    if (!status.revision) return { state: "repository", repository: status }
-    const log = await run(gitAllowFailure, [
-      "log",
-      "-1",
-      "--no-show-signature",
-      "--format=%cI%x1f%s",
-    ])
-    const [time, subject] = log.stdout.trimEnd().split("\u001f")
-    return {
-      state: "repository",
-      repository: {
-        ...status,
-        ...(time && subject !== undefined
-          ? { lastCommit: { time, subject } }
-          : {}),
-      },
-    }
+    return { state: "repository", repository: parseStatus(stdout) }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     // Without a work tree (also a bare repository, or no folder) there is

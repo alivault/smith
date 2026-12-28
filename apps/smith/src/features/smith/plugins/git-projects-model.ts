@@ -1,5 +1,5 @@
 /**
- * The pure part of the Git column of the Projects page: the answer of
+ * The pure part of the Git facts on the Projects page: the answer of
  * `GET /api/git-overview` (server: `plugins/builtin/git/overview.ts`).
  */
 import type { ProjectsColumnAnswer } from "@/features/smith/plugins/contract"
@@ -10,9 +10,6 @@ export type GitRepository = {
   /** Absent in a repository without commits. */
   revision?: string
   changedFiles: number
-  /** Absent for a branch without an upstream. */
-  upstream?: { name: string; ahead: number; behind: number }
-  lastCommit?: { subject: string; time: string }
 }
 
 export type GitProjectFacts =
@@ -38,34 +35,14 @@ export function gitAnswer(
   return answer
 }
 
-export const repositoryOf = (facts: GitProjectFacts) =>
-  facts.state === "repository" ? facts.repository : undefined
-
 /** The branch, or the commit of a detached HEAD. */
-export function headLabel({ branch, revision }: GitRepository) {
-  return branch ?? (revision ? `${revision} (detached)` : "No commits")
+export function gitDetails(facts: GitProjectFacts): Array<string> {
+  if (facts.state === "none") return []
+  if (facts.state === "failed") return ["Git does not answer"]
+  const { branch, revision } = facts.repository
+  return [branch ?? (revision ? `${revision} (detached)` : "No commits")]
 }
 
 export function changedFilesText(count: number) {
   return `${count} changed ${count === 1 ? "file" : "files"}`
-}
-
-export function upstreamText(upstream: GitRepository["upstream"]) {
-  if (!upstream) return ""
-  const { ahead, behind, name } = upstream
-  const parts = [
-    ...(ahead > 0 ? [`${ahead} ahead`] : []),
-    ...(behind > 0 ? [`${behind} behind`] : []),
-  ]
-  return parts.length > 0 ? `${parts.join(", ")} of ${name}` : ""
-}
-
-export function gitSummary(facts: ReadonlyArray<GitProjectFacts>) {
-  const changed = facts.filter((fact) => repositoryOf(fact)?.changedFiles)
-  if (changed.length === 0) return []
-  return [
-    changed.length === 1
-      ? "1 project has uncommitted changes"
-      : `${changed.length} projects have uncommitted changes`,
-  ]
 }
