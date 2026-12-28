@@ -400,7 +400,6 @@ function ProjectRow({
           </span>
         ) : null}
       </span>
-      <AgentStatusCounts counts={statuses} />
       {columns.map(({ column, facts }) => (
         <span
           key={column.feature}
@@ -412,11 +411,13 @@ function ProjectRow({
           ) : null}
         </span>
       ))}
+      {/* After the columns: a machine with an older Smith has none of them. */}
+      <AgentStatusCounts counts={statuses} />
       {/* The actions take the place of the time; a touch screen has both. */}
       <span className="relative flex h-9 shrink-0 items-center justify-end sm:w-18 [@media(hover:none)]:w-auto">
         <SidebarAgentTime
           value={latest ? new Date(latest.time).toISOString() : undefined}
-          className="pr-2 text-xs text-muted-foreground group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0 group-has-data-popup-open/row:opacity-0 [@media(hover:none)]:opacity-100!"
+          className="min-w-9 pr-2 text-right text-xs text-muted-foreground group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0 group-has-data-popup-open/row:opacity-0 [@media(hover:none)]:opacity-100!"
         />
         <span
           className={cn(

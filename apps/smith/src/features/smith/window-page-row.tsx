@@ -69,32 +69,40 @@ const STATUSES = [
   },
 ] as const
 
-/** The agents that wait, work, or are done and unread. */
+/**
+ * The agents that wait, work, or are done and unread. Each state has its own
+ * place, so it is at the same position in all lines; a phone has no space for
+ * empty places.
+ */
 export function AgentStatusCounts({
   counts,
 }: {
   counts: Record<(typeof STATUSES)[number]["status"], number>
 }) {
   return (
-    <span className="flex shrink-0 items-center gap-3 text-xs">
+    <span className="flex shrink-0 items-center gap-3 text-xs sm:gap-1">
       {STATUSES.map(({ status, icon, title, className }) => {
         const count = counts[status]
-        return count > 0 ? (
-          <TitleTooltip key={status} title={`${count} ${title}`}>
-            <span
-              role="img"
-              aria-label={`${count} ${title}`}
-              data-agent-status={status}
-              className={cn(
-                "relative flex items-center gap-1 tabular-nums",
-                className
-              )}
-            >
-              {icon}
-              {count}
-            </span>
-          </TitleTooltip>
-        ) : null
+        return (
+          <span key={status} className="empty:hidden sm:w-9 sm:empty:block">
+            {count > 0 ? (
+              <TitleTooltip title={`${count} ${title}`}>
+                <span
+                  role="img"
+                  aria-label={`${count} ${title}`}
+                  data-agent-status={status}
+                  className={cn(
+                    "relative flex items-center gap-1 tabular-nums",
+                    className
+                  )}
+                >
+                  {icon}
+                  {count}
+                </span>
+              </TitleTooltip>
+            ) : null}
+          </span>
+        )
       })}
     </span>
   )
