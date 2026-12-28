@@ -3632,10 +3632,10 @@ function useAppShellAgentWorkspaceView({
             {
               id: "expand-pane",
               group: "Workspace",
-              title: "Expand or shrink pane",
+              title: "Maximize or minimize pane",
               description: "Show the pane that you used last alone, or not",
               shortcut: formatShortcutLabel(expandPaneShortcut),
-              keywords: ["pane", "expand", "shrink", "maximize", "zoom"],
+              keywords: ["pane", "expand", "shrink", "zoom", "full"],
               onSelect: () => paneAreaRef.current?.toggleFocusedPane(),
             } satisfies AppCommand,
           ]),

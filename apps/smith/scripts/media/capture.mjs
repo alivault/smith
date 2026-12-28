@@ -272,7 +272,7 @@ async function openAgentTab(page) {
   if (!(await tab.count())) {
     await page
       .locator(
-        'button:is([aria-label="Open side pane"], [aria-label="Show other panes"]):visible'
+        'button:is([aria-label="Open side pane"], [aria-label="Minimize pane"]):visible'
       )
       .first()
       .click()

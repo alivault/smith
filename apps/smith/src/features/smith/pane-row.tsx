@@ -5,7 +5,7 @@
  */
 import * as React from "react"
 import { useDraggable } from "@dnd-kit/core"
-import { Maximize2Icon, Minimize2Icon, PanelRightIcon } from "lucide-react"
+import { MaximizeIcon, MinimizeIcon, PanelRightIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { SidebarPaneRowStart } from "@/components/ui/sidebar"
@@ -20,7 +20,7 @@ import {
  * What the button at the end of the row does: show the pane alone, show the
  * hidden panes again, or open a pane beside a lone conversation.
  */
-export type PaneView = "expand" | "shrink" | "open"
+export type PaneView = "maximize" | "minimize" | "open"
 
 export type PaneRow = {
   /** The row is in the corner of the window's sidebar button. */
@@ -54,8 +54,8 @@ export function PaneRowStart({
 }
 
 const VIEWS = {
-  expand: { icon: <Maximize2Icon />, label: "Expand pane" },
-  shrink: { icon: <Minimize2Icon />, label: "Show other panes" },
+  maximize: { icon: <MaximizeIcon />, label: "Maximize pane" },
+  minimize: { icon: <MinimizeIcon />, label: "Minimize pane" },
   open: { icon: <PanelRightIcon />, label: "Open side pane" },
 }
 
@@ -64,7 +64,9 @@ export function PaneViewButton({ row }: { row: PaneRow }) {
   if (!row.view) return null
   const { icon, label } = VIEWS[row.view]
   const shortcut =
-    row.view === "expand" && !row.main ? expandPaneShortcut : sidePanesShortcut
+    row.view === "maximize" && !row.main
+      ? expandPaneShortcut
+      : sidePanesShortcut
   return (
     <TitleTooltip title={label} kbd={formatShortcutLabel(shortcut)}>
       <Button
