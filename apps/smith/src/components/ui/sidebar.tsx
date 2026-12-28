@@ -22,6 +22,7 @@ import {
 } from "@/hooks/use-sidebar-resize"
 import { cn } from "@/lib/utils"
 import { isMacPlatform } from "@/features/smith/keyboard-shortcuts"
+import { useCollapsedSidebar } from "@/features/smith/sidebar-display-settings"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -53,6 +54,7 @@ const SIDEBAR_WIDTH_MAX = "32rem"
 const SIDEBAR_WIDTH_STORAGE_KEY = "smith-sidebar-width"
 const SIDEBAR_WIDTH_LEGACY_STORAGE_KEY = "sidebar_width"
 const SIDEBAR_WIDTH_MOBILE = "20rem"
+// The icon strip that stays when the sidebar collapses.
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
@@ -79,6 +81,8 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void
   setOpenMobileSettled: (open: boolean) => void
   isMobile: boolean
+  /** A collapsed sidebar leaves its icon strip (the desktop only). */
+  hasStrip: boolean
   sidebarResizing: boolean
   setSidebarResizing: (resizing: boolean) => void
   sidebarWidth: string
@@ -270,12 +274,16 @@ function SidebarProvider({
   const leftShown = useShellLayout((layout) => layout.leftShown)
   const leftDisplayWidth = useShellLayout((layout) => layout.leftWidth)
   const leftMaxWidth = useShellLayout((layout) => layout.leftMaxWidth)
+  const hasStrip = useCollapsedSidebar() === "icons" && !isMobile
   React.useLayoutEffect(() => {
     updateShellLayout({
       leftOpen: open,
       leftWidth: parseCssLengthToPixels(sidebarWidth, 320),
+      leftCollapsedWidth: hasStrip
+        ? parseCssLengthToPixels(SIDEBAR_WIDTH_ICON, 48)
+        : 0,
     })
-  }, [open, sidebarWidth])
+  }, [open, sidebarWidth, hasStrip])
   const setOpen = (value: boolean | ((value: boolean) => boolean)) => {
     const openState = typeof value === "function" ? value(open) : value
     // A sidebar that the user opens gets priority over the right sidebar.
@@ -350,6 +358,7 @@ function SidebarProvider({
     open,
     setOpen,
     isMobile,
+    hasStrip,
     openMobile,
     openMobileSettled,
     setOpenMobile,
@@ -385,6 +394,7 @@ function Sidebar({
   side = "left",
   variant = "sidebar",
   collapsible = "offcanvas",
+  strip,
   className,
   children,
   dir,
@@ -393,9 +403,15 @@ function Sidebar({
   side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
+  /**
+   * What stays at the window edge when the "offcanvas" sidebar collapses.
+   * The sidebar slides away under it, and its border stays.
+   */
+  strip?: React.ReactNode
 }) {
   const {
     isMobile,
+    hasStrip,
     state,
     openMobile,
     setOpenMobile,
@@ -491,18 +507,33 @@ function Sidebar({
         data-slot="sidebar-gap"
         className={cn(
           "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear group-data-[resizing=true]:transition-none",
-          "group-data-[collapsible=offcanvas]:w-0",
+          hasStrip
+            ? "group-data-[collapsible=offcanvas]:w-(--sidebar-width-icon)"
+            : "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
             ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
             : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)"
         )}
       />
+      {hasStrip ? (
+        // It stays in the page, so it is there from the first frame of the
+        // slide. Over the open sidebar it is invisible: no Tab stop.
+        <div
+          data-slot="sidebar-strip"
+          className="invisible fixed inset-y-0 left-0 z-31 flex w-[calc(var(--sidebar-width-icon)-1px)] flex-col bg-sidebar opacity-0 transition-[visibility,opacity] duration-200 ease-linear group-data-[state=collapsed]:visible group-data-[state=collapsed]:opacity-100"
+        >
+          {strip}
+        </div>
+      ) : null}
       <div
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-30 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear group-data-[resizing=true]:transition-none data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
+          "fixed inset-y-0 z-30 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear group-data-[resizing=true]:transition-none data-[side=left]:left-0 data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
+          hasStrip
+            ? "data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width-icon)-var(--sidebar-width))]"
+            : "data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
@@ -514,7 +545,7 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="@container/sidebar flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          className="@container/sidebar flex size-full flex-col bg-sidebar transition-[visibility] duration-200 group-data-[collapsible=offcanvas]:invisible group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
         >
           {children}
         </div>
@@ -580,6 +611,34 @@ function SidebarTrigger({
   )
 }
 
+/**
+ * The start of the pane row in the top-left corner of the window. When the
+ * collapsed sidebar leaves nothing, the row holds the space under the
+ * window's sidebar button (see `WindowSidebar`: one button that does not
+ * move) and then `children`. Else it is empty.
+ */
+export function SidebarPaneRowStart({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  const { hasStrip, isMobile, state } = useSidebar()
+  if (isMobile || hasStrip) return null
+  const shown = state === "collapsed"
+  return (
+    <div
+      inert={!shown}
+      className={cn(
+        "flex shrink-0 items-center gap-1 overflow-x-clip transition-[width,margin] duration-200 ease-linear",
+        shown ? "w-18" : "-mr-1 w-0"
+      )}
+    >
+      <span className="w-8 shrink-0" />
+      {children}
+    </div>
+  )
+}
+
 function SidebarRail({
   className,
   onClick,
@@ -588,6 +647,7 @@ function SidebarRail({
   ...props
 }: React.ComponentProps<"button">) {
   const {
+    hasStrip,
     isMobile,
     setOpen,
     setSidebarResizing,
@@ -660,10 +720,15 @@ function SidebarRail({
         "absolute inset-y-0 z-40 hidden w-(--sidebar-rail-width) touch-none bg-transparent transition-all ease-linear select-none group-data-[side=left]:right-[calc(var(--sidebar-rail-width)*-1)] group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-px after:bg-transparent sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         resizeRailPrimaryInteractiveClass,
         horizontalResizeCursorClass,
-        "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full",
-        sidebarOffcanvasResizeRailPrimaryInteractiveClass,
-        "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
-        "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
+        // The handle of a collapsed sidebar stays: at the edge of the strip,
+        // or at the window edge.
+        "group-data-[collapsible=offcanvas]:visible",
+        !hasStrip && [
+          "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full",
+          sidebarOffcanvasResizeRailPrimaryInteractiveClass,
+          "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
+          "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
+        ],
         className
       )}
       {...props}

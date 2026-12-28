@@ -30,11 +30,14 @@ import {
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
   SIDEBAR_VIEWS,
+  setCollapsedSidebar,
   setShowAgentPreviews,
   setSidebarView,
   sidebarViewLabel,
+  useCollapsedSidebar,
   useShowAgentPreviews,
   useSidebarView,
+  type CollapsedSidebar,
   type SidebarView,
 } from "@/features/smith/sidebar-display-settings"
 import type { DesktopNotificationPermission } from "@/features/smith/agent-done-notifications"
@@ -442,6 +445,8 @@ type SettingsCommandGroupsOptions = Pick<
   /** How the sidebar shows the agents of this machine. */
   sidebarView: SidebarView
   onSidebarViewChange: (view: SidebarView) => void
+  /** What stays of the collapsed sidebar on the desktop. */
+  collapsedSidebar: CollapsedSidebar
   piTransport: PiTransport
   piCacheRetention: PiCacheRetention
   onPiTransportChange: (transport: PiTransport) => void | Promise<void>
@@ -491,6 +496,7 @@ function getSettingsCommandGroups({
   openAgentFiles,
   sidebarView,
   onSidebarViewChange,
+  collapsedSidebar,
   piTransport,
   piCacheRetention,
   onPiTransportChange,
@@ -626,6 +632,18 @@ function getSettingsCommandGroups({
               SIDEBAR_VIEWS[(index + 1) % SIDEBAR_VIEWS.length]
             )
           },
+        },
+        {
+          id: "collapsed-sidebar",
+          title: "Collapsed sidebar",
+          description:
+            "On a computer, keep a strip with the project icons, or hide the sidebar completely.",
+          valueLabel: collapsedSidebar === "icons" ? "Icons" : "Hidden",
+          keywords: ["sidebar", "collapse", "strip", "icons", "hide", "rail"],
+          onSelect: () =>
+            setCollapsedSidebar(
+              collapsedSidebar === "icons" ? "hidden" : "icons"
+            ),
         },
       ],
     },
@@ -1072,6 +1090,7 @@ function AppShellSettingsDialog({
   const showAgentPreviews = useShowAgentPreviews()
   const openAgentFiles = useOpenAgentFiles()
   const sidebarView = useSidebarView()
+  const collapsedSidebar = useCollapsedSidebar()
   const performanceQuery = useQuery({
     queryKey: smithQueryKeys.piPerformance(viewerContextId),
     queryFn: () =>
@@ -1217,6 +1236,7 @@ function AppShellSettingsDialog({
     openAgentFiles,
     sidebarView,
     onSidebarViewChange: (view) => setSidebarView(view),
+    collapsedSidebar,
     piTransport: performance?.transport ?? "auto",
     piCacheRetention: performance?.cacheRetention ?? "standard",
     onPiTransportChange: async (transport) => {

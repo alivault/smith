@@ -4,7 +4,8 @@ import * as React from "react"
  * The left sidebar is window UI: the page draws it one time, with a heading
  * for each machine (see `window-sidebar.tsx`). The app shell of the machine
  * that shows puts its own parts into the sidebar through portals: the
- * header ("top") and its projects ("content").
+ * header ("top") and its projects ("content"), and the buttons at the top
+ * and at the bottom of the icon strip ("strip-top", "strip-bottom").
  *
  * The window draws the slots of the shown machine only. The shell of a
  * hidden machine finds no slot and draws nothing, so the sidebar never has
@@ -15,7 +16,12 @@ import * as React from "react"
  * (menus, tooltips). In the shell's own portal container, a menu shows
  * under the sheet, and a tap on it closes the sheet.
  */
-export type SidebarSlotKind = "top" | "content" | "portals"
+export type SidebarSlotKind =
+  | "top"
+  | "content"
+  | "portals"
+  | "strip-top"
+  | "strip-bottom"
 
 function slotKey(kind: SidebarSlotKind, machineId: string) {
   return `${kind}:${machineId}`

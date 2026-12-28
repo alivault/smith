@@ -7,11 +7,7 @@ import {
   installGlobalResizeCursor,
 } from "@/hooks/use-sidebar-resize"
 import { useSidebarMachines } from "@/features/smith/machines"
-import {
-  OtherMachineAgentSource,
-  SplitAgentList,
-} from "@/features/smith/sidebar"
-import { MachineProvider } from "@/lib/smith/machine-context"
+import { SplitAgentList } from "@/features/smith/sidebar"
 import {
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
@@ -146,14 +142,6 @@ export function SplitSidebarBody({
         )}
       </div>
       <SplitAgentList shownMachineId={shownMachineId} machines={machines} />
-      {/* The agents of the other machines, from their summaries. */}
-      {machines
-        .filter((machine) => machine.id !== shownMachineId)
-        .map((machine) => (
-          <MachineProvider key={machine.id} machineId={machine.id}>
-            <OtherMachineAgentSource machine={machine} />
-          </MachineProvider>
-        ))}
     </div>
   )
 }

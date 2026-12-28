@@ -11,6 +11,8 @@ import * as React from "react"
 // - When the minimums of both sidebars and the center column do not fit, the
 //   sidebar with less priority hides. The sidebar that the user opened or
 //   resized last has priority.
+// - A left sidebar that does not show can leave an icon strip. The strip
+//   takes its width from the right sidebar, not from the conversation.
 // - When the left sidebar and the center column do not fit side by side, the
 //   app uses the compact (mobile) layout.
 
@@ -32,6 +34,8 @@ export type ShellLayoutInput = {
   viewportWidth: number
   leftOpen: boolean
   leftWidth: number
+  /** What stays of a left sidebar that does not show: the icon strip, or 0. */
+  leftCollapsedWidth: number
   rightOpen: boolean
   rightWidth: number
   rightMinWidth: number
@@ -57,6 +61,8 @@ export function solveShellLayout(input: ShellLayoutInput): ShellLayout {
   const compact = input.compact
   // The width that the sidebars can use together.
   const space = Math.max(0, input.viewportWidth - SHELL_CENTER_MIN_WIDTH)
+  // The width for the right sidebar next to the strip.
+  const stripSpace = Math.max(0, space - input.leftCollapsedWidth)
   const leftMin = Math.min(SHELL_LEFT_MIN_WIDTH, space)
   const rightMin = Math.min(input.rightMinWidth, space)
   const layout: ShellLayout = {
@@ -66,7 +72,7 @@ export function solveShellLayout(input: ShellLayoutInput): ShellLayout {
     leftMaxWidth: space,
     rightShown: false,
     rightWidth: input.rightWidth,
-    rightMaxWidth: space,
+    rightMaxWidth: stripSpace,
   }
   if (compact) return layout
 
@@ -118,7 +124,7 @@ export function solveShellLayout(input: ShellLayoutInput): ShellLayout {
       : input.leftWidth,
     rightShown,
     rightWidth: rightShown
-      ? Math.round(clamp(input.rightWidth, rightMin, space))
+      ? Math.round(clamp(input.rightWidth, rightMin, stripSpace))
       : input.rightWidth,
   }
 }
@@ -149,6 +155,7 @@ let shellLayoutInput: ShellLayoutInput = {
   viewportWidth: readViewportWidth(),
   leftOpen: true,
   leftWidth: 320,
+  leftCollapsedWidth: 0,
   rightOpen: false,
   rightWidth: 320,
   // The panes set the width and its minimum when they show.

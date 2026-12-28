@@ -2,17 +2,27 @@ import {
   Sidebar,
   SidebarContent,
   SidebarRail,
+  SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { SidebarMachineGroups } from "@/features/smith/machines"
+import {
+  SidebarMachineGroups,
+  useSidebarMachines,
+} from "@/features/smith/machines"
 import type { MachineInfo } from "@/features/smith/machine-store"
-import { ProjectActions, OtherMachineProjects } from "@/features/smith/sidebar"
+import {
+  OtherMachineAgentSource,
+  OtherMachineProjects,
+  ProjectActions,
+} from "@/features/smith/sidebar"
 import { useSidebarLayout } from "@/features/smith/sidebar-display-settings"
 import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
 import { SplitSidebarBody } from "@/features/smith/sidebar-split-layout"
 import { sidebarSlotRef } from "@/features/smith/sidebar-slots"
+import { SidebarStrip } from "@/features/smith/sidebar-strip"
 import { openMachine, queueMachineAction } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
+import { cn } from "@/lib/utils"
 
 /**
  * The left sidebar of the window. The page draws it one time, above the app
@@ -24,11 +34,16 @@ import { MachineProvider } from "@/lib/smith/machine-context"
  * `sidebar-slots.ts`): the search button, its live projects, and its
  * footer. The other machines show their projects from their hub
  * summaries.
+ *
+ * On the desktop, the button that opens and collapses the sidebar is over
+ * the sidebar, the icon strip, or the first pane row: one button in the
+ * corner of the window, which does not move and keeps the focus.
  */
 export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
-  const { isMobile } = useSidebar()
+  const { hasStrip, isMobile, state } = useSidebar()
   useSidebarSwipe()
   const split = useSidebarLayout() === "split"
+  const machines = useSidebarMachines(shownMachineId)
   const machineGroups = (
     <SidebarMachineGroups
       shownMachineId={shownMachineId}
@@ -50,39 +65,61 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
     />
   )
   return (
-    <Sidebar
-      collapsible="offcanvas"
-      className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
-    >
-      {/* In the split layout, its two parts scroll, not the whole sidebar. */}
-      {/* The header (mark, Search, sidebar view) covers all machines. It
-          stays above their groups and does not scroll. */}
-      <div
-        key={`top:${shownMachineId}`}
-        ref={sidebarSlotRef("top", shownMachineId)}
-        className="contents"
-      />
-      <SidebarContent
-        className={split ? "overflow-hidden pb-safe-0" : "safe-scroll-end"}
-      >
-        {split ? (
-          <SplitSidebarBody
-            shownMachineId={shownMachineId}
-            projects={machineGroups}
-          />
-        ) : (
-          machineGroups
-        )}
-      </SidebarContent>
-      {/* In the modal sheet, the menus of the rows render here. */}
-      {isMobile ? (
+    <>
+      {isMobile ? null : (
+        // The background covers the sidebar that slides under the button.
         <div
-          key={`portals:${shownMachineId}`}
-          ref={sidebarSlotRef("portals", shownMachineId)}
+          className={cn(
+            "fixed top-0 left-0 z-32 flex h-[calc(var(--header-height)-1px)] w-10 items-end justify-end pb-[7px]",
+            hasStrip || state === "expanded" ? "bg-sidebar" : "bg-background"
+          )}
+        >
+          <SidebarTrigger />
+        </div>
+      )}
+      <Sidebar
+        collapsible="offcanvas"
+        strip={<SidebarStrip shownMachineId={shownMachineId} />}
+        className="border-r border-sidebar-border/70 pt-[env(safe-area-inset-top)]"
+      >
+        {/* In the split layout, its two parts scroll, not the whole sidebar. */}
+        {/* The header (mark, Search, sidebar view) covers all machines. It
+          stays above their groups and does not scroll. */}
+        <div
+          key={`top:${shownMachineId}`}
+          ref={sidebarSlotRef("top", shownMachineId)}
+          className="contents"
         />
-      ) : null}
-      <SidebarRail />
-    </Sidebar>
+        <SidebarContent
+          className={split ? "overflow-hidden pb-safe-0" : "safe-scroll-end"}
+        >
+          {split ? (
+            <SplitSidebarBody
+              shownMachineId={shownMachineId}
+              projects={machineGroups}
+            />
+          ) : (
+            machineGroups
+          )}
+        </SidebarContent>
+        {/* In the modal sheet, the menus of the rows render here. */}
+        {isMobile ? (
+          <div
+            key={`portals:${shownMachineId}`}
+            ref={sidebarSlotRef("portals", shownMachineId)}
+          />
+        ) : null}
+        <SidebarRail />
+        {/* The agents of the other machines, from their summaries. */}
+        {machines
+          .filter((machine) => machine.id !== shownMachineId)
+          .map((machine) => (
+            <MachineProvider key={machine.id} machineId={machine.id}>
+              <OtherMachineAgentSource machine={machine} />
+            </MachineProvider>
+          ))}
+      </Sidebar>
+    </>
   )
 }
 

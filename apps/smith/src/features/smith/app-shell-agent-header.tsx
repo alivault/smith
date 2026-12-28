@@ -22,7 +22,11 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
+import {
+  SidebarPaneRowStart,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
@@ -99,6 +103,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
   sidebarStore,
   viewerContextId,
 }: AppShellAgentHeaderProps) {
+  const { isMobile } = useSidebar()
   const hasMachineGroups = useHasMachineGroups()
   const activeMachine = useActiveMachine()
   const agentHeaderState = useSelector(
@@ -150,38 +155,46 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         .filter(Boolean)
         .join(" ")
     : ""
+  // On the desktop, the left sidebar and its icon strip have this button.
+  const newAgentButton = (
+    <TitleTooltip
+      title={
+        defaultNewAgentProject
+          ? `Create a new agent in ${formatDisplayPath(defaultNewAgentProject)}`
+          : "Create a new agent"
+      }
+      kbd={formatShortcutLabel(appShortcut("N"))}
+    >
+      <Button
+        size="icon"
+        variant="ghost"
+        className="shrink-0"
+        aria-label="Create a new agent"
+        onClick={() => {
+          void actionsRef.current.createAgent()
+        }}
+      >
+        <SquarePenIcon />
+      </Button>
+    </TitleTooltip>
+  )
   // z-25: above the conversation (up to z-20), below the left sidebar (z-30),
   // so the sidebar rail's hover line is not cut where it meets the header.
   return (
     <div className="sticky top-0 z-25 flex h-[var(--header-height)] w-full shrink-0 items-center border-b border-border/70 bg-background p-(--sidebar-gutter) pt-[calc(var(--sidebar-gutter)+env(safe-area-inset-top))]">
       <div className="flex w-full min-w-0 items-center gap-1">
-        <SidebarTrigger
-          className="shrink-0"
-          busy={sidebarAgentStatus.busy}
-          dot={sidebarAgentStatus.unread}
-        />
-        <TitleTooltip
-          title={
-            defaultNewAgentProject
-              ? `Create a new agent in ${formatDisplayPath(
-                  defaultNewAgentProject
-                )}`
-              : "Create a new agent"
-          }
-          kbd={formatShortcutLabel(appShortcut("N"))}
-        >
-          <Button
-            size="icon"
-            variant="ghost"
-            className="shrink-0"
-            aria-label="Create a new agent"
-            onClick={() => {
-              void actionsRef.current.createAgent()
-            }}
-          >
-            <SquarePenIcon />
-          </Button>
-        </TitleTooltip>
+        {isMobile ? (
+          <>
+            <SidebarTrigger
+              className="shrink-0"
+              busy={sidebarAgentStatus.busy}
+              dot={sidebarAgentStatus.unread}
+            />
+            {newAgentButton}
+          </>
+        ) : (
+          <SidebarPaneRowStart>{newAgentButton}</SidebarPaneRowStart>
+        )}
         <div className="ml-1 flex min-w-0 flex-1 flex-col items-start justify-center gap-0 text-left">
           <div className="group/title flex max-w-full min-w-0 items-center gap-1">
             <TitleTooltip title={displayAgentTitle} onlyWhenTruncated>

@@ -1524,6 +1524,34 @@ function agentStatusCounts(
   return counts
 }
 
+/** The status counts of all agents of a project, also the pinned ones. */
+export function useProjectStatusCounts(
+  store: ProjectAgentsStore,
+  project: string
+) {
+  return useSelector(
+    store,
+    (state) =>
+      agentStatusCounts(
+        state,
+        state.agentKeysByProject[project] ?? EMPTY_PROJECT_AGENT_KEYS
+      ),
+    { compare: sameProjectStatusCounts }
+  )
+}
+
+/** All agents of a project, each subagent after its parent. */
+export function useProjectAgentKeys(
+  store: ProjectAgentsStore,
+  project: string
+) {
+  return useSelector(
+    store,
+    (state) => state.agentKeysByProject[project] ?? EMPTY_PROJECT_AGENT_KEYS,
+    { compare: projectOrderEqual }
+  )
+}
+
 function sameProjectStatusCounts(
   left: ProjectStatusCounts,
   right: ProjectStatusCounts
@@ -1652,6 +1680,138 @@ function ProjectCounts({
   )
 }
 
+type ProjectAgentRowsProps = Pick<
+  ProjectAgentGroupProps,
+  | "project"
+  | "projectAgentsStore"
+  | "activeAgentStore"
+  | "selectedAgentKeyStore"
+  | "pinnedAgentKeys"
+  | "moveTargetProjects"
+  | "agentsDraggable"
+  | "isMobile"
+  | "setOpenMobile"
+> &
+  SidebarAgentActions & {
+    agentKeys: Array<string>
+    /** No "Show N more", for example for the results of a search. */
+    showAll?: boolean
+  }
+
+/**
+ * The agent rows of a project with "Show N more". The project's line runs
+ * down them.
+ */
+export function ProjectAgentRows({
+  project,
+  agentKeys,
+  showAll = false,
+  projectAgentsStore,
+  activeAgentStore,
+  selectedAgentKeyStore,
+  pinnedAgentKeys,
+  moveTargetProjects,
+  agentsDraggable,
+  isMobile,
+  setOpenMobile,
+  ...agentActions
+}: ProjectAgentRowsProps) {
+  // Shared with the other drawing of the machine (see `sidebar-view-state.ts`).
+  const machineId = useMachineId()
+  const [renderCount, setRenderCount] = useGroupRenderCount(
+    machineId,
+    `project:${project}`
+  )
+  // Agents that work or wait for an answer always show, with the agents
+  // above them (a subagent shows under its parent); "Show N more" only
+  // hides idle agents.
+  const busyAgentKeys = useSelector(
+    projectAgentsStore,
+    (state) => {
+      const keys = state.agentKeysByProject[project] ?? EMPTY_PROJECT_AGENT_KEYS
+      const keyById = new Map<string, string>()
+      for (const entryKey of keys) {
+        const id = state.entriesByKey.get(entryKey)?.id
+        if (id) keyById.set(id, entryKey)
+      }
+      const busy = new Set<string>()
+      for (const entryKey of keys) {
+        let entry = state.entriesByKey.get(entryKey)
+        if (!entry || !agentMatchesStatusFilter(entry, BUSY_STATUS_FILTERS))
+          continue
+        let key: string | undefined = entryKey
+        while (key && entry && !busy.has(key)) {
+          busy.add(key)
+          key = entry.parent ? keyById.get(entry.parent) : undefined
+          entry = key ? state.entriesByKey.get(key) : undefined
+        }
+      }
+      return keys.filter((entryKey) => busy.has(entryKey))
+    },
+    { compare: projectOrderEqual }
+  )
+  const visibleCount = showAll
+    ? agentKeys.length
+    : Math.min(agentKeys.length, renderCount)
+  const visibleAgentKeys = showAll
+    ? agentKeys
+    : withBusyAgents(agentKeys, visibleCount, busyAgentKeys)
+  const hiddenAgentCount = agentKeys.length - visibleAgentKeys.length
+  const hasMoreAgents = hiddenAgentCount > 0
+  const altKeyHeld = useAltKeyHeld()
+  // Holding Option turns "Show N more" into "Show less".
+  const showLess =
+    altKeyHeld && !showAll && visibleCount > INITIAL_PROJECT_AGENT_RENDER_COUNT
+  return (
+    <div className="relative flex flex-col">
+      <SidebarTreeLine level={0} />
+      <SidebarMenu>
+        {visibleAgentKeys.map((entryKey) => (
+          <SidebarAgentItem
+            key={entryKey}
+            entryKey={entryKey}
+            inProject
+            projectAgentsStore={projectAgentsStore}
+            activeAgentStore={activeAgentStore}
+            selectedAgentKeyStore={selectedAgentKeyStore}
+            isPinned={pinnedAgentKeys.includes(entryKey)}
+            isMobile={isMobile}
+            overlay={false}
+            agentDraggable={agentsDraggable}
+            moveTargetProjects={moveTargetProjects}
+            setOpenMobile={setOpenMobile}
+            {...agentActions}
+          />
+        ))}
+      </SidebarMenu>
+
+      {hasMoreAgents || showLess ? (
+        <div
+          className="flex flex-col"
+          style={agentTreeStyle(1) as React.CSSProperties}
+        >
+          <Button
+            variant="ghost"
+            className="h-8 justify-start pl-(--agent-text-left) text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+            onClick={() =>
+              setRenderCount(
+                nextRenderCount(renderCount, agentKeys.length, showLess)
+              )
+            }
+          >
+            {showLess
+              ? "Show less"
+              : `Show ${Math.min(
+                  PROJECT_AGENT_LOAD_MORE_COUNT,
+                  hiddenAgentCount
+                )} more`}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
   project,
   projectAgentsStore,
@@ -1685,12 +1845,7 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
   archivedJobAgents = 0,
   onOpenArchivedJobs,
 }: ProjectAgentGroupProps) {
-  // Shared with the other drawing of the machine (see `sidebar-view-state.ts`).
   const machineId = useMachineId()
-  const [renderCount, setRenderCount] = useGroupRenderCount(
-    machineId,
-    `project:${project}`
-  )
   const { isLoadingAgents, agentKeys: allAgentKeys } = useProjectAgents(
     projectAgentsStore,
     project
@@ -1741,49 +1896,6 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
   const unpinnedAgentKeys = agentKeys.filter(
     (entryKey) => !pinnedAgentKeySet.has(entryKey)
   )
-  // Agents that work or wait for an answer always show, with the agents
-  // above them (a subagent shows under its parent); "Show N more" only
-  // hides idle agents.
-  const busyAgentKeys = useSelector(
-    projectAgentsStore,
-    (state) => {
-      const keys = state.agentKeysByProject[project] ?? EMPTY_PROJECT_AGENT_KEYS
-      const keyById = new Map<string, string>()
-      for (const entryKey of keys) {
-        const id = state.entriesByKey.get(entryKey)?.id
-        if (id) keyById.set(id, entryKey)
-      }
-      const busy = new Set<string>()
-      for (const entryKey of keys) {
-        let entry = state.entriesByKey.get(entryKey)
-        if (!entry || !agentMatchesStatusFilter(entry, BUSY_STATUS_FILTERS))
-          continue
-        let key: string | undefined = entryKey
-        while (key && entry && !busy.has(key)) {
-          busy.add(key)
-          key = entry.parent ? keyById.get(entry.parent) : undefined
-          entry = key ? state.entriesByKey.get(key) : undefined
-        }
-      }
-      return keys.filter((entryKey) => busy.has(entryKey))
-    },
-    { compare: projectOrderEqual }
-  )
-  const visibleCount = searchActive
-    ? unpinnedAgentKeys.length
-    : Math.min(unpinnedAgentKeys.length, renderCount)
-  const visibleAgentKeys = searchActive
-    ? unpinnedAgentKeys
-    : withBusyAgents(unpinnedAgentKeys, visibleCount, busyAgentKeys)
-  const hiddenAgentCount = unpinnedAgentKeys.length - visibleAgentKeys.length
-  const hasMoreAgents = hiddenAgentCount > 0
-  const altKeyHeld = useAltKeyHeld()
-  // Holding Option turns "Show N more" into "Show less".
-  const showLess =
-    altKeyHeld &&
-    !searchActive &&
-    visibleCount > INITIAL_PROJECT_AGENT_RENDER_COUNT
-  const showTreeLine = !overlay && visibleAgentKeys.length > 0
   const showLoadingSpinner = useDelayedTrue(
     isLoadingAgents,
     SIDEBAR_LOADING_SPINNER_DELAY_MS
@@ -2008,63 +2120,26 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
                   Loading agents…
                 </div>
               ) : unpinnedAgentKeys.length > 0 ? (
-                // The project's line runs down its agents and "Show more".
-                <div className="relative flex flex-col">
-                  {showTreeLine ? <SidebarTreeLine level={0} /> : null}
-                  <SidebarMenu>
-                    {visibleAgentKeys.map((entryKey) => (
-                      <SidebarAgentItem
-                        key={entryKey}
-                        entryKey={entryKey}
-                        inProject
-                        projectAgentsStore={projectAgentsStore}
-                        activeAgentStore={activeAgentStore}
-                        selectedAgentKeyStore={selectedAgentKeyStore}
-                        isPinned={pinnedAgentKeys.includes(entryKey)}
-                        isMobile={isMobile}
-                        overlay={overlay}
-                        agentDraggable={agentsDraggable}
-                        moveTargetProjects={moveTargetProjects}
-                        setOpenMobile={setOpenMobile}
-                        onAgentClick={onAgentClick}
-                        onRenameAgent={onRenameAgent}
-                        onDeleteAgent={onDeleteAgent}
-                        onSetAgentUnread={onSetAgentUnread}
-                        onMoveAgent={onMoveAgent}
-                        onMoveAgentAnyProject={onMoveAgentAnyProject}
-                        onTogglePinnedAgent={onTogglePinnedAgent}
-                      />
-                    ))}
-                  </SidebarMenu>
-
-                  {hasMoreAgents || showLess ? (
-                    <div
-                      className="flex flex-col"
-                      style={agentTreeStyle(1) as React.CSSProperties}
-                    >
-                      <Button
-                        variant="ghost"
-                        className="h-8 justify-start pl-(--agent-text-left) text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-                        onClick={() =>
-                          setRenderCount(
-                            nextRenderCount(
-                              renderCount,
-                              unpinnedAgentKeys.length,
-                              showLess
-                            )
-                          )
-                        }
-                      >
-                        {showLess
-                          ? "Show less"
-                          : `Show ${Math.min(
-                              PROJECT_AGENT_LOAD_MORE_COUNT,
-                              hiddenAgentCount
-                            )} more`}
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
+                <ProjectAgentRows
+                  project={project}
+                  agentKeys={unpinnedAgentKeys}
+                  showAll={searchActive}
+                  projectAgentsStore={projectAgentsStore}
+                  activeAgentStore={activeAgentStore}
+                  selectedAgentKeyStore={selectedAgentKeyStore}
+                  pinnedAgentKeys={pinnedAgentKeys}
+                  moveTargetProjects={moveTargetProjects}
+                  agentsDraggable={agentsDraggable}
+                  isMobile={isMobile}
+                  setOpenMobile={setOpenMobile}
+                  onAgentClick={onAgentClick}
+                  onRenameAgent={onRenameAgent}
+                  onDeleteAgent={onDeleteAgent}
+                  onSetAgentUnread={onSetAgentUnread}
+                  onMoveAgent={onMoveAgent}
+                  onMoveAgentAnyProject={onMoveAgentAnyProject}
+                  onTogglePinnedAgent={onTogglePinnedAgent}
+                />
               ) : (
                 <div className="p-2 text-sm text-sidebar-foreground/70">
                   {/* "Unpinned" only when agents are pinned. */}
@@ -2498,123 +2573,160 @@ function AppSidebarHeader({
   onOpenAgentsDialog,
   onOpenArchivedAgents,
 }: AppSidebarHeaderProps) {
+  return (
+    // On the desktop, the window's sidebar button is over the start of the
+    // row (see `WindowSidebar`).
+    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/70 py-(--sidebar-gutter) pr-(--sidebar-gutter) pl-[calc(var(--sidebar-gutter)+var(--sidebar-item-pad))] md:pl-[calc(var(--sidebar-gutter)+2.5rem)]">
+      <SmithMark className="h-2.75 w-5 shrink-0 text-sidebar-foreground" />
+      <span className="ml-1.5 min-w-0 truncate text-sm font-semibold tracking-wide text-sidebar-foreground @max-[16.5rem]/sidebar:hidden">
+        Smith
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        <SidebarMainButtons
+          onCreateAgent={onCreateAgent}
+          onOpenAgentsDialog={onOpenAgentsDialog}
+        />
+        <SidebarViewMenu />
+        <SidebarMoreMenu onOpenArchivedAgents={onOpenArchivedAgents} />
+      </span>
+    </div>
+  )
+}
+
+/** New agent and Search agents, in the header and in the icon strip. */
+function SidebarMainButtons({
+  onCreateAgent,
+  onOpenAgentsDialog,
+  side,
+}: Pick<AppSidebarHeaderProps, "onCreateAgent" | "onOpenAgentsDialog"> & {
+  /** The side of the tooltips. */
+  side?: "right"
+}) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  return (
+    <>
+      <TitleTooltip
+        title="New agent"
+        side={side}
+        kbd={formatShortcutLabel(appShortcut("N"))}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+          aria-label="New agent"
+          onClick={onCreateAgent}
+        >
+          <SquarePenIcon />
+        </Button>
+      </TitleTooltip>
+      <TitleTooltip
+        title="Search agents"
+        side={side}
+        kbd={formatShortcutLabel(appShortcut("S"))}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+          aria-label="Search agents"
+          onClick={() => {
+            // On mobile, the sidebar sheet covers the search dialog.
+            if (isMobile) setOpenMobile(false)
+            onOpenAgentsDialog()
+          }}
+        >
+          <SearchIcon />
+        </Button>
+      </TitleTooltip>
+    </>
+  )
+}
+
+/** Archived agents, Commands, Settings, Add Machine, and the version. */
+function SidebarMoreMenu({
+  onOpenArchivedAgents,
+  side,
+}: Pick<AppSidebarHeaderProps, "onOpenArchivedAgents"> & {
+  /** The side of the tooltip and the menu. */
+  side?: "right"
+}) {
   const { isMobile, setOpenMobile } = useSidebar()
   const machineId = useMachineId()
   const updateReady = useServerUpdateReady(machineId)
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/70 py-(--sidebar-gutter) pr-(--sidebar-gutter) pl-[calc(var(--sidebar-gutter)+var(--sidebar-item-pad))]">
-      <SmithMark className="h-2.75 w-5 shrink-0 text-sidebar-foreground" />
-      <span className="ml-1.5 min-w-0 truncate text-sm font-semibold tracking-wide text-sidebar-foreground">
-        Smith
-      </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1">
-        <TitleTooltip
-          title="New agent"
-          kbd={formatShortcutLabel(appShortcut("N"))}
+    <DropdownMenu>
+      <TitleTooltip title="More" side={side}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={updateReady ? "More, update ready" : "More"}
+              className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+            />
+          }
         >
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            aria-label="New agent"
-            onClick={onCreateAgent}
-          >
-            <SquarePenIcon />
-          </Button>
-        </TitleTooltip>
-        <TitleTooltip
-          title="Search agents"
-          kbd={formatShortcutLabel(appShortcut("S"))}
+          <EllipsisIcon />
+          {updateReady ? (
+            <span
+              aria-hidden="true"
+              className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary"
+            />
+          ) : null}
+        </DropdownMenuTrigger>
+      </TitleTooltip>
+      <DropdownMenuContent side={side} align="end" className="w-56">
+        {onOpenArchivedAgents ? (
+          <>
+            <DropdownMenuItem
+              onClick={() => {
+                if (isMobile) setOpenMobile(false)
+                onOpenArchivedAgents()
+              }}
+            >
+              <ArchiveIcon />
+              Archived agents
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        <DropdownMenuItem
+          onClick={() => {
+            if (isMobile) setOpenMobile(false)
+            queueMachineAction(machineId, { type: "open-commands" })
+          }}
         >
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            aria-label="Search agents"
-            onClick={() => {
-              // On mobile, the sidebar sheet covers the search dialog.
-              if (isMobile) setOpenMobile(false)
-              onOpenAgentsDialog()
-            }}
-          >
-            <SearchIcon />
-          </Button>
-        </TitleTooltip>
-        <SidebarViewMenu />
-        <DropdownMenu>
-          <TitleTooltip title="More">
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={updateReady ? "More, update ready" : "More"}
-                  className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-                />
-              }
-            >
-              <EllipsisIcon />
-              {updateReady ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary"
-                />
-              ) : null}
-            </DropdownMenuTrigger>
-          </TitleTooltip>
-          <DropdownMenuContent align="end" className="w-56">
-            {onOpenArchivedAgents ? (
-              <>
-                <DropdownMenuItem
-                  onClick={() => {
-                    if (isMobile) setOpenMobile(false)
-                    onOpenArchivedAgents()
-                  }}
-                >
-                  <ArchiveIcon />
-                  Archived agents
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
-            ) : null}
-            <DropdownMenuItem
-              onClick={() => {
-                if (isMobile) setOpenMobile(false)
-                queueMachineAction(machineId, { type: "open-commands" })
-              }}
-            >
-              <CommandIcon />
-              Commands
-              <DropdownMenuShortcut>
-                {formatShortcutLabel(commandPaletteShortcut)}
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                if (isMobile) setOpenMobile(false)
-                queueMachineAction(machineId, { type: "open-settings" })
-              }}
-            >
-              <SettingsIcon />
-              Settings
-              <DropdownMenuShortcut>
-                {formatShortcutLabel(appShortcut(","))}
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                if (isMobile) setOpenMobile(false)
-                openAddMachine()
-              }}
-            >
-              <ServerIcon />
-              Add Machine…
-            </DropdownMenuItem>
-            <SmithVersionMenuItems />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </span>
-    </div>
+          <CommandIcon />
+          Commands
+          <DropdownMenuShortcut>
+            {formatShortcutLabel(commandPaletteShortcut)}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            if (isMobile) setOpenMobile(false)
+            queueMachineAction(machineId, { type: "open-settings" })
+          }}
+        >
+          <SettingsIcon />
+          Settings
+          <DropdownMenuShortcut>
+            {formatShortcutLabel(appShortcut(","))}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            if (isMobile) setOpenMobile(false)
+            openAddMachine()
+          }}
+        >
+          <ServerIcon />
+          Add Machine…
+        </DropdownMenuItem>
+        <SmithVersionMenuItems />
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -2916,12 +3028,15 @@ function useOtherMachineStoredSidebar(machineId: string, online: boolean) {
 
 /** The content of the group of another machine of the hub. */
 export function OtherMachineProjects({ machine }: { machine: MachineInfo }) {
-  // In the split layout, the window keeps the data of the machine (see
-  // `OtherMachineAgentSource`), so its agents show when the group is
-  // folded. The group shows only the project rows.
+  // The window keeps the data of the machine (`OtherMachineAgentSource`),
+  // so its agents also show when the group is folded.
+  const source = useSidebarAgentSource(machine.id)
   const split = useSidebarLayout() === "split"
-  if (split) return <SplitOtherMachineProjects machine={machine} />
-  return <OtherMachineGroupedProjects machine={machine} />
+  if (!source) return null
+  // In the split layout, the group shows only the project rows.
+  if (split)
+    return <SplitOtherMachineProjects machine={machine} source={source} />
+  return <OtherMachineGroupedProjects machine={machine} source={source} />
 }
 
 /**
@@ -3072,8 +3187,6 @@ function useOtherMachineSidebar(machine: MachineInfo) {
   return {
     grouped,
     stores,
-    online,
-    statusFilter,
     pinnedAgentKeys,
     agentActions,
     projectActions,
@@ -3089,39 +3202,43 @@ function useOtherMachineSidebar(machine: MachineInfo) {
  * machine and starts an agent there. Pin, rename, and archive change the
  * agent on its machine.
  */
-function OtherMachineGroupedProjects({ machine }: { machine: MachineInfo }) {
+function OtherMachineGroupedProjects({
+  machine,
+  source,
+}: {
+  machine: MachineInfo
+  source: SidebarAgentSource
+}) {
   const { isMobile, setOpenMobile } = useSidebar()
   const {
-    grouped,
-    stores,
-    online,
-    statusFilter,
+    projects,
+    store,
+    activeAgentStore,
+    selectedAgentKeyStore,
     pinnedAgentKeys,
     agentActions,
     projectActions,
     jobActions,
-    dialogs,
-  } = useOtherMachineSidebar(machine)
+  } = source
+  const statusFilter = useAgentStatusFilter(machine.id)
+  // The same store as the shell of the machine.
+  const collapsedProjectStore = collapsedProjectStoreFor(machine.id)
   const groupByStatus = useSidebarGroupBy() === "status"
   const collapseAllKeys = [
     PINNED_AGENT_GROUP_COLLAPSE_KEY,
-    ...(groupByStatus ? [] : grouped.projects),
+    ...(groupByStatus ? [] : projects),
   ]
   useSmithEvent("smith:collapse-projects", (detail) => {
     if (detail.machineId === machine.id)
-      stores.collapsed.setAll(collapseAllKeys, detail.collapsed)
+      collapsedProjectStore.setAll(collapseAllKeys, detail.collapsed)
   })
 
   // A machine without projects: add the first one there. The heading
   // shows the state of a machine that is not online.
-  if (
-    statusFilter &&
-    grouped.projects.length === 0 &&
-    pinnedAgentKeys.length === 0
-  )
+  if (statusFilter && projects.length === 0 && pinnedAgentKeys.length === 0)
     return <NoFilteredAgents />
-  if (!statusFilter && grouped.projects.length === 0) {
-    if (!online) return null
+  if (!statusFilter && projects.length === 0) {
+    if (machine.state !== "online") return null
     return <OtherMachineAddProjectButton machineId={machine.id} />
   }
 
@@ -3130,12 +3247,12 @@ function OtherMachineGroupedProjects({ machine }: { machine: MachineInfo }) {
       <PinnedAgentGroup
         nested
         pinnedAgentKeys={pinnedAgentKeys}
-        projectAgentsStore={stores.agents}
-        collapsedProjectStore={stores.collapsed}
+        projectAgentsStore={store}
+        collapsedProjectStore={collapsedProjectStore}
         collapseAllKeys={collapseAllKeys}
         searchActive={Boolean(statusFilter)}
-        activeAgentStore={stores.active}
-        selectedAgentKeyStore={stores.selected}
+        activeAgentStore={activeAgentStore}
+        selectedAgentKeyStore={selectedAgentKeyStore}
         isMobile={isMobile}
         moveTargetProjects={NO_MOVE_TARGET_PROJECTS}
         setOpenMobile={setOpenMobile}
@@ -3144,28 +3261,28 @@ function OtherMachineGroupedProjects({ machine }: { machine: MachineInfo }) {
       />
       {groupByStatus ? (
         <StatusAgentGroups
-          projectAgentsStore={stores.agents}
+          projectAgentsStore={store}
           searchActive={Boolean(statusFilter)}
           moveTargetProjects={NO_MOVE_TARGET_PROJECTS}
-          activeAgentStore={stores.active}
-          selectedAgentKeyStore={stores.selected}
+          activeAgentStore={activeAgentStore}
+          selectedAgentKeyStore={selectedAgentKeyStore}
           pinnedAgentKeys={pinnedAgentKeys}
           isMobile={isMobile}
           setOpenMobile={setOpenMobile}
           {...agentActions}
         />
       ) : (
-        grouped.projects.map((project) => (
+        projects.map((project) => (
           <ProjectAgentGroup
             key={project}
             project={project}
-            projectAgentsStore={stores.agents}
-            collapsedProjectStore={stores.collapsed}
+            projectAgentsStore={store}
+            collapsedProjectStore={collapsedProjectStore}
             collapseAllKeys={collapseAllKeys}
             searchActive={Boolean(statusFilter)}
             moveTargetProjects={NO_MOVE_TARGET_PROJECTS}
-            activeAgentStore={stores.active}
-            selectedAgentKeyStore={stores.selected}
+            activeAgentStore={activeAgentStore}
+            selectedAgentKeyStore={selectedAgentKeyStore}
             pinnedAgentKeys={pinnedAgentKeys}
             isMobile={isMobile}
             setOpenMobile={setOpenMobile}
@@ -3175,7 +3292,6 @@ function OtherMachineGroupedProjects({ machine }: { machine: MachineInfo }) {
           />
         ))
       )}
-      {dialogs}
     </SidebarAgentJobsContext>
   )
 }
@@ -3270,8 +3386,13 @@ const PROJECT_ACTION_NAMES = [
   "onMoveProject",
 ] as const satisfies ReadonlyArray<keyof SidebarProjectActions>
 
-/** The agents of one machine, for the agent list of the split layout. */
-type SidebarAgentSource = {
+/**
+ * The agents of one machine with their actions, for the parts of the
+ * sidebar that the window draws: the groups of the other machines, the
+ * agent list of the split layout, and the icon strip of a collapsed
+ * sidebar.
+ */
+export type SidebarAgentSource = {
   machineId: string
   store: ProjectAgentsStore
   activeAgentStore: ActiveSidebarAgentStore
@@ -3298,13 +3419,13 @@ type AnyAction = (...args: Array<never>) => unknown
 function stableActions<T extends Partial<Record<string, AnyAction>>>(
   names: ReadonlyArray<keyof T & string>,
   current: T,
-  latest: () => T | undefined
+  latest: () => T
 ): T {
   const result: Partial<Record<string, AnyAction>> = {}
   for (const name of names) {
     if (!current[name]) continue
     result[name] = (...args: Array<never>) =>
-      (latest()?.[name] as AnyAction | undefined)?.(...args)
+      (latest()[name] as AnyAction | undefined)?.(...args)
   }
   return result as T
 }
@@ -3316,37 +3437,28 @@ function actionNames(actions: Record<string, unknown>) {
     .join()
 }
 
-/**
- * Gives the agents of a machine to the agent list of the split layout,
- * while the component shows. Null gives nothing.
- */
-function useRegisterSidebarAgentSource(source: SidebarAgentSource | null) {
+/** Gives the agents of a machine to the window while the component shows. */
+function useRegisterSidebarAgentSource(source: SidebarAgentSource) {
   const latestRef = React.useRef(source)
   React.useLayoutEffect(() => {
     latestRef.current = source
   })
   // Register again only when the data of the list changes. The actions
   // change at each render, so the list calls the newest ones.
-  const signature = source
-    ? [
-        source.machineId,
-        source.projects.join("\n"),
-        source.pinnedAgentKeys.join("\n"),
-        source.moveTargetProjects.join("\n"),
-        actionNames(source.agentActions),
-        actionNames(source.projectActions),
-      ].join("\0")
-    : ""
-  const store = source?.store
-  const activeAgentStore = source?.activeAgentStore
-  const selectedAgentKeyStore = source?.selectedAgentKeyStore
+  const signature = [
+    source.machineId,
+    source.projects.join("\n"),
+    source.pinnedAgentKeys.join("\n"),
+    source.moveTargetProjects.join("\n"),
+    actionNames(source.agentActions),
+    actionNames(source.projectActions),
+  ].join("\0")
+  const { store, activeAgentStore, selectedAgentKeyStore } = source
   // A layout effect: when the page shows another machine, the source of
   // the shell and the source from the summary change places before the
   // browser paints, so the rows of the machine do not leave for a frame.
   React.useLayoutEffect(() => {
     const current = latestRef.current
-    if (!current || !store || !activeAgentStore || !selectedAgentKeyStore)
-      return
     const registered: SidebarAgentSource = {
       ...current,
       store,
@@ -3355,17 +3467,17 @@ function useRegisterSidebarAgentSource(source: SidebarAgentSource | null) {
       agentActions: stableActions(
         AGENT_ACTION_NAMES,
         current.agentActions,
-        () => latestRef.current?.agentActions
+        () => latestRef.current.agentActions
       ),
       projectActions: stableActions(
         PROJECT_ACTION_NAMES,
         current.projectActions,
-        () => latestRef.current?.projectActions
+        () => latestRef.current.projectActions
       ),
       jobActions: {
         machineId: current.machineId,
         openJob: (entry, job) =>
-          latestRef.current?.jobActions.openJob(entry, job),
+          latestRef.current.jobActions.openJob(entry, job),
       },
     }
     setStoreState(sidebarAgentSources, (sources) =>
@@ -3380,6 +3492,22 @@ function useRegisterSidebarAgentSource(source: SidebarAgentSource | null) {
       })
     }
   }, [signature, store, activeAgentStore, selectedAgentKeyStore])
+}
+
+/** The agent sources in the order of the sidebar's machines. */
+export function useOrderedAgentSources(machines: Array<MachineInfo>) {
+  const sources = useSelector(sidebarAgentSources, (value) => value)
+  const order = machines.map((machine) => machine.id)
+  return [
+    ...order.flatMap((id) => {
+      const source = sources.get(id)
+      return source ? [source] : []
+    }),
+    // The shown machine, before the machine list loads.
+    ...[...sources.values()].filter(
+      (source) => !order.includes(source.machineId)
+    ),
+  ]
 }
 
 function useSidebarAgentSource(machineId: string) {
@@ -3410,7 +3538,7 @@ function newestProjectAgent(state: ProjectAgentsState, project: string) {
 }
 
 /** The open agent of the shown machine is in the project. */
-function useProjectHasActiveAgent(
+export function useProjectHasActiveAgent(
   store: ProjectAgentsStore,
   activeAgentStore: ActiveSidebarAgentStore | undefined,
   project: string
@@ -3447,15 +3575,7 @@ function SplitProjectCounts({
   store: ProjectAgentsStore
   project: string
 }) {
-  const counts = useSelector(
-    store,
-    (state) =>
-      agentStatusCounts(
-        state,
-        state.agentKeysByProject[project] ?? EMPTY_PROJECT_AGENT_KEYS
-      ),
-    { compare: sameProjectStatusCounts }
-  )
+  const counts = useProjectStatusCounts(store, project)
   const total = useSelector(
     store,
     (state) => (state.agentKeysByProject[project] ?? []).length
@@ -3691,10 +3811,14 @@ function SplitProjectRow({
 }
 
 /** The project rows of another machine in the split layout. */
-function SplitOtherMachineProjects({ machine }: { machine: MachineInfo }) {
+function SplitOtherMachineProjects({
+  machine,
+  source,
+}: {
+  machine: MachineInfo
+  source: SidebarAgentSource
+}) {
   const { isMobile, setOpenMobile } = useSidebar()
-  const source = useSidebarAgentSource(machine.id)
-  if (!source) return null
   if (source.projects.length === 0) {
     if (machine.state !== "online") return null
     return <OtherMachineAddProjectButton machineId={machine.id} />
@@ -3722,9 +3846,9 @@ function SplitOtherMachineProjects({ machine }: { machine: MachineInfo }) {
 }
 
 /**
- * The agents of another machine for the agent list of the split layout.
- * The window shows one for each machine that does not show, also when its
- * group is folded. It draws only the rename and archive dialogs.
+ * The agent source of another machine. The window has one for each machine
+ * that does not show, also when its group is folded. It draws only the
+ * rename and archive dialogs.
  */
 export function OtherMachineAgentSource({ machine }: { machine: MachineInfo }) {
   const {
@@ -4007,17 +4131,8 @@ export function SplitAgentList({
   machines: Array<MachineInfo>
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
-  const sourceMap = useSelector(sidebarAgentSources, (sources) => sources)
-  const order = machines.map((machine) => machine.id)
-  const sources = [
-    ...order.flatMap((id) => {
-      const source = sourceMap.get(id)
-      return source ? [source] : []
-    }),
-    ...[...sourceMap.values()].filter(
-      (source) => !order.includes(source.machineId)
-    ),
-  ]
+  const sources = useOrderedAgentSources(machines)
+  const sourceMap = new Map(sources.map((source) => [source.machineId, source]))
   const rows = useSplitAgentRows(sources)
   const machineLabels =
     sources.length > 1
@@ -4384,6 +4499,8 @@ function useAppSidebarView({
   // (`window-sidebar.tsx`). This shell fills the slots of its machine when
   // its machine shows.
   const topSlot = useSidebarSlot("top", machineId)
+  const stripTopSlot = useSidebarSlot("strip-top", machineId)
+  const stripBottomSlot = useSidebarSlot("strip-bottom", machineId)
   // A click on a job dot selects the agent and shows the job in its
   // Terminal tab.
   const jobActions = {
@@ -4413,24 +4530,20 @@ function useAppSidebarView({
       emitSmithEvent("smith:move-project", { machineId, project })
     },
   }
-  // In the split layout, the window draws the agents of this machine with
-  // the agents of the other machines.
-  useRegisterSidebarAgentSource(
-    split
-      ? {
-          machineId,
-          store: projectAgentsStore,
-          activeAgentStore,
-          selectedAgentKeyStore,
-          projects: visibleProjects,
-          pinnedAgentKeys,
-          moveTargetProjects: visibleProjects,
-          agentActions,
-          projectActions,
-          jobActions,
-        }
-      : null
-  )
+  // The window draws the agents of this machine in the split layout and in
+  // the icon strip.
+  useRegisterSidebarAgentSource({
+    machineId,
+    store: projectAgentsStore,
+    activeAgentStore,
+    selectedAgentKeyStore,
+    projects: visibleProjects,
+    pinnedAgentKeys,
+    moveTargetProjects: visibleProjects,
+    agentActions,
+    projectActions,
+    jobActions,
+  })
   const contentSlot = useSidebarSlot("content", machineId)
   // On mobile, the menus of the rows render in the sidebar sheet.
   const portalsSlot = useSidebarSlot("portals", machineId)
@@ -4448,6 +4561,25 @@ function useAppSidebarView({
               onOpenArchivedAgents={onOpenArchivedAgents}
             />,
             topSlot
+          )
+        : null}
+      {stripTopSlot
+        ? createPortal(
+            <SidebarMainButtons
+              onCreateAgent={onCreateAgent}
+              onOpenAgentsDialog={onOpenAgentsDialog}
+              side="right"
+            />,
+            stripTopSlot
+          )
+        : null}
+      {stripBottomSlot
+        ? createPortal(
+            <SidebarMoreMenu
+              onOpenArchivedAgents={onOpenArchivedAgents}
+              side="right"
+            />,
+            stripBottomSlot
           )
         : null}
       {contentSlot

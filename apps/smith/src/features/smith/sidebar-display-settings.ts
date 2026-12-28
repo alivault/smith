@@ -182,6 +182,65 @@ export function setSidebarLayout(layout: SidebarLayout) {
 }
 
 /**
+ * What stays of the collapsed sidebar on the desktop: a strip with an icon
+ * for each project, or nothing. It is window state: one value for the
+ * browser.
+ */
+export type CollapsedSidebar = "icons" | "hidden"
+
+const COLLAPSED_SIDEBAR_STORAGE_KEY = "smith-sidebar-collapsed"
+
+const collapsedSidebarListeners = new Set<() => void>()
+let collapsedSidebar: CollapsedSidebar | undefined
+
+function readCollapsedSidebar(): CollapsedSidebar {
+  return safeLocalStorageGetItem(COLLAPSED_SIDEBAR_STORAGE_KEY) === "hidden"
+    ? "hidden"
+    : "icons"
+}
+
+function getCollapsedSidebar() {
+  collapsedSidebar ??= readCollapsedSidebar()
+  return collapsedSidebar
+}
+
+function notifyCollapsedSidebar() {
+  for (const listener of collapsedSidebarListeners) listener()
+}
+
+function onCollapsedSidebarStorage(event: StorageEvent) {
+  if (event.key !== COLLAPSED_SIDEBAR_STORAGE_KEY) return
+  collapsedSidebar = readCollapsedSidebar()
+  notifyCollapsedSidebar()
+}
+
+function subscribeCollapsedSidebar(listener: () => void) {
+  if (collapsedSidebarListeners.size === 0)
+    window.addEventListener("storage", onCollapsedSidebarStorage)
+  collapsedSidebarListeners.add(listener)
+  return () => {
+    collapsedSidebarListeners.delete(listener)
+    if (collapsedSidebarListeners.size === 0)
+      window.removeEventListener("storage", onCollapsedSidebarStorage)
+  }
+}
+
+export function useCollapsedSidebar() {
+  return React.useSyncExternalStore(
+    subscribeCollapsedSidebar,
+    getCollapsedSidebar,
+    () => "icons" as const
+  )
+}
+
+export function setCollapsedSidebar(value: CollapsedSidebar) {
+  if (getCollapsedSidebar() === value) return
+  collapsedSidebar = value
+  safeLocalStorageSetItem(COLLAPSED_SIDEBAR_STORAGE_KEY, value)
+  notifyCollapsedSidebar()
+}
+
+/**
  * The 3 choices of the sidebar view: agents by project, by state, or the
  * split layout ("Projects and agents"). One value for all machines.
  */
