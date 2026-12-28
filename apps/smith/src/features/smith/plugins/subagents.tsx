@@ -1,4 +1,4 @@
-import type * as React from "react"
+import * as React from "react"
 import {
   DiagramFlowVerticalIcon,
   GitForkIcon,
@@ -17,6 +17,12 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import {
   TraceCollapsible,
@@ -160,8 +166,10 @@ function SubagentRow({
           <ItemTitle className="block max-w-full truncate">
             {subagent.title}
           </ItemTitle>
-          <ItemDescription className="truncate">
-            {subagentStatusText(subagent, now)}
+          <ItemDescription className="line-clamp-1 break-all">
+            {[subagentStatusText(subagent, now), subagent.lastMessagePreview]
+              .filter(Boolean)
+              .join(" · ")}
           </ItemDescription>
           {subagent.worktreeBranch ? (
             <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
@@ -204,12 +212,17 @@ type SubagentsListProps = {
 
 function subagentsSummary(state: AgentExtensionState) {
   const subagents = subagentsFrom(state)
-  const working = subagents.filter((subagent) => subagent.busy).length
-  const waiting = subagents.filter(
-    (subagent) => !subagent.busy && subagent.waiting
-  ).length
+  // One state for each subagent, as in its row.
+  const asking = subagents.filter((subagent) => subagent.needsInput)
+  const rest = subagents.filter((subagent) => !subagent.needsInput)
+  const working = rest.filter((subagent) => subagent.busy)
+  const waiting = rest.filter((subagent) => !subagent.busy && subagent.waiting)
   return (
-    [working ? `${working} working` : "", waiting ? `${waiting} waiting` : ""]
+    [
+      asking.length && `${asking.length} waiting for you`,
+      working.length && `${working.length} working`,
+      waiting.length && `${waiting.length} waiting`,
+    ]
       .filter(Boolean)
       .join(", ") || undefined
   )
@@ -252,6 +265,90 @@ function SubagentsActions({ state, viewerContextId }: SubagentsListProps) {
           stopAgent(machineId, viewerContextId, subagent.id)
       }}
     />
+  )
+}
+
+const hasSubagents = (state: AgentExtensionState) =>
+  subagentsFrom(state).length > 0
+
+/** Whether the chip shows, so that the conversation leaves space for it. */
+export function useHasSubagents(viewerContextId: string, agentId?: string) {
+  return (
+    useAgentExtensions(viewerContextId, agentId, true, hasSubagents).data ===
+    true
+  )
+}
+
+/** The most important state of the subagents, as the icon of the chip. */
+function SubagentsChipIcon({ subagents }: { subagents: Array<Subagent> }) {
+  const live =
+    subagents.find((subagent) => subagent.needsInput) ??
+    subagents.find((subagent) => subagent.busy) ??
+    subagents.find((subagent) => subagent.waiting)
+  return live ? (
+    <SubagentStatus subagent={live} />
+  ) : (
+    <DiagramFlowVerticalIcon
+      aria-hidden="true"
+      className="text-muted-foreground"
+    />
+  )
+}
+
+/**
+ * Floats at the top of the conversation while the agent has subagents. A click
+ * shows what each one does.
+ */
+export function SubagentsChip({
+  agentId,
+  viewerContextId,
+}: {
+  agentId: string
+  viewerContextId: string
+}) {
+  const [open, setOpen] = React.useState(false)
+  const state = useAgentExtensions(viewerContextId, agentId).data ?? {}
+  const subagents = subagentsFrom(state)
+  if (subagents.length === 0) return null
+  const summary = subagentsSummary(state)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-subagents-chip="true"
+            className="h-7 max-w-full rounded-full bg-background px-3 text-xs font-normal shadow-md hover:bg-muted aria-expanded:bg-muted dark:bg-background dark:hover:bg-muted dark:aria-expanded:bg-muted"
+          />
+        }
+      >
+        <SubagentsChipIcon subagents={subagents} />
+        <span className="truncate tabular-nums">
+          {subagents.length === 1
+            ? "1 subagent"
+            : `${subagents.length} subagents`}
+        </span>
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label="Subagents"
+        className="w-88 max-w-[calc(100vw-1.5rem)] gap-1 p-1.5"
+      >
+        <div className="flex h-7 items-center gap-2 pl-1.5">
+          <PopoverTitle className="text-sm">Subagents</PopoverTitle>
+          {summary ? (
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {summary}
+            </span>
+          ) : null}
+          <SubagentsActions state={state} viewerContextId={viewerContextId} />
+        </div>
+        <div className="max-h-[min(24rem,60dvh)] overflow-y-auto overscroll-contain">
+          <SubagentsSection state={state} viewerContextId={viewerContextId} />
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
 

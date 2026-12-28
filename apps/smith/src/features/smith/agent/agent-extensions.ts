@@ -21,11 +21,15 @@ export function agentExtensionsQueryKey(
   return ["smith", "agent-extensions", viewerContextId, agentId] as const
 }
 
-/** The agent state, read again when the server says it changed. */
-export function useAgentExtensions(
+/**
+ * The agent state, read again when the server says it changed. With `select`,
+ * the caller renders only when that part changes.
+ */
+export function useAgentExtensions<T = AgentExtensionState>(
   viewerContextId: string,
   agentId: string | undefined,
-  enabled = true
+  enabled = true,
+  select?: (state: AgentExtensionState) => T
 ) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
@@ -48,6 +52,7 @@ export function useAgentExtensions(
       )
       return response.state
     },
+    select,
     enabled: Boolean(enabled && viewerContextId && agentId),
     staleTime: 30_000,
   })

@@ -38,6 +38,11 @@ import {
 } from "@/features/smith/conversation-view"
 import { ToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import { WaitingCardChip } from "@/features/smith/agent/waiting-cards"
+import {
+  SubagentsChip,
+  useHasSubagents,
+} from "@/features/smith/plugins/subagents"
+import { cn } from "@/lib/utils"
 
 export type AppShellAgentContentProps = {
   actionsRef: React.RefObject<AppShellComposerActions>
@@ -64,6 +69,32 @@ export type AppShellAgentContentProps = {
   store: SmithStore<AppShellComposerSnapshot>
   viewerContextId: string
   workingStateStore: SmithStore<AppShellWorkingState | null>
+}
+
+/** 44 px with the chip, 16 px without it (`--conversation-top`). */
+const CHIP_SPACE_PX = 28
+
+/**
+ * Leaves space at the top of the conversation for the chip. When the chip
+ * comes or goes, the shown text stays in place: browsers do not correct the
+ * scroll position for a change of padding.
+ */
+function useChipSpace(
+  rootRef: React.RefObject<HTMLElement | null>,
+  agentId: string | undefined,
+  hasChip: boolean
+) {
+  const shownRef = React.useRef({ agentId, hasChip })
+  React.useLayoutEffect(() => {
+    const before = shownRef.current
+    shownRef.current = { agentId, hasChip }
+    if (before.agentId !== agentId || before.hasChip === hasChip) return
+    const viewport = rootRef.current?.querySelector<HTMLElement>(
+      "[data-conversation-viewport]"
+    )
+    if (viewport && viewport.scrollTop > 0)
+      viewport.scrollTop += hasChip ? CHIP_SPACE_PX : -CHIP_SPACE_PX
+  }, [rootRef, agentId, hasChip])
 }
 
 export function AppShellAgentContent({
@@ -108,6 +139,9 @@ export function AppShellAgentContent({
     agentId: shownAgentId,
     cwd: agentState.cwd,
   }
+  const hasSubagents = useHasSubagents(viewerContextId, shownAgentId)
+  const rootRef = React.useRef<HTMLDivElement | null>(null)
+  useChipSpace(rootRef, shownAgentId, hasSubagents)
   const editAgentId = toolRenderContext.agentId
   const userMessageActions: UserMessageActions = {
     editDisabled: agentState.streaming,
@@ -157,9 +191,24 @@ export function AppShellAgentContent({
     <div
       {...fileDrop.handlers}
       data-smith-agent-content="true"
-      className="relative flex min-h-0 flex-1 flex-col"
+      className={cn(
+        "relative flex min-h-0 flex-1 flex-col",
+        // Keeps the start of a message clear of the chip.
+        hasSubagents && "[--conversation-top:44px]"
+      )}
+      ref={rootRef}
     >
       <ToolRenderContext.Provider value={toolRenderContext}>
+        {hasSubagents && toolRenderContext.agentId ? (
+          <div className="pointer-events-none absolute inset-x-16 top-2 z-10 flex justify-center *:pointer-events-auto">
+            <SubagentsChip
+              // An open popup closes when another agent shows.
+              key={toolRenderContext.agentId}
+              agentId={toolRenderContext.agentId}
+              viewerContextId={viewerContextId}
+            />
+          </div>
+        ) : null}
         <UserMessageActionsContext.Provider value={userMessageActions}>
           <AppShellAgentConversation
             actionsRef={actionsRef}
