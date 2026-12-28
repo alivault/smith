@@ -491,6 +491,8 @@ type AppSidebarProps = {
   /** Move the project folder to a new path (`move-project-dialog.tsx`). */
   onMoveProject?: (project: string) => void
   onReorderProjects?: (nextProjects: Array<string>) => void
+  /** Create an agent in the default project. */
+  onCreateAgent: () => void
   onOpenArchivedAgents?: () => void
   /** Archived agents with a running job, by project. */
   archivedJobAgents?: Record<string, number>
@@ -1863,17 +1865,10 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
       ) : null}
 
       {onCreateAgentInProject && !overlay && !isMobile ? (
-        <TitleTooltip title={`Create an agent in ${project}`}>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label={`Create an agent in ${project}`}
-            className="shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            onClick={() => onCreateAgentInProject(project)}
-          >
-            <SquarePenIcon className="size-4" />
-          </Button>
-        </TitleTooltip>
+        <ProjectNewAgentButton
+          project={project}
+          onClick={() => onCreateAgentInProject(project)}
+        />
       ) : null}
 
       {hasProjectActions && isMobile ? (
@@ -2459,18 +2454,47 @@ const StatusAgentGroup = React.memo(function StatusAgentGroup({
   )
 })
 
+/**
+ * New agent on a project row. It shows while the pointer is on the row, on
+ * keyboard focus, and always on a touch screen. It keeps its space, so the
+ * row does not move.
+ */
+function ProjectNewAgentButton({
+  onClick,
+  project,
+}: {
+  onClick: () => void
+  project: string
+}) {
+  return (
+    <TitleTooltip title={`Create an agent in ${project}`}>
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label={`Create an agent in ${project}`}
+        className="shrink-0 text-sidebar-foreground/70 opacity-0 group-hover/project-row:opacity-100 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        onClick={onClick}
+      >
+        <SquarePenIcon className="size-4" />
+      </Button>
+    </TitleTooltip>
+  )
+}
+
 type AppSidebarHeaderProps = {
+  onCreateAgent: () => void
   onOpenAgentsDialog: () => void
   onOpenArchivedAgents?: () => void
 }
 
 /**
- * The top of the sidebar: the app's mark and name, then Search agents, the
- * sidebar view, and More (Archived agents, Commands, Settings, version). They cover all machines, so
+ * The top of the sidebar: the app's mark and name, then New agent, Search agents,
+ * the sidebar view, and More (Archived agents, Commands, Settings, version). They cover all machines, so
  * they are here, above the machines. It has the height of the conversation header, so their bottom
  * borders meet.
  */
 function AppSidebarHeader({
+  onCreateAgent,
   onOpenAgentsDialog,
   onOpenArchivedAgents,
 }: AppSidebarHeaderProps) {
@@ -2484,6 +2508,20 @@ function AppSidebarHeader({
         Smith
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-1">
+        <TitleTooltip
+          title="New agent"
+          kbd={formatShortcutLabel(appShortcut("N"))}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+            aria-label="New agent"
+            onClick={onCreateAgent}
+          >
+            <SquarePenIcon />
+          </Button>
+        </TitleTooltip>
         <TitleTooltip
           title="Search agents"
           kbd={formatShortcutLabel(appShortcut("S"))}
@@ -2585,6 +2623,7 @@ type AppSidebarProjectsHeaderProps = {
   matchingAgentCount: number
   collapsed: boolean
   groupByStatus: boolean
+  hasProjects: boolean
   onOpenAddProjectDialog: () => void
 }
 
@@ -2593,6 +2632,7 @@ function AppSidebarProjectsHeader({
   matchingAgentCount,
   collapsed,
   groupByStatus,
+  hasProjects,
   onOpenAddProjectDialog,
 }: AppSidebarProjectsHeaderProps) {
   const searchActive = agentSearch.trim().length > 0
@@ -2620,7 +2660,10 @@ function AppSidebarProjectsHeader({
           )
         ) : null}
       </CollapsibleTrigger>
-      <ProjectActions onOpenAddProjectDialog={onOpenAddProjectDialog} />
+      <ProjectActions
+        alwaysVisible={!hasProjects}
+        onOpenAddProjectDialog={onOpenAddProjectDialog}
+      />
     </SidebarGroupLabel>
   )
 }
@@ -2630,14 +2673,22 @@ function AppSidebarProjectsHeader({
  * when the sidebar has a group for each machine. The shortcut adds a
  * project on the machine that shows, so only its button shows the key.
  */
+/**
+ * Add project, in the heading of the projects or of a machine. As the New
+ * agent button of a project row, it shows only on hover or keyboard focus,
+ * and always on a touch screen.
+ */
 export function ProjectActions({
   onOpenAddProjectDialog,
   title = "Add project",
   showShortcut = true,
+  alwaysVisible = false,
 }: {
   onOpenAddProjectDialog: () => void
   title?: string
   showShortcut?: boolean
+  /** Without projects, nothing else shows how to add one. */
+  alwaysVisible?: boolean
 }) {
   return (
     <span className="flex items-center gap-1">
@@ -2648,7 +2699,11 @@ export function ProjectActions({
         <Button
           variant="ghost"
           size="icon"
-          className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+          className={cn(
+            "hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground",
+            !alwaysVisible &&
+              "opacity-0 group-hover/heading:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          )}
           onClick={onOpenAddProjectDialog}
           aria-label={title}
         >
@@ -3579,17 +3634,10 @@ function SplitProjectRow({
         <SplitProjectCounts store={store} project={project} />
       </SidebarMenuButton>
       {onCreateAgentInProject && !overlay && !isMobile ? (
-        <TitleTooltip title={`Create an agent in ${project}`}>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label={`Create an agent in ${project}`}
-            className="shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            onClick={() => onCreateAgentInProject(project)}
-          >
-            <SquarePenIcon className="size-4" />
-          </Button>
-        </TitleTooltip>
+        <ProjectNewAgentButton
+          project={project}
+          onClick={() => onCreateAgentInProject(project)}
+        />
       ) : null}
       {hasActions && isMobile ? (
         <DropdownMenu>
@@ -4075,6 +4123,7 @@ function useAppSidebarView({
   onMarkAgentsRead,
   onRemoveProject,
   onReorderProjects,
+  onCreateAgent,
   onOpenArchivedAgents,
   archivedJobAgents,
   onOpenArchivedJobs: openArchivedJobs,
@@ -4394,6 +4443,7 @@ function useAppSidebarView({
       {topSlot
         ? createPortal(
             <AppSidebarHeader
+              onCreateAgent={onCreateAgent}
               onOpenAgentsDialog={onOpenAgentsDialog}
               onOpenArchivedAgents={onOpenArchivedAgents}
             />,
@@ -4418,6 +4468,7 @@ function useAppSidebarView({
                     <SidebarGroupLabel className="group/heading justify-between gap-3 pr-0">
                       <span className="min-w-0 truncate">Projects</span>
                       <ProjectActions
+                        alwaysVisible={visibleProjects.length === 0}
                         onOpenAddProjectDialog={onOpenAddProjectDialog}
                       />
                     </SidebarGroupLabel>
@@ -4530,6 +4581,7 @@ function useAppSidebarView({
                     >
                       {showProjectsHeader ? (
                         <AppSidebarProjectsHeader
+                          hasProjects={visibleProjects.length > 0}
                           agentSearch={agentSearch}
                           matchingAgentCount={matchingAgentCount}
                           collapsed={projectsCollapsed}
