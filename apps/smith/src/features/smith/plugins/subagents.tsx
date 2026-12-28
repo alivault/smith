@@ -32,6 +32,7 @@ import {
   TraceSummary,
   TraceTitle,
 } from "@/components/ui/trace"
+import { TitleTooltip } from "@/components/ui/tooltip"
 import { agentWaitingLabel } from "@/features/smith/agent-waiting"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import {
@@ -69,6 +70,8 @@ export type Subagent = {
   cwd: string
   busy: boolean
   needsInput: boolean
+  /** It is done and the user has not opened it since. */
+  unread?: boolean
   /** What the idle subagent waits for before it continues. */
   waiting?: string
   worktreeBranch?: string
@@ -220,12 +223,16 @@ function subagentsSummary(state: AgentExtensionState) {
   const asking = subagents.filter((subagent) => subagent.needsInput)
   const rest = subagents.filter((subagent) => !subagent.needsInput)
   const working = rest.filter((subagent) => subagent.busy)
-  const waiting = rest.filter((subagent) => !subagent.busy && subagent.waiting)
+  const idle = rest.filter((subagent) => !subagent.busy)
+  const waiting = idle.filter((subagent) => subagent.waiting)
+  // Only what the user has not seen: the others can be old.
+  const done = idle.filter((subagent) => !subagent.waiting && subagent.unread)
   return (
     [
       asking.length && `${asking.length} waiting for you`,
       working.length && `${working.length} working`,
       waiting.length && `${waiting.length} waiting`,
+      done.length && `${done.length} done`,
     ]
       .filter(Boolean)
       .join(", ") || undefined
@@ -272,23 +279,26 @@ function SubagentsActions({ state, viewerContextId }: SubagentsListProps) {
   )
 }
 
-const hasSubagents = (state: AgentExtensionState) =>
-  subagentsFrom(state).length > 0
+/** A subagent works, waits, needs the user, or is done and unread. */
+const subagentsNeedNotice = (state: AgentExtensionState) =>
+  subagentsBusy(state) ||
+  subagentsFrom(state).some((subagent) => subagent.unread)
 
 /** Whether the chip shows, so that the conversation leaves space for it. */
-export function useHasSubagents(viewerContextId: string, agentId?: string) {
+export function useShowsSubagents(viewerContextId: string, agentId?: string) {
   return (
-    useAgentExtensions(viewerContextId, agentId, true, hasSubagents).data ===
-    true
+    useAgentExtensions(viewerContextId, agentId, true, subagentsNeedNotice)
+      .data === true
   )
 }
 
-/** The most important state of the subagents, as the icon of the chip. */
-function SubagentsChipIcon({ subagents }: { subagents: Array<Subagent> }) {
+/** The most important state of the subagents, as the icon of the button. */
+function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
   const live =
     subagents.find((subagent) => subagent.needsInput) ??
     subagents.find((subagent) => subagent.busy) ??
-    subagents.find((subagent) => subagent.waiting)
+    subagents.find((subagent) => subagent.waiting) ??
+    subagents.find((subagent) => subagent.unread)
   return live ? (
     <SubagentStatus subagent={live} />
   ) : (
@@ -300,42 +310,65 @@ function SubagentsChipIcon({ subagents }: { subagents: Array<Subagent> }) {
 }
 
 /**
- * Floats at the top of the conversation while the agent has subagents. A click
- * shows what each one does.
+ * What each subagent does, behind a button that shows only while one of them
+ * is of interest: a button in the header on the desktop, and a chip that floats
+ * at the top of the conversation on the phone.
  */
-export function SubagentsChip({
+export function SubagentsButton({
   agentId,
+  variant,
   viewerContextId,
 }: {
   agentId: string
+  variant: "header" | "chip"
   viewerContextId: string
 }) {
   const [open, setOpen] = React.useState(false)
   const state = useAgentExtensions(viewerContextId, agentId).data ?? {}
+  // The popup stays while the user reads it.
+  if (!open && !subagentsNeedNotice(state)) return null
   const subagents = subagentsFrom(state)
-  if (subagents.length === 0) return null
   const summary = subagentsSummary(state)
+  const count =
+    subagents.length === 1 ? "1 subagent" : `${subagents.length} subagents`
+  const label = summary ? `${count}: ${summary}` : count
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-subagents-chip="true"
-            className="h-7 max-w-full rounded-full bg-background px-3 text-xs font-normal shadow-md hover:bg-muted aria-expanded:bg-muted dark:bg-background dark:hover:bg-muted dark:aria-expanded:bg-muted"
-          />
-        }
-      >
-        <SubagentsChipIcon subagents={subagents} />
-        <span className="truncate tabular-nums">
-          {subagents.length === 1
-            ? "1 subagent"
-            : `${subagents.length} subagents`}
-        </span>
-      </PopoverTrigger>
+      {variant === "header" ? (
+        <TitleTooltip title={label}>
+          <PopoverTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label={label}
+                data-subagents-button="true"
+                className="gap-1.5 px-2 font-normal tabular-nums"
+              />
+            }
+          >
+            <SubagentsIcon subagents={subagents} />
+            {subagents.length}
+          </PopoverTrigger>
+        </TitleTooltip>
+      ) : (
+        <PopoverTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-subagents-chip="true"
+              className="h-7 max-w-full rounded-full bg-background px-3 text-xs font-normal shadow-md hover:bg-muted aria-expanded:bg-muted dark:bg-background dark:hover:bg-muted dark:aria-expanded:bg-muted"
+            />
+          }
+        >
+          <SubagentsIcon subagents={subagents} />
+          <span className="truncate tabular-nums">{count}</span>
+        </PopoverTrigger>
+      )}
       <PopoverContent
+        align={variant === "header" ? "end" : "center"}
         aria-label="Subagents"
         className="w-88 max-w-[calc(100vw-1.5rem)] gap-1 p-1.5"
       >

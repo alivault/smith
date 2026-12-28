@@ -574,6 +574,7 @@ export class Agents implements HostAgents {
         unread,
         ...(unread ? this.#lastMessage(id) : {}),
       })
+      this.#parentSubagentsChanged(id)
       this.#scheduleAgentsBroadcast()
     })
   }

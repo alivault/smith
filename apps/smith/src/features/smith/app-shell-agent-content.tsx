@@ -39,9 +39,10 @@ import {
 import { ToolRenderContext } from "@/features/smith/tool-renderers/registry"
 import { WaitingCardChip } from "@/features/smith/agent/waiting-cards"
 import {
-  SubagentsChip,
-  useHasSubagents,
+  SubagentsButton,
+  useShowsSubagents,
 } from "@/features/smith/plugins/subagents"
+import { useSidebar } from "@/components/ui/sidebar"
 import { cn } from "@/lib/utils"
 
 export type AppShellAgentContentProps = {
@@ -139,9 +140,11 @@ export function AppShellAgentContent({
     agentId: shownAgentId,
     cwd: agentState.cwd,
   }
-  const hasSubagents = useHasSubagents(viewerContextId, shownAgentId)
+  // On the desktop, the header has the button.
+  const { isMobile } = useSidebar()
+  const hasChip = useShowsSubagents(viewerContextId, shownAgentId) && isMobile
   const rootRef = React.useRef<HTMLDivElement | null>(null)
-  useChipSpace(rootRef, shownAgentId, hasSubagents)
+  useChipSpace(rootRef, shownAgentId, hasChip)
   const editAgentId = toolRenderContext.agentId
   const userMessageActions: UserMessageActions = {
     editDisabled: agentState.streaming,
@@ -194,14 +197,15 @@ export function AppShellAgentContent({
       className={cn(
         "relative flex min-h-0 flex-1 flex-col",
         // Keeps the start of a message clear of the chip.
-        hasSubagents && "[--conversation-top:44px]"
+        hasChip && "[--conversation-top:44px]"
       )}
       ref={rootRef}
     >
       <ToolRenderContext.Provider value={toolRenderContext}>
-        {hasSubagents && toolRenderContext.agentId ? (
+        {hasChip && toolRenderContext.agentId ? (
           <div className="pointer-events-none absolute inset-x-16 top-2 z-10 flex justify-center *:pointer-events-auto">
-            <SubagentsChip
+            <SubagentsButton
+              variant="chip"
               // An open popup closes when another agent shows.
               key={toolRenderContext.agentId}
               agentId={toolRenderContext.agentId}

@@ -24,6 +24,7 @@ import {
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import { TitleTooltip } from "@/components/ui/tooltip"
+import { SubagentsButton } from "@/features/smith/plugins/subagents"
 import {
   formatDisplayPath,
   formatFolderName,
@@ -286,6 +287,14 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
           </div>
         </TitleBox>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
+          {!isMobile && agentHeaderState.agentId && !isAgentViewLoading ? (
+            <SubagentsButton
+              key={`subagents:${agentHeaderState.agentId}`}
+              variant="header"
+              agentId={agentHeaderState.agentId}
+              viewerContextId={viewerContextId}
+            />
+          ) : null}
           {agentHeaderState.agentId && !isAgentViewLoading && (
             <ConversationSearch
               key={agentHeaderState.agentId}
