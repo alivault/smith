@@ -979,6 +979,11 @@ function useAppShellSidebarControllerView({
           agentWorkspaceRef.current?.openMoveAgentProjectDialogForEntry(entry)
         }}
         onTogglePinnedAgent={togglePinnedAgent}
+        onCreateAgent={() => {
+          void agentWorkspaceRef.current?.createAgent(undefined, {
+            closeMobileSidebar: true,
+          })
+        }}
         onCreateAgentInProject={(project) => {
           void agentWorkspaceRef.current?.createAgent(project, {
             closeMobileSidebar: true,
