@@ -46,8 +46,7 @@ import {
   TitleTooltip,
 } from "@/components/ui/tooltip"
 
-const SIDEBAR_COOKIE_NAME = "sidebar_state"
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
+const SIDEBAR_OPEN_STORAGE_KEY = "smith-sidebar-open"
 const SIDEBAR_WIDTH = "20rem"
 const SIDEBAR_WIDTH_MIN = "16rem"
 const SIDEBAR_WIDTH_MAX = "32rem"
@@ -136,6 +135,23 @@ function readStoredSidebarWidth() {
   }
 }
 
+/** Whether the user left the sidebar open. A new browser starts with it open. */
+function readStoredSidebarOpen() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_OPEN_STORAGE_KEY) !== "0"
+  } catch {
+    return true
+  }
+}
+
+function storeSidebarOpen(open: boolean) {
+  try {
+    window.localStorage.setItem(SIDEBAR_OPEN_STORAGE_KEY, open ? "1" : "0")
+  } catch {
+    // Ignore storage failures; the sidebar works for this session.
+  }
+}
+
 function storeSidebarWidth(width: string) {
   try {
     window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, width)
@@ -177,11 +193,9 @@ type SidebarProviderAction =
   | { type: "sidebarResizingChanged"; sidebarResizing: boolean }
   | { type: "sidebarWidthChanged"; sidebarWidth: string }
 
-function createInitialSidebarProviderState(
-  open: boolean
-): SidebarProviderState {
+function createInitialSidebarProviderState(): SidebarProviderState {
   return {
-    open,
+    open: readStoredSidebarOpen(),
     openMobile: false,
     openMobileSettled: false,
     sidebarResizing: false,
@@ -220,7 +234,6 @@ function sidebarProviderReducer(
 }
 
 function SidebarProvider({
-  defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
   className,
@@ -228,14 +241,13 @@ function SidebarProvider({
   children,
   ...props
 }: React.ComponentProps<"div"> & {
-  defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
   const isMobile = useIsMobile()
   const [sidebarProviderState, dispatchSidebarProvider] = React.useReducer(
     sidebarProviderReducer,
-    defaultOpen,
+    null,
     createInitialSidebarProviderState
   )
   const {
@@ -294,8 +306,7 @@ function SidebarProvider({
       dispatchSidebarProvider({ type: "openChanged", open: openState })
     }
 
-    // This sets the cookie to keep the sidebar state.
-    document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
+    storeSidebarOpen(openState)
   }
   const setOpenMobile = (nextOpenMobile: boolean) => {
     dispatchSidebarProvider({
