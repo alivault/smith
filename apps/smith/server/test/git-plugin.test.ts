@@ -141,6 +141,36 @@ void test("with the plugin on, all addresses answer", async () => {
     assert.equal(diff.status, 200)
     assert.equal((await call(`/api/git-status?${cwd}`)).status, 200)
 
+    // The Projects page: this server, and its Git plugin.
+    assert.ok(listed.includes("projects-overview"))
+    assert.ok(listed.includes("git-overview"))
+    const plain = join(repo, "..")
+    const overview = await call(
+      `/api/git-overview?${cwd}&cwd=${encodeURIComponent(plain)}&cwd=relative`
+    )
+    assert.equal(overview.status, 200)
+    const folders = overview.body.folders as Record<
+      string,
+      { state: string; repository?: { branch?: string; changedFiles: number } }
+    >
+    assert.deepEqual(Object.keys(folders).sort(), [plain, repo].sort())
+    assert.equal(folders[repo]?.repository?.branch, "main")
+    assert.equal(folders[repo].repository.changedFiles, 1)
+    assert.equal(folders[plain]?.state, "none")
+    const projects = await call(
+      `/api/projects/overview?project=${encodeURIComponent(repo)}`
+    )
+    assert.deepEqual(projects.body.projects, {
+      [repo]: {
+        folder: "ok",
+        agentCount: 0,
+        jobs: [],
+        worktrees: 0,
+        servers: [],
+      },
+    })
+    assert.deepEqual((await call("/api/projects/overview")).body.projects, {})
+
     const discarded = await call("/api/git-discard", {
       cwd: repo,
       paths: ["a.txt"],
@@ -156,7 +186,13 @@ void test("with the plugin off, only the git of Smith answers", async () => {
     const cwd = `cwd=${encodeURIComponent(repo)}`
     const listed = await listedFeatures(call)
     assert.ok(listed.includes("git-plugin"))
-    for (const feature of ["git", "git-history", "git-mutations", "todo"])
+    for (const feature of [
+      "git",
+      "git-history",
+      "git-mutations",
+      "git-overview",
+      "todo",
+    ])
       assert.ok(!listed.includes(feature), feature)
 
     for (const { method, path } of gitPlugin.routes ?? []) {
