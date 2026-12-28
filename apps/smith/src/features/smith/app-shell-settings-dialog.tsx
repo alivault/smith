@@ -665,7 +665,7 @@ function getSettingsCommandGroups({
           id: "machines",
           title: "Machines",
           description:
-            "Show the agents of other computers over SSH, and manage them.",
+            "How your computers do, and their connections and updates.",
           valueLabel: "Open",
           keywords: [
             "machines",

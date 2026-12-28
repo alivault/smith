@@ -251,6 +251,7 @@ import {
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
+import { openAddMachine } from "@/features/smith/machine-setup-dialog"
 import {
   useWindowPage,
   useWindowPages,
@@ -334,6 +335,7 @@ const WINDOW_COMMAND_IDS = new Set([
   "open-agents",
   ...WINDOW_PAGES.map((page) => page.id),
   "add-project",
+  "add-machine",
   "login-provider",
   "logout-provider",
   "open-settings",
@@ -3787,6 +3789,14 @@ function useAppShellAgentWorkspaceView({
         shortcut: formatShortcutLabel(appShortcut("D")),
         keywords: ["workspace", "sidebar", "project", "directory", "folder"],
         onSelect: openAddProjectDialog,
+      },
+      {
+        id: "add-machine",
+        group: "Sidebar",
+        title: "Add Machine",
+        description: "Connect another computer over SSH",
+        keywords: ["computer", "ssh", "remote", "hub", "host", "tailscale"],
+        onSelect: () => openAddMachine(),
       },
       {
         id: "conversation-tree",

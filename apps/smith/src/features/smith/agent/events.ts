@@ -95,8 +95,8 @@ export type SmithEventMap = {
   "smith:open-agent-settings": { page?: string }
   /** Collapse or expand all project groups of a machine in the sidebar. */
   "smith:collapse-projects": { machineId: string; collapsed: boolean }
-  /** Open the machines dialog. */
-  "smith:open-machines": Record<string, never>
+  /** Open the Machines page, at a machine when there is one. */
+  "smith:open-machines": { machineId?: string }
   /** Ask to remove a machine from the hub. */
   "smith:remove-machine": { machineId: string }
   /** Open the dialog that adds a machine (`machine-setup-dialog.tsx`). */
