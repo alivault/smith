@@ -1613,10 +1613,16 @@ function useAppShellAgentWorkspaceView({
     tab: `plugin:${string}`
     shownAgentId: string | undefined
   }>()
+  /** The agent that opened with a tab. */
+  const agentWithRequestedTabRef = React.useRef<string | undefined>(undefined)
   const showRequestedAgentTab = React.useEffectEvent(() => {
+    if (agentWithRequestedTabRef.current !== agentId)
+      agentWithRequestedTabRef.current = undefined
     if (!agentTabRequest) return
-    if (agentId === agentTabRequest.agentId)
+    if (agentId === agentTabRequest.agentId) {
+      agentWithRequestedTabRef.current = agentId
       openRightSidebarTab(agentTabRequest.tab)
+    }
     // The user went to another agent: the request is over.
     else if (agentId === agentTabRequest.shownAgentId) return
     setAgentTabRequest(undefined)
@@ -2102,6 +2108,15 @@ function useAppShellAgentWorkspaceView({
    */
   const focusPrompt = ({ byUser = true } = {}) => {
     if (!byUser && windowPages.current()) return
+    // On a phone, the focus shows the conversation. The agent opened with
+    // another tab, and that one stays.
+    if (
+      !byUser &&
+      isMobile &&
+      agentWithRequestedTabRef.current &&
+      appUiStore.state.currentTab !== "conversation"
+    )
+      return
     if (byUser || isMobile) showConversation()
     // Until the page is gone, nothing behind it can have the focus.
     if (windowPages.isCovered()) {
