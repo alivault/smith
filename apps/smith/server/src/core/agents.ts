@@ -854,6 +854,14 @@ export class Agents implements HostAgents {
         this.#reports.set(id, reports)
         updateReports(reports, change.value)
         this.#updateWaiting(id)
+      } else if (
+        change.type === "submission" &&
+        change.value.type === "input" &&
+        change.value.status === "placed"
+      ) {
+        void this.#noteQueuedTurn(change.value).catch((error: unknown) =>
+          console.error("[smith] could not time a queued message:", error)
+        )
       } else if (change.type === "entry") {
         const entry = change.value
         const id = publicId(entry.conversationId)
@@ -977,6 +985,29 @@ export class Agents implements HostAgents {
     return [...(this.#runningTools.get(id) ?? new Map()).entries()]
       .map(([callId, value]) => ({ callId, ...value }))
       .sort((left, right) => left.startedAt - right.startedAt)
+  }
+
+  /**
+   * A queued message of the user that a working agent takes up starts a new
+   * turn: its time counts from here, not from when the agent got to work. A
+   * notice, a report or a message of another agent does not.
+   */
+  async #noteQueuedTurn({
+    conversationId,
+    id: submission,
+  }: {
+    conversationId: ConversationId
+    id: SubmissionId
+  }) {
+    const id = publicId(conversationId)
+    // An idle agent starts to work with it; that sets the time.
+    if (!this.#metas.has(id) || !this.#busy.get(id)) return
+    const turnStartedAt = Date.now()
+    const origins = await queueOrigins(this.#harness, conversationId)
+    if (origins[String(submission)]?.from !== "user") return
+    this.#updateMeta(id, { turnStartedAt })
+    this.#updateJobs(id)
+    this.#scheduleAgentsBroadcast()
   }
 
   /** Save when the parts of a new answer, or a new compaction, streamed. */

@@ -189,6 +189,35 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     await agents.prompt(b, { message: "Slow work", images: [] })
     await eventually(async () => (agents.isBusy(b) ? true : undefined))
 
+    // The time of a turn counts from the user's last message, also when a
+    // working agent takes it up; a message of another agent changes nothing.
+    const deliver = async (message: string, from?: string) => {
+      const before = agents.meta(b).turnStartedAt!
+      const sent = agents.meta(b).messageCount
+      await agents.prompt(b, {
+        message,
+        images: [],
+        streamingBehavior: "steer",
+        ...(from ? { from } : {}),
+      })
+      await eventually(async () =>
+        (await agents.queue(b)).length === 0 &&
+        agents.meta(b).messageCount > sent
+          ? true
+          : undefined
+      )
+      return { before, after: () => agents.meta(b).turnStartedAt! }
+    }
+    const started = agents.meta(b).turnStartedAt!
+    assert.ok(started > 0)
+    await deliver("Slow work of another agent", c)
+    const fromUser = await deliver("Slow work of the user")
+    assert.equal(fromUser.before, started)
+    await eventually(async () =>
+      fromUser.after() > started ? true : undefined
+    )
+    assert.ok(agents.isBusy(b))
+
     // Withdrawal follows a report through pause, resume and reorder. A
     // user prompt with the same text is not a report.
     const report = `report:${c}:e1`
