@@ -26,15 +26,20 @@ export const smithQueryKeys = {
     ["smith", "git-files", viewerContextId, cwd] as const,
   gitFileDiffs: (viewerContextId: string, cwd: string) =>
     ["smith", "git-file-diffs", viewerContextId, cwd] as const,
-  gitFileDiff: (viewerContextId: string, cwd: string, path: string) =>
-    ["smith", "git-file-diffs", viewerContextId, cwd, path] as const,
+  gitFileDiff: (
+    viewerContextId: string,
+    cwd: string,
+    path: string,
+    base = ""
+  ) => ["smith", "git-file-diffs", viewerContextId, cwd, path, base] as const,
   gitFileReviews: (viewerContextId: string, cwd: string) =>
     ["smith", "git-file-reviews", viewerContextId, cwd] as const,
   gitFileReview: (
     viewerContextId: string,
     cwd: string,
     path: string,
-    previousPath = ""
+    previousPath = "",
+    base = ""
   ) =>
     [
       "smith",
@@ -43,6 +48,16 @@ export const smithQueryKeys = {
       cwd,
       path,
       previousPath,
+      base,
+    ] as const,
+  // In the list of the file reviews: what makes those old makes this old.
+  gitBranchFiles: (viewerContextId: string, cwd: string) =>
+    [
+      "smith",
+      "git-file-reviews",
+      viewerContextId,
+      cwd,
+      { list: "branch" },
     ] as const,
   gitBranches: (viewerContextId: string, cwd: string) =>
     ["smith", "git-branches", viewerContextId, cwd] as const,

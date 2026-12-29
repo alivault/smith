@@ -6,6 +6,7 @@ import { smithQueryKeys } from "@/features/smith/query-keys"
 import { getErrorMessage } from "@/features/smith/right-sidebar-shared"
 import type { GitStatusValue } from "@/features/smith/right-sidebar-types"
 import type {
+  GitBranchFilesResponse,
   GitChangeFile,
   GitChangesResponse,
   GitCommitMessageResponse,
@@ -28,6 +29,7 @@ export type GitCommitsSearchData = Extract<
   GitCommitsSearchResponse,
   { ok: true }
 >
+export type GitBranchFilesData = Extract<GitBranchFilesResponse, { ok: true }>
 export type GitFileDiffData = Extract<GitFileDiffResponse, { ok: true }>
 export type GitFileReviewData = Extract<GitFileReviewResponse, { ok: true }>
 const GIT_QUERY_STALE_TIME_MS = 1000 * 30
@@ -148,23 +150,22 @@ export function gitCommitsSearchQueryOptions({
   }
 }
 
-export function gitFileDiffQueryOptions({
+/** All that the branch changes since it left its base. */
+export function gitBranchFilesQueryOptions({
   machineId,
   viewerContextId,
   cwd,
-  path,
 }: {
   machineId: string
   viewerContextId: string
   cwd: string
-  path: string
 }) {
   return {
-    queryKey: smithQueryKeys.gitFileDiff(viewerContextId, cwd, path),
+    queryKey: smithQueryKeys.gitBranchFiles(viewerContextId, cwd),
     queryFn: () =>
-      fetchJson<GitFileDiffData>(
+      fetchJson<GitBranchFilesData>(
         buildRequestUrl(
-          `/api/git-diff?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}`,
+          `/api/git-branch-files?cwd=${encodeURIComponent(cwd)}`,
           { machineId, contextId: viewerContextId }
         )
       ),
@@ -173,36 +174,55 @@ export function gitFileDiffQueryOptions({
   }
 }
 
-export function gitFileReviewQueryOptions({
-  machineId,
-  viewerContextId,
-  cwd,
-  path,
-  previousPath,
-}: {
+type GitFileQuery = {
   machineId: string
   viewerContextId: string
   cwd: string
   path: string
   previousPath?: string
-}) {
-  const previousPathParam = previousPath
-    ? `&previousPath=${encodeURIComponent(previousPath)}`
-    : ""
+  /** The commit to compare with; HEAD when not given. */
+  base?: string
+}
 
+function gitFileSearch({ cwd, path, previousPath, base }: GitFileQuery) {
+  const search = new URLSearchParams({ cwd, path })
+  if (previousPath) search.set("previousPath", previousPath)
+  if (base) search.set("base", base)
+  return search
+}
+
+export function gitFileDiffQueryOptions(file: GitFileQuery) {
+  const { machineId, viewerContextId, cwd, path, base } = file
+  return {
+    queryKey: smithQueryKeys.gitFileDiff(viewerContextId, cwd, path, base),
+    queryFn: () =>
+      fetchJson<GitFileDiffData>(
+        buildRequestUrl(`/api/git-diff?${gitFileSearch(file)}`, {
+          machineId,
+          contextId: viewerContextId,
+        })
+      ),
+    staleTime: GIT_QUERY_STALE_TIME_MS,
+    gcTime: GIT_QUERY_GC_TIME_MS,
+  }
+}
+
+export function gitFileReviewQueryOptions(file: GitFileQuery) {
+  const { machineId, viewerContextId, cwd, path, previousPath, base } = file
   return {
     queryKey: smithQueryKeys.gitFileReview(
       viewerContextId,
       cwd,
       path,
-      previousPath
+      previousPath,
+      base
     ),
     queryFn: () =>
       fetchJson<GitFileReviewData>(
-        buildRequestUrl(
-          `/api/git-review?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}${previousPathParam}`,
-          { machineId, contextId: viewerContextId }
-        )
+        buildRequestUrl(`/api/git-review?${gitFileSearch(file)}`, {
+          machineId,
+          contextId: viewerContextId,
+        })
       ),
     staleTime: GIT_QUERY_STALE_TIME_MS,
     gcTime: GIT_QUERY_GC_TIME_MS,

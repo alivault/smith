@@ -12,6 +12,11 @@ import {
   useDiffStyle,
   type DiffStyle,
 } from "@/features/smith/diff-style"
+import {
+  ChangesScopeMenu,
+  changesHeadingClassName,
+  useChangesScope,
+} from "@/features/smith/changes-scope"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import {
   AlertTriangleIcon,
@@ -62,7 +67,10 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { useMachineReadOnly } from "@/features/smith/machine-store"
+import {
+  useMachineFeature,
+  useMachineReadOnly,
+} from "@/features/smith/machine-store"
 import { useSmithDiffThemeOptions } from "@/features/smith/smith-diff-theme"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import {
@@ -72,6 +80,7 @@ import {
 import {
   GIT_REVIEW_FULL_CONTEXT_CHANGED_LINE_THRESHOLD,
   GIT_REVIEW_FULL_CONTEXT_SIZE_THRESHOLD_BYTES,
+  gitBranchFilesQueryOptions,
   gitChangesQueryOptions,
   gitFileDiffQueryOptions,
   gitFileHasLineChanges,
@@ -104,7 +113,11 @@ import {
   ScrollGradientOverlays,
   useScrollGradients,
 } from "@/features/smith/scroll-gradient-utils"
-import type { GitActionResponse, GitChangeFile } from "@/lib/smith/api"
+import type {
+  GitActionResponse,
+  GitBranchBase,
+  GitChangeFile,
+} from "@/lib/smith/api"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -145,6 +158,37 @@ function GitFileStatus({ status }: { status: string | undefined }) {
         )
       })}
     </span>
+  )
+}
+
+const BRANCH_FILE_STATUS: Record<string, { label: string; className: string }> =
+  {
+    A: { label: "Added", className: "text-emerald-500" },
+    C: { label: "Copied", className: "text-sky-500" },
+    D: { label: "Deleted", className: "text-red-500" },
+    M: { label: "Modified", className: "text-amber-500" },
+    R: { label: "Renamed", className: "text-sky-500" },
+    T: { label: "Type changed", className: "text-amber-500" },
+    U: { label: "Conflict", className: "text-red-500" },
+  }
+
+/** One letter: what the branch does to the file, staged or not. */
+function BranchFileStatus({ status }: { status: string }) {
+  // A new file that git does not track is a new file of the branch too.
+  const letter = status === "??" ? "A" : status
+  const { label, className } = BRANCH_FILE_STATUS[letter] ?? {
+    label: "Changed",
+    className: "text-muted-foreground",
+  }
+  return (
+    <TitleTooltip title={label} side="top">
+      <span
+        aria-label={label}
+        className={cn("w-[1ch] shrink-0 cursor-help text-center", className)}
+      >
+        {letter}
+      </span>
+    </TitleTooltip>
   )
 }
 
@@ -241,8 +285,11 @@ function reviewDiffCommentPath(file: GitChangeFile, side: AnnotationSide) {
   return side === "deletions" ? file.previousPath || file.path : file.path
 }
 
-function reviewDiffCommentTabKey(file: GitChangeFile) {
-  return `changes:${reviewFileValue(file)}`
+function reviewDiffCommentTabKey(
+  file: GitChangeFile,
+  base: GitBranchBase | undefined
+) {
+  return `${base ? "branch" : "changes"}:${reviewFileValue(file)}`
 }
 
 function reviewDiffLineCommentAnnotations({
@@ -445,7 +492,23 @@ function useFileReviewContentView({
     select: selectGitFiles,
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
+  const branchAvailable = useMachineFeature("git-branch-files")
+  const showsBranch = useChangesScope() === "branch" && branchAvailable
+  const branchQuery = useQuery({
+    ...gitBranchFilesQueryOptions({
+      machineId,
+      viewerContextId,
+      cwd: normalizedCwd,
+    }),
+    enabled: Boolean(showsBranch && active && viewerContextId && normalizedCwd),
+    notifyOnChangeProps: ["data", "isPending", "error"],
+  })
+  const base = showsBranch ? branchQuery.data?.base : undefined
   const files = filesQuery.data
+  // The list on the screen: not committed, or all of the branch.
+  const shownQuery = showsBranch ? branchQuery : filesQuery
+  const listedFiles = showsBranch ? branchQuery.data?.files : files
+  const shownFiles = listedFiles ?? []
   const changedFiles = Array.isArray(files) ? files : []
   const canStageAll = changedFiles.some(gitFileCanStage)
   const canUnstageAll = changedFiles.some(gitFileCanUnstage)
@@ -510,13 +573,13 @@ function useFileReviewContentView({
   }, [openFiles])
 
   // `openFiles` can still name files that have no changes now.
-  const anyFileOpen = changedFiles.some((file) =>
+  const anyFileOpen = shownFiles.some((file) =>
     openFiles.includes(reviewFileValue(file))
   )
   const setAllFilesOpen = (open: boolean) => {
     dispatch({
       type: "openFilesChanged",
-      openFiles: open ? changedFiles.map(reviewFileValue) : [],
+      openFiles: open ? shownFiles.map(reviewFileValue) : [],
     })
   }
 
@@ -585,75 +648,77 @@ function useFileReviewContentView({
         </fieldset>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background p-2">
-        <div className="flex min-w-0 items-center">
-          <span className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-            Diffs
-          </span>
-        </div>
+        {branchAvailable ? (
+          <ChangesScopeMenu base={base} />
+        ) : (
+          <span className={changesHeadingClassName}>Diffs</span>
+        )}
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {changedFiles.length > 0 ? (
+          {shownFiles.length > 0 ? (
             <ToggleAllDiffsButton
               anyOpen={anyFileOpen}
               onToggle={() => setAllFilesOpen(!anyFileOpen)}
             />
           ) : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size={isMobile ? "icon" : "icon-sm"}
-                  aria-label="Diff actions"
-                  disabled={bulkActionDisabled}
-                />
-              }
-            >
-              {bulkActionPending ? (
-                <Spinner size="xs" />
-              ) : (
-                <MoreHorizontalIcon className="size-4" />
-              )}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuGroup>
-                <DropdownMenuItem
-                  disabled={bulkActionDisabled || !canStageAll}
-                  onClick={() => runBulkGitAction("stage-all")}
-                >
-                  {stageAllPending ? <Spinner size="xs" /> : <PlusIcon />}
-                  Stage all
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={bulkActionDisabled || !canUnstageAll}
-                  onClick={() => runBulkGitAction("unstage-all")}
-                >
-                  {unstageAllPending ? <Spinner size="xs" /> : <MinusIcon />}
-                  Unstage all
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={bulkActionDisabled || !canDiscardAll}
-                  onClick={() => runBulkGitAction("discard-all")}
-                >
-                  {discardAllPending ? <Spinner size="xs" /> : <Undo2Icon />}
-                  Discard all
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={bulkActionDisabled}
-                  onClick={requestNukeWorkingTree}
-                >
-                  {nukeWorkingTreePending ? (
-                    <Spinner size="xs" />
-                  ) : (
-                    <Trash2Icon />
-                  )}
-                  Nuke working tree
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {showsBranch ? null : (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size={isMobile ? "icon" : "icon-sm"}
+                    aria-label="Diff actions"
+                    disabled={bulkActionDisabled}
+                  />
+                }
+              >
+                {bulkActionPending ? (
+                  <Spinner size="xs" />
+                ) : (
+                  <MoreHorizontalIcon className="size-4" />
+                )}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    disabled={bulkActionDisabled || !canStageAll}
+                    onClick={() => runBulkGitAction("stage-all")}
+                  >
+                    {stageAllPending ? <Spinner size="xs" /> : <PlusIcon />}
+                    Stage all
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={bulkActionDisabled || !canUnstageAll}
+                    onClick={() => runBulkGitAction("unstage-all")}
+                  >
+                    {unstageAllPending ? <Spinner size="xs" /> : <MinusIcon />}
+                    Unstage all
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={bulkActionDisabled || !canDiscardAll}
+                    onClick={() => runBulkGitAction("discard-all")}
+                  >
+                    {discardAllPending ? <Spinner size="xs" /> : <Undo2Icon />}
+                    Discard all
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={bulkActionDisabled}
+                    onClick={requestNukeWorkingTree}
+                  >
+                    {nukeWorkingTreePending ? (
+                      <Spinner size="xs" />
+                    ) : (
+                      <Trash2Icon />
+                    )}
+                    Nuke working tree
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <DiffStyleToggle />
         </div>
       </div>
@@ -681,19 +746,23 @@ function useFileReviewContentView({
             <GitSectionNote className="px-3 py-2.5">
               Waiting for viewer context…
             </GitSectionNote>
-          ) : filesQuery.isPending && typeof files === "undefined" ? (
+          ) : shownQuery.isPending && typeof listedFiles === "undefined" ? (
             <GitSectionNote className="px-3 py-2.5">
               <Spinner /> Loading changes…
             </GitSectionNote>
-          ) : filesQuery.error ? (
+          ) : shownQuery.error ? (
             <GitSectionNote tone="destructive" className="px-3 py-2.5">
-              {getErrorMessage(filesQuery.error, "Failed to load changes")}
+              {getErrorMessage(shownQuery.error, "Failed to load changes")}
             </GitSectionNote>
-          ) : files === null ? (
+          ) : listedFiles === null ? (
             <GitSectionNote className="px-3 py-2.5">
               No git repository detected.
             </GitSectionNote>
-          ) : changedFiles.length > 0 ? (
+          ) : showsBranch && !base ? (
+            <GitSectionNote className="px-3 py-2.5">
+              No main or master branch to compare with.
+            </GitSectionNote>
+          ) : shownFiles.length > 0 ? (
             <Accordion
               multiple
               value={openFiles}
@@ -710,12 +779,13 @@ function useFileReviewContentView({
               }}
               className="border-b border-border/80"
             >
-              {changedFiles.map((file) => (
+              {shownFiles.map((file) => (
                 <ReviewFileAccordionItem
                   key={reviewFileValue(file)}
                   viewerContextId={viewerContextId}
                   cwd={normalizedCwd}
                   active={active}
+                  base={base ?? undefined}
                   diffLineComments={diffLineComments}
                   diffStyle={diffStyle}
                   file={file}
@@ -727,7 +797,9 @@ function useFileReviewContentView({
               ))}
             </Accordion>
           ) : (
-            <GitSectionNote className="px-3 py-2.5">No changes.</GitSectionNote>
+            <GitSectionNote className="px-3 py-2.5">
+              {base ? `No changes since ${base.name}.` : "No changes."}
+            </GitSectionNote>
           )}
         </div>
         <ScrollGradientOverlays
@@ -772,6 +844,7 @@ function ReviewFileAccordionItem({
   viewerContextId,
   cwd,
   active,
+  base,
   diffLineComments,
   diffStyle,
   file,
@@ -781,6 +854,8 @@ function ReviewFileAccordionItem({
   onOpenFile,
 }: GitScopedProps &
   ReviewCommentProps & {
+    /** Show all changes since this base, not only what is not committed. */
+    base: GitBranchBase | undefined
     diffStyle: DiffStyle
     file: GitChangeFile
     open: boolean
@@ -790,7 +865,7 @@ function ReviewFileAccordionItem({
   const normalizedCwd = normalizeCwd(cwd)
   const queryClient = useQueryClient()
   const value = reviewFileValue(file)
-  const commentTabKey = reviewDiffCommentTabKey(file)
+  const commentTabKey = reviewDiffCommentTabKey(file, base)
   const [commentTarget, setCommentTarget] =
     React.useState<ReviewDiffCommentTarget | null>(null)
   const [fullContextRequested, setFullContextRequested] = React.useState(false)
@@ -801,6 +876,7 @@ function ReviewFileAccordionItem({
       viewerContextId,
       cwd: normalizedCwd,
       path: file.path,
+      ...(base ? { base: base.commit, previousPath: file.previousPath } : {}),
     }),
     enabled: Boolean(
       previewPatch && open && active && viewerContextId && normalizedCwd
@@ -814,6 +890,7 @@ function ReviewFileAccordionItem({
       cwd: normalizedCwd,
       path: file.path,
       previousPath: file.previousPath,
+      base: base?.commit,
     }),
     enabled: Boolean(
       !previewPatch && open && active && viewerContextId && normalizedCwd
@@ -831,14 +908,14 @@ function ReviewFileAccordionItem({
     if (!onAddDiffLineComment) return
     const side = reviewDiffCommentSideFromRange(range)
     setCommentTarget({
-      commit: "working-tree",
+      commit: base?.commit ?? "working-tree",
       lineNumber: reviewDiffCommentLineFromRange(range),
       mode: "head",
       path: reviewDiffCommentPath(file, side),
-      shortHash: "working tree",
+      shortHash: base ? `branch changes since ${base.name}` : "working tree",
       side,
       tabKey: commentTabKey,
-      tabTitle: "Working tree changes",
+      tabTitle: base ? "Branch changes" : "Working tree changes",
     })
   }
   const pendingComment: PendingReviewDiffLineComment | null = commentTarget
@@ -984,7 +1061,11 @@ function ReviewFileAccordionItem({
       className="group/review-file-trigger relative flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-none border border-transparent bg-background px-3 py-2 text-left text-[13px] font-medium transition-all outline-none hover:no-underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground"
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <GitFileStatus status={file.status} />
+        {base ? (
+          <BranchFileStatus status={file.status} />
+        ) : (
+          <GitFileStatus status={file.status} />
+        )}
         <ProjectFileTypeIcon path={file.path} />
         <span className="min-w-0 flex-1 truncate text-left">
           {file.previousPath ? (
@@ -1025,33 +1106,38 @@ function ReviewFileAccordionItem({
               <ArrowUpRightIcon />
               Open file
             </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem
-              disabled={gitActionDisabled || !canStage}
-              onClick={stageFileChanges}
-            >
-              {stagePending ? <Spinner size="xs" /> : <PlusIcon />}
-              Stage changes
-            </ContextMenuItem>
-            <ContextMenuItem
-              disabled={gitActionDisabled || !canUnstage}
-              onClick={unstageFileChanges}
-            >
-              {unstagePending ? <Spinner size="xs" /> : <MinusIcon />}
-              Unstage changes
-            </ContextMenuItem>
-            <ContextMenuItem
-              variant="destructive"
-              disabled={gitActionDisabled}
-              onClick={discardFileChanges}
-            >
-              {discardMutation.isPending ? (
-                <Spinner size="xs" />
-              ) : (
-                <Undo2Icon />
-              )}
-              Discard changes
-            </ContextMenuItem>
+            {/* The branch is for review: a file can be committed. */}
+            {base ? null : (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  disabled={gitActionDisabled || !canStage}
+                  onClick={stageFileChanges}
+                >
+                  {stagePending ? <Spinner size="xs" /> : <PlusIcon />}
+                  Stage changes
+                </ContextMenuItem>
+                <ContextMenuItem
+                  disabled={gitActionDisabled || !canUnstage}
+                  onClick={unstageFileChanges}
+                >
+                  {unstagePending ? <Spinner size="xs" /> : <MinusIcon />}
+                  Unstage changes
+                </ContextMenuItem>
+                <ContextMenuItem
+                  variant="destructive"
+                  disabled={gitActionDisabled}
+                  onClick={discardFileChanges}
+                >
+                  {discardMutation.isPending ? (
+                    <Spinner size="xs" />
+                  ) : (
+                    <Undo2Icon />
+                  )}
+                  Discard changes
+                </ContextMenuItem>
+              </>
+            )}
           </ContextMenuContent>
         </ContextMenu>
       </AccordionPrimitive.Header>
@@ -1069,30 +1155,37 @@ function ReviewFileAccordionItem({
               <span>Open file</span>
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            aria-label={`Discard changes to ${file.path}`}
-            className="min-w-0 flex-1 text-muted-foreground hover:text-destructive"
-            disabled={actionPending || !viewerContextId || !normalizedCwd}
-            onClick={discardFileChanges}
-          >
-            <Undo2Icon className="size-3.5" />
-            <span>Discard</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            aria-label={`Stage changes to ${file.path}`}
-            className="min-w-0 flex-1 text-muted-foreground hover:text-emerald-500"
-            disabled={
-              actionPending || !canStage || !viewerContextId || !normalizedCwd
-            }
-            onClick={stageFileChanges}
-          >
-            <PlusIcon className="size-3.5" />
-            <span>Stage</span>
-          </Button>
+          {base ? null : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label={`Discard changes to ${file.path}`}
+                className="min-w-0 flex-1 text-muted-foreground hover:text-destructive"
+                disabled={actionPending || !viewerContextId || !normalizedCwd}
+                onClick={discardFileChanges}
+              >
+                <Undo2Icon className="size-3.5" />
+                <span>Discard</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label={`Stage changes to ${file.path}`}
+                className="min-w-0 flex-1 text-muted-foreground hover:text-emerald-500"
+                disabled={
+                  actionPending ||
+                  !canStage ||
+                  !viewerContextId ||
+                  !normalizedCwd
+                }
+                onClick={stageFileChanges}
+              >
+                <PlusIcon className="size-3.5" />
+                <span>Stage</span>
+              </Button>
+            </>
+          )}
         </div>
         {previewPatch ? (
           diffQuery.isPending && !diffQuery.data ? (

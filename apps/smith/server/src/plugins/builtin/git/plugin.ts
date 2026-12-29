@@ -144,6 +144,12 @@ const routes: readonly SmithPluginRoute[] = [
     )
   }),
 
+  // All that the branch changes since it left its base, also what is not
+  // committed. `git-diff` and `git-review` take `base.commit` as `base`.
+  read("/api/git-branch-files", async (_query, folder) =>
+    changes.branchFiles(await folder())
+  ),
+
   // Search the history of HEAD: `mode` is message (default), code, author, or
   // file; `q` is the text or the path. The rows and `commitsHasMore` are the
   // same as in `/api/git-changes`.
@@ -159,7 +165,13 @@ const routes: readonly SmithPluginRoute[] = [
 
   read("/api/git-diff", async (query, folder) => {
     const path = required(query.get("path"), "path")
-    return { path, patch: await changes.fileDiff(await folder(), path) }
+    const patch = await changes.fileDiff(
+      await folder(),
+      path,
+      stringField(query.get("base")),
+      stringField(query.get("previousPath"))
+    )
+    return { path, patch }
   }),
 
   read("/api/git-review", async (query, folder) => {
@@ -167,7 +179,8 @@ const routes: readonly SmithPluginRoute[] = [
     return changes.fileReview(
       await folder(),
       path,
-      stringField(query.get("previousPath"))
+      stringField(query.get("previousPath")),
+      stringField(query.get("base"))
     )
   }),
 
@@ -271,6 +284,7 @@ export const gitPlugin: SmithPlugin = {
       "git-history",
       "git-history-search",
       "git-commit-body",
+      "git-branch-files",
       "git-mutations",
     ],
   },

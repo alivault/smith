@@ -50,6 +50,7 @@ export const RIGHT_SIDEBAR_FILE_TREE_WIDTH_STORAGE_KEY =
 export const RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY =
   "smith-right-sidebar-history-height"
 export const DIFF_STYLE_STORAGE_KEY = "smith-diff-style"
+export const CHANGES_SCOPE_STORAGE_KEY = "smith-changes-scope"
 export const RIGHT_SIDEBAR_HISTORY_CLOSED_STORAGE_KEY =
   "smith-right-sidebar-history-closed"
 export const RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY =

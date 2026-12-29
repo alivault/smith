@@ -1,4 +1,3 @@
-import * as React from "react"
 import {
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
@@ -10,11 +9,8 @@ import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useIsMobile } from "@/hooks/use-mobile"
-import {
-  DIFF_STYLE_STORAGE_KEY,
-  safeLocalStorageGetItem,
-  safeLocalStorageSetItem,
-} from "@/lib/smith/storage"
+import { createStoredChoice } from "@/features/smith/stored-choice"
+import { DIFF_STYLE_STORAGE_KEY } from "@/lib/smith/storage"
 
 export type DiffStyle = "unified" | "split"
 
@@ -23,38 +19,12 @@ const STYLES = [
   { value: "split", label: "Split", Icon: Columns2Icon },
 ] as const
 
-const listeners = new Set<() => void>()
-let current: DiffStyle | undefined
-
-function getDiffStyle(): DiffStyle {
-  current ??=
-    safeLocalStorageGetItem(DIFF_STYLE_STORAGE_KEY) === "split"
-      ? "split"
-      : "unified"
-  return current
-}
-
-function setDiffStyle(style: DiffStyle) {
-  current = style
-  safeLocalStorageSetItem(DIFF_STYLE_STORAGE_KEY, style)
-  for (const listener of listeners) listener()
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
 /** How diffs show: one choice for the changes and all commit diffs. */
-export function useDiffStyle() {
-  return React.useSyncExternalStore(
-    subscribe,
-    getDiffStyle,
-    (): DiffStyle => "unified"
-  )
-}
+const diffStyle = createStoredChoice<DiffStyle>(DIFF_STYLE_STORAGE_KEY, [
+  "unified",
+  "split",
+])
+export const useDiffStyle = diffStyle.useChoice
 
 export function DiffStyleToggle() {
   const style = useDiffStyle()
@@ -65,9 +35,7 @@ export function DiffStyleToggle() {
       size={isMobile ? "default" : "sm"}
       aria-label="Diff layout"
       value={[style]}
-      onValueChange={([value]) => {
-        if (value === "unified" || value === "split") setDiffStyle(value)
-      }}
+      onValueChange={([value]) => diffStyle.choose(value)}
     >
       {STYLES.map(({ value, label, Icon }) => (
         <TitleTooltip key={value} title={label}>

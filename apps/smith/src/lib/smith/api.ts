@@ -820,6 +820,18 @@ export type GitCommitRemoteUrlResponse =
     }
   | ApiErrorResponse
 
+/** Where the current branch left its base (`git-branch-files`). */
+export type GitBranchBase = { commit: string; name: string }
+
+export type GitBranchFilesResponse =
+  | {
+      ok: true
+      cwd: string
+      base: GitBranchBase | null
+      files: Array<GitChangeFile> | null
+    }
+  | ApiErrorResponse
+
 export type GitFileDiffResponse =
   | {
       ok: true

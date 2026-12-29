@@ -167,6 +167,84 @@ void test("with the plugin on, all addresses answer", async () => {
   })
 })
 
+void test("the files of a branch: committed, renamed, changed and new", async () => {
+  await withServer([], async (call, repo) => {
+    const cwd = `cwd=${encodeURIComponent(repo)}`
+    const git = (...args: string[]) =>
+      run("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...args], {
+        cwd: repo,
+      })
+    type Files = Array<{ status: string; path: string; linesAdded?: number }>
+    const read = async () => {
+      // Answers of a moment ago stay in the cache for less than a second.
+      await new Promise((done) => setTimeout(done, 800))
+      const answer = await call(`/api/git-branch-files?${cwd}`)
+      assert.equal(answer.status, 200, JSON.stringify(answer.body))
+      const { base, files } = answer.body as {
+        base: { commit: string; name: string } | null
+        files: Files
+      }
+      return { base, files }
+    }
+    assert.ok((await listedFeatures(call)).includes("git-branch-files"))
+    await writeFile(join(repo, "old name.txt"), "1\n2\n3\n4\n5\n")
+    await git("add", ".")
+    await git("commit", "-qm", "Second")
+    const base = (await git("rev-parse", "HEAD")).stdout.trim()
+
+    await git("switch", "-qc", "topic")
+    await git("mv", "old name.txt", "new name.txt")
+    await writeFile(join(repo, "a.txt"), "two\nthree\n")
+    await git("commit", "-qam", "Third")
+    await writeFile(join(repo, "a.txt"), "two\nthree\nfour\n")
+    await writeFile(join(repo, "ünique.txt"), "new\n")
+    const topic = await read()
+    assert.deepEqual(topic.base, { commit: base, name: "main" })
+    assert.deepEqual(topic.files, [
+      { status: "M", path: "a.txt", linesAdded: 2, linesDeleted: 0 },
+      {
+        status: "R",
+        path: "new name.txt",
+        previousPath: "old name.txt",
+        linesAdded: 0,
+        linesDeleted: 0,
+      },
+      { status: "??", path: "ünique.txt" },
+    ])
+
+    // The diff and both sides are against the base, not HEAD.
+    const query = `${cwd}&base=${base}`
+    const diff = await call(`/api/git-diff?${query}&path=a.txt`)
+    assert.match(String(diff.body.patch), /\+three\n\+four/)
+    const review = await call(`/api/git-review?${query}&path=a.txt`)
+    assert.equal(review.body.oldContent, "two\n")
+    assert.equal(review.body.newContent, "two\nthree\nfour\n")
+    const created = await call(
+      `/api/git-diff?${query}&path=${encodeURIComponent("ünique.txt")}`
+    )
+    assert.match(String(created.body.patch), /\+new/)
+    assert.equal(
+      (await call(`/api/git-diff?${cwd}&base=--output%3Dx&path=a.txt`)).status,
+      400
+    )
+
+    // On the default branch: what the remote does not have.
+    await git("stash", "-qu")
+    await git("switch", "-q", "main")
+    await git("update-ref", "refs/remotes/origin/main", "HEAD~1")
+    const main = await read()
+    assert.equal(main.base?.name, "origin/main")
+    assert.deepEqual(
+      main.files.map((file) => file.path),
+      ["a.txt", "old name.txt"]
+    )
+
+    // No commit in common with a default branch.
+    await git("switch", "-q", "--orphan", "alone")
+    assert.deepEqual(await read(), { base: null, files: [] })
+  })
+})
+
 void test("with the plugin off, only the git of Smith answers", async () => {
   await withServer(["git", "todo"], async (call, repo) => {
     const cwd = `cwd=${encodeURIComponent(repo)}`

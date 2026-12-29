@@ -347,8 +347,148 @@ export async function changes(
   )
 }
 
-export async function fileDiff(cwd: string, path: string) {
+/** The base of the current branch: where it left the default branch. */
+type BranchBase = {
+  /** The commit that the branch is compared with. */
+  commit: string
+  /** The name to show, for example "main". */
+  name: string
+}
+
+async function firstLine(cwd: string, args: string[]) {
+  return (await gitAllowFailure(cwd, args, 5000)).stdout.trim()
+}
+
+/**
+ * The default branch of the repository, also when HEAD is on it: then the
+ * base is the remote branch, so what is not pushed shows. Without a remote,
+ * the local `main` or `master`.
+ */
+async function branchBase(cwd: string): Promise<BranchBase | null> {
+  const remoteHead = await firstLine(cwd, [
+    "symbolic-ref",
+    "--short",
+    "-q",
+    "refs/remotes/origin/HEAD",
+  ])
+  const candidates = [
+    ...(remoteHead ? [`refs/remotes/${remoteHead}`] : []),
+    "refs/remotes/origin/main",
+    "refs/remotes/origin/master",
+    "refs/heads/main",
+    "refs/heads/master",
+  ]
+  const current = await firstLine(cwd, [
+    "symbolic-ref",
+    "--short",
+    "-q",
+    "HEAD",
+  ])
+  for (const ref of candidates) {
+    // Empty when the ref does not exist, or has no commit in common.
+    const commit = await firstLine(cwd, ["merge-base", ref, "HEAD"])
+    if (!commit) continue
+    const short = ref.replace(/^refs\/(remotes|heads)\//, "")
+    const local = short.replace(/^origin\//, "")
+    return { commit, name: local === current ? short : local }
+  }
+  return null
+}
+
+/** `M\0path\0` or `R100\0old\0new\0`, from `--name-status -z`. */
+function parseNameStatusRecords(output: string) {
+  const fields = output.split("\0")
+  const files: Array<{ status: string; path: string; previousPath?: string }> =
+    []
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const status = fields[index]!.slice(0, 1)
+    if (status === "R" || status === "C") {
+      files.push({
+        status,
+        path: fields[index + 2] ?? "",
+        previousPath: fields[index + 1]!,
+      })
+      index += 1
+    } else files.push({ status, path: fields[index + 1]! })
+  }
+  return files.filter((file) => file.status && file.path)
+}
+
+/**
+ * All that the branch changes, also what is not committed: the work tree
+ * against the commit where the branch left its base. `base` is null when the
+ * repository has no such commit; `files` is null without a repository.
+ */
+export async function branchFiles(cwd: string) {
+  if (!(await insideWorkTree(cwd))) return { base: null, files: null }
+  return (
+    (await cachedGit(`branch-files:${cwd}`, async () => {
+      const base = await branchBase(cwd)
+      if (!base) return { base, files: [] }
+      const args = ["diff", "--no-ext-diff", "-M", "-z"]
+      const [nameStatus, numstat, uncommitted] = await Promise.all([
+        git(cwd, [...args, "--name-status", base.commit, "--"], 15_000),
+        gitAllowFailure(cwd, [...args, "--numstat", base.commit, "--"], 15_000),
+        changedFiles(cwd),
+      ])
+      const counts = parseNumstat(numstat.stdout)
+      const files = parseNameStatusRecords(nameStatus.stdout).map((file) => ({
+        ...file,
+        ...counts.get(file.path),
+      }))
+      // `git diff` does not know new files that git does not track.
+      const known = new Set(files.map((file) => file.path))
+      for (const { status, path } of uncommitted)
+        if (status === "??" && !known.has(path)) files.push({ status, path })
+      return {
+        base,
+        files: files.sort((left, right) =>
+          left.path < right.path ? -1 : left.path > right.path ? 1 : 0
+        ),
+      }
+    })) ?? { base: null, files: null }
+  )
+}
+
+/** The diff of a new file that git does not track. */
+async function untrackedDiff(cwd: string, relative: string) {
+  const fileStatus = await gitAllowFailure(
+    cwd,
+    ["status", "--porcelain=v1", "--", relative],
+    5000
+  )
+  if (!fileStatus.stdout.startsWith("??")) return ""
+  const output = await gitAllowFailure(cwd, [
+    "diff",
+    "--no-index",
+    "--no-ext-diff",
+    "--",
+    "/dev/null",
+    relative,
+  ])
+  return output.stdout
+}
+
+/** The diff of a file: what is not committed, or all since `base`. */
+export async function fileDiff(
+  cwd: string,
+  path: string,
+  base?: string,
+  previousPath?: string
+) {
   const relative = validateRelative(path)
+  if (base) {
+    validateRevision(base)
+    const paths = previousPath
+      ? [validateRelative(previousPath), relative]
+      : [relative]
+    const since = await git(
+      cwd,
+      ["diff", "--no-ext-diff", "-M", base, "--", ...paths],
+      15_000
+    )
+    return since.stdout || untrackedDiff(cwd, relative)
+  }
   let output = await git(cwd, ["diff", "--no-ext-diff", "--", relative])
   if (!output.stdout)
     output = await git(cwd, [
@@ -358,36 +498,22 @@ export async function fileDiff(cwd: string, path: string) {
       "--",
       relative,
     ])
-  if (!output.stdout) {
-    const fileStatus = await gitAllowFailure(
-      cwd,
-      ["status", "--porcelain=v1", "--", relative],
-      5000
-    )
-    if (fileStatus.stdout.startsWith("??")) {
-      output = await gitAllowFailure(cwd, [
-        "diff",
-        "--no-index",
-        "--no-ext-diff",
-        "--",
-        "/dev/null",
-        relative,
-      ])
-    }
-  }
-  return output.stdout
+  return output.stdout || untrackedDiff(cwd, relative)
 }
 
+/** Both sides of a file: the work tree, and HEAD or `base`. */
 export async function fileReview(
   cwd: string,
   path: string,
-  previousPath: string | undefined
+  previousPath: string | undefined,
+  base = "HEAD"
 ) {
+  validateRevision(base)
   const relative = validateRelative(path)
   const previous = previousPath ? validateRelative(previousPath) : undefined
   const old = await gitAllowFailure(cwd, [
     "show",
-    `HEAD:${previous ?? relative}`,
+    `${base}:${previous ?? relative}`,
   ])
   let newContent = ""
   let binary = old.stdout.includes("\0")

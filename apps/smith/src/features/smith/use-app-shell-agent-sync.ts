@@ -1330,6 +1330,11 @@ export function useAppShellAgentSync({
                 refetchType: "active",
               }),
               queryClient.invalidateQueries({
+                queryKey: smithQueryKeys.gitFileDiffs(viewerContextId, cwd),
+                exact: false,
+                refetchType: "active",
+              }),
+              queryClient.invalidateQueries({
                 queryKey: smithQueryKeys.gitFileReviews(viewerContextId, cwd),
                 exact: false,
                 refetchType: "active",
