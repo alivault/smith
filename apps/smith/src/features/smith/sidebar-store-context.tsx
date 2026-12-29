@@ -5,6 +5,7 @@
  */
 import * as React from "react"
 
+import { agentMatchesStatusFilter } from "@/features/smith/agent-status-filter"
 import type {
   AppShellSidebarStore,
   AppShellSidebarStoreSnapshot,
@@ -34,6 +35,24 @@ export function useTurnStartedAt(agentId: string | undefined) {
       : undefined
     if (!agent?.streaming || !agent.turnStartedAt) return 0
     return Date.parse(agent.turnStartedAt) || 0
+  })
+}
+
+/**
+ * What an agent waits on (a job, a timer, a watch or subagents), or "" while
+ * it works, needs the user or waits on nothing. The same rule as for the clock
+ * in its sidebar row.
+ */
+export function useAgentWaiting(agentId: string | undefined) {
+  const store = React.useContext(SidebarStoreContext)
+  const source: typeof EMPTY_STORE = store ?? EMPTY_STORE
+  return useSelector(source, (snapshot) => {
+    const agent = agentId
+      ? snapshot.derived?.sidebarAgents.find((entry) => entry.id === agentId)
+      : undefined
+    return agent?.waiting && agentMatchesStatusFilter(agent, "pending")
+      ? agent.waiting
+      : ""
   })
 }
 

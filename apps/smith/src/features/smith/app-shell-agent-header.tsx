@@ -7,6 +7,7 @@ import {
 } from "@/features/smith/agent/agent-lineage"
 import {
   ArchiveIcon,
+  ClockIcon,
   EllipsisIcon,
   PencilIcon,
   SquarePenIcon,
@@ -24,6 +25,8 @@ import {
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import { TitleTooltip } from "@/components/ui/tooltip"
+import { agentWaitingLabel } from "@/features/smith/agent-waiting"
+import { useAgentWaiting } from "@/features/smith/sidebar-store-context"
 import { SubagentsButton } from "@/features/smith/plugins/subagents"
 import {
   formatDisplayPath,
@@ -161,6 +164,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
     ? loadingDisplayAgentTitle
     : getCurrentAgentTitleFromState(agentHeaderState)
   const agentInfo = useAgentInfo(viewerContextId, agentHeaderState.agentId)
+  const waiting = useAgentWaiting(agentHeaderState.agentId)
   // A worktree folder has the branch name, so the branch text covers it.
   const showFolderName = Boolean(displayAgentCwd && !agentInfo?.worktree)
   // "machine:folder", like ssh and scp, when the hub has more machines.
@@ -283,6 +287,18 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                 agentId={agentHeaderState.agentId}
                 viewerContextId={viewerContextId}
               />
+              {waiting && !isAgentViewLoading ? (
+                <TitleTooltip title={agentWaitingLabel(waiting)}>
+                  <span
+                    role="img"
+                    aria-label={agentWaitingLabel(waiting)}
+                    data-agent-waiting=""
+                    className="text-muted-foreground"
+                  >
+                    <ClockIcon className="size-3" />
+                  </span>
+                </TitleTooltip>
+              ) : null}
             </span>
           </div>
         </TitleBox>
