@@ -27,9 +27,11 @@ import { Spinner } from "@/components/ui/spinner"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
   DiffStyleToggle,
+  ToggleAllDiffsButton,
   useDiffStyle,
   type DiffStyle,
 } from "@/features/smith/diff-style"
+import { isAltChange } from "@/features/smith/machines"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { useSmithDiffThemeOptions } from "@/features/smith/smith-diff-theme"
 import {
@@ -531,8 +533,10 @@ function CommitSingleFileDiff({
 function CommitPatchDiffs({
   comments,
   diffStyle,
+  fileDiffs,
+  onOpenFilesChange,
   onStartComment,
-  patch,
+  openFiles,
   pendingComment,
   stuckFileValue,
 }: {
@@ -543,15 +547,12 @@ function CommitPatchDiffs({
     path: string
     side: AnnotationSide
   }) => void
-  patch: string
+  fileDiffs: Array<FileDiffMetadata>
+  openFiles: Array<string>
+  onOpenFilesChange: (openFiles: Array<string>) => void
   pendingComment?: PendingCommitDiffLineComment | null
   stuckFileValue: string
 }) {
-  const fileDiffs = parsePatchFiles(patch).flatMap((parsed) => parsed.files)
-  const firstValue = fileDiffs[0]
-    ? commitFileDiffValue(fileDiffs[0], 0)
-    : undefined
-
   if (fileDiffs.length === 0) {
     return (
       <div className="p-4">
@@ -572,7 +573,17 @@ function CommitPatchDiffs({
     >
       <Accordion
         multiple
-        defaultValue={firstValue ? [firstValue] : []}
+        value={openFiles}
+        onValueChange={(nextOpenFiles, details) => {
+          // An Option-click opens or closes all files.
+          onOpenFilesChange(
+            !isAltChange(details)
+              ? nextOpenFiles
+              : nextOpenFiles.length > openFiles.length
+                ? fileDiffs.map(commitFileDiffValue)
+                : []
+          )
+        }}
         className="border-b border-border/80"
       >
         {fileDiffs.map((fileDiff, index) => (
@@ -753,6 +764,23 @@ export function CommitDiffContent({
       tabTitle: tab.title,
     })
   }
+  // The files of a whole commit; the diff of one file has no list.
+  const patch = tab?.path ? undefined : diffQuery.data?.patch
+  const fileDiffs = patch
+    ? parsePatchFiles(patch).flatMap((parsed) => parsed.files)
+    : []
+  // The first file is open until the user changes something.
+  const [chosenOpenFiles, setChosenOpenFiles] = React.useState<{
+    tabKey: string
+    files: Array<string>
+  } | null>(null)
+  const openFiles =
+    chosenOpenFiles && chosenOpenFiles.tabKey === tab?.key
+      ? chosenOpenFiles.files
+      : fileDiffs.slice(0, 1).map(commitFileDiffValue)
+  const setOpenFiles = (files: Array<string>) => {
+    if (tab) setChosenOpenFiles({ tabKey: tab.key, files })
+  }
   const pendingComment: PendingCommitDiffLineComment | null = commentTarget
     ? {
         ...commentTarget,
@@ -771,6 +799,10 @@ export function CommitDiffContent({
     updateStickyCommitFileHeader(diffScrollRef.current)
   }, [tab?.key, diffQuery.data?.patch])
 
+  React.useEffect(() => {
+    updateStickyCommitFileHeader(diffScrollRef.current)
+  }, [chosenOpenFiles])
+
   if (!tab) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
@@ -783,7 +815,19 @@ export function CommitDiffContent({
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background p-2">
         <CommitDiffHeaderTitle tab={tab} />
-        <DiffStyleToggle />
+        <div className="flex shrink-0 items-center gap-2">
+          {fileDiffs.length > 0 ? (
+            <ToggleAllDiffsButton
+              anyOpen={openFiles.length > 0}
+              onToggle={() =>
+                setOpenFiles(
+                  openFiles.length > 0 ? [] : fileDiffs.map(commitFileDiffValue)
+                )
+              }
+            />
+          ) : null}
+          <DiffStyleToggle />
+        </div>
       </div>
       <div className="relative min-h-0 flex-1">
         {/* Isolated, so the sticky file headers stay below the shadows. */}
@@ -822,11 +866,12 @@ export function CommitDiffContent({
             />
           ) : diffQuery.data?.patch ? (
             <CommitPatchDiffs
-              key={`${diffQuery.data.commit}:${diffQuery.data.mode}`}
               comments={commentsForTab}
               diffStyle={diffStyle}
+              fileDiffs={fileDiffs}
+              openFiles={openFiles}
+              onOpenFilesChange={setOpenFiles}
               onStartComment={startLineComment}
-              patch={diffQuery.data.patch}
               pendingComment={pendingComment}
               stuckFileValue={stickyCommitFileValue}
             />

@@ -8,6 +8,7 @@ import { MultiFileDiff, PatchDiff } from "@pierre/diffs/react"
 import { LineCommentForm } from "@/features/smith/line-comment-form"
 import {
   DiffStyleToggle,
+  ToggleAllDiffsButton,
   useDiffStyle,
   type DiffStyle,
 } from "@/features/smith/diff-style"
@@ -508,6 +509,17 @@ function useFileReviewContentView({
     updateStickyReviewFileHeader(changesScrollRef.current)
   }, [openFiles])
 
+  // `openFiles` can still name files that have no changes now.
+  const anyFileOpen = changedFiles.some((file) =>
+    openFiles.includes(reviewFileValue(file))
+  )
+  const setAllFilesOpen = (open: boolean) => {
+    dispatch({
+      type: "openFilesChanged",
+      openFiles: open ? changedFiles.map(reviewFileValue) : [],
+    })
+  }
+
   const bulkActionPending = bulkGitActionMutation.isPending
   const bulkActionDisabled =
     bulkActionPending ||
@@ -579,6 +591,12 @@ function useFileReviewContentView({
           </span>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {changedFiles.length > 0 ? (
+            <ToggleAllDiffsButton
+              anyOpen={anyFileOpen}
+              onToggle={() => setAllFilesOpen(!anyFileOpen)}
+            />
+          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -681,15 +699,14 @@ function useFileReviewContentView({
               value={openFiles}
               onValueChange={(nextOpenFiles, details) => {
                 // An Option-click opens or closes all files.
-                const opened = nextOpenFiles.length > openFiles.length
-                dispatch({
-                  type: "openFilesChanged",
-                  openFiles: !isAltChange(details)
-                    ? nextOpenFiles
-                    : opened
-                      ? changedFiles.map(reviewFileValue)
-                      : [],
-                })
+                if (isAltChange(details)) {
+                  setAllFilesOpen(nextOpenFiles.length > openFiles.length)
+                } else {
+                  dispatch({
+                    type: "openFilesChanged",
+                    openFiles: nextOpenFiles,
+                  })
+                }
               }}
               className="border-b border-border/80"
             >

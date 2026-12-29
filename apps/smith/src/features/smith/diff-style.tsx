@@ -1,6 +1,12 @@
 import * as React from "react"
-import { Columns2Icon, Rows2Icon } from "lucide-react"
+import {
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
+  Columns2Icon,
+  Rows2Icon,
+} from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -75,5 +81,29 @@ export function DiffStyleToggle() {
         </TitleTooltip>
       ))}
     </ToggleGroup>
+  )
+}
+
+/** Opens or closes all files of a list of diffs, as an Option-click on one. */
+export function ToggleAllDiffsButton({
+  anyOpen,
+  onToggle,
+}: {
+  anyOpen: boolean
+  onToggle: () => void
+}) {
+  const isMobile = useIsMobile()
+  const label = anyOpen ? "Collapse all" : "Expand all"
+  return (
+    <TitleTooltip title={label}>
+      <Button
+        variant="ghost"
+        size={isMobile ? "icon" : "icon-sm"}
+        aria-label={label}
+        onClick={onToggle}
+      >
+        {anyOpen ? <ChevronsDownUpIcon /> : <ChevronsUpDownIcon />}
+      </Button>
+    </TitleTooltip>
   )
 }
