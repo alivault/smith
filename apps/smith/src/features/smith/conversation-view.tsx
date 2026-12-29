@@ -2247,15 +2247,17 @@ function UserMessageFooter({
         <TitleTooltip
           title={
             editDisabled
-              ? "Wait for the agent to finish to edit"
+              ? "Can't edit while the agent works"
               : "Edit and resend from here"
           }
         >
           <Button
             variant="ghost"
             size="icon-xs"
-            className="text-muted-foreground"
+            className="text-muted-foreground aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
             disabled={editDisabled}
+            // The tooltip tells why: a disabled button gets no pointer.
+            focusableWhenDisabled
             aria-label="Edit user message"
             onClick={(event) => editUserMessage(entryId, event.currentTarget)}
           >
