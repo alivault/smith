@@ -39,7 +39,7 @@ function ToolHeader(props: React.ComponentProps<typeof ToolLine>) {
     <TraceCollapsibleTrigger
       data-conversation-tool-collapsible-trigger="true"
       // The time and the arrow are at the right, as in the row of the group.
-      className="w-full gap-2"
+      row
     >
       <ToolLine {...props} />
     </TraceCollapsibleTrigger>

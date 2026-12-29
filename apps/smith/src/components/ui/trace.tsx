@@ -130,8 +130,11 @@ function TraceCollapsibleTrigger({
   className,
   children,
   chevron = true,
+  row = false,
   ...props
 }: React.ComponentProps<typeof CollapsibleTrigger> & {
+  /** The line is as wide as the content, and all of it lights up as one. */
+  row?: boolean
   /** False when the row draws its chevron itself (see `TraceChevron`). */
   chevron?: boolean
 }) {
@@ -140,6 +143,10 @@ function TraceCollapsibleTrigger({
       data-slot="trace-collapsible-trigger"
       className={cn(
         "group/trace-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-left text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 has-[[data-status=error]]:text-destructive",
+        // The highlight is a part of the button, so what lights up is what
+        // the user can click. Lines are 8 px apart: two highlights touch.
+        row &&
+          "relative isolate w-full gap-2 before:absolute before:-inset-x-2 before:-inset-y-1 before:-z-1 before:rounded-md before:transition-colors hover:before:bg-muted",
         className
       )}
       {...props}
@@ -177,9 +184,9 @@ function TraceCollapsibleContent({
       data-slot="trace-collapsible-content"
       className={cn(
         "h-(--collapsible-panel-height) min-w-0 overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none",
-        // The `pr-1` below is room for a focus ring: the content itself ends
-        // where the line above it ends.
-        rail && "-mr-1"
+        // The `pr-2` below is room for the highlight of a line: the content
+        // itself ends where the line above it ends.
+        rail && "-mr-2"
       )}
       {...props}
     >
@@ -187,7 +194,7 @@ function TraceCollapsibleContent({
         data-slot="trace-collapsible-content-inner"
         className={cn(
           rail
-            ? "mt-2 mb-1 ml-[calc(--spacing(2)-1px)] min-w-0 border-l pr-1 pl-4 leading-relaxed wrap-break-word text-muted-foreground"
+            ? "mt-2 mb-1 ml-[calc(--spacing(2)-1px)] min-w-0 border-l pr-2 pl-4 leading-relaxed wrap-break-word text-muted-foreground"
             : "mt-2 min-w-0",
           className
         )}

@@ -2748,7 +2748,7 @@ function AssistantStepsGroup({
         <TraceCollapsibleTrigger
           data-conversation-tool-collapsible-trigger="true"
           // The time and the arrow stay in place while the lines change.
-          className="w-full gap-2"
+          row
         >
           <TraceIcon>
             {live ? (
