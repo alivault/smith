@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useGitErrorToast } from "./use-git-error-toast"
 import { useGitFetch } from "./use-git-fetch"
 import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
@@ -121,6 +122,7 @@ function GitRepositorySummary({
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const enabled = Boolean(active && viewerContextId && normalizedCwd)
+  const isMobile = useIsMobile()
   const statusQuery = useQuery({
     ...gitStatusQueryOptions({
       machineId,
@@ -196,8 +198,10 @@ function GitRepositorySummary({
             <Button
               type="button"
               variant="ghost"
+              size={isMobile ? "default" : "sm"}
               aria-label="Switch branch"
-              className="-mx-1 min-w-0 shrink font-normal text-muted-foreground"
+              // The text size of the folder name before it.
+              className="-mx-1 min-w-0 shrink text-sm font-normal text-muted-foreground"
               onClick={onBranchClick}
             >
               <span className="min-w-0 truncate">{branchLabel}</span>
@@ -221,6 +225,7 @@ export function GitPanelToolbar({
 }: GitScopedProps) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
+  const isMobile = useIsMobile()
   const normalizedCwd = normalizeCwd(cwd)
   const [branchDialogOpen, setBranchDialogOpen] = React.useState(false)
   const [commitDialogOpen, setCommitDialogOpen] = React.useState(false)
@@ -422,6 +427,7 @@ export function GitPanelToolbar({
             >
               <Button
                 variant="outline"
+                size={isMobile ? "default" : "sm"}
                 onClick={() => {
                   setCommitDialogOpen(true)
                 }}
@@ -438,6 +444,7 @@ export function GitPanelToolbar({
             >
               <Button
                 variant="outline"
+                size={isMobile ? "default" : "sm"}
                 disabled={gitActionBusy}
                 onClick={() => {
                   gitActionMutation.mutate("push")
@@ -455,6 +462,7 @@ export function GitPanelToolbar({
             >
               <Button
                 variant="outline"
+                size={isMobile ? "default" : "sm"}
                 disabled={gitActionBusy}
                 onClick={() => {
                   gitActionMutation.mutate("force-push")
@@ -469,6 +477,7 @@ export function GitPanelToolbar({
             <TitleTooltip title="Fetch remote changes without merging">
               <Button
                 variant="outline"
+                size={isMobile ? "default" : "sm"}
                 disabled={gitActionBusy}
                 onClick={() => fetchChanges(normalizedCwd)}
               >
@@ -481,6 +490,7 @@ export function GitPanelToolbar({
             <TitleTooltip title="Pull" kbd={formatShortcutLabel(pullShortcut)}>
               <Button
                 variant="outline"
+                size={isMobile ? "default" : "sm"}
                 disabled={gitActionBusy}
                 onClick={() => {
                   gitActionMutation.mutate("pull")

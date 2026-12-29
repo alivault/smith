@@ -100,6 +100,7 @@ import {
   useScrollGradients,
 } from "@/features/smith/scroll-gradient-utils"
 import type { GitActionResponse, GitChangeFile } from "@/lib/smith/api"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { isAltChange } from "@/features/smith/machines"
@@ -406,6 +407,7 @@ function useFileReviewContentView({
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const queryClient = useQueryClient()
+  const isMobile = useIsMobile()
   const [state, dispatch] = React.useReducer(
     fileReviewReducer,
     initialFileReviewState
@@ -543,7 +545,13 @@ function useFileReviewContentView({
         active={active}
       />
       <ProjectFileIconSprite />
-      <div className="flex min-h-12 shrink-0 flex-col justify-center gap-2 border-b border-border/70 bg-background p-2">
+      <div
+        className={cn(
+          "flex shrink-0 flex-col justify-center gap-2 border-b border-border/70 bg-background p-2",
+          // As high as with its buttons, also before they load.
+          isMobile ? "min-h-[49px]" : "min-h-[45px]"
+        )}
+      >
         <fieldset disabled={machineReadOnly} className="contents">
           <GitPanelToolbar
             viewerContextId={viewerContextId}
@@ -569,7 +577,7 @@ function useFileReviewContentView({
               render={
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size={isMobile ? "icon" : "icon-sm"}
                   aria-label="Diff actions"
                   disabled={bulkActionDisabled}
                 />
@@ -623,6 +631,7 @@ function useFileReviewContentView({
           </DropdownMenu>
           <ToggleGroup
             variant="outline"
+            size={isMobile ? "default" : "sm"}
             value={[diffStyle]}
             onValueChange={(values) => {
               const value = values[0]
