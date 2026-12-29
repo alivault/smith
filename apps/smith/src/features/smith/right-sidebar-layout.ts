@@ -94,6 +94,13 @@ export type LayoutPane = {
   preview?: TabRowItem
   /** The file tree shows next to an open file of this pane. */
   tree?: true
+  /** A file or the Browser made the pane wider (`openTabWithRoom`). */
+  widened?: {
+    /** The pixels before that, of the pane or of the split that has it. */
+    from: number
+    /** The files and the Browser that the narrow pane had already. */
+    had: Array<TabRowItem>
+  }
 }
 
 type LayoutSplit = {
@@ -496,9 +503,12 @@ function withoutTabs(
 ): LayoutPane {
   const tabs = pane.tabs.filter((item) => !gone(item))
   if (tabs.length === pane.tabs.length) return pane
-  const { preview, ...rest } = pane
+  const { preview, widened, ...rest } = pane
   return {
     ...rest,
+    ...(widened
+      ? { widened: { ...widened, had: widened.had.filter((i) => !gone(i)) } }
+      : {}),
     tabs,
     shown: tabs.includes(pane.shown)
       ? pane.shown
@@ -581,12 +591,13 @@ export function showConversationAlone(layout: SidebarLayout): SidebarLayout {
 export function openSidePane(
   layout: SidebarLayout,
   canOpen: (item: SidebarTabItem) => boolean,
-  defaults: ReadonlyArray<SidebarTabItem>
+  defaults: ReadonlyArray<SidebarTabItem>,
+  areaWidth: number
 ): SidebarLayout {
   const last = layout.lastSide?.tabs.filter(canOpen) ?? []
   const [first, ...others] = last.length > 0 ? last : defaults.filter(canOpen)
   if (!first) return layout
-  const opened = openTab(layout, first, { pin: true })
+  const opened = openTabWithRoom(layout, first, areaWidth, { pin: true })
   const paneId = paneOfItem(opened, first)?.id
   return selectTab(
     others.reduce(
@@ -706,8 +717,8 @@ function isRoomy(item: TabRowItem) {
  * Open a tab that the user asked for. A pane that starts to show a file or
  * the Browser gets wide enough for it. The space comes only from the
  * conversation, which keeps half of the area. A pane that shows one already
- * has the width that the user wants for it, and no other change of the tabs
- * changes a width.
+ * has the width that the user wants for it. The pane gets its width back when
+ * they close (`withoutWideTabs`). No other change of the tabs changes a width.
  */
 export function openTabWithRoom(
   layout: SidebarLayout,
@@ -720,15 +731,27 @@ export function openTabWithRoom(
   if (!pane || !isRoomy(item) || next.expanded) return next
   const before = layout.expanded ? undefined : findPane(layout, pane.id)
   if (before && isRoomy(before.shown)) return next
-  const root = withRoomFor(next.root, pane.id, areaWidth)
-  return root === next.root ? next : { ...next, root }
+  const { root, from } = withRoomFor(next.root, pane.id, areaWidth)
+  if (from === undefined) return next
+  return withPane({ ...next, root }, pane.id, (current) =>
+    current.widened
+      ? current
+      : {
+          ...current,
+          widened: {
+            from,
+            had: current.tabs.filter((tab) => tab !== item && isRoomy(tab)),
+          },
+        }
+  )
 }
 
 function withRoomFor(
   root: LayoutNode,
   paneId: string,
   areaWidth: number
-): LayoutNode {
+): { root: LayoutNode; from?: number } {
+  let from: number | undefined
   // The height does not change a width.
   const shown = shownNodeSizes(root, { width: areaWidth, height: MAX_PIXELS })
   const widthOf = (id: string) => shown.get(id)?.width ?? 0
@@ -752,6 +775,7 @@ function withRoomFor(
       widthOf(rest.id) - Math.max(leastSize(rest, "row"), areaWidth / 2)
     const more = Math.min(wanted - width, free)
     if (!(more >= 1)) return node
+    from = node.sizes[index]
     return {
       ...node,
       sizes: node.sizes.with(
@@ -760,7 +784,51 @@ function withRoomFor(
       ),
     }
   }
+  return { root: visit(root), from }
+}
+
+/** A file or the Browser for which the pane is wide is still open. */
+function needsWidth({ tabs, shown, widened }: LayoutPane) {
+  return tabs.some(
+    (tab) => isRoomy(tab) && (tab === shown || !widened?.had.includes(tab))
+  )
+}
+
+/**
+ * After tabs went, before their empty panes go: a pane that a file or the
+ * Browser made wider, and that has none now, gets the width that it had
+ * before ("restore", when they closed), or keeps this one ("keep", when they
+ * moved to another place). "restore" also undoes what the user did to the
+ * width while one of them showed.
+ */
+function withoutWideTabs(root: LayoutNode, width: "restore" | "keep") {
+  const visit = (node: LayoutNode): LayoutNode => {
+    if (node.type === "pane" || !hasConversation(node)) return node
+    const sizes = [...node.sizes]
+    const children = node.children.map((child, index) => {
+      if (hasConversation(child)) return visit(child)
+      const widened = layoutPanes(child).flatMap((pane) => pane.widened ?? [])
+      if (node.direction === "column" || widened.length === 0) return child
+      if (layoutPanes(child).some(needsWidth)) return child
+      if (width === "restore")
+        sizes[index] = Math.min(...widened.map(({ from }) => from))
+      return withoutWidened(child)
+    })
+    return { ...node, children, sizes }
+  }
   return visit(root)
+}
+
+/** The panes of a node keep the width that they have now. */
+function withoutWidened(
+  node: LayoutNode,
+  when: (pane: LayoutPane) => boolean = () => true
+) {
+  return mapPanes(node, (pane) => {
+    if (!pane.widened || !when(pane)) return pane
+    const { widened: _widened, ...rest } = pane
+    return rest
+  })
 }
 
 export function openDocumentTab(
@@ -823,11 +891,15 @@ export function closeTabs(
         item !== "conversation" && items.includes(item)
     )
   if (gone.length === 0) return layout
-  let next: SidebarLayout = {
-    ...(gone.includes("terminal") ? withoutTerminalPlace(layout) : layout),
-    root: mapPanes(layout.root, (pane) =>
+  const root = withoutWideTabs(
+    mapPanes(layout.root, (pane) =>
       withoutTabs(pane, (item) => (gone as Array<TabRowItem>).includes(item))
     ),
+    "restore"
+  )
+  let next: SidebarLayout = {
+    ...(gone.includes("terminal") ? withoutTerminalPlace(layout) : layout),
+    root,
     documents: layout.documents.filter(
       (document) =>
         !gone.includes(documentTabRowItem(sidebarDocumentId(document)))
@@ -841,7 +913,7 @@ export function closeTabs(
         ...next,
         lastSide: {
           tabs: gone.filter((item) => !documentIdOfTabRowItem(item)),
-          width: besideConversation(layout.root).chosen || DEFAULT_SIZE.width,
+          width: besideConversation(root).chosen || DEFAULT_SIZE.width,
         },
       }
     : next
@@ -977,7 +1049,10 @@ export function moveTab(
             withoutTabs(pane, (tab) => tab === item)
           )
         )
-  return focusPane(collapse({ ...layout, root }), paneId)
+  return focusPane(
+    collapse({ ...layout, root: withoutWideTabs(root, "keep") }),
+    paneId
+  )
 }
 
 /**
@@ -1025,7 +1100,10 @@ export function splitWithTab(
       )
     )
   }
-  return focusPane(collapse({ ...layout, root }), added.id)
+  return focusPane(
+    collapse({ ...layout, root: withoutWideTabs(root, "keep") }),
+    added.id
+  )
 }
 
 /** Move the line between two neighbours by pixels of the screen. */
@@ -1063,6 +1141,12 @@ export function resizePanes(
       : [both * share, both * (1 - share)]
     return {
       ...node,
+      // A width that the user gives to other tabs stays.
+      children: node.children.map((child, index) =>
+        node.direction === "row" && (index === first || index === second)
+          ? withoutWidened(child, (pane) => !isRoomy(pane.shown))
+          : child
+      ),
       sizes: node.sizes.with(first, sizes[0]).with(second, sizes[1]),
     }
   }
@@ -1625,6 +1709,7 @@ export function parseLayout(
       const [first] = tabs
       if (!first) return null
       const shown = currentTabItem(node.shown)
+      const widened = record(node.widened)
       const has = (item: unknown): item is TabRowItem =>
         (tabs as Array<unknown>).includes(item)
       return {
@@ -1640,6 +1725,14 @@ export function parseLayout(
           ? { preview: node.preview }
           : {}),
         ...(node.tree === true ? { tree: true } : {}),
+        ...(typeof widened?.from === "number" && widened.from >= 1
+          ? {
+              widened: {
+                from: cleanPixels(widened.from, DEFAULT_SIZE.width),
+                had: list(widened.had).map(currentTabItem).filter(has),
+              },
+            }
+          : {}),
       }
     }
     if (node.type !== "split") return null

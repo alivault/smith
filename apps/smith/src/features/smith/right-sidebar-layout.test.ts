@@ -397,7 +397,7 @@ describe("open and close", () => {
     expect(activeFileOf(layout)).toBe("")
     expectSound(layout)
     const open = (from: SidebarLayout, can = true) =>
-      openSidePane(from, () => can, ["files"])
+      openSidePane(from, () => can, ["files"], 2000)
     expect(show(open(layout))).toBe("row(talk* | 500 changes*)")
     expect(open(layout).closedPlugins).toEqual([])
     expect(open(layout).lastSide).toBeUndefined()
@@ -747,7 +747,7 @@ describe("folder, inheritance, screen and storage", () => {
     const files = layoutForFolder(openTab(createLayout(), "file:a.ts"), "/a")
     const next = layoutForFolder(files, "/b")
     expect(show(next)).toBe("talk*")
-    expect(show(openSidePane(next, () => true, ["terminal"]))).toContain(
+    expect(show(openSidePane(next, () => true, ["terminal"], 2000))).toContain(
       "terminal*"
     )
   })
@@ -989,7 +989,7 @@ describe("folder, inheritance, screen and storage", () => {
         () => (random(9) ? layout : inheritedLayout(layout)),
         () => arriveTab(layout, item),
         () => (random(9) ? layout : closeTabs(layout, items)),
-        () => openSidePane(layout, () => true, ["files"]),
+        () => openSidePane(layout, () => true, ["files"], 1400),
         () => expandPane(layout, pane),
         () => shrinkPane(layout),
         () => showConversationAlone(layout),
@@ -1097,5 +1097,68 @@ describe("room for a file or the Browser", () => {
     expect(show(open(below, "file:a", 1400, paneWith(below, "terminal")))).toBe(
       "row(talk* | 700 column(0.5 changes* | 0.5 terminal file:a*))"
     )
+  })
+
+  describe("the width comes back when they close", () => {
+    const wide = open(changes, "file:a", 2000)
+    const line = (layout: SidebarLayout) => placeLayout(layout).dividers[0]
+    const resized = (layout: SidebarLayout, delta: number) =>
+      resizePanes(layout, line(layout), delta, { width: 2000, height: 900 })
+
+    test("of a file and of the Browser", () => {
+      expect(show(closeTabs(wide, ["file:a"]))).toBe(show(changes))
+      const page = open(changes, "browser", 1400)
+      expect(show(closeTabs(page, ["browser"]))).toBe(show(changes))
+      // Also after the page loads again.
+      expect(
+        show(
+          closeTabs(parseLayout(JSON.parse(JSON.stringify(wide)))!, ["file:a"])
+        )
+      ).toBe(show(changes))
+    })
+
+    test("after the last one, also when the next file took its tab", () => {
+      const next = open(wide, "file:b", 2000)
+      expect(show(next)).toContain("| 840 changes file:b*")
+      expect(show(closeTabs(next, ["file:b"]))).toBe(show(changes))
+      const two = openTab(pinTab(wide, "file:a"), "file:b", { pin: true })
+      const one = closeTabs(two, ["file:b"])
+      expect(show(one)).toBe("row(talk* | 840 changes file:a*)")
+      const hidden = selectTab(one, CHANGES)
+      expect(show(closeTabs(hidden, ["file:a"]))).toBe(show(changes))
+    })
+
+    test("a Browser that waits in the narrow pane does not hold it", () => {
+      const arrived = arriveTab(changes, "browser")
+      const file = open(arrived, "file:a", 2000)
+      expect(show(closeTabs(file, ["file:a"]))).toContain("| 320 changes*")
+      const page = closeTabs(selectTab(file, "browser"), ["file:a"])
+      expect(show(page)).toContain("| 840 ")
+      expect(show(closeTabs(page, ["browser"]))).toBe(show(changes))
+    })
+
+    test("a side pane that closes opens again as it was", () => {
+      const lone = closeTabs(open(createLayout(), "file:a", 2000), ["file:a"])
+      expect(show(lone)).toBe("talk*")
+      expect(show(openTab(lone, CHANGES))).toBe("row(talk* | 320 changes*)")
+    })
+
+    test("a width of the user for a file goes, for other tabs it stays", () => {
+      expect(show(closeTabs(resized(wide, 100), ["file:a"]))).toBe(
+        show(changes)
+      )
+      const list = resized(selectTab(wide, CHANGES), 100)
+      expect(show(closeTabs(list, ["file:a"]))).toContain("| 740 changes*")
+    })
+
+    test("also of a tab that moved in the wide place, not of one that left", () => {
+      const area = { width: 2000, height: 900 }
+      const below = splitWithTab(wide, "file:a", "p1", "bottom", area)
+      expect(show(below)).toContain("| 840 column(")
+      expect(show(closeTabs(below, ["file:a"]))).toBe(show(changes))
+      const left = splitWithTab(wide, "file:a", "p0", "left", area)
+      expect(show(left)).toContain("| 840 changes*")
+      expect(show(closeTabs(left, ["file:a"]))).toContain("| 840 changes*")
+    })
   })
 })

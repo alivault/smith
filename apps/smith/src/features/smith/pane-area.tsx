@@ -276,7 +276,8 @@ export function PaneArea({
           leadingPluginTabIds().find((id) =>
             isTabVisible(support, id, false)
           ) ?? "files",
-        ]
+        ],
+        getShellLayout().panesWidth
       )
     )
   const isLone = visible.root.type === "pane"
