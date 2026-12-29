@@ -427,7 +427,7 @@ function useAppShellAuthDialogControllerView({
         placeholder="Search login providers"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         <CommandEmpty>
           {providersQuery.isLoading
             ? "Loading providers…"
@@ -488,7 +488,7 @@ function useAppShellAuthDialogControllerView({
         placeholder="Search logged-in providers"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         <CommandEmpty>
           {providersQuery.isLoading
             ? "Loading providers…"

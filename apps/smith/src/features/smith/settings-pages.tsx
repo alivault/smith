@@ -357,7 +357,7 @@ export function SettingsListPage({
             }
           }}
         />
-        <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)]">
+        <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
               <Spinner size="xs" /> Loading…

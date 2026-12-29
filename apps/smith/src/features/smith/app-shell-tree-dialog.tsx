@@ -1338,7 +1338,7 @@ function useTreeBrowsePanelView({
         />
         <CommandList
           ref={treeListRef}
-          className="max-h-none min-h-0 flex-1 md:max-h-[min(calc(80vh_-_9rem),32rem)]"
+          className="max-h-none min-h-0 flex-1 md:max-h-[min(calc(80vh_-_9rem),32rem)] md:flex-none"
           onPointerMoveCapture={(event) => {
             markTreeMouseMoved(event.movementX, event.movementY)
           }}
@@ -1631,7 +1631,7 @@ function TreeContinueActionsPanel({
       }}
       className="min-h-0 flex-1"
     >
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(calc(80vh_-_7rem),32rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(calc(80vh_-_7rem),32rem)] md:flex-none">
         <CommandGroup>
           <CommandItem
             value="No summary"

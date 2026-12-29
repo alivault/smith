@@ -175,7 +175,7 @@ function GitBranchBrowse({
         placeholder="Search branches"
         className="text-base md:text-sm"
       />
-      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,28rem)]">
+      <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,28rem)] md:flex-none">
         <CommandEmpty>
           {branchesPending ? "Loading branches…" : "No branches found."}
         </CommandEmpty>
