@@ -4,6 +4,7 @@ import {
   noteSentMessage,
   sentMessageAge,
   sentMessageDuration,
+  springProgress,
 } from "@/features/smith/sent-message"
 
 test("only the message that was just sent has an age", () => {
@@ -18,7 +19,16 @@ test("only the message that was just sent has an age", () => {
 })
 
 test("a longer way takes more time, but not too much", () => {
-  expect(sentMessageDuration(0)).toBe(300)
-  expect(sentMessageDuration(200)).toBe(360)
-  expect(sentMessageDuration(2000)).toBe(500)
+  expect(sentMessageDuration(0)).toBe(400)
+  expect(sentMessageDuration(200)).toBe(460)
+  expect(sentMessageDuration(2000)).toBe(600)
+})
+
+test("the spring goes a little too far and settles", () => {
+  const way = Array.from({ length: 101 }, (_, i) => springProgress(i / 100))
+  expect(way[0]).toBe(0)
+  expect(way[100]).toBe(1)
+  expect(Math.max(...way)).toBeGreaterThan(1.005)
+  expect(Math.max(...way)).toBeLessThan(1.02)
+  expect(Math.abs(way[99] - 1)).toBeLessThan(0.005)
 })
