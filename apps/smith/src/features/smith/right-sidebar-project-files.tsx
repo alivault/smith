@@ -3,7 +3,6 @@ import { preloadableLazy } from "@/lib/preloadable-lazy"
 import {
   type FileTreeDirectoryHandle,
   type FileTreeItemHandle,
-  type FileTreeSortEntry,
   type GitStatusEntry,
 } from "@pierre/trees"
 import { FileTree as PierreFileTree, useFileTree } from "@pierre/trees/react"
@@ -112,7 +111,7 @@ import {
   trimFolder,
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
-import { browseTreeRank } from "@/features/smith/file-tree-browse"
+import { compareBrowseTreeRows } from "@/features/smith/file-tree-browse"
 import {
   FILE_TREE_BACK_SHORTCUT,
   FILE_TREE_FORWARD_SHORTCUT,
@@ -455,22 +454,10 @@ function revealProjectFileTreePath(
   }
 }
 
-// The order of the rows outside the agent's folder: folders, files, then
-// hidden entries, then the rows that tell the state of a folder.
-function browseTreeSort(left: FileTreeSortEntry, right: FileTreeSortEntry) {
-  return (
-    browseTreeRank(left.basename, left.isDirectory) -
-      browseTreeRank(right.basename, right.isDirectory) ||
-    left.basename.localeCompare(right.basename, undefined, {
-      numeric: true,
-      sensitivity: "base",
-    })
-  )
-}
-
 function ProjectFileTree({
   browse = false,
   gitStatus,
+  onCollapseAllChange,
   onOpenFolders,
   paths,
   revealNonce = 0,
@@ -483,6 +470,8 @@ function ProjectFileTree({
   /** A folder outside the agent's folder: hidden entries last, no flattening. */
   browse?: boolean
   gitStatus: Array<GitStatusEntry>
+  /** Gives the function that closes all folders; null while none is open. */
+  onCollapseAllChange: (collapseAll: (() => void) | null) => void
   /** Folders in `unloadedFolders` that the user opened. */
   onOpenFolders?: (folders: Array<string>) => void
   paths: Array<string>
@@ -527,7 +516,7 @@ function ProjectFileTree({
       onSelectFileRef.current(path)
     },
     search: true,
-    ...(browse ? { sort: browseTreeSort } : {}),
+    ...(browse ? { sort: compareBrowseTreeRows } : {}),
     unsafeCSS: GIT_FILE_TREE_UNSAFE_CSS,
   })
 
@@ -536,13 +525,19 @@ function ProjectFileTree({
     if (previousPaths === paths) return
 
     pathsRef.current = paths
-    model.resetPaths(paths, {
-      initialExpandedPaths: getProjectFileExpandedDirectoryPaths(
-        model,
-        previousPaths,
-        paths
-      ),
-    })
+    const expandedPaths = getProjectFileExpandedDirectoryPaths(
+      model,
+      previousPaths,
+      paths
+    )
+    model.resetPaths(paths, { initialExpandedPaths: expandedPaths })
+    // With its own sort, the tree does not find all `initialExpandedPaths`:
+    // it looks for them in its default order.
+    for (const directoryPath of expandedPaths) {
+      const directory = model.getItem(directoryPath)
+      if (isFileTreeDirectoryHandle(directory) && !directory.isExpanded())
+        directory.expand()
+    }
   }, [model, paths])
 
   // A folder that has not loaded loads when the user opens it.
@@ -557,6 +552,44 @@ function ProjectFileTree({
     check()
     return model.subscribe(check)
   }, [model, onOpenFoldersRef, unloadedFoldersRef])
+
+  const collapseAllFolders = React.useCallback(() => {
+    for (const directoryPath of getProjectFileDirectoryPaths(
+      pathsRef.current
+    )) {
+      const directory = model.getItem(directoryPath)
+      if (isFileTreeDirectoryHandle(directory) && directory.isExpanded())
+        directory.collapse()
+    }
+  }, [model])
+
+  React.useEffect(() => {
+    const directories = getProjectFileDirectoryPaths(paths)
+    const check = () => {
+      const anyOpen = directories.some((directoryPath) => {
+        const directory = model.getItem(directoryPath)
+        return isFileTreeDirectoryHandle(directory) && directory.isExpanded()
+      })
+      onCollapseAllChange(anyOpen ? collapseAllFolders : null)
+    }
+    check()
+    // One check for all folders that open or close together.
+    let queued = false
+    let stopped = false
+    const unsubscribe = model.subscribe(() => {
+      if (queued) return
+      queued = true
+      queueMicrotask(() => {
+        queued = false
+        if (!stopped) check()
+      })
+    })
+    return () => {
+      stopped = true
+      unsubscribe()
+      onCollapseAllChange(null)
+    }
+  }, [collapseAllFolders, model, onCollapseAllChange, paths])
 
   React.useEffect(() => {
     model.setGitStatus(gitStatus)
@@ -609,22 +642,18 @@ function ProjectFileTree({
       const item = model.getItem(path)
       if (!isFileTreeDirectoryHandle(item)) return
       const open = item.isExpanded()
-      const directories = getProjectFileDirectoryPaths(paths)
       if (open) {
         // Parents first, so that each folder has a row when it opens.
-        for (const directoryPath of directories.toReversed()) {
+        for (const directoryPath of getProjectFileDirectoryPaths(
+          paths
+        ).toReversed()) {
           if (!directoryPath.startsWith(path)) continue
           const directory = model.getItem(directoryPath)
           if (isFileTreeDirectoryHandle(directory)) directory.expand()
         }
         return
       }
-      for (const directoryPath of directories) {
-        const directory = model.getItem(directoryPath)
-        if (!isFileTreeDirectoryHandle(directory) || !directory.isExpanded())
-          continue
-        directory.collapse()
-      }
+      collapseAllFolders()
       model.focusNearestPath(path)
     })
   }
@@ -671,6 +700,7 @@ function BrowseFolderTree({
   activeFilePath,
   revealNonce,
   revealSelectedPathOnMount,
+  onCollapseAllChange,
   onOpenFile,
 }: {
   viewerContextId: string
@@ -680,6 +710,7 @@ function BrowseFolderTree({
   activeFilePath: string
   revealNonce: number
   revealSelectedPathOnMount: boolean
+  onCollapseAllChange: (collapseAll: (() => void) | null) => void
   onOpenFile: (path: string, options?: OpenProjectFileOptions) => void
 }) {
   const machineId = useMachineId()
@@ -716,6 +747,7 @@ function BrowseFolderTree({
       paths={tree.paths}
       selectablePaths={tree.files}
       unloadedFolders={tree.unloaded}
+      onCollapseAllChange={onCollapseAllChange}
       onOpenFolders={tree.openFolders}
       revealNonce={revealNonce}
       revealSelectedPathOnMount={revealSelectedPathOnMount}
@@ -827,6 +859,14 @@ export function ProjectFilesWorkspace({
   const [firstTreeKey] = React.useState(treeKey)
   const revealOnMount = revealActiveFileOnMount && treeKey === firstTreeKey
 
+  const [collapseAll, setCollapseAll] = React.useState<(() => void) | null>(
+    null
+  )
+  const changeCollapseAll = React.useCallback(
+    (next: (() => void) | null) => setCollapseAll(() => next),
+    []
+  )
+
   const navigate = (folder: string) => {
     onTreeHistoryChange?.(pushFileTreeRoot(treeHistory, cwdFolder, folder))
   }
@@ -865,6 +905,7 @@ export function ProjectFilesWorkspace({
             cwd={cwdFolder}
             history={treeHistory}
             compact={isMobile}
+            onCollapseAll={collapseAll}
             onNavigate={navigate}
             onBack={back}
             onForward={forward}
@@ -885,6 +926,7 @@ export function ProjectFilesWorkspace({
               activeFilePath={activeFilePath}
               revealNonce={revealNonce}
               revealSelectedPathOnMount={revealOnMount}
+              onCollapseAllChange={changeCollapseAll}
               onOpenFile={onOpenFile}
             />
           ) : fileTreeQuery.isPending &&
@@ -900,6 +942,7 @@ export function ProjectFilesWorkspace({
             <ProjectFileTree
               key={treeKey}
               gitStatus={gitStatus}
+              onCollapseAllChange={changeCollapseAll}
               paths={treePaths}
               revealNonce={revealNonce}
               revealSelectedPathOnMount={revealOnMount}

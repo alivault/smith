@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test"
 
 import {
-  browseTreeRank,
   browseTreeRows,
+  compareBrowseTreeRows,
   isTreePlaceholderName,
   treeAncestorFolders,
   type TreeFolderState,
@@ -64,22 +64,35 @@ describe("browseTreeRows", () => {
     expect(isTreePlaceholderName("app.ts")).toBe(false)
   })
 
-  it("puts hidden entries and state rows last", () => {
-    const names: Array<[string, boolean]> = [
-      [".git", true],
-      ["Loading…", false],
-      ["b.txt", false],
-      [".env", false],
-      ["src", true],
+  it("orders whole paths: folders, files, hidden entries, state rows", () => {
+    const paths = [
+      ".git/Loading…",
+      "… 3 more not shown",
+      "b.txt",
+      "src/Loading…",
+      ".env",
+      "docs/b.md",
+      "docs/a/Loading…",
+      "empty/",
     ]
+    const entry = (path: string) => ({
+      segments: path.split("/").filter(Boolean),
+      isDirectory: path.endsWith("/"),
+    })
     expect(
-      names
-        .toSorted(
-          ([left, leftDir], [right, rightDir]) =>
-            browseTreeRank(left, leftDir) - browseTreeRank(right, rightDir)
-        )
-        .map(([name]) => name)
-    ).toEqual(["src", "b.txt", ".git", ".env", "Loading…"])
+      paths.toSorted((left, right) =>
+        compareBrowseTreeRows(entry(left), entry(right))
+      )
+    ).toEqual([
+      "docs/a/Loading…",
+      "docs/b.md",
+      "empty/",
+      "src/Loading…",
+      "b.txt",
+      ".git/Loading…",
+      ".env",
+      "… 3 more not shown",
+    ])
   })
 })
 

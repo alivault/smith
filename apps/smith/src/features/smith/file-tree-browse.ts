@@ -108,7 +108,47 @@ export function treeAncestorFolders(path: string) {
  * The order of the rows of a folder: folders, then files, then hidden
  * folders and hidden files, then the state rows.
  */
-export function browseTreeRank(name: string, isDirectory: boolean) {
+function browseTreeRank(name: string, isDirectory: boolean) {
   if (isTreePlaceholderName(name)) return 4
   return (name.startsWith(".") ? 2 : 0) + (isDirectory ? 0 : 1)
+}
+
+type BrowseTreeSortEntry = {
+  segments: ReadonlyArray<string>
+  isDirectory: boolean
+}
+
+/**
+ * Compares two rows for the tree. The tree gives whole paths, also of the
+ * "Loading…" row in a folder, so the first part that is different decides:
+ * it is a folder when the path goes on.
+ */
+export function compareBrowseTreeRows(
+  left: BrowseTreeSortEntry,
+  right: BrowseTreeSortEntry
+) {
+  const depth = Math.min(left.segments.length, right.segments.length)
+  let index = 0
+  while (index < depth && left.segments[index] === right.segments[index])
+    index += 1
+  const leftName = left.segments[index]
+  const rightName = right.segments[index]
+  // A folder comes before its rows.
+  if (leftName === undefined || rightName === undefined)
+    return left.segments.length - right.segments.length
+  return (
+    browseTreeRank(
+      leftName,
+      left.isDirectory || index < left.segments.length - 1
+    ) -
+      browseTreeRank(
+        rightName,
+        right.isDirectory || index < right.segments.length - 1
+      ) ||
+    leftName.localeCompare(rightName, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    }) ||
+    (leftName < rightName ? -1 : 1)
+  )
 }

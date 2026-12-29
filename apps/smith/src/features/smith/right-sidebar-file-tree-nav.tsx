@@ -9,6 +9,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChevronDownIcon,
+  ChevronsDownUpIcon,
   FolderIcon,
   HouseIcon,
 } from "lucide-react"
@@ -202,15 +203,16 @@ function PathBarButton({
 
 /**
  * The one row above the tree: Back and Forward through the folders that the
- * tree showed, the parts of the folder's path (each opens its folder), and
- * Home while the tree shows another folder than the agent's. On a phone, Back
- * and Forward are in a menu. "Open File…" is in the menu of the "+" button.
+ * tree showed, the parts of the folder's path (each opens its folder), Home
+ * while the tree shows another folder than the agent's, and Collapse all. On a
+ * phone, Back and Forward are in a menu. "Open File…" is in the menu of the "+" button.
  */
 export function FileTreePathBar({
   root,
   cwd,
   history,
   compact = false,
+  onCollapseAll,
   onNavigate,
   onBack,
   onForward,
@@ -220,6 +222,8 @@ export function FileTreePathBar({
   history: FileTreeHistory | null
   /** Put Back and Forward in a menu, and show fewer path parts. */
   compact?: boolean
+  /** Null while no folder is open. */
+  onCollapseAll: (() => void) | null
   onNavigate: (folder: string) => void
   onBack: () => void
   onForward: () => void
@@ -370,6 +374,14 @@ export function FileTreePathBar({
           <HouseIcon />
         </PathBarButton>
       ) : null}
+      <PathBarButton
+        label="Collapse all folders"
+        compact={compact}
+        disabled={!onCollapseAll}
+        onClick={() => onCollapseAll?.()}
+      >
+        <ChevronsDownUpIcon />
+      </PathBarButton>
     </div>
   )
 }
