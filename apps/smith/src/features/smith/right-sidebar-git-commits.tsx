@@ -2197,7 +2197,7 @@ function GitCommitSearchBar({
         autoCorrect="off"
         spellCheck={false}
         maxLength={GIT_COMMIT_SEARCH_MAX_LENGTH}
-        className="placeholder:text-ellipsis [&::-webkit-search-cancel-button]:appearance-none"
+        className="text-ellipsis [&::-webkit-search-cancel-button]:appearance-none"
         aria-label={`Search commits by ${current.label.toLowerCase()}`}
         placeholder={`Search ${commitsText || "commits"}${current.suffix}`}
         value={input}
@@ -2271,8 +2271,8 @@ export function GitCommitsSection({
   header,
   onOpenCommitDiff,
 }: GitScopedProps & {
-  /** The row above the commits. Without it, the row has only the search. */
-  header?: (search: React.ReactNode) => React.ReactNode
+  /** The row above the commits. */
+  header: (search: React.ReactNode) => React.ReactNode
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
 }) {
   const machineId = useMachineId()
@@ -2554,13 +2554,7 @@ export function GitCommitsSection({
   return (
     <section className="flex h-full min-h-0 flex-col bg-background">
       {/* The search stays above the list, outside its scroll area. */}
-      {header ? (
-        header(searchBar)
-      ) : searchBar ? (
-        <div className="flex min-h-10 shrink-0 items-center border-b border-border/70 bg-background px-1.5 py-1">
-          {searchBar}
-        </div>
-      ) : null}
+      {header(searchBar)}
       <div className="safe-scroll-end min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className="grid min-w-0 gap-2">{content}</div>
       </div>

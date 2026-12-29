@@ -204,6 +204,7 @@ import {
 } from "@/features/smith/composer-utils"
 import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
 import { useGitFetch } from "./use-git-fetch"
+import { useGitPull } from "./use-git-pull"
 import {
   appShortcut,
   expandPaneShortcut,
@@ -1875,37 +1876,10 @@ function useAppShellAgentWorkspaceView({
     },
   })
 
-  const gitPullMutation = useMutation({
-    mutationKey: smithQueryKeys.gitAction(
-      viewerContextId,
-      agentStore.state.cwd?.trim() || "",
-      "pull"
-    ),
-    mutationFn: async (cwd: string) =>
-      await fetchJson<GitActionResponse>(
-        buildRequestUrl("/api/git-pull", {
-          machineId,
-          contextId: viewerContextId,
-        }),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cwd }),
-        }
-      ),
-    onSuccess: async (_response, cwd) => {
-      await queryClient.invalidateQueries({
-        queryKey: smithQueryKeys.gitStatus(viewerContextId, cwd),
-        exact: true,
-        refetchType: "active",
-      })
-      await invalidateGitActionQueries(cwd)
-      toast.success("Pulled changes")
-    },
-    onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Failed to pull")
-    },
-  })
+  const { pullChanges, pulling: gitPulling } = useGitPull(
+    viewerContextId,
+    agentStore.state.cwd?.trim() || ""
+  )
 
   const runGitRemoteAction = async (action: GitRemoteAction) => {
     if (!gitAvailable) return
@@ -1915,22 +1889,21 @@ function useAppShellAgentWorkspaceView({
       return
     }
 
-    const mutation =
-      action === "pull"
-        ? gitPullMutation
-        : action === "force-push"
-          ? gitForcePushMutation
-          : gitPushMutation
-
     if (
       gitFetching ||
       gitPushMutation.isPending ||
       gitForcePushMutation.isPending ||
-      gitPullMutation.isPending
+      gitPulling
     ) {
       return
     }
 
+    if (action === "pull") {
+      if (await pullChanges(cwd)) toast.success("Pulled changes")
+      return
+    }
+    const mutation =
+      action === "force-push" ? gitForcePushMutation : gitPushMutation
     await mutation.mutateAsync(cwd).catch(() => {})
   }
 
@@ -2182,6 +2155,12 @@ function useAppShellAgentWorkspaceView({
     )
   }
 
+  const focusPromptAfterDialog = React.useEffectEvent(() => {
+    // On a phone, the focus shows the conversation: a dialog of another tab,
+    // as the branches of Changes, must not leave its tab.
+    if (isMobile && appUiStore.state.currentTab !== "conversation") return
+    focusPromptRef.current()
+  })
   React.useEffect(() => {
     const handleDialogClosed = () => {
       if (promptFocusAfterDialogCloseTimeoutRef.current !== null) {
@@ -2192,7 +2171,7 @@ function useAppShellAgentWorkspaceView({
         promptFocusAfterDialogCloseTimeoutRef.current = null
         if (hasOpenDialogSurface()) return
 
-        focusPromptRef.current()
+        focusPromptAfterDialog()
       }, 0)
     }
 
