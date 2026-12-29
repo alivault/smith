@@ -20,6 +20,8 @@ function css({ part, px }: Length) {
 export function PaneDivider({
   begin,
   divider,
+  hidden = false,
+  id,
   label = "Resize panes",
   onCommit,
   onDoubleClick,
@@ -29,6 +31,10 @@ export function PaneDivider({
   /** Start a move: gives how far the line can move for a wanted distance. */
   begin: () => (delta: number) => number
   divider: Pick<LayoutDivider, "direction" | "x" | "y" | "length">
+  /** One pane shows alone. */
+  hidden?: boolean
+  /** Its name for the motion of the panes (pane-motion.ts). */
+  id?: string
   label?: string
   /** Move the line by pixels. */
   onCommit: (delta: number) => void
@@ -46,6 +52,7 @@ export function PaneDivider({
   return (
     <div
       role="separator"
+      data-pane-divider={id}
       aria-label={label}
       aria-orientation={row ? "vertical" : "horizontal"}
       aria-valuemin={0}
@@ -62,7 +69,8 @@ export function PaneDivider({
         resizeRailPrimaryInteractiveClass,
         row
           ? "w-2.5 -translate-x-1/2 cursor-col-resize after:inset-y-0 after:left-1/2 after:w-px pointer-coarse:w-5"
-          : "h-2.5 -translate-y-1/2 cursor-row-resize after:inset-x-0 after:top-1/2 after:h-px pointer-coarse:h-5"
+          : "h-2.5 -translate-y-1/2 cursor-row-resize after:inset-x-0 after:top-1/2 after:h-px pointer-coarse:h-5",
+        hidden && "invisible"
       )}
       onDoubleClick={onDoubleClick}
       onKeyDown={(event) => {

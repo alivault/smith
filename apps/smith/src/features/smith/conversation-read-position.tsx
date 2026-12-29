@@ -1,6 +1,7 @@
 /**
  * Keeps what the user reads in the conversation at its place when the width of
- * the conversation changes.
+ * the conversation changes, also in each frame of an animation of the width
+ * (pane-motion.ts). At the end of the conversation, it stays at the end.
  *
  * Chrome does this by itself (scroll anchoring). WebKit forgets its anchor
  * after a style change such as `visibility` on another part of the page, so
@@ -11,8 +12,8 @@ import * as React from "react"
 
 interface ReadPosition {
   viewport: HTMLElement
-  element: Element
-  top: number
+  /** What the user reads; not at the end of the conversation. */
+  read?: { element: Element; top: number }
 }
 
 export class ConversationReadPosition extends React.Component<{
@@ -22,6 +23,7 @@ export class ConversationReadPosition extends React.Component<{
   children: React.ReactNode
 }> {
   private readonly ref = React.createRef<HTMLDivElement>()
+  private stopFollowing: (() => void) | undefined
 
   override getSnapshotBeforeUpdate(previous: { width: number }) {
     if (previous.width === this.props.width) return null
@@ -35,11 +37,36 @@ export class ConversationReadPosition extends React.Component<{
     _state: unknown,
     position: ReadPosition | null
   ) {
-    if (!position?.element.isConnected) return
-    const { viewport, element, top } = position
-    // WebKit cuts a fraction off, so the text would move at each change.
-    const moved = Math.round(offsetOf(element, viewport) - top)
-    if (moved !== 0) viewport.scrollTop += moved
+    if (!position) return
+    if (position.read) keepPosition(position)
+    this.stopFollowing?.()
+    this.stopFollowing = this.follow(position)
+  }
+
+  override componentWillUnmount() {
+    this.stopFollowing?.()
+  }
+
+  /** Keep the position in each frame while the width changes. */
+  private follow(position: ReadPosition) {
+    const pane = this.ref.current?.parentElement
+    // The user who scrolls meanwhile chooses another position.
+    const end = new AbortController()
+    for (const type of ["wheel", "pointerdown", "keydown"])
+      window.addEventListener(type, () => end.abort(), {
+        capture: true,
+        passive: true,
+        signal: end.signal,
+      })
+    const step = () => {
+      if (end.signal.aborted) return
+      // Also in the frame after the last one, which has the final width.
+      keepPosition(position)
+      if (pane?.getAnimations().length) requestAnimationFrame(step)
+      else end.abort()
+    }
+    requestAnimationFrame(step)
+    return () => end.abort()
   }
 
   override render() {
@@ -49,6 +76,17 @@ export class ConversationReadPosition extends React.Component<{
       </div>
     )
   }
+}
+
+function keepPosition({ viewport, read }: ReadPosition) {
+  if (!read) {
+    viewport.scrollTop = viewport.scrollHeight
+    return
+  }
+  if (!read.element.isConnected) return
+  // WebKit cuts a fraction off, so the text would move at each change.
+  const moved = Math.round(offsetOf(read.element, viewport) - read.top)
+  if (moved !== 0) viewport.scrollTop += moved
 }
 
 function offsetOf(element: Element, viewport: HTMLElement) {
@@ -61,13 +99,9 @@ function offsetOf(element: Element, viewport: HTMLElement) {
 function readPosition(
   viewport: HTMLElement | null | undefined
 ): ReadPosition | null {
-  // A conversation at its end follows the end.
-  if (
-    !viewport ||
-    viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
-  ) {
-    return null
-  }
+  if (!viewport) return null
+  if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
+    return { viewport }
   const edge = viewport.getBoundingClientRect().top
   let element: Element | undefined
   let children = viewport.querySelector(
@@ -81,7 +115,7 @@ function readPosition(
     children = next.children
   }
   return element
-    ? { viewport, element, top: offsetOf(element, viewport) }
+    ? { viewport, read: { element, top: offsetOf(element, viewport) } }
     : null
 }
 

@@ -24,6 +24,7 @@ import { arrayMove } from "@dnd-kit/sortable"
 import { useLatestRef } from "@/features/smith/app-shell-common"
 import { useDragSensors } from "@/features/smith/drag-sensors"
 import { ConversationReadPosition } from "@/features/smith/conversation-read-position"
+import { usePaneMotion, type ScenePart } from "@/features/smith/pane-motion"
 import {
   ConversationRowProvider,
   type PaneRow,
@@ -137,13 +138,16 @@ export function placeOf(
   const line = (at: LayoutRect["x"]) => (at.part !== 0 || at.px > 0 ? 1 : 0)
   const left = line(x)
   const above = line(y) + top
-  const css = (length: LayoutRect["x"], pixels: number) =>
-    `calc(${length.part * 100}% + ${length.px + pixels}px)`
+  const css = (part: number, pixels: number) =>
+    `calc(${part * 100}% + ${pixels}px)`
+  const rest = (start: LayoutRect["x"], length: LayoutRect["x"]) =>
+    css(1 - start.part - length.part, -start.px - length.px)
+  // The edges, and not the width: pane-motion.ts moves each of them.
   return {
-    left: css(x, left),
-    top: css(y, above),
-    width: css(width, -left),
-    height: fixedHeight ?? css(height, -above),
+    left: css(x.part, x.px + left),
+    right: rest(x, width),
+    top: css(y.part, y.px + above),
+    ...(fixedHeight ? { height: fixedHeight } : { bottom: rest(y, height) }),
   }
 }
 
@@ -327,6 +331,43 @@ export function PaneArea({
     }
   })
   const main = panes.find(({ row }) => row.main) ?? panes[0]
+  const scene = {
+    alone: alone ? onScreen[0] : undefined,
+    area,
+    parts: new Map<string, ScenePart>([
+      ...placed.panes.map(({ pane, rect }): [string, ScenePart] => [
+        pane.id,
+        { split: pixelsOf(rect, area), onScreen: onScreen.includes(pane.id) },
+      ]),
+      ...placed.dividers.map(
+        ({
+          afterId,
+          beforeId,
+          direction,
+          x,
+          y,
+          length,
+        }): [string, ScenePart] => {
+          const none = { part: 0, px: 0 }
+          const [width, height] =
+            direction === "row" ? [none, length] : [length, none]
+          return [
+            `${beforeId}:${afterId}`,
+            {
+              split: pixelsOf({ x, y, width, height }, area),
+              onScreen: !alone,
+            },
+          ]
+        }
+      ),
+    ]),
+  }
+  usePaneMotion(areaRef, {
+    agentId: routeAgentId,
+    layout,
+    resizing: resizing !== null,
+    scene,
+  })
   // The header of the conversation takes this from a context. The same object
   // while a handle moves, so that the move does not render the conversation.
   const setViewRef = useLatestRef(setView)
@@ -561,47 +602,47 @@ export function PaneArea({
               </React.Suspense>
             ) : null}
 
-            {alone
-              ? null
-              : placed.dividers.map((divider) => {
-                  const extent =
-                    divider.direction === "row" ? area.width : area.height
-                  const [before, after] = [divider.before, divider.after].map(
-                    ({ part, px }) => part * extent + px
-                  )
-                  return (
-                    <PaneDivider
-                      // A drag ends when another agent shows.
-                      key={`${routeAgentId}:${divider.beforeId}:${divider.afterId}`}
-                      begin={() => beginResize(divider)}
-                      divider={divider}
-                      onCommit={(delta) =>
-                        change((current) =>
-                          resizePanes(current, divider, delta, area)
-                        )
-                      }
-                      onDoubleClick={() =>
-                        change((current) =>
-                          resizePanes(
-                            current,
-                            divider,
-                            clampDividerDelta(
-                              visible,
-                              divider,
-                              (after - before) / 2,
-                              area
-                            ),
-                            area
-                          )
-                        )
-                      }
-                      onPreview={(delta) =>
-                        setResizing(delta === null ? null : { divider, delta })
-                      }
-                      share={before / (before + after)}
-                    />
-                  )
-                })}
+            {placed.dividers.map((divider) => {
+              const extent =
+                divider.direction === "row" ? area.width : area.height
+              const [before, after] = [divider.before, divider.after].map(
+                ({ part, px }) => part * extent + px
+              )
+              return (
+                <PaneDivider
+                  // A drag ends when another agent shows.
+                  key={`${routeAgentId}:${divider.beforeId}:${divider.afterId}`}
+                  begin={() => beginResize(divider)}
+                  divider={divider}
+                  hidden={alone}
+                  id={`${divider.beforeId}:${divider.afterId}`}
+                  onCommit={(delta) =>
+                    change((current) =>
+                      resizePanes(current, divider, delta, area)
+                    )
+                  }
+                  onDoubleClick={() =>
+                    change((current) =>
+                      resizePanes(
+                        current,
+                        divider,
+                        clampDividerDelta(
+                          visible,
+                          divider,
+                          (after - before) / 2,
+                          area
+                        ),
+                        area
+                      )
+                    )
+                  }
+                  onPreview={(delta) =>
+                    setResizing(delta === null ? null : { divider, delta })
+                  }
+                  share={before / (before + after)}
+                />
+              )
+            })}
 
             {highlight ? (
               <div
