@@ -2573,21 +2573,25 @@ function AssistantWorkGroup({
 /** One step of the agent, as a line in the row of its group. */
 function StepLine({
   blockKey,
+  live,
   store,
 }: {
   blockKey: string
+  /** The row works: its line shimmers as long as its spinner turns. */
+  live: boolean
   store: AssistantBlockStore
 }) {
   const label = useThinkingBlockLabel(store, blockKey)
   const header = useAssistantToolBlockHeader(store, blockKey)
-  if (!header) return <ReasoningLine label={label || "Thinking"} />
+  if (!header)
+    return <ReasoningLine label={label || "Thinking"} streaming={live} />
   return (
     <ToolLine
       {...toolLineProps(
         {
           ...header,
           // The whole row is one button, so no link in it. The row shows the
-          // time and that it runs. A failed step is red only in the open
+          // time. A failed step is red only in the open
           // list: agents correct most of them themselves.
           file: null,
           summary:
@@ -2595,7 +2599,7 @@ function StepLine({
               ? withoutLeadingCd(header.summary)
               : header.summary,
           isError: false,
-          running: false,
+          running: live,
           callStartedAt: undefined,
           startedAt: undefined,
         },
@@ -2729,7 +2733,7 @@ function AssistantStepsGroup({
         </TraceTitle>
       </TraceLine>
     ) : (
-      <StepLine blockKey={key} store={store} />
+      <StepLine blockKey={key} live={live} store={store} />
     )
 
   return (
