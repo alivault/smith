@@ -1187,7 +1187,8 @@ function AppShellConversationScroller({
         ) : null}
         <MessageScrollerContent
           aria-busy={agentState.streaming}
-          className="gap-4 pt-(--conversation-top,16px) pb-4"
+          // `overflow-y-clip`: see `useSentMessageAnimation`.
+          className="gap-4 overflow-y-clip pt-(--conversation-top,16px) pb-4"
         >
           {isAgentViewLoading ? null : children}
         </MessageScrollerContent>

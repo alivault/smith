@@ -78,7 +78,7 @@ import {
 } from "@/components/ai-elements/tool"
 import { plainPreview } from "@/features/smith/plain-preview"
 import { RollingLine } from "@/features/smith/rolling-line"
-import { sentMessageAge } from "@/features/smith/sent-message"
+import { useSentMessageAnimation } from "@/features/smith/sent-message"
 import { Badge } from "@/components/ui/badge"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message"
@@ -2066,17 +2066,10 @@ function PromptMessageCard({
   item: Extract<ConversationItem, { kind: "user" }>
   waiting: boolean
 }) {
-  const [sentAge] = React.useState(() => sentMessageAge(item.text))
+  const sentRef = useSentMessageAnimation(item.text)
   return (
     <Message align="end" className="group/user-message text-[length:inherit]">
-      <MessageContent
-        className={cn(
-          "gap-0",
-          sentAge !== undefined &&
-            "animate-message-sent motion-reduce:animate-none"
-        )}
-        style={sentAge ? { animationDelay: `${-sentAge}ms` } : undefined}
-      >
+      <MessageContent ref={sentRef} className="gap-0">
         <Bubble
           data-queue-handle={(waiting && !edit) || undefined}
           className={cn(
