@@ -11,7 +11,6 @@ import type {
   SimpleOkResponse,
 } from "@/lib/smith/api"
 
-import { noteSentMessage } from "@/features/smith/sent-message"
 import { resolveNewAgentCwd } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
@@ -503,7 +502,6 @@ export function useAppShellPromptMutations({
   }
 
   const addOptimisticPendingMessage = (message: PendingComposerMessage) => {
-    noteSentMessage(message.text)
     updatePendingMessages((current) => {
       if (current.some((entry) => entry.pendingId === message.pendingId)) {
         return current
