@@ -68,12 +68,18 @@ function anchorScrollTop(anchor: HTMLElement, viewport: HTMLElement) {
   )
 }
 
-function messageAnchorTops(viewport: HTMLElement) {
+function messageAnchors(viewport: HTMLElement) {
   return [
     ...viewport.querySelectorAll<HTMLElement>(
       "[data-user-message-anchor='true']"
     ),
-  ].map((anchor) => anchorScrollTop(anchor, viewport))
+  ]
+}
+
+function messageAnchorTops(viewport: HTMLElement) {
+  return messageAnchors(viewport).map((anchor) =>
+    anchorScrollTop(anchor, viewport)
+  )
 }
 
 function previousMessageJumpTop(viewport: HTMLElement) {
@@ -306,7 +312,47 @@ export function useAppShellMessageScroll() {
     })
   }
 
-  const jumpToPreviousMessage = () => jumpTo(previousMessageJumpTop)
+  /** The first message from the top of the view on: a jump starts there. */
+  const messageInView = () => {
+    if (!viewport) return null
+    const viewportTop = viewport.scrollTop + JUMP_OFFSET_PX - 1
+    return (
+      messageAnchors(viewport).find(
+        (anchor) => anchorScrollTop(anchor, viewport) >= viewportTop
+      ) ?? null
+    )
+  }
+  /**
+   * Jump to the last message before `from`, or to the last one of all. The
+   * result is false when older messages must load first. `olderAtStart`:
+   * messages before the first row are not loaded. The row of a gap says it for
+   * the messages between the head and the tail (see
+   * `conversation-history-window.ts`).
+   */
+  const jumpToMessageBefore = (
+    from: HTMLElement | null,
+    olderAtStart: boolean
+  ) => {
+    if (!viewport) return true
+    const anchors = messageAnchors(viewport)
+    const index = from ? anchors.indexOf(from) : anchors.length
+    const target = anchors[(index < 0 ? anchors.length : index) - 1]
+    const gap = viewport.querySelector("[data-conversation-history-gap]")
+    const isAfter = (node: Element, other: Element) =>
+      Boolean(
+        other.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    if (gap) {
+      const startsAfterGap = from
+        ? isAfter(from, gap)
+        : anchorScrollTop(gap as HTMLElement, viewport) < viewport.scrollTop
+      if (startsAfterGap && !(target && isAfter(target, gap))) return false
+    } else if (!target && olderAtStart) {
+      return false
+    }
+    if (target) jumpTo((view) => anchorScrollTop(target, view))
+    return true
+  }
   const jumpToNextMessage = () => jumpTo(nextMessageJumpTop)
   const scrollConversationToBottom = () => {
     if (viewport) stopMomentum(viewport)
@@ -326,7 +372,8 @@ export function useAppShellMessageScroll() {
     jumpToElement: (element: HTMLElement) =>
       jumpTo((view) => anchorScrollTop(element, view)),
     jumpToNextMessage,
-    jumpToPreviousMessage,
+    jumpToMessageBefore,
+    messageInView,
     scrollConversationToBottom,
     scrollConversationToTop,
     setViewport,

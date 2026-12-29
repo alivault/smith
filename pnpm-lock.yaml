@@ -21,7 +21,7 @@ patchedDependencies:
     hash: 55c18e217c156a1576b80a95ad3f60f49a3f02e02deecebbef0f6c9b75cf95c0
     path: patches/@pierre__trees@1.0.0-beta.3.patch
   '@shadcn/react@0.3.1':
-    hash: 83dff975689b80ca6d6db12d099ddf94336efb562edc5d398a699093a78c90ea
+    hash: 7252833e9d0ae7914a88b702126a7878cae134b30005ba36500b56adee109130
     path: patches/@shadcn__react@0.3.1.patch
 
 importers:
@@ -151,7 +151,7 @@ importers:
         version: 0.2.3(@babel/core@7.29.0)(@babel/runtime@8.0.7)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(typescript@5.9.3)(yaml@2.9.0))(rolldown@1.0.0-rc.16)
       '@shadcn/react':
         specifier: ^0.3.1
-        version: 0.3.1(patch_hash=83dff975689b80ca6d6db12d099ddf94336efb562edc5d398a699093a78c90ea)(@types/react@19.2.14)(react@19.2.5)
+        version: 0.3.1(patch_hash=7252833e9d0ae7914a88b702126a7878cae134b30005ba36500b56adee109130)(@types/react@19.2.14)(react@19.2.5)
       '@tailwindcss/typography':
         specifier: ^0.5.19
         version: 0.5.19(tailwindcss@4.3.5)
@@ -8304,7 +8304,7 @@ snapshots:
 
   '@sec-ant/readable-stream@0.4.1': {}
 
-  '@shadcn/react@0.3.1(patch_hash=83dff975689b80ca6d6db12d099ddf94336efb562edc5d398a699093a78c90ea)(@types/react@19.2.14)(react@19.2.5)':
+  '@shadcn/react@0.3.1(patch_hash=7252833e9d0ae7914a88b702126a7878cae134b30005ba36500b56adee109130)(@types/react@19.2.14)(react@19.2.5)':
     optionalDependencies:
       '@types/react': 19.2.14
       react: 19.2.5

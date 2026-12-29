@@ -775,6 +775,7 @@ function useAppShellAgentWorkspaceView({
   const conversationFrameRef =
     React.useRef<AppShellConversationFrameHandle | null>(null)
   const historyLoadRef = React.useRef<HistoryLoadKind | null>(null)
+  const historyLoadResultRef = React.useRef<Promise<boolean> | null>(null)
   const [historyLoad, setHistoryLoad] = React.useState<HistoryLoadKind | null>(
     null
   )
@@ -960,7 +961,7 @@ function useAppShellAgentWorkspaceView({
    * once, before the first `await`, so the caller can scroll in the same
    * task.
    */
-  const loadHistory = async (kind: HistoryLoadKind) => {
+  const loadHistoryPage = async (kind: HistoryLoadKind) => {
     const currentState = agentStateRef.current
     const agentId = currentState.agentId?.trim()
     if (historyLoadRef.current || currentState.draft || !agentId) return false
@@ -1004,6 +1005,16 @@ function useAppShellAgentWorkspaceView({
     historyLoadRef.current = null
     setHistoryLoad(null)
     return applied
+  }
+  /** Two that ask for the same page get the same load. */
+  const loadHistory = (kind: HistoryLoadKind) => {
+    if (historyLoadRef.current === kind && historyLoadResultRef.current) {
+      return historyLoadResultRef.current
+    }
+    const result = loadHistoryPage(kind)
+    // A load that is busy with another page answers false at once.
+    if (historyLoadRef.current === kind) historyLoadResultRef.current = result
+    return result
   }
   /**
    * Remove the messages before `start` from the page. They load again when

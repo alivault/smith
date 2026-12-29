@@ -91,7 +91,7 @@ import type { AgentState, ConversationItem } from "@/lib/smith"
 import type { SearchHit } from "./conversation-search"
 import type { HistoryPage } from "./conversation-history-window"
 import {
-  ConversationOpenedContext,
+  ConversationLastRowContext,
   useNewTurn,
 } from "@/features/smith/sent-message-room"
 import { toast } from "@/lib/smith/toast"
@@ -192,6 +192,19 @@ function ConversationLatestMessageButton({
   )
 }
 
+/** A ring around a jump button while its messages load. */
+function JumpButtonSpinner() {
+  return (
+    <Spinner
+      role="presentation"
+      aria-hidden="true"
+      aria-label={undefined}
+      strokeWidth={1.5}
+      className="absolute -inset-px size-[calc(100%+2px)]"
+    />
+  )
+}
+
 function ConversationFirstMessageButton({
   canLoadFirst,
   conversationItemsStore,
@@ -231,27 +244,24 @@ function ConversationFirstMessageButton({
         onFocus={canLoadFirst ? onIntent : undefined}
       >
         <ArrowUpIcon className="size-4" />
-        {loading ? (
-          <Spinner
-            role="presentation"
-            aria-hidden="true"
-            aria-label={undefined}
-            strokeWidth={1.5}
-            className="absolute -inset-px size-[calc(100%+2px)]"
-          />
-        ) : null}
+        {loading ? <JumpButtonSpinner /> : null}
       </Button>
     </TitleTooltip>
   )
 }
 
 function ConversationMessageJumpButton({
+  canLoad = false,
   direction,
   jumpStateStore,
+  loading = false,
   onClick,
 }: {
+  /** Messages in this direction are not loaded, and a click loads them. */
+  canLoad?: boolean
   direction: "next" | "previous"
   jumpStateStore: MessageJumpStateStore
+  loading?: boolean
   onClick: () => void
 }) {
   const isDisabled = useMessageJumpValue(jumpStateStore, (snapshot) =>
@@ -277,12 +287,14 @@ function ConversationMessageJumpButton({
       <Button
         variant="outline"
         size="icon"
-        disabled={isDisabled}
-        className="pointer-events-auto rounded-full bg-secondary text-secondary-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-0 dark:bg-secondary dark:hover:bg-accent"
-        aria-label={label}
+        disabled={isDisabled && !canLoad}
+        className="pointer-events-auto relative rounded-full bg-secondary text-secondary-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-0 dark:bg-secondary dark:hover:bg-accent"
+        aria-label={loading ? `${label}, loading` : label}
+        aria-busy={loading || undefined}
         onClick={onClick}
       >
         <Icon className="size-4" />
+        {loading ? <JumpButtonSpinner /> : null}
       </Button>
     </TitleTooltip>
   )
@@ -305,6 +317,8 @@ function ConversationJumpButtons({
   onLatest,
   onNext,
   onPrevious,
+  olderAtStart,
+  previousLoading,
   streaming,
 }: {
   canLoadFirst: boolean
@@ -318,6 +332,9 @@ function ConversationJumpButtons({
   onLatest: () => void
   onNext: () => void
   onPrevious: () => void
+  /** Messages before the first row are not loaded. */
+  olderAtStart: boolean
+  previousLoading: boolean
   streaming: boolean
 }) {
   return (
@@ -337,8 +354,10 @@ function ConversationJumpButtons({
           onIntent={onFirstIntent}
         />
         <ConversationMessageJumpButton
+          canLoad={olderAtStart}
           direction="previous"
           jumpStateStore={jumpStateStore}
+          loading={previousLoading}
           onClick={onPrevious}
         />
         <ConversationMessageJumpButton
@@ -838,7 +857,8 @@ function AppShellConversationScroller({
     jumpStateStore,
     jumpToElement,
     jumpToNextMessage,
-    jumpToPreviousMessage,
+    jumpToMessageBefore,
+    messageInView,
     scrollConversationToBottom,
     scrollConversationToTop,
     setViewport,
@@ -870,11 +890,11 @@ function AppShellConversationScroller({
     )
   }
   const canLoadHistoryHead = useMachineFeature("conversation-history-after")
-  const canLoadFirst =
-    canLoadHistoryHead &&
+  const olderAtStart =
     !agentState.draft &&
     agentState.historyOffset > 0 &&
     agentState.headCount === 0
+  const canLoadFirst = canLoadHistoryHead && olderAtStart
   const gapCount = historyGapCount(
     agentState.headCount,
     agentState.historyOffset
@@ -1046,6 +1066,41 @@ function AppShellConversationScroller({
     if (viewportElementRef) viewportElementRef.current = viewport
   }, [viewport, viewportElementRef])
 
+  // The previous message can be far above the loaded rows, for example in a
+  // long turn: load older pages until it shows, then jump.
+  const [seekingPrevious, setSeekingPrevious] = React.useState(false)
+  // The view can move while pages load, so the jump keeps where it started.
+  const seekFromRef = React.useRef<HTMLElement | null>(null)
+  const jumpToPreviousMessage = () => {
+    if (seekingPrevious) return
+    seekFromRef.current = messageInView()
+    if (!jumpToMessageBefore(seekFromRef.current, olderAtStart)) {
+      setSeekingPrevious(true)
+    }
+  }
+  const seekPrevious = React.useEffectEvent(() => {
+    if (jumpToMessageBefore(seekFromRef.current, olderAtStart)) {
+      setSeekingPrevious(false)
+      return
+    }
+    // A page that loads now renders this again.
+    if (historyLoad !== null) return
+    void onLoadHistory("older").then((applied) => {
+      if (!applied) setSeekingPrevious(false)
+    })
+  })
+  React.useEffect(() => {
+    if (!seekingPrevious) return
+    // The rows of a page render before this frame.
+    const frame = window.requestAnimationFrame(() => seekPrevious())
+    return () => window.cancelAnimationFrame(frame)
+  }, [seekingPrevious, historyLoad, agentState.historyOffset])
+  /** Another jump, or a sent message, ends the search. */
+  const endingSeek = (jump: () => void) => () => {
+    setSeekingPrevious(false)
+    jump()
+  }
+
   const cutRef = React.useRef<{ stop: () => void } | null>(null)
   const cutConversation = (items: Array<ConversationItem>, from?: Element) => {
     cutRef.current?.stop()
@@ -1112,7 +1167,10 @@ function AppShellConversationScroller({
       showSearchHit: setSearch,
       jumpToNextMessage,
       jumpToPreviousMessage,
-      scrollConversationToBottom,
+      scrollConversationToBottom: () => {
+        setSeekingPrevious(false)
+        scrollConversationToBottom()
+      },
       cutConversation,
     }),
     [
@@ -1188,7 +1246,9 @@ function AppShellConversationScroller({
         <ConversationHistoryUnloader
           agentState={agentState}
           conversationItemsStore={conversationItemsStore}
-          loading={historyLoad !== null}
+          // While older messages load for a jump, the reader is still at the
+          // end: they must not go again.
+          loading={historyLoad !== null || seekingPrevious}
           onUnload={(start) => {
             setSearch(undefined)
             onUnloadHistory(start)
@@ -1205,11 +1265,13 @@ function AppShellConversationScroller({
           draft={agentState.draft}
           firstLoading={historyLoad === "first"}
           jumpStateStore={jumpStateStore}
-          onFirst={jumpToFirstMessage}
+          onFirst={endingSeek(jumpToFirstMessage)}
           onFirstIntent={onPrefetchHistoryHead}
-          onLatest={scrollConversationToBottom}
-          onNext={jumpToNextMessage}
+          onLatest={endingSeek(scrollConversationToBottom)}
+          onNext={endingSeek(jumpToNextMessage)}
           onPrevious={jumpToPreviousMessage}
+          olderAtStart={olderAtStart}
+          previousLoading={seekingPrevious}
           streaming={agentState.streaming}
         />
       ) : null}
@@ -1625,10 +1687,12 @@ function AppShellConversationItemGroups({
   const { groups: renderedConversationGroups, rowKey } =
     usePendingCompactionRow(conversationGroups, compacting, streaming)
   // The layout effects of the rows run before this one.
-  const openedRef = React.useRef(false)
+  const lastRowRef = React.useRef<string | null>(null)
+  const lastGroup = renderedConversationGroups.at(-1)
+  const lastRowId = lastGroup ? rowKey(lastGroup) : ""
   React.useLayoutEffect(() => {
-    openedRef.current = true
-  }, [])
+    lastRowRef.current = lastRowId
+  }, [lastRowId])
 
   if (renderedConversationGroups.length === 0) {
     return (
@@ -1647,7 +1711,7 @@ function AppShellConversationItemGroups({
   // The scroller looks for a new turn only after the rows it already knows,
   // so a footer row at the end would hide the new user message from it.
   return (
-    <ConversationOpenedContext value={openedRef}>
+    <ConversationLastRowContext value={lastRowRef}>
       {renderedConversationGroups.map((group, index) => (
         <ConversationGroupView
           key={rowKey(group)}
@@ -1661,7 +1725,7 @@ function AppShellConversationItemGroups({
           workingFooter={index === lastGroupIndex ? workingFooter : null}
         />
       ))}
-    </ConversationOpenedContext>
+    </ConversationLastRowContext>
   )
 }
 

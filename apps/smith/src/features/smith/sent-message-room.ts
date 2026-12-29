@@ -13,10 +13,13 @@ export function hasRoomForAnswer(
   return view.bottom - messageBottom >= (view.bottom - view.top) / 2
 }
 
-/** False while the conversation opens, true when its first rows are there. */
-export const ConversationOpenedContext = React.createContext<
-  React.RefObject<boolean>
->({ current: false })
+/**
+ * The ID of the row that was last before the rows that come in now. Null while
+ * the conversation opens.
+ */
+export const ConversationLastRowContext = React.createContext<
+  React.RefObject<string | null>
+>({ current: null })
 
 /**
  * Places a turn of the user that comes into an open conversation, and glides
@@ -33,7 +36,7 @@ export function useNewTurn(
   markerRef: React.RefObject<HTMLElement | null>,
   { skip = false, text }: { skip?: boolean; text?: string } = {}
 ) {
-  const openedRef = React.useContext(ConversationOpenedContext)
+  const lastRowRef = React.useContext(ConversationLastRowContext)
   // The effects run again when a hidden shell shows.
   const placedRef = React.useRef(false)
   const [stays, setStays] = React.useState(false)
@@ -43,18 +46,22 @@ export function useNewTurn(
     const row = markerRef.current?.closest<HTMLElement>("[data-message-id]")
     const viewport = row?.closest("[data-conversation-viewport]")
     if (!row || !viewport || skip) return
-    if (!openedRef.current) {
+    if (lastRowRef.current === null) {
       const age = text === undefined ? undefined : sentMessageAge(text)
       if (age !== undefined) glideNewRow(row, { age })
       return
     }
-    // Older messages that load are above other messages of the user.
+    // Older messages that load are above the rows that were there.
     for (
       let next = row.nextElementSibling;
       next;
       next = next.nextElementSibling
     )
-      if (next instanceof HTMLElement && next.dataset.scrollAnchor === "true")
+      if (
+        next instanceof HTMLElement &&
+        (next.dataset.scrollAnchor === "true" ||
+          next.dataset.messageId === lastRowRef.current)
+      )
         return
     const view = viewport.getBoundingClientRect()
     if (hasRoomForAnswer(view, row.getBoundingClientRect().bottom))
