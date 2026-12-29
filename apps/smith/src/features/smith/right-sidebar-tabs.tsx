@@ -20,6 +20,7 @@ import {
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import { LinearMarkIcon } from "@/features/smith/linear-icons"
 import type { AddableTab } from "@/features/smith/sidebar-document-tabs"
+import type { TabIndicator } from "@/features/smith/pane-tab"
 import type { SidebarTabItem } from "@/features/smith/tab-row"
 
 /** The GitHub mark (Lucide has no brand icons). */
@@ -77,7 +78,7 @@ export type SidebarTabSupport = {
   /** The document tabs that can show on this machine, by kind. */
   documentKinds: ReadonlyMap<string, RightSidebarDocumentKind>
   /** A dot on a plugin tab that has live work. */
-  pluginIndicators: ReadonlyMap<string, string>
+  pluginIndicators: ReadonlyMap<string, TabIndicator>
   browser: ReturnType<typeof useAgentBrowserUse>
 }
 

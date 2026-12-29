@@ -85,14 +85,31 @@ export function BrowserTabIcon({ favicon }: { favicon?: string }) {
   )
 }
 
-function PaneTabIndicator({ label }: { label?: string }) {
-  return label ? (
-    <span
-      role="img"
-      aria-label={label}
-      className="ml-1.5 size-1.5 rounded-full bg-primary"
-    />
-  ) : null
+/** A dot after the label of a tab. The label is for screen readers. */
+export type TabIndicator = {
+  label: string
+  /** How many, before the dot. */
+  count?: number
+  /** Green: something runs, as the dots of jobs elsewhere. */
+  color?: "green"
+}
+
+function PaneTabIndicator({ label, count, color }: TabIndicator) {
+  return (
+    <span role="img" aria-label={label} className="flex items-center">
+      {count ? (
+        <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+          {count}
+        </span>
+      ) : null}
+      <span
+        className={cn(
+          "ml-1.5 size-1.5 rounded-full",
+          color === "green" ? "bg-success" : "bg-primary"
+        )}
+      />
+    </span>
+  )
 }
 
 /**
@@ -118,8 +135,7 @@ export function PaneTab({
   extra?: React.ReactNode
   /** A 16 px icon before the label. */
   icon?: React.ReactNode
-  /** A dot after the label. The text is for screen readers. */
-  indicator?: string
+  indicator?: TabIndicator
   label: string
   onClose?: () => void
   onSelect: () => void
@@ -136,7 +152,7 @@ export function PaneTab({
       {icon}
       {label}
       {extra}
-      <PaneTabIndicator label={indicator} />
+      {indicator ? <PaneTabIndicator {...indicator} /> : null}
     </>
   )
   const showClose = Boolean(onClose) && (!touch || active)

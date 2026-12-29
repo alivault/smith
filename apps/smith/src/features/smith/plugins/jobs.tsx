@@ -84,6 +84,7 @@ import { useMachineFeature } from "@/features/smith/machine-store"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
+import type { TabIndicator } from "@/features/smith/pane-tab"
 import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
 
 type Job = AgentJob
@@ -462,8 +463,11 @@ function jobsSummary(state: AgentExtensionState) {
   return running ? `${running} running` : undefined
 }
 
-function jobsBusy(state: AgentExtensionState) {
-  return jobsOf(state).some((job) => job.status === "running")
+function runningJobs(state: AgentExtensionState): TabIndicator | undefined {
+  const count = jobsOf(state).filter((job) => job.status === "running").length
+  if (count === 0) return undefined
+  const label = count === 1 ? "1 job runs" : `${count} jobs run`
+  return { label, count, color: "green" }
 }
 
 function JobsPanel({
@@ -704,8 +708,7 @@ export const jobsWebPlugin: SmithWebPlugin = {
       icon: <SquareTerminalIcon />,
       feature: "background-jobs",
       requiresAgent: true,
-      indicator: (state) =>
-        jobsBusy(state) ? "The agent has live work" : undefined,
+      indicator: runningJobs,
       Component: JobsPanel,
     })
   },

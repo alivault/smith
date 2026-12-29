@@ -354,7 +354,7 @@ export function PhoneSidebar({
       ? {
           icon: <BrowserTabIcon favicon={support.browser.favicon} />,
           indicator: support.browser.handoff
-            ? "The agent needs you in its browser"
+            ? { label: "The agent needs you in its browser" }
             : undefined,
         }
       : {}),

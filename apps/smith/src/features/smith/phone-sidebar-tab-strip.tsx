@@ -26,6 +26,7 @@ import {
   type SidebarTabItem,
   type TabRowItem,
 } from "@/features/smith/tab-row"
+import type { TabIndicator } from "@/features/smith/pane-tab"
 import { useMachineId } from "@/lib/smith/machine-context"
 
 export type PhoneToolTab = {
@@ -33,8 +34,7 @@ export type PhoneToolTab = {
   /** A live value after the label. */
   extra?: React.ReactNode
   icon: React.ReactNode
-  /** A dot on the tab. The text is for screen readers. */
-  indicator?: string
+  indicator?: TabIndicator
   label: string
   onClose?: () => void
 }

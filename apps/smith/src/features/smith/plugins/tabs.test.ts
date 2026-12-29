@@ -40,13 +40,14 @@ test("Jobs and Subagents keep their live-work indicators", () => {
   const tabs = rightSidebarPluginTabs()
   const jobs = tabs.find((tab) => tab.id === "plugin:jobs")
   const subagents = tabs.find((tab) => tab.id === "plugin:subagents")
-  expect(jobs?.indicator?.({ jobs: [{ status: "running" }] })).toBe(
-    "The agent has live work"
-  )
+  const job = (status: string) => ({ status })
+  expect(
+    jobs?.indicator?.({ jobs: [job("running"), job("exited"), job("running")] })
+  ).toEqual({ label: "2 jobs run", count: 2, color: "green" })
   expect(jobs?.indicator?.({ jobs: [{ status: "exited" }] })).toBeUndefined()
-  expect(subagents?.indicator?.({ subagents: [{ busy: true }] })).toBe(
-    "The agent has live work"
-  )
+  expect(subagents?.indicator?.({ subagents: [{ busy: true }] })).toEqual({
+    label: "The agent has live work",
+  })
   expect(subagents?.indicator?.({ subagents: [{ busy: false }] })).toBe(
     undefined
   )

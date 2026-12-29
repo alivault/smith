@@ -7,6 +7,7 @@ import type {
   RightSidebarProps,
   SidebarDocument,
 } from "@/features/smith/right-sidebar-types"
+import type { TabIndicator } from "@/features/smith/pane-tab"
 import type { ToolRenderer } from "@/features/smith/tool-renderers/registry"
 
 /** The comments on lines of a diff, which go to the agent with the prompt. */
@@ -61,8 +62,8 @@ export type RightSidebarPluginTab = RequiredFeature & {
   onRequest?: boolean
   /** The tab row of the phone always has it, next to the conversation. */
   fixedOnPhone?: boolean
-  /** A short indicator while the agent has live work in this tab. */
-  indicator?(state: AgentExtensionState): string | undefined
+  /** A dot while the agent has live work in this tab. */
+  indicator?(state: AgentExtensionState): TabIndicator | undefined
   /** A live value after the title, for example a count. */
   Extra?: React.ComponentType<{ cwd: string; viewerContextId: string }>
   /**

@@ -651,7 +651,7 @@ export const subagentsWebPlugin: SmithWebPlugin = {
       feature: "subagents",
       requiresAgent: true,
       indicator: (state) =>
-        subagentsBusy(state) ? "The agent has live work" : undefined,
+        subagentsBusy(state) ? { label: "The agent has live work" } : undefined,
       Component: SubagentsPanel,
     })
   },
