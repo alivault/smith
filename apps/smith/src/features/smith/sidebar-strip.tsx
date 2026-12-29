@@ -1,3 +1,4 @@
+import { AgentContextMenu } from "@/features/smith/agent-context-menu"
 import * as React from "react"
 
 import { Button } from "@/components/ui/button"
@@ -9,7 +10,6 @@ import { formatFolderName } from "@/features/smith/app-shell-common"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import { useSidebarMachines } from "@/features/smith/machines"
 import {
-  SidebarAgentMenu,
   useAgentLists,
   useOrderedAgentSources,
   useProjectAgentEntry,
@@ -118,7 +118,7 @@ function StripAgent({
   const title = entry.title || "Agent"
   return (
     <MachineProvider machineId={machineId}>
-      <SidebarAgentMenu
+      <AgentContextMenu
         entry={entry}
         label={title}
         pinnedAgentKeys={pinnedAgentKeys}
@@ -180,7 +180,7 @@ function StripAgent({
             </Button>
           </TitleTooltip>
         </div>
-      </SidebarAgentMenu>
+      </AgentContextMenu>
     </MachineProvider>
   )
 }

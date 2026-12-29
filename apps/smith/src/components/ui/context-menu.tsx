@@ -51,7 +51,16 @@ export function ContextMenuPortal({
 
 function ContextMenuTrigger({ ...props }: ContextMenuPrimitive.Trigger.Props) {
   return (
-    <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} />
+    <ContextMenuPrimitive.Trigger
+      data-slot="context-menu-trigger"
+      // The end of the long press that opened the menu is not a tap.
+      onClickCapture={(event) => {
+        if (!event.currentTarget.hasAttribute("data-popup-open")) return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+      {...props}
+    />
   )
 }
 

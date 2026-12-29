@@ -1,7 +1,8 @@
 /**
  * An open view of an archived agent knows that the agent is archived: the
  * `state_sync` has `archived: true`, and archive and restore publish a new
- * state to the views that show the agent.
+ * state to the views that show the agent. The agent that made it reads its
+ * list of subagents again.
  */
 import assert from "node:assert/strict"
 import { join } from "node:path"
@@ -42,25 +43,30 @@ void test("state_sync shows that an agent is archived", async () => {
     ctx
   )
   try {
-    const conversation = await harness.createConversation(
-      {
-        ownership: { kind: "ownerless" },
-        agent: { model: TEST_MODEL, cwd: dir },
-        init: async (tx, id) => {
-          Object.assign(await tx.doc(AgentMetaDoc, id), {
-            cwd: dir,
-            name: "Archive me",
-            nameSource: "user",
-            createdAt: Date.now(),
-            modifiedAt: Date.now(),
-            firstMessage: "",
-            messageCount: 0,
-          })
+    const create = async (parent?: string) => {
+      const conversation = await harness.createConversation(
+        {
+          ownership: { kind: "ownerless" },
+          agent: { model: TEST_MODEL, cwd: dir },
+          init: async (tx, id) => {
+            Object.assign(await tx.doc(AgentMetaDoc, id), {
+              cwd: dir,
+              name: "Archive me",
+              nameSource: "user",
+              createdAt: Date.now(),
+              modifiedAt: Date.now(),
+              firstMessage: "",
+              messageCount: 0,
+              ...(parent ? { parent } : {}),
+            })
+          },
         },
-      },
-      ctx
-    )
-    const id = publicId(conversation.id)
+        ctx
+      )
+      return publicId(conversation.id)
+    }
+    const id = await create()
+    const subagent = await create(id)
     const settings = { data: { ...DEFAULT_SETTINGS } }
     const runtime = {
       harness,
@@ -113,6 +119,21 @@ void test("state_sync shows that an agent is archived", async () => {
     )
     assert.equal(publishedArchived(from), undefined, "restore publishes")
     assert.equal("archived" in (await agents.stateSync(id)), false)
+
+    for (const change of [
+      () => agents.rename(subagent, "Renamed"),
+      () => agents.archive(subagent),
+      () => agents.restore(subagent),
+    ]) {
+      from = events.length
+      change()
+      assert.deepEqual(
+        events
+          .slice(from)
+          .find(({ payload }) => payload.type === "agent_extensions")?.payload,
+        { type: "agent_extensions", agentId: id, kind: "subagents" }
+      )
+    }
 
     stopWatching()
     await agents.flushMeta()

@@ -3261,6 +3261,7 @@ export class Agents implements HostAgents {
     if (!trimmed) throw badRequest("name is required")
     this.meta(id)
     this.#updateMeta(id, { name: trimmed, nameSource: "user" })
+    this.#parentSubagentsChanged(id)
     this.#scheduleAgentsBroadcast()
     void this.publishStateIfWatched(id)
     return trimmed
@@ -3300,6 +3301,7 @@ export class Agents implements HostAgents {
       name = fallback
     }
     this.#updateMeta(id, { name, nameSource: "auto" })
+    this.#parentSubagentsChanged(id)
     this.#scheduleAgentsBroadcast()
     void this.publishStateIfWatched(id)
     return { name, source, ...(reason ? { reason } : {}) }
@@ -3315,6 +3317,7 @@ export class Agents implements HostAgents {
     if (this.isBusy(id))
       throw badRequest("Wait for the agent to finish before archiving it.")
     this.#updateMeta(id, { archived: true, archivedAt: Date.now() })
+    this.#parentSubagentsChanged(id)
     this.#viewers.forget(id)
     this.#scheduleAgentsBroadcast()
     // Nobody works in an archived agent: the features stop their waits. Its
@@ -3331,6 +3334,7 @@ export class Agents implements HostAgents {
     const meta = this.meta(id)
     if (!meta.archived) return
     this.#updateMeta(id, { archived: undefined, archivedAt: undefined })
+    this.#parentSubagentsChanged(id)
     this.#scheduleAgentsBroadcast()
     void this.publishStateIfWatched(id)
   }

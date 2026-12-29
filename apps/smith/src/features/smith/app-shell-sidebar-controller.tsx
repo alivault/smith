@@ -778,6 +778,17 @@ function useAppShellSidebarControllerView({
     })
   }
 
+  useSmithEvent("smith:agent-menu", ({ action, entry, machineId: machine }) => {
+    const workspace = agentWorkspaceRef.current
+    if (machine !== machineId || !workspace) return
+    if (action === "pin") togglePinnedAgent(entry)
+    else if (action === "rename") workspace.openRenameDialogForEntry(entry)
+    else if (action === "archive") workspace.archiveAgents([entry])
+    else if (action === "removeWorktree")
+      workspace.archiveAgents([entry], { removeWorktree: true })
+    else void workspace.setAgentUnread(entry, action === "unread")
+  })
+
   const setSidebarSelection = (nextKeys: Array<string>, anchorKey = "") => {
     const normalizedKeys = normalizeAgentSelectionKeys(nextKeys)
     const nextAnchor =

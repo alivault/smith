@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import type { AgentListEntry } from "@/lib/smith/api"
 import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
 
 /**
@@ -11,6 +12,12 @@ export type SmithEventMap = {
   "smith:agent-extensions": { agentId: string; kind?: string }
   /** Select an agent, for example a subagent. */
   "smith:open-agent": { agentId: string }
+  /** An item of an agent's context menu that is not in the sidebar. */
+  "smith:agent-menu": {
+    machineId: string
+    entry: AgentListEntry
+    action: "pin" | "rename" | "read" | "unread" | "archive" | "removeWorktree"
+  }
   /**
    * An agent started or opened a dev server: the Preview can show it. The
    * address is saved already; the shell of the machine may open the tab.

@@ -1,7 +1,10 @@
 import { SmithMark } from "@/components/smith-mark"
 import * as React from "react"
 import { agentWaitingLabel } from "@/features/smith/agent-waiting"
-import { copyAgentId } from "@/features/smith/copy-agent-id"
+import {
+  AgentContextMenu,
+  type AgentMenuActions,
+} from "@/features/smith/agent-context-menu"
 import { createPortal } from "react-dom"
 
 import {
@@ -35,17 +38,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { TitleTooltip } from "@/components/ui/tooltip"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuGroup,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -115,10 +107,7 @@ import {
   openAgent as openMachineAgent,
   queueMachineAction,
 } from "@/lib/smith/machine"
-import {
-  formatDisplayPath,
-  formatFolderName,
-} from "@/features/smith/app-shell-common"
+import { formatFolderName } from "@/features/smith/app-shell-common"
 import {
   agentNumberShortcut,
   appShortcut,
@@ -500,17 +489,8 @@ type SidebarAgentItemProps = {
   moveTargetProjects: Array<string>
 } & SidebarAgentActions
 
-type SidebarAgentActions = {
+type SidebarAgentActions = AgentMenuActions & {
   onAgentClick?: (entry: AgentListEntry, modifiers: AgentClickModifiers) => void
-  onRenameAgent?: (entry: AgentListEntry) => void
-  onDeleteAgent?: (
-    entry: AgentListEntry,
-    options?: { removeWorktree?: boolean }
-  ) => void
-  onSetAgentUnread?: (entry: AgentListEntry, unread: boolean) => void
-  onMoveAgent?: (entry: AgentListEntry, project: string) => void
-  onMoveAgentAnyProject?: (entry: AgentListEntry) => void
-  onTogglePinnedAgent?: (entry: AgentListEntry) => void
 }
 
 /** The state of an agent, in the status slot of its row (`agentTreeStyle`). */
@@ -724,7 +704,7 @@ function SidebarAgentItem({
 
   return (
     <SidebarMenuItem>
-      <SidebarAgentMenu
+      <AgentContextMenu
         entry={entry}
         pinnedAgentKeys={pinnedAgentKeys}
         moveTargetProjects={moveTargetProjects}
@@ -744,134 +724,8 @@ function SidebarAgentItem({
           />
           {agentTrailingControls}
         </div>
-      </SidebarAgentMenu>
+      </AgentContextMenu>
     </SidebarMenuItem>
-  )
-}
-
-/**
- * The context menu of an agent, on its row or on its icon in the strip
- * (`children`, one element).
- */
-export function SidebarAgentMenu({
-  entry,
-  label,
-  pinnedAgentKeys,
-  moveTargetProjects,
-  actions: {
-    onRenameAgent,
-    onDeleteAgent,
-    onSetAgentUnread,
-    onMoveAgent,
-    onMoveAgentAnyProject,
-    onTogglePinnedAgent,
-  },
-  children,
-}: {
-  entry: AgentListEntry
-  /** The name of the agent, where the menu opens from an icon only. */
-  label?: string
-  pinnedAgentKeys: Array<string>
-  moveTargetProjects: Array<string>
-  actions: SidebarAgentActions
-  children: React.ReactElement
-}) {
-  const isPinned = pinnedAgentKeys.includes(agentListEntryKey(entry))
-  const isOptimisticAgent = Boolean(
-    entry.optimistic || (entry.id?.startsWith("optimistic:") && !entry.path)
-  )
-  const availableMoveTargetProjects = moveTargetProjects.filter(
-    (project) => project && project !== entry.cwd
-  )
-  const canMoveAnyProject = Boolean(entry.path && onMoveAgentAnyProject)
-  const hasMoveTargets =
-    Boolean(entry.path && onMoveAgent) && availableMoveTargetProjects.length > 0
-  const hasMoveActions = hasMoveTargets || canMoveAnyProject
-  const hasAgentActions = Boolean(
-    (!isOptimisticAgent && onTogglePinnedAgent) ||
-    (entry.path && (onRenameAgent || onDeleteAgent || onSetAgentUnread)) ||
-    (entry.id && !isOptimisticAgent) ||
-    hasMoveActions
-  )
-
-  if (!hasAgentActions) return children
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger render={children} />
-      <ContextMenuContent className="w-44">
-        <ContextMenuGroup>
-          {label ? (
-            <ContextMenuLabel className="truncate">{label}</ContextMenuLabel>
-          ) : null}
-          {onTogglePinnedAgent && !isOptimisticAgent ? (
-            <ContextMenuItem onClick={() => onTogglePinnedAgent(entry)}>
-              {isPinned ? "Unpin" : "Pin to sidebar"}
-            </ContextMenuItem>
-          ) : null}
-          {onSetAgentUnread && entry.path ? (
-            <ContextMenuItem
-              onClick={() => onSetAgentUnread(entry, !entry.unread)}
-            >
-              {entry.unread ? "Mark as read" : "Mark as unread"}
-            </ContextMenuItem>
-          ) : null}
-          {hasMoveActions ? (
-            <ContextMenuSub>
-              <ContextMenuSubTrigger>Move to…</ContextMenuSubTrigger>
-              <ContextMenuSubContent className="w-72">
-                {availableMoveTargetProjects.map((project) => (
-                  <ContextMenuItem
-                    key={project}
-                    onClick={() => onMoveAgent?.(entry, project)}
-                  >
-                    <span className="truncate">
-                      {formatDisplayPath(project)}
-                    </span>
-                  </ContextMenuItem>
-                ))}
-                {canMoveAnyProject ? (
-                  <ContextMenuItem
-                    onClick={() => onMoveAgentAnyProject?.(entry)}
-                  >
-                    Other project…
-                  </ContextMenuItem>
-                ) : null}
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          ) : null}
-          {onRenameAgent && entry.path ? (
-            <ContextMenuItem onClick={() => onRenameAgent(entry)}>
-              Rename
-            </ContextMenuItem>
-          ) : null}
-          {entry.id && !isOptimisticAgent ? (
-            <ContextMenuItem
-              onClick={() => {
-                if (entry.id) void copyAgentId(entry.id)
-              }}
-            >
-              Copy agent ID
-            </ContextMenuItem>
-          ) : null}
-          {onDeleteAgent && entry.path ? (
-            <ContextMenuItem
-              variant="destructive"
-              onClick={() => onDeleteAgent(entry)}
-            >
-              Archive
-            </ContextMenuItem>
-          ) : null}
-          {onDeleteAgent && entry.path && entry.worktreeBranch ? (
-            <ContextMenuItem
-              variant="destructive"
-              onClick={() => onDeleteAgent(entry, { removeWorktree: true })}
-            >
-              Archive and remove worktree…
-            </ContextMenuItem>
-          ) : null}
-        </ContextMenuGroup>
-      </ContextMenuContent>
-    </ContextMenu>
   )
 }
 

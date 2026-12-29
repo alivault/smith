@@ -56,6 +56,20 @@ export function useAgentWaiting(agentId: string | undefined) {
   })
 }
 
+/** What the sidebar knows about an agent, and whether it is pinned. */
+export function useSidebarAgent(key: string) {
+  const store = React.useContext(SidebarStoreContext)
+  const source: typeof EMPTY_STORE = store ?? EMPTY_STORE
+  const entry = useSelector(source, (snapshot) =>
+    snapshot.derived?.sidebarAgentEntriesByKey.get(key)
+  )
+  const pinned = useSelector(
+    source,
+    (snapshot) => snapshot.state?.pinnedSidebarAgentKeys.includes(key) === true
+  )
+  return { entry, pinned }
+}
+
 export type BranchAgent = { id: string; title: string }
 
 /** For a part outside a shell: no agents. */

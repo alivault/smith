@@ -33,8 +33,13 @@ import {
   TraceSummary,
   TraceTitle,
 } from "@/components/ui/trace"
+import { AgentContextMenu } from "@/features/smith/agent-context-menu"
+import { useSidebarAgent } from "@/features/smith/sidebar-store-context"
 import { agentWaitingLabel } from "@/features/smith/agent-waiting"
-import { emitSmithEvent } from "@/features/smith/agent/events"
+import {
+  emitSmithEvent,
+  type SmithEventMap,
+} from "@/features/smith/agent/events"
 import {
   FADE_UNDER_ACTIONS,
   REVEAL_ON_HOVER,
@@ -59,6 +64,8 @@ import {
   type ToolRendererProps,
 } from "@/features/smith/tool-renderers/registry"
 import { traceStatus } from "@/components/ai-elements/status-icon"
+import { agentListEntryKey } from "@/lib/smith"
+import type { AgentListEntry } from "@/lib/smith/api"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import type { RightSidebarPluginProps, SmithWebPlugin } from "./contract"
@@ -129,6 +136,50 @@ function subagentStatusText(subagent: Subagent, now: number) {
     : "Idle"
 }
 
+/** The menu of the agent's row in the sidebar, which a subagent does not have. */
+function SubagentMenu({
+  subagent,
+  viewerContextId,
+  children,
+}: {
+  subagent: Subagent
+  viewerContextId: string
+  children: React.ReactElement
+}) {
+  const machineId = useMachineId()
+  const path = `smith:${subagent.id}`
+  const key = agentListEntryKey({ path })
+  const { entry: known, pinned } = useSidebarAgent(key)
+  const entry: AgentListEntry = {
+    ...known,
+    path,
+    id: subagent.id,
+    cwd: subagent.cwd,
+    title: subagent.title,
+    streaming: subagent.busy,
+    unread: subagent.unread,
+    worktreeBranch: subagent.worktreeBranch,
+  }
+  const run = (action: SmithEventMap["smith:agent-menu"]["action"]) =>
+    emitSmithEvent("smith:agent-menu", { machineId, entry, action })
+  return (
+    <AgentContextMenu
+      entry={entry}
+      pinnedAgentKeys={pinned ? [key] : []}
+      actions={{
+        onStopAgent: () => stopAgent(machineId, viewerContextId, subagent.id),
+        onTogglePinnedAgent: () => run("pin"),
+        onSetAgentUnread: (_, unread) => run(unread ? "unread" : "read"),
+        onRenameAgent: () => run("rename"),
+        onDeleteAgent: (_, options) =>
+          run(options?.removeWorktree ? "removeWorktree" : "archive"),
+      }}
+    >
+      {children}
+    </AgentContextMenu>
+  )
+}
+
 /** The start of the last message, without the usual Markdown marks. */
 function previewText({ lastMessagePreview = "" }: Subagent) {
   return lastMessagePreview
@@ -149,64 +200,66 @@ function SubagentRow({
 }) {
   const machineId = useMachineId()
   return (
-    <Item
-      size="sm"
-      className="group/row relative items-start p-0 hover:bg-muted/50"
-    >
-      <button
-        type="button"
-        aria-label={`Open ${subagent.title}`}
-        className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1.5 py-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        onClick={() =>
-          emitSmithEvent("smith:open-agent", { agentId: subagent.id })
-        }
+    <SubagentMenu subagent={subagent} viewerContextId={viewerContextId}>
+      <Item
+        size="sm"
+        className="group/row relative items-start p-0 select-none hover:bg-muted/50 data-popup-open:bg-muted/50"
       >
-        <span className="mt-1 flex size-4 shrink-0 items-center justify-center">
-          <SubagentStatus subagent={subagent} />
-        </span>
-        <ItemContent
-          className={cn("min-w-0", subagent.busy && FADE_UNDER_ACTIONS)}
-          style={
-            subagent.busy
-              ? ({ "--actions-width": "1.75rem" } as React.CSSProperties)
-              : undefined
+        <button
+          type="button"
+          aria-label={`Open ${subagent.title}`}
+          className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1.5 py-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          onClick={() =>
+            emitSmithEvent("smith:open-agent", { agentId: subagent.id })
           }
         >
-          <ItemTitle className="block max-w-full truncate">
-            {subagent.title}
-          </ItemTitle>
-          <ItemDescription className="line-clamp-1 break-all">
-            {[subagentStatusText(subagent, now), previewText(subagent)]
-              .filter(Boolean)
-              .join(" · ")}
-          </ItemDescription>
-          {subagent.worktreeBranch ? (
-            <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-              <GitForkIcon
-                className="size-3 shrink-0"
-                aria-label="Worktree branch"
-              />
-              <span className="truncate">{subagent.worktreeBranch}</span>
-            </span>
-          ) : null}
-        </ItemContent>
-      </button>
-      {subagent.busy ? (
-        <ItemActions
-          className={cn(
-            "absolute top-0.5 right-1 group-focus-within/row:opacity-100",
-            REVEAL_ON_HOVER
-          )}
-        >
-          <IconAction
-            label="Stop the subagent"
-            icon={<SquareIcon />}
-            tone="destructive"
-            onClick={() => stopAgent(machineId, viewerContextId, subagent.id)}
-          />
-        </ItemActions>
-      ) : null}
-    </Item>
+          <span className="mt-1 flex size-4 shrink-0 items-center justify-center">
+            <SubagentStatus subagent={subagent} />
+          </span>
+          <ItemContent
+            className={cn("min-w-0", subagent.busy && FADE_UNDER_ACTIONS)}
+            style={
+              subagent.busy
+                ? ({ "--actions-width": "1.75rem" } as React.CSSProperties)
+                : undefined
+            }
+          >
+            <ItemTitle className="block max-w-full truncate">
+              {subagent.title}
+            </ItemTitle>
+            <ItemDescription className="line-clamp-1 break-all">
+              {[subagentStatusText(subagent, now), previewText(subagent)]
+                .filter(Boolean)
+                .join(" · ")}
+            </ItemDescription>
+            {subagent.worktreeBranch ? (
+              <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                <GitForkIcon
+                  className="size-3 shrink-0"
+                  aria-label="Worktree branch"
+                />
+                <span className="truncate">{subagent.worktreeBranch}</span>
+              </span>
+            ) : null}
+          </ItemContent>
+        </button>
+        {subagent.busy ? (
+          <ItemActions
+            className={cn(
+              "absolute top-0.5 right-1 group-focus-within/row:opacity-100",
+              REVEAL_ON_HOVER
+            )}
+          >
+            <IconAction
+              label="Stop the subagent"
+              icon={<SquareIcon />}
+              tone="destructive"
+              onClick={() => stopAgent(machineId, viewerContextId, subagent.id)}
+            />
+          </ItemActions>
+        ) : null}
+      </Item>
+    </SubagentMenu>
   )
 }
 
