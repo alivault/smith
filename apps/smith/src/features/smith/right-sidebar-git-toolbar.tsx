@@ -389,11 +389,7 @@ export function GitPanelToolbar({
     viewerContextId && normalizedCwd && hasRepository
   )
   const showActions =
-    showFetchAction ||
-    showCommitAction ||
-    showPushAction ||
-    showForcePushAction ||
-    showPullAction
+    showCommitAction || showPushAction || showForcePushAction || showPullAction
   const [toolbarRef, narrow] = useNarrowerThan(NARROW_TOOLBAR_PX)
   const narrowLabelClassName = narrow ? "sr-only" : undefined
 
@@ -404,7 +400,7 @@ export function GitPanelToolbar({
       ref={toolbarRef}
       className="flex flex-wrap items-center justify-between gap-2"
     >
-      <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex min-w-0 items-center gap-1">
         <GitRepositorySummary
           viewerContextId={viewerContextId}
           cwd={normalizedCwd}
@@ -413,8 +409,24 @@ export function GitPanelToolbar({
             setBranchDialogOpen(true)
           }}
         />
-        {active && refreshing ? (
-          <Spinner size="xs" className="shrink-0 text-primary" />
+        {/* It updates what is known of the branch, so it is next to it. */}
+        {showFetchAction ? (
+          <TitleTooltip title="Fetch remote changes without merging">
+            <Button
+              variant="ghost"
+              size={isMobile ? "icon" : "icon-sm"}
+              aria-label="Fetch"
+              className="shrink-0 text-muted-foreground"
+              disabled={gitActionBusy}
+              onClick={() => fetchChanges(normalizedCwd)}
+            >
+              {fetching || (active && refreshing) ? (
+                <Spinner />
+              ) : (
+                <RefreshCwIcon />
+              )}
+            </Button>
+          </TitleTooltip>
         ) : null}
       </div>
 
@@ -470,19 +482,6 @@ export function GitPanelToolbar({
               >
                 {forcePushing ? <Spinner /> : <UploadIcon />}
                 <span className={narrowLabelClassName}>Force Push</span>
-              </Button>
-            </TitleTooltip>
-          ) : null}
-          {showFetchAction ? (
-            <TitleTooltip title="Fetch remote changes without merging">
-              <Button
-                variant="outline"
-                size={isMobile ? "default" : "sm"}
-                disabled={gitActionBusy}
-                onClick={() => fetchChanges(normalizedCwd)}
-              >
-                {fetching ? <Spinner /> : <RefreshCwIcon />}
-                <span className={narrowLabelClassName}>Fetch</span>
               </Button>
             </TitleTooltip>
           ) : null}
