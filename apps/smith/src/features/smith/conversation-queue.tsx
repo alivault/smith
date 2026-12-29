@@ -243,6 +243,13 @@ function AgentQueue({
   const [pausedBefore, setPausedBefore] = React.useState(held)
   if (!holding && pausedBefore !== held) setPausedBefore(held)
   const paused = holding ? pausedBefore : held
+  // A message that is sent during an edit must not start the held queue.
+  React.useLayoutEffect(() => {
+    if (!holding) return
+    const actions = actionsRef.current
+    actions.setEditsQueue(true)
+    return () => actions.setEditsQueue(false)
+  }, [actionsRef, holding])
 
   const listRef = React.useRef<HTMLDivElement | null>(null)
   const [sorting, setSorting] = React.useState(false)

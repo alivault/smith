@@ -2497,6 +2497,13 @@ export class Agents implements HostAgents {
        * `ask_user` question also as a follow-up.
        */
       fromAgent?: boolean
+      /**
+       * For a queue that Smith holds. `resume`: the next message of the user
+       * starts a paused queue. `wait`: the user edits the queue, so a
+       * follow-up waits in it. Without it, the held prompts stay held and
+       * this one goes its way: only the user starts the queue.
+       */
+      heldQueue?: "resume" | "wait"
     }
   ) {
     const meta = this.meta(id)
@@ -2538,9 +2545,25 @@ export class Agents implements HostAgents {
     // An idle agent has no tool that waits for an answer: the open
     // questions are left over, so the new prompt closes them.
     if (!busy) await this.#runFeatureHook(id, "idle")
-    // A new queued prompt resumes a paused queue, ahead of the new prompt.
-    if (this.isBusy(id) && (await this.#heldItems(id)).length > 0)
-      await this.requeue(id)
+    if (input.heldQueue && this.isBusy(id)) {
+      const held = await this.#heldItems(id)
+      // The held prompts go ahead of the new one.
+      if (held.length > 0 && input.heldQueue === "resume")
+        await this.requeue(id)
+      else if (held.length > 0 && input.streamingBehavior === "followUp")
+        return {
+          queued: true,
+          pendingId: await this.#addHeld(id, {
+            content: await userContent(
+              expanded,
+              input.images,
+              this.#runtime.originals
+            ),
+            requestId: input.requestId,
+            from: input.from ?? "user",
+          }),
+        }
+    }
     await this.#loadUsedTools(id, conversation)
     const submission = await conversation.submit(
       {
@@ -2745,18 +2768,11 @@ export class Agents implements HostAgents {
     if (meta.archived) return
     const held = await this.#heldItems(target)
     if (held.length > 0) {
-      if (held.some((item) => item.requestId === requestId)) return
-      await this.#setHeld(target, [
-        ...held,
-        {
-          id: Math.max(Date.now(), ...held.map((item) => item.id + 1)),
-          mode: "followUp",
-          content: (await userContent(message, [])) as unknown as JsonValue,
-          requestId,
-          from,
-          at: Date.now(),
-        },
-      ])
+      await this.#addHeld(target, {
+        content: await userContent(message, []),
+        requestId,
+        from,
+      })
       return
     }
     const conversation = await this.conversation(target)
@@ -2872,6 +2888,28 @@ export class Agents implements HostAgents {
     void this.publishStateIfWatched(id)
   }
 
+  /** Put a follow-up at the end of a held queue, one time for a request. */
+  async #addHeld(
+    id: string,
+    input: { content: unknown; requestId?: string | undefined; from: string }
+  ) {
+    const held = await this.#heldItems(id)
+    const known = input.requestId
+      ? held.find((item) => item.requestId === input.requestId)
+      : undefined
+    if (known) return `held:${known.id}`
+    const item: HeldItem = {
+      id: Math.max(Date.now(), ...held.map((other) => other.id + 1)),
+      mode: "followUp",
+      content: input.content as JsonValue,
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+      from: input.from,
+      at: Date.now(),
+    }
+    await this.#setHeld(id, [...held, item])
+    return `held:${item.id}`
+  }
+
   /** Take the queued prompts out of the inbox, in order. */
   async #withdrawInbox(id: string): Promise<HeldItem[]> {
     const inbox = await this.#doc(id, "inbox")
@@ -2967,6 +3005,16 @@ export class Agents implements HostAgents {
     }
     for (const item of held) {
       if (!named.has(String(item.id))) next.push(item)
+    }
+    // A steer or a message of an agent can wait next to a held queue.
+    for (const pendingId of remove) {
+      if (!pendingId.startsWith("pending:") || byPending.has(key(pendingId)))
+        continue
+      await this.#harness.abortSubmission(
+        submissionIdFromPending(pendingId),
+        ctx,
+        conversationIdOf(id)
+      )
     }
     await this.#setHeld(id, next)
     return { missed }

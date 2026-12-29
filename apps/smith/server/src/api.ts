@@ -570,6 +570,8 @@ export function createApi(api: ApiContext) {
         thinkingLevel?: string
         draftOwnerKey?: string
         draftCwd?: string
+        /** The page has an open edit of a waiting message. */
+        editsQueue?: boolean
       }>()
       const message = typeof body.message === "string" ? body.message : ""
       const images = Array.isArray(body.images) ? body.images : []
@@ -656,6 +658,7 @@ export function createApi(api: ApiContext) {
       const result = await agents.prompt(id, {
         message,
         images,
+        heldQueue: body.editsQueue === true ? "wait" : "resume",
         ...(behavior ? { streamingBehavior: behavior } : {}),
         ...(stringField(body.thinkingLevel)
           ? { thinkingLevel: stringField(body.thinkingLevel) }

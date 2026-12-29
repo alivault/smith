@@ -792,6 +792,15 @@ export function useAppShellPromptMutations({
     return true
   }
 
+  /**
+   * The user edits a waiting message. A message that is sent meanwhile must
+   * not start the held queue: it would go with the old text.
+   */
+  const editsQueueRef = React.useRef(false)
+  const setEditsQueue = (edits: boolean) => {
+    editsQueueRef.current = edits
+  }
+
   const promptMutation = useMutation({
     mutationFn: async ({
       message,
@@ -836,6 +845,7 @@ export function useAppShellPromptMutations({
             thinkingLevel,
             draftOwnerKey: draftTarget?.ownerKey,
             draftCwd: draftTarget?.cwd,
+            editsQueue: editsQueueRef.current,
           }),
         }
       )
@@ -1663,6 +1673,7 @@ export function useAppShellPromptMutations({
     resolveProjectDirectory,
     createAgent,
     holdPendingQueue,
+    setEditsQueue,
     pendingQueueTarget,
     savePendingQueue,
     startPendingQueue,

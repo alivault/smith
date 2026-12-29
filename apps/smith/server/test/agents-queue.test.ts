@@ -250,6 +250,60 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     )
     await agents.removePending(b, remaining[0]!.itemId)
 
+    // While the user edits the queue, no message starts it with the old text.
+    const send = (message: string, streamingBehavior: "steer" | "followUp") =>
+      agents.prompt(b, {
+        message,
+        images: [],
+        streamingBehavior,
+        heldQueue: "wait",
+        requestId: `test:${message}`,
+      })
+    const heldTexts = async () =>
+      (await agents.pendingMessages(b))
+        .filter((item) => item.pendingId.startsWith("held:"))
+        .map((item) => item.text)
+    await agents.prompt(b, {
+      message: "Old text",
+      images: [],
+      streamingBehavior: "followUp",
+      heldQueue: "resume",
+    })
+    await agents.holdQueue(b)
+    const later = await send("Later", "followUp")
+    assert.equal(later.queued, true)
+    // A retry of the same request does not queue it again.
+    assert.equal((await send("Later", "followUp")).pendingId, later.pendingId)
+    await send("Slow work, now", "steer")
+    await call(c, { action: "send", id: b, message: "From other" })
+    assert.deepEqual(await heldTexts(), ["Old text", "Later"])
+    const waiting = await agents.pendingMessages(b)
+    const other = waiting.find((item) => item.text.includes("From other"))!
+    assert.match(other.pendingId, /^pending:/)
+    // Save the edit, remove the message of the agent, and start the queue.
+    await agents.requeue(
+      b,
+      [{ pendingId: waiting[0]!.pendingId, text: "New text" }],
+      [other.pendingId],
+      { resume: true }
+    )
+    assert.deepEqual(await heldTexts(), [])
+    assert.deepEqual(
+      (await agents.queue(b)).map((item) => item.text),
+      ["New text", "Later"]
+    )
+    // The next message of the user starts a paused queue.
+    await agents.holdQueue(b)
+    await agents.prompt(b, {
+      message: "Next",
+      images: [],
+      streamingBehavior: "followUp",
+      heldQueue: "resume",
+    })
+    assert.deepEqual(await heldTexts(), [])
+    for (const item of await agents.queue(b))
+      await agents.removePending(b, item.itemId)
+
     // (1) The user's prompts wait in B's queue.
     await agents.prompt(b, {
       message: "First user prompt",

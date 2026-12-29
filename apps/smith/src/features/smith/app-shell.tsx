@@ -2717,6 +2717,7 @@ function useAppShellAgentWorkspaceView({
     holdPendingQueue,
     pendingQueueTarget,
     savePendingQueue,
+    setEditsQueue,
     startPendingQueue,
     submitPrompt,
   } = useAppShellPromptMutations({
@@ -3550,6 +3551,7 @@ function useAppShellAgentWorkspaceView({
     },
     addToComposer,
     holdPendingQueue,
+    setEditsQueue,
     noteDeliveredMessage: (text, imageCount) => {
       updateOptimisticSidebarAgentPreview({
         preview: promptSidebarPreview(text, imageCount),

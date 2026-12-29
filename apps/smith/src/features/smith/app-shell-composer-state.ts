@@ -225,6 +225,8 @@ export type AppShellComposerActions = {
   holdPendingQueue: (
     target: PendingQueueTarget
   ) => Promise<(() => Promise<void>) | null>
+  /** The user edits a waiting message, or its save still runs. */
+  setEditsQueue: (edits: boolean) => void
   /** Add text and images to what the composer has. */
   addToComposer: (text: string, images: Array<PromptImage>) => void
   startPendingQueue: () => void | Promise<unknown>
