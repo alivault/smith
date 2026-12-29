@@ -20,14 +20,16 @@ import { preloadableLazy } from "@/lib/preloadable-lazy"
  * (`use-app-shell-agent-sync.ts`).
  *
  * To add a page, add it to `WINDOW_PAGES`, and make its component from
- * `WindowPageFrame`. This list makes its row in the sidebar, its icon in the
- * strip, its shortcut and its command.
+ * `WindowPageFrame`. This list makes its row in the sidebar and its icon in the
+ * strip (or its item in the More menu), its shortcut and its command.
  */
 export type WindowPage = {
   /** The value of `?view=`. */
   id: WindowPageId
   title: string
   icon: React.ComponentType<{ className?: string }>
+  /** In the More menu of the sidebar, and not a row and a strip icon. */
+  inMoreMenu?: boolean
   /** The letter of its shortcut (`appShortcut`). It opens and closes it. */
   shortcutKey: LetterKey
   /** For the command palette. */
@@ -94,6 +96,7 @@ export const WINDOW_PAGES: ReadonlyArray<WindowPage> = [
     id: "machines",
     title: "Machines",
     icon: ServerIcon,
+    inMoreMenu: true,
     shortcutKey: "U",
     description: "Show how your computers do, update and repair them",
     keywords: ["computer", "ssh", "remote", "hub", "host", "update", "ports"],

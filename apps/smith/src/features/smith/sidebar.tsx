@@ -42,6 +42,13 @@ import {
   SquarePenIcon,
 } from "lucide-react"
 
+import { useMachinesAttention } from "@/features/smith/machines-page-state"
+import {
+  useWindowPage,
+  useWindowPages,
+  WINDOW_PAGES,
+  type WindowPage,
+} from "@/features/smith/window-pages"
 import type { AgentJob, AgentListEntry } from "@/lib/smith/api"
 import { Button } from "@/components/ui/button"
 import {
@@ -173,7 +180,6 @@ import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
-import { useWindowPage } from "@/features/smith/window-pages"
 import { sortSidebarAgents } from "@/features/smith/agent-order"
 import {
   buildAgentTree,
@@ -2487,7 +2493,7 @@ function SearchAgentsButton({
   )
 }
 
-/** Archived agents, Commands, Settings, and the version. */
+/** Archived agents, some pages, Commands, Settings, and the version. */
 function SidebarMoreMenu({
   onOpenArchivedAgents,
   hasSettings = true,
@@ -2501,10 +2507,14 @@ function SidebarMoreMenu({
   const { isMobile, setOpenMobile } = useSidebar()
   const machineId = useMachineId()
   const updateReady = useServerUpdateReady(machineId)
+  const pages = useWindowPages()
+  // Machines is in this menu, so its button has the mark for them.
+  const attention = useMachinesAttention()
+  const opensPageRef = React.useRef(false)
   return (
     <DropdownMenu>
       <TitleTooltip
-        title="More"
+        title={attention ? `More: ${attention}` : "More"}
         side={side}
         group={side === "right" ? stripTooltips : undefined}
       >
@@ -2513,16 +2523,22 @@ function SidebarMoreMenu({
             <Button
               variant="ghost"
               size="icon"
-              aria-label={updateReady ? "More, update ready" : "More"}
+              aria-label={["More", attention, updateReady && "update ready"]
+                .filter(Boolean)
+                .join(", ")}
               className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
             />
           }
         >
           <EllipsisIcon />
-          {updateReady ? (
+          {attention || updateReady ? (
             <span
               aria-hidden="true"
-              className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary"
+              data-more-mark
+              className={cn(
+                "absolute top-1.5 right-1.5 size-1.5 rounded-full",
+                attention ? "bg-destructive" : "bg-primary"
+              )}
             />
           ) : null}
         </DropdownMenuTrigger>
@@ -2531,6 +2547,12 @@ function SidebarMoreMenu({
         side={side}
         align={side === "top" ? "start" : "end"}
         className="w-56"
+        // A page takes the focus itself.
+        finalFocus={() => {
+          const opensPage = opensPageRef.current
+          opensPageRef.current = false
+          return !opensPage
+        }}
       >
         {onOpenArchivedAgents ? (
           <>
@@ -2546,6 +2568,17 @@ function SidebarMoreMenu({
             <DropdownMenuSeparator />
           </>
         ) : null}
+        {WINDOW_PAGES.filter((page) => page.inMoreMenu).map((page) => (
+          <WindowPageMenuItem
+            key={page.id}
+            page={page}
+            onOpen={(byKeyboard) => {
+              opensPageRef.current = true
+              pages.open(page.id, { byKeyboard })
+              if (isMobile) setOpenMobile(false)
+            }}
+          />
+        ))}
         <DropdownMenuItem
           onClick={() => {
             if (isMobile) setOpenMobile(false)
@@ -2575,6 +2608,45 @@ function SidebarMoreMenu({
         <SmithVersionMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+const noAttention = () => undefined
+
+/** A page of the window that has no row of its own in the sidebar. */
+function WindowPageMenuItem({
+  page,
+  onOpen,
+}: {
+  page: WindowPage
+  onOpen: (byKeyboard: boolean) => void
+}) {
+  const isCurrent = useWindowPage() === page.id
+  const usePageAttention = page.useAttention ?? noAttention
+  const attention = usePageAttention()
+  const Icon = page.icon
+  return (
+    <DropdownMenuItem
+      aria-label={[page.title, attention].filter(Boolean).join(", ")}
+      aria-current={isCurrent ? "page" : undefined}
+      data-window-page-button={page.id}
+      // A click without a pointer is a key.
+      onClick={(event) => onOpen(event.detail === 0)}
+      onPointerEnter={() => void page.preload()}
+    >
+      <Icon />
+      {page.title}
+      {attention ? (
+        <span
+          aria-hidden="true"
+          data-window-page-attention
+          className="size-2 rounded-full bg-destructive"
+        />
+      ) : null}
+      <DropdownMenuShortcut>
+        {formatShortcutLabel(appShortcut(page.shortcutKey))}
+      </DropdownMenuShortcut>
+    </DropdownMenuItem>
   )
 }
 
