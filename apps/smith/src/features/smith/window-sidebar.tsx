@@ -79,7 +79,7 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             ? createPortal(<WindowPageButtons iconOnly />, stripPagesSlot)
             : null}
         </PortalContainerProvider>
-        <SidebarContent className="safe-scroll-end">
+        <SidebarContent className="safe-scroll-end pb-2">
           <PortalContainerProvider
             value={portalsSlot ?? portalContainer ?? null}
           >
