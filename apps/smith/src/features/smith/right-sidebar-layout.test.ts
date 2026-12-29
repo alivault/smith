@@ -27,6 +27,7 @@ import {
   openDocumentTab,
   openSidePane,
   openTab,
+  openTabWithRoom,
   paneOfItem,
   parseLayout,
   pinTab,
@@ -981,6 +982,7 @@ describe("folder, inheritance, screen and storage", () => {
         () => moveTab(layout, any, pane, area, items[random(items.length)]),
         () => openTab(layout, item, { paneId: pane }),
         () => openTab(layout, item),
+        () => openTabWithRoom(layout, item, 700 + random(1500)),
         () => (random(3) ? layout : closeTabs(layout, [item, TALK])),
         () => hideTerminal(layout),
         () => showTerminal(layout),
@@ -1003,7 +1005,7 @@ describe("folder, inheritance, screen and storage", () => {
               )
             : layout
         },
-      ][random(17)]()
+      ][random(18)]()
       expectSound(layout)
       const hidden = items[random(items.length)]
       expect(
@@ -1013,5 +1015,87 @@ describe("folder, inheritance, screen and storage", () => {
       ).toHaveLength(1)
     }
     expect(deepest).toBeGreaterThan(4)
+  })
+})
+
+describe("room for a file or the Browser", () => {
+  const open = (
+    layout: SidebarLayout,
+    item: SidebarTabItem,
+    areaWidth: number,
+    paneId?: string
+  ) => openTabWithRoom(layout, item, areaWidth, { paneId })
+  const changes = createLayout([CHANGES], CHANGES)
+
+  test("the pane gets wide, and the conversation keeps half", () => {
+    expect(show(open(changes, "file:a", 2000))).toBe(
+      "row(talk* | 840 changes file:a*)"
+    )
+    expect(show(open(changes, "browser", 1400))).toBe(
+      "row(talk* | 700 changes browser*)"
+    )
+    expect(show(open(createLayout(), "browser", 1400))).toBe(
+      "row(talk* | 700 browser*)"
+    )
+  })
+
+  test("in a small window, the conversation keeps its least width", () => {
+    expect(show(open(changes, "file:a", 860))).toBe(
+      "row(talk* | 420 changes file:a*)"
+    )
+    expect(show(open(changes, "file:a", 700))).toBe(
+      "row(talk* | 320 changes file:a*)"
+    )
+  })
+
+  test("other tabs, and tabs that only show, change no width", () => {
+    expect(show(open(changes, "terminal", 2000))).toContain("| 320 ")
+    const both = openTab(changes, "file:a")
+    expect(show(selectTab(selectTab(both, CHANGES), "file:a"))).toContain(
+      "| 320 "
+    )
+  })
+
+  test("the user's width for files stays, also a small or a large one", () => {
+    const narrow = openTab(changes, "file:a", { pin: true })
+    expect(show(open(narrow, "file:b", 2000))).toContain("| 320 ")
+    const wide = createLayout([CHANGES], CHANGES, 1000)
+    expect(show(open(wide, "file:a", 3000))).toContain("| 1000 ")
+    expect(show(open(wide, "file:a", 1400))).toContain("| 1000 ")
+  })
+
+  test("a Browser that came by itself gets its room when it opens", () => {
+    const arrived = arriveTab(createLayout(), "browser")
+    expect(show(open(arrived, "browser", 1400))).toBe(
+      "row(talk* | 700 browser*)"
+    )
+  })
+
+  test("only the conversation gives the space", () => {
+    const two = split(
+      createLayout([CHANGES, "terminal"], CHANGES),
+      "terminal",
+      "p1",
+      "right"
+    )
+    const next = open(two, "file:a", 2000, "p1")
+    const [, first, second] =
+      next.root.type === "split" && two.root.type === "split"
+        ? next.root.sizes
+        : []
+    expect(first).toBeGreaterThan(320)
+    expect(second).toBe(two.root.type === "split" ? two.root.sizes[2] : 0)
+  })
+
+  test("a pane below another gets the width of both", () => {
+    const below = split(
+      createLayout([CHANGES, "terminal"], CHANGES),
+      "terminal",
+      "p1",
+      "bottom"
+    )
+    expect(show(open(below, "file:a", 1400, paneWith(below, "terminal")))).toBe(
+      "row(talk* | 700 column(0.5 changes* | 0.5 terminal file:a*))"
+    )
   })
 })

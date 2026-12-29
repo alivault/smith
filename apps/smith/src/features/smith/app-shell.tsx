@@ -130,7 +130,7 @@ import {
 import {
   closeTabs,
   layoutPanes,
-  openTab,
+  openTabWithRoom,
   panesByFocus,
   pinTab,
 } from "@/features/smith/right-sidebar-layout"
@@ -325,6 +325,7 @@ import {
 } from "@/features/smith/history-head-prefetch"
 import { whenIdle } from "@/lib/when-idle"
 import { settle } from "@/lib/settle"
+import { getShellLayout } from "@/hooks/use-shell-layout"
 import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
@@ -1249,7 +1250,12 @@ function useAppShellAgentWorkspaceView({
         return
       }
       showPanes(desktopSidebarStore, (layout) =>
-        openTab(layout, fileTabRowItem(path), options)
+        openTabWithRoom(
+          layout,
+          fileTabRowItem(path),
+          getShellLayout().panesWidth,
+          options
+        )
       )
     })
   }
@@ -1345,7 +1351,9 @@ function useAppShellAgentWorkspaceView({
       batch(() => selectTabRowItem(tab, mobileTabRowActions))
       return
     }
-    showPanes(desktopSidebarStore, (layout) => openTab(layout, tab))
+    showPanes(desktopSidebarStore, (layout) =>
+      openTabWithRoom(layout, tab, getShellLayout().panesWidth)
+    )
   }
 
   useSmithEvent("smith:open-sidebar-tab", (detail) => {

@@ -32,6 +32,7 @@ import {
   nextPane,
   openDocumentTab,
   openTab,
+  openTabWithRoom,
   paneOfItem,
   PANE_STRIP_HEIGHT,
   pinTab,
@@ -288,7 +289,9 @@ export function RightSidebar({
     canSplit: (item, side) =>
       canSplitWithTab(visible, item, pane.id, side, area),
     onAdd: (item) => {
-      change((current) => openTab(current, item, { paneId: pane.id }))
+      change((current) =>
+        openTabWithRoom(current, item, area.width, { paneId: pane.id })
+      )
       select(item)
     },
     onClose: (items, keep) => {

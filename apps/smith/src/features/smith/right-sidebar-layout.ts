@@ -694,6 +694,75 @@ export function openTab(
   )
 }
 
+/** The width for a file or a web page, when there is room for it. */
+const ROOMY_WIDTH = 840
+
+/** Whether a tab needs more width than a list. */
+function isRoomy(item: TabRowItem) {
+  return item === "browser" || filePathOfTabRowItem(item) !== ""
+}
+
+/**
+ * Open a tab that the user asked for. A pane that starts to show a file or
+ * the Browser gets wide enough for it. The space comes only from the
+ * conversation, which keeps half of the area. A pane that shows one already
+ * has the width that the user wants for it, and no other change of the tabs
+ * changes a width.
+ */
+export function openTabWithRoom(
+  layout: SidebarLayout,
+  item: SidebarTabItem,
+  areaWidth: number,
+  options?: OpenTabOptions
+): SidebarLayout {
+  const next = openTab(layout, item, options)
+  const pane = paneOfItem(next, item)
+  if (!pane || !isRoomy(item) || next.expanded) return next
+  const before = layout.expanded ? undefined : findPane(layout, pane.id)
+  if (before && isRoomy(before.shown)) return next
+  const root = withRoomFor(next.root, pane.id, areaWidth)
+  return root === next.root ? next : { ...next, root }
+}
+
+function withRoomFor(
+  root: LayoutNode,
+  paneId: string,
+  areaWidth: number
+): LayoutNode {
+  // The height does not change a width.
+  const shown = shownNodeSizes(root, { width: areaWidth, height: MAX_PIXELS })
+  const widthOf = (id: string) => shown.get(id)?.width ?? 0
+  const visit = (node: LayoutNode): LayoutNode => {
+    if (node.type === "pane") return node
+    const index = node.children.findIndex((child) => findNode(child, paneId))
+    const rest = node.children.find(hasConversation)
+    const child = node.children[index]
+    if (!child || !rest) return node
+    if (child === rest) {
+      const inner = visit(child)
+      return inner === child
+        ? node
+        : { ...node, children: node.children.with(index, inner) }
+    }
+    if (node.direction === "column") return node
+    const width = widthOf(child.id)
+    // The pane can be a part of a split of tools.
+    const wanted = (width * ROOMY_WIDTH) / widthOf(paneId)
+    const free =
+      widthOf(rest.id) - Math.max(leastSize(rest, "row"), areaWidth / 2)
+    const more = Math.min(wanted - width, free)
+    if (!(more >= 1)) return node
+    return {
+      ...node,
+      sizes: node.sizes.with(
+        index,
+        Math.max(node.sizes[index], Math.round(width + more))
+      ),
+    }
+  }
+  return visit(root)
+}
+
 export function openDocumentTab(
   layout: SidebarLayout,
   document: SidebarDocument,
