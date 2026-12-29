@@ -17,6 +17,14 @@ import {
   changesHeadingClassName,
   useChangesScope,
 } from "@/features/smith/changes-scope"
+import {
+  DiffFileName,
+  DiffFileRows,
+  DiffTreeButton,
+  diffTreeIndent,
+  useClosedDiffFolders,
+} from "@/features/smith/diff-tree"
+import { NearView, useNearView } from "@/features/smith/near-view"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import {
   AlertTriangleIcon,
@@ -576,7 +584,9 @@ function useFileReviewContentView({
   const anyFileOpen = shownFiles.some((file) =>
     openFiles.includes(reviewFileValue(file))
   )
+  const closedFolders = useClosedDiffFolders(normalizedCwd)
   const setAllFilesOpen = (open: boolean) => {
+    if (open) closedFolders.setClosed([])
     dispatch({
       type: "openFilesChanged",
       openFiles: open ? shownFiles.map(reviewFileValue) : [],
@@ -653,13 +663,14 @@ function useFileReviewContentView({
         ) : (
           <span className={changesHeadingClassName}>Diffs</span>
         )}
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex shrink-0 items-center justify-end gap-1">
           {shownFiles.length > 0 ? (
             <ToggleAllDiffsButton
               anyOpen={anyFileOpen}
               onToggle={() => setAllFilesOpen(!anyFileOpen)}
             />
           ) : null}
+          {shownFiles.length > 0 ? <DiffTreeButton /> : null}
           {showsBranch ? null : (
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -732,6 +743,7 @@ function useFileReviewContentView({
         {/* Isolated, so the sticky file headers stay below the shadows. */}
         <div
           ref={setChangesScrollElement}
+          data-near-view-root
           className="isolate safe-scroll-end h-full overflow-auto"
           onScroll={(event) => {
             updateStickyReviewFileHeader(event.currentTarget)
@@ -779,22 +791,29 @@ function useFileReviewContentView({
               }}
               className="border-b border-border/80"
             >
-              {shownFiles.map((file) => (
-                <ReviewFileAccordionItem
-                  key={reviewFileValue(file)}
-                  viewerContextId={viewerContextId}
-                  cwd={normalizedCwd}
-                  active={active}
-                  base={base ?? undefined}
-                  diffLineComments={diffLineComments}
-                  diffStyle={diffStyle}
-                  file={file}
-                  open={openFiles.includes(reviewFileValue(file))}
-                  stuck={stickyReviewFileValue === reviewFileValue(file)}
-                  onAddDiffLineComment={onAddDiffLineComment}
-                  onOpenFile={onOpenFile}
-                />
-              ))}
+              <DiffFileRows
+                files={shownFiles}
+                pathOf={(file) => file.path}
+                folders={closedFolders}
+              >
+                {(file, _index, depth) => (
+                  <ReviewFileAccordionItem
+                    key={reviewFileValue(file)}
+                    viewerContextId={viewerContextId}
+                    cwd={normalizedCwd}
+                    active={active}
+                    base={base ?? undefined}
+                    diffLineComments={diffLineComments}
+                    diffStyle={diffStyle}
+                    file={file}
+                    depth={depth}
+                    open={openFiles.includes(reviewFileValue(file))}
+                    stuck={stickyReviewFileValue === reviewFileValue(file)}
+                    onAddDiffLineComment={onAddDiffLineComment}
+                    onOpenFile={onOpenFile}
+                  />
+                )}
+              </DiffFileRows>
             </Accordion>
           ) : (
             <GitSectionNote className="px-3 py-2.5">
@@ -845,6 +864,7 @@ function ReviewFileAccordionItem({
   cwd,
   active,
   base,
+  depth,
   diffLineComments,
   diffStyle,
   file,
@@ -856,6 +876,8 @@ function ReviewFileAccordionItem({
   ReviewCommentProps & {
     /** Show all changes since this base, not only what is not committed. */
     base: GitBranchBase | undefined
+    /** Its depth in the tree of folders; undefined in the list. */
+    depth: number | undefined
     diffStyle: DiffStyle
     file: GitChangeFile
     open: boolean
@@ -870,6 +892,14 @@ function ReviewFileAccordionItem({
     React.useState<ReviewDiffCommentTarget | null>(null)
   const [fullContextRequested, setFullContextRequested] = React.useState(false)
   const previewPatch = gitFileShouldPreviewPatch(file) && !fullContextRequested
+  // With all files open, only the diffs near the view load and draw.
+  const nearView = useNearView({
+    lines: gitFileChangedLineCount(file),
+    hold: Boolean(commentTarget),
+  })
+  const loadsDiff = Boolean(
+    nearView.near && open && active && viewerContextId && normalizedCwd
+  )
   const diffQuery = useQuery({
     ...gitFileDiffQueryOptions({
       machineId,
@@ -878,9 +908,7 @@ function ReviewFileAccordionItem({
       path: file.path,
       ...(base ? { base: base.commit, previousPath: file.previousPath } : {}),
     }),
-    enabled: Boolean(
-      previewPatch && open && active && viewerContextId && normalizedCwd
-    ),
+    enabled: previewPatch && loadsDiff,
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
   const reviewQuery = useQuery({
@@ -892,9 +920,7 @@ function ReviewFileAccordionItem({
       previousPath: file.previousPath,
       base: base?.commit,
     }),
-    enabled: Boolean(
-      !previewPatch && open && active && viewerContextId && normalizedCwd
-    ),
+    enabled: !previewPatch && loadsDiff,
     notifyOnChangeProps: ["data", "isPending", "error"],
   })
   const oldContent = reviewQuery.data?.oldContent ?? ""
@@ -1058,6 +1084,7 @@ function ReviewFileAccordionItem({
     <AccordionPrimitive.Trigger
       data-review-file-trigger
       data-review-file-value={value}
+      style={depth === undefined ? undefined : diffTreeIndent(depth)}
       className="group/review-file-trigger relative flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-none border border-transparent bg-background px-3 py-2 text-left text-[13px] font-medium transition-all outline-none hover:no-underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground"
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -1067,17 +1094,11 @@ function ReviewFileAccordionItem({
           <GitFileStatus status={file.status} />
         )}
         <ProjectFileTypeIcon path={file.path} />
-        <span className="min-w-0 flex-1 truncate text-left">
-          {file.previousPath ? (
-            <>
-              <span className="text-muted-foreground">{file.previousPath}</span>
-              <span className="text-muted-foreground/70"> → </span>
-              <span>{file.path}</span>
-            </>
-          ) : (
-            file.path
-          )}
-        </span>
+        <DiffFileName
+          path={file.path}
+          previousPath={file.previousPath}
+          inTree={depth !== undefined}
+        />
         <GitFileDiff file={file} />
       </span>
       <ChevronRightIcon
@@ -1187,100 +1208,105 @@ function ReviewFileAccordionItem({
             </>
           )}
         </div>
-        {previewPatch ? (
-          diffQuery.isPending && !diffQuery.data ? (
+        <NearView
+          view={nearView}
+          pending={previewPatch ? diffQuery.isPending : reviewQuery.isPending}
+        >
+          {previewPatch ? (
+            diffQuery.isPending && !diffQuery.data ? (
+              <div className="p-3">
+                <GitSectionNote>
+                  <Spinner /> Loading hunk…
+                </GitSectionNote>
+              </div>
+            ) : diffQuery.error ? (
+              <div className="p-3">
+                <GitSectionNote tone="destructive">
+                  {getErrorMessage(diffQuery.error, "Failed to load hunk")}
+                </GitSectionNote>
+              </div>
+            ) : patch ? (
+              <div>
+                <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-background px-3 py-2 text-xs text-muted-foreground">
+                  <span>Showing changed hunks only for this large change.</span>
+                  <Button
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => {
+                      setFullContextRequested(true)
+                    }}
+                  >
+                    Load full context
+                  </Button>
+                </div>
+                <PatchDiff<ReviewDiffLineAnnotationMetadata>
+                  patch={patch}
+                  disableWorkerPool
+                  lineAnnotations={lineAnnotations}
+                  renderAnnotation={(annotation) => (
+                    <ReviewDiffLineAnnotation annotation={annotation} />
+                  )}
+                  options={{
+                    ...themeOptions,
+                    diffStyle,
+                    disableFileHeader: true,
+                    ...commentableOptions,
+                    overflow: "wrap",
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="p-3">
+                <GitSectionNote>No line changes.</GitSectionNote>
+              </div>
+            )
+          ) : reviewQuery.isPending && !reviewQuery.data ? (
             <div className="p-3">
               <GitSectionNote>
                 <Spinner /> Loading hunk…
               </GitSectionNote>
             </div>
-          ) : diffQuery.error ? (
+          ) : reviewQuery.error ? (
             <div className="p-3">
               <GitSectionNote tone="destructive">
-                {getErrorMessage(diffQuery.error, "Failed to load hunk")}
+                {getErrorMessage(reviewQuery.error, "Failed to load hunk")}
               </GitSectionNote>
             </div>
-          ) : patch ? (
-            <div>
-              <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-background px-3 py-2 text-xs text-muted-foreground">
-                <span>Showing changed hunks only for this large change.</span>
-                <Button
-                  variant="outline"
-                  className="shrink-0"
-                  onClick={() => {
-                    setFullContextRequested(true)
-                  }}
-                >
-                  Load full context
-                </Button>
-              </div>
-              <PatchDiff<ReviewDiffLineAnnotationMetadata>
-                patch={patch}
-                disableWorkerPool
-                lineAnnotations={lineAnnotations}
-                renderAnnotation={(annotation) => (
-                  <ReviewDiffLineAnnotation annotation={annotation} />
-                )}
-                options={{
-                  ...themeOptions,
-                  diffStyle,
-                  disableFileHeader: true,
-                  ...commentableOptions,
-                  overflow: "wrap",
-                }}
-              />
+          ) : reviewQuery.data?.binary ? (
+            <div className="p-3">
+              <GitSectionNote>
+                Binary file. Open the file to view it.
+              </GitSectionNote>
             </div>
+          ) : oldContent !== newContent ? (
+            <MultiFileDiff<ReviewDiffLineAnnotationMetadata>
+              oldFile={{
+                name: file.previousPath || file.path,
+                contents: oldContent,
+              }}
+              newFile={{
+                name: file.path,
+                contents: newContent,
+              }}
+              disableWorkerPool
+              lineAnnotations={lineAnnotations}
+              renderAnnotation={(annotation) => (
+                <ReviewDiffLineAnnotation annotation={annotation} />
+              )}
+              options={{
+                ...themeOptions,
+                diffStyle,
+                disableFileHeader: true,
+                ...commentableOptions,
+                overflow: "wrap",
+              }}
+            />
           ) : (
             <div className="p-3">
               <GitSectionNote>No line changes.</GitSectionNote>
             </div>
-          )
-        ) : reviewQuery.isPending && !reviewQuery.data ? (
-          <div className="p-3">
-            <GitSectionNote>
-              <Spinner /> Loading hunk…
-            </GitSectionNote>
-          </div>
-        ) : reviewQuery.error ? (
-          <div className="p-3">
-            <GitSectionNote tone="destructive">
-              {getErrorMessage(reviewQuery.error, "Failed to load hunk")}
-            </GitSectionNote>
-          </div>
-        ) : reviewQuery.data?.binary ? (
-          <div className="p-3">
-            <GitSectionNote>
-              Binary file. Open the file to view it.
-            </GitSectionNote>
-          </div>
-        ) : oldContent !== newContent ? (
-          <MultiFileDiff<ReviewDiffLineAnnotationMetadata>
-            oldFile={{
-              name: file.previousPath || file.path,
-              contents: oldContent,
-            }}
-            newFile={{
-              name: file.path,
-              contents: newContent,
-            }}
-            disableWorkerPool
-            lineAnnotations={lineAnnotations}
-            renderAnnotation={(annotation) => (
-              <ReviewDiffLineAnnotation annotation={annotation} />
-            )}
-            options={{
-              ...themeOptions,
-              diffStyle,
-              disableFileHeader: true,
-              ...commentableOptions,
-              overflow: "wrap",
-            }}
-          />
-        ) : (
-          <div className="p-3">
-            <GitSectionNote>No line changes.</GitSectionNote>
-          </div>
-        )}
+          )}
+        </NearView>
       </AccordionContent>
     </AccordionItem>
   )

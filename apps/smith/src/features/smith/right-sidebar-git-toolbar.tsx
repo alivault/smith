@@ -9,7 +9,6 @@ import {
   UploadIcon,
 } from "lucide-react"
 import {
-  useIsFetching,
   useIsMutating,
   useMutation,
   useQuery,
@@ -24,6 +23,7 @@ import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useGitErrorToast } from "./use-git-error-toast"
 import { useGitFetch } from "./use-git-fetch"
+import { useGitRefreshing } from "./use-git-refreshing"
 import { useGitPull } from "./use-git-pull"
 import { showGitPushSuccessToast } from "@/features/smith/git-toast-utils"
 import {
@@ -241,28 +241,7 @@ export function GitPanelToolbar({
     select: selectGitFiles,
     notifyOnChangeProps: ["data"],
   })
-  const statusFetchCount = useIsFetching({
-    queryKey: smithQueryKeys.gitStatus(viewerContextId, normalizedCwd),
-    exact: true,
-  })
-  const filesFetchCount = useIsFetching({
-    queryKey: smithQueryKeys.gitFiles(viewerContextId, normalizedCwd),
-    exact: true,
-  })
-  const branchesFetchCount = useIsFetching({
-    queryKey: smithQueryKeys.gitBranches(viewerContextId, normalizedCwd),
-    exact: true,
-  })
-  const commitsFetchCount = useIsFetching({
-    queryKey: smithQueryKeys.gitCommits(viewerContextId, normalizedCwd),
-    exact: false,
-  })
-  const refreshing =
-    statusFetchCount +
-      filesFetchCount +
-      branchesFetchCount +
-      commitsFetchCount >
-    0
+  const refreshing = useGitRefreshing(viewerContextId, normalizedCwd)
 
   const gitStatus = statusQuery.data
   const files = Array.isArray(filesQuery.data) ? filesQuery.data : []

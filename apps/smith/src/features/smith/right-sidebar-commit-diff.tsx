@@ -31,6 +31,18 @@ import {
   useDiffStyle,
   type DiffStyle,
 } from "@/features/smith/diff-style"
+import {
+  DiffFileName,
+  DiffFileRows,
+  DiffTreeButton,
+  diffTreeIndent,
+  useClosedDiffFolders,
+} from "@/features/smith/diff-tree"
+import {
+  ProjectFileIconSprite,
+  ProjectFileTypeIcon,
+} from "@/features/smith/right-sidebar-file-icons"
+import { NearView, useNearView } from "@/features/smith/near-view"
 import { isAltChange } from "@/features/smith/machines"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { useSmithDiffThemeOptions } from "@/features/smith/smith-diff-theme"
@@ -400,6 +412,7 @@ function CommitDiffFileRenderer({
 
 function CommitFileDiffAccordionItem({
   comments,
+  depth,
   diffStyle,
   fileDiff,
   index,
@@ -408,6 +421,8 @@ function CommitFileDiffAccordionItem({
   stuck,
 }: {
   comments: Array<ComposerDiffLineComment>
+  /** Its depth in the tree of folders; undefined in the list. */
+  depth: number | undefined
   diffStyle: DiffStyle
   fileDiff: FileDiffMetadata
   index: number
@@ -421,6 +436,11 @@ function CommitFileDiffAccordionItem({
 }) {
   const value = commitFileDiffValue(fileDiff, index)
   const counts = commitFileDiffLineCounts(fileDiff)
+  // With all files open, only the diffs near the view draw.
+  const nearView = useNearView({
+    lines: counts.additions + counts.deletions,
+    hold: Boolean(pendingComment),
+  })
 
   return (
     <AccordionItem value={value} className="border-border/70">
@@ -433,21 +453,17 @@ function CommitFileDiffAccordionItem({
         <AccordionPrimitive.Trigger
           data-commit-file-trigger
           data-commit-file-value={value}
+          style={depth === undefined ? undefined : diffTreeIndent(depth)}
           className="group/commit-file-trigger relative flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-none border border-transparent bg-background px-3 py-2 text-left text-[13px] font-medium transition-all outline-none hover:no-underline focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground"
         >
-          <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
-            <span className="min-w-0 truncate text-left">
-              {fileDiff.prevName ? (
-                <>
-                  <span className="text-muted-foreground">
-                    {fileDiff.prevName}
-                  </span>
-                  <span className="text-muted-foreground/70"> → </span>
-                  <span>{fileDiff.name}</span>
-                </>
-              ) : (
-                fileDiff.name
-              )}
+          <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+            <span className="flex min-w-0 items-center gap-2">
+              <ProjectFileTypeIcon path={fileDiff.name} />
+              <DiffFileName
+                path={fileDiff.name}
+                previousPath={fileDiff.prevName}
+                inTree={depth !== undefined}
+              />
             </span>
             <span className="inline-flex min-w-0 gap-2 justify-self-end whitespace-nowrap tabular-nums">
               {counts.additions > 0 ? (
@@ -469,14 +485,16 @@ function CommitFileDiffAccordionItem({
         </AccordionPrimitive.Trigger>
       </AccordionPrimitive.Header>
       <AccordionContent className="bg-background p-0">
-        <CommitDiffFileRenderer
-          comments={comments}
-          diffStyle={diffStyle}
-          disableFileHeader
-          fileDiff={fileDiff}
-          onStartComment={onStartComment}
-          pendingComment={pendingComment}
-        />
+        <NearView view={nearView}>
+          <CommitDiffFileRenderer
+            comments={comments}
+            diffStyle={diffStyle}
+            disableFileHeader
+            fileDiff={fileDiff}
+            onStartComment={onStartComment}
+            pendingComment={pendingComment}
+          />
+        </NearView>
       </AccordionContent>
     </AccordionItem>
   )
@@ -534,8 +552,10 @@ function CommitPatchDiffs({
   comments,
   diffStyle,
   fileDiffs,
+  folders,
   onOpenFilesChange,
   onStartComment,
+  onToggleAll,
   openFiles,
   pendingComment,
   stuckFileValue,
@@ -548,8 +568,10 @@ function CommitPatchDiffs({
     side: AnnotationSide
   }) => void
   fileDiffs: Array<FileDiffMetadata>
+  folders: ReturnType<typeof useClosedDiffFolders>
   openFiles: Array<string>
   onOpenFilesChange: (openFiles: Array<string>) => void
+  onToggleAll: (open: boolean) => void
   pendingComment?: PendingCommitDiffLineComment | null
   stuckFileValue: string
 }) {
@@ -576,32 +598,35 @@ function CommitPatchDiffs({
         value={openFiles}
         onValueChange={(nextOpenFiles, details) => {
           // An Option-click opens or closes all files.
-          onOpenFilesChange(
-            !isAltChange(details)
-              ? nextOpenFiles
-              : nextOpenFiles.length > openFiles.length
-                ? fileDiffs.map(commitFileDiffValue)
-                : []
-          )
+          if (isAltChange(details))
+            onToggleAll(nextOpenFiles.length > openFiles.length)
+          else onOpenFilesChange(nextOpenFiles)
         }}
         className="border-b border-border/80"
       >
-        {fileDiffs.map((fileDiff, index) => (
-          <CommitFileDiffAccordionItem
-            key={commitFileDiffValue(fileDiff, index)}
-            comments={comments.filter(
-              (comment) => comment.path === fileDiff.name
-            )}
-            diffStyle={diffStyle}
-            fileDiff={fileDiff}
-            index={index}
-            onStartComment={onStartComment}
-            pendingComment={
-              pendingComment?.path === fileDiff.name ? pendingComment : null
-            }
-            stuck={stuckFileValue === commitFileDiffValue(fileDiff, index)}
-          />
-        ))}
+        <DiffFileRows
+          files={fileDiffs}
+          pathOf={(fileDiff) => fileDiff.name}
+          folders={folders}
+        >
+          {(fileDiff, index, depth) => (
+            <CommitFileDiffAccordionItem
+              key={commitFileDiffValue(fileDiff, index)}
+              comments={comments.filter(
+                (comment) => comment.path === fileDiff.name
+              )}
+              depth={depth}
+              diffStyle={diffStyle}
+              fileDiff={fileDiff}
+              index={index}
+              onStartComment={onStartComment}
+              pendingComment={
+                pendingComment?.path === fileDiff.name ? pendingComment : null
+              }
+              stuck={stuckFileValue === commitFileDiffValue(fileDiff, index)}
+            />
+          )}
+        </DiffFileRows>
       </Accordion>
     </div>
   )
@@ -781,6 +806,11 @@ export function CommitDiffContent({
   const setOpenFiles = (files: Array<string>) => {
     if (tab) setChosenOpenFiles({ tabKey: tab.key, files })
   }
+  const closedFolders = useClosedDiffFolders(tab?.key ?? "")
+  const setAllFilesOpen = (open: boolean) => {
+    if (open) closedFolders.setClosed([])
+    setOpenFiles(open ? fileDiffs.map(commitFileDiffValue) : [])
+  }
   const pendingComment: PendingCommitDiffLineComment | null = commentTarget
     ? {
         ...commentTarget,
@@ -813,19 +843,17 @@ export function CommitDiffContent({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
+      <ProjectFileIconSprite />
       <div className="flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background p-2">
         <CommitDiffHeaderTitle tab={tab} />
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1">
           {fileDiffs.length > 0 ? (
             <ToggleAllDiffsButton
               anyOpen={openFiles.length > 0}
-              onToggle={() =>
-                setOpenFiles(
-                  openFiles.length > 0 ? [] : fileDiffs.map(commitFileDiffValue)
-                )
-              }
+              onToggle={() => setAllFilesOpen(openFiles.length === 0)}
             />
           ) : null}
+          {fileDiffs.length > 0 ? <DiffTreeButton /> : null}
           <DiffStyleToggle />
         </div>
       </div>
@@ -833,6 +861,7 @@ export function CommitDiffContent({
         {/* Isolated, so the sticky file headers stay below the shadows. */}
         <div
           ref={setDiffScrollElement}
+          data-near-view-root
           className="isolate safe-scroll-end h-full overflow-auto"
           onScroll={(event) => {
             updateStickyCommitFileHeader(event.currentTarget)
@@ -869,6 +898,8 @@ export function CommitDiffContent({
               comments={commentsForTab}
               diffStyle={diffStyle}
               fileDiffs={fileDiffs}
+              folders={closedFolders}
+              onToggleAll={setAllFilesOpen}
               openFiles={openFiles}
               onOpenFilesChange={setOpenFiles}
               onStartComment={startLineComment}
