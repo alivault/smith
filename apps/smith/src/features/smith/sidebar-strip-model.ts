@@ -12,9 +12,9 @@ export const STRIP_STATUS_TEXT: Partial<Record<AgentStatusGroup, string>> = {
   working: "working",
 }
 
-/** Two letters for an agent: "TB" for "tivo bot", "Re" for "Refactor". */
-export function agentMonogram(title: string) {
-  const words = title.match(/[\p{L}\p{N}]+/gu) ?? []
+/** Two letters for a project: "MA" for "movie-agent", "Wo" for "work". */
+export function initials(name: string) {
+  const words = name.match(/[\p{L}\p{N}]+/gu) ?? []
   const [first = "?", second] = words
   const letters = [...first]
   return second

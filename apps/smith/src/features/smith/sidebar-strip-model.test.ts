@@ -1,14 +1,13 @@
 import { expect, test } from "vite-plus/test"
 
-import { agentMonogram, PROJECT_HUES, projectHue } from "./sidebar-strip-model"
+import { initials, PROJECT_HUES, projectHue } from "./sidebar-strip-model"
 
-test("agentMonogram has the first letters of two words, or two of one", () => {
-  expect(agentMonogram("SMITH ORCHESTRATOR")).toBe("SO")
-  expect(agentMonogram("tivo bot")).toBe("TB")
-  expect(agentMonogram("Tiny iOS · M6")).toBe("TI")
-  expect(agentMonogram("REFACTOR")).toBe("Re")
-  expect(agentMonogram("🎉 party")).toBe("Pa")
-  expect(agentMonogram("🎉")).toBe("?")
+test("initials are the first letters of two words, or two of one", () => {
+  expect(initials("movie-agent")).toBe("MA")
+  expect(initials("tiny_ios.app")).toBe("TI")
+  expect(initials("work")).toBe("Wo")
+  expect(initials(".config")).toBe("Co")
+  expect(initials("🎉")).toBe("?")
 })
 
 test("projectHue uses each color about as often", () => {

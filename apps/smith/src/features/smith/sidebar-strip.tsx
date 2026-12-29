@@ -1,5 +1,4 @@
 import { AgentContextMenu } from "@/features/smith/agent-context-menu"
-import * as React from "react"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -16,9 +15,10 @@ import {
   useSubagentCount,
   type SidebarAgentSource,
 } from "@/features/smith/sidebar"
+import { ProjectIcon } from "@/features/smith/project-icon"
 import { sidebarSlotRef } from "@/features/smith/sidebar-slots"
 import {
-  agentMonogram,
+  initials,
   projectHue,
   STRIP_STATUS_TEXT,
 } from "@/features/smith/sidebar-strip-model"
@@ -82,8 +82,8 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
 }
 
 /**
- * An agent in the strip: two letters of its title in the color of its
- * project, with its state. A right click opens the menu of its row.
+ * An agent in the strip: the icon of its project, or the initials of the
+ * project in its color, with the state of the agent. A right click opens the menu of its row.
  */
 function StripAgent({
   entryKey,
@@ -148,17 +148,12 @@ function StripAgent({
                 })
               }
             >
-              <span
-                aria-hidden="true"
-                className="flex size-6 items-center justify-center rounded-md bg-[oklch(0.89_0.075_var(--hue))] text-[10px] leading-none font-semibold text-[oklch(0.4_0.12_var(--hue))] dark:bg-[oklch(0.4_0.09_var(--hue))] dark:text-[oklch(0.93_0.06_var(--hue))]"
-                style={
-                  {
-                    "--hue": projectHue(machineId, project),
-                  } as React.CSSProperties
-                }
-              >
-                {agentMonogram(title)}
-              </span>
+              <ProjectIcon
+                project={project}
+                letterHue={projectHue(machineId, project)}
+                letters={initials(formatFolderName(project))}
+                className="size-5.5 rounded-[5px] text-[10px]"
+              />
               {status === "working" ? (
                 <span
                   aria-hidden="true"

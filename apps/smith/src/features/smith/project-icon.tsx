@@ -32,17 +32,19 @@ function firstLetter(name: string) {
 /**
  * The icon of a project: its favicon when the project has
  * one (see `projectFavicon` on the server), or a folder. Where the name of
- * the project does not show, `letterHue` gives its first letter on a tile of
+ * the project does not show, `letterHue` gives its first letter (or `letters`) on a tile of
  * this color in place of the folder.
  */
 export function ProjectIcon({
   project,
   className,
   letterHue,
+  letters = firstLetter(formatFolderName(project)),
 }: {
   project: string
   /** An OKLCH hue (see `projectHue`). */
   letterHue?: number
+  letters?: string
   className?: string
 }) {
   const machineId = useMachineId()
@@ -88,7 +90,7 @@ export function ProjectIcon({
         )}
         style={{ "--hue": letterHue } as React.CSSProperties}
       >
-        {firstLetter(formatFolderName(project))}
+        {letters}
       </span>
     )
   if (!src || src === failedSrc)
