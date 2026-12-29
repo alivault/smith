@@ -1,7 +1,10 @@
 import { useSidebar } from "@/components/ui/sidebar"
 import { useSmithEvent } from "@/features/smith/agent/events"
 import { expandMachineGroup } from "@/features/smith/machines"
-import { collapsedProjectStoreFor } from "@/features/smith/sidebar-view-state"
+import {
+  collapsedProjectStoreFor,
+  projectsSection,
+} from "@/features/smith/sidebar-view-state"
 import { uiShowPlan, type UiShowPlan } from "@/features/smith/ui-show"
 
 /** How long a shown project stays highlighted. */
@@ -18,11 +21,12 @@ function findProjectSection(machineId: string, project: string) {
 }
 
 /**
- * Open a project's section: open its machine's group and the project, then
- * scroll it into view and highlight it. The section can draw a moment
+ * Open a project's section: open Projects, its machine's group and the
+ * project, then scroll it into view and highlight it. The section can draw a moment
  * later (after a route change), so the page looks for it a few times.
  */
 function revealProject(reveal: NonNullable<UiShowPlan["reveal"]>) {
+  projectsSection.choose("open")
   expandMachineGroup(reveal.machineId)
   collapsedProjectStoreFor(reveal.machineId).setCollapsed(reveal.project, false)
   const started = performance.now()

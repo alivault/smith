@@ -133,13 +133,13 @@ describe("group view state", () => {
     toggleGroupStatusFilter("m1", "project:/a", "working")
     expect(groupStatusFilter("m1", "project:/a")).toEqual(["working"])
     expect(groupStatusFilter("m2", "project:/a")).toBeNull()
-    expect(groupStatusFilter("m1", "pinned")).toBeNull()
+    expect(groupStatusFilter("m1", "project:/b")).toBeNull()
     toggleGroupStatusFilter("m1", "project:/a", "working")
     expect(groupStatusFilter("m1", "project:/a")).toBeNull()
   })
 
   test("a group starts with the first agents", () => {
-    expect(groupRenderCount("m1", "status:idle")).toBe(
+    expect(groupRenderCount("m1", "project:/c")).toBe(
       INITIAL_PROJECT_AGENT_RENDER_COUNT
     )
   })

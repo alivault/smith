@@ -56,6 +56,7 @@ import type {
   HostAgentSummary,
 } from "../extensions/host.ts"
 import { loadUsedDeferredTools } from "./deferred.ts"
+import { parseAgentNotice } from "../../../src/lib/smith/agent-notice.ts"
 import { activeReports, isReport, updateReports } from "./reports.ts"
 import {
   agentFeatures,
@@ -143,6 +144,7 @@ export type AgentMeta = {
   family?: string
   firstMessage: string
   lastMessagePreview?: string
+  /** Not the reports of agents and jobs, which are user messages too. */
   lastUserMessageAt?: number
   lastMessageAt?: number
   /**
@@ -1062,7 +1064,7 @@ export class Agents implements HostAgents {
       modifiedAt: Date.now(),
     }
     if (isUserInputEntry(entry)) {
-      change.lastUserMessageAt = time
+      if (!isNotice(text)) change.lastUserMessageAt = time
       if (!meta.firstMessage) change.firstMessage = preview(text) || "Image"
     }
     if (text.trim()) change.lastMessagePreview = preview(text)
@@ -3898,6 +3900,11 @@ function retryMessage(live: LiveState | undefined) {
   return `Retrying in ${seconds}s: ${retry.error}`
 }
 
+/** A user message that the user did not write: Smith put it there. */
+function isNotice(text: string) {
+  return Boolean(parseAgentNotice(text)) || /^\[GitHub PR #\d+: /.test(text)
+}
+
 function summarize(entries: readonly EntryRecord[]): Partial<AgentMeta> {
   let messageCount = 0
   let firstMessage = ""
@@ -3912,7 +3919,7 @@ function summarize(entries: readonly EntryRecord[]): Partial<AgentMeta> {
     const time = message?.timestamp
     if (time) lastMessageAt = time
     if (isUserInputEntry(entry)) {
-      if (time) lastUserMessageAt = time
+      if (time && !isNotice(text)) lastUserMessageAt = time
       if (!firstMessage) firstMessage = preview(text) || "Image"
     }
     if (text.trim()) lastMessagePreview = preview(text)

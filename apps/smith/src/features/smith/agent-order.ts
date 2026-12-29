@@ -19,7 +19,7 @@ function compareSidebarAgents(left: AgentListEntry, right: AgentListEntry) {
     if (byFinish) return byFinish
   }
   return (
-    lastPromptTime(right) - lastPromptTime(left) ||
+    agentPromptTime(right) - agentPromptTime(left) ||
     timestampValue(right.modified) - timestampValue(left.modified)
   )
 }
@@ -44,7 +44,8 @@ function doneTime(entry: AgentListEntry) {
   return timestampValue(entry.lastMessageAt || entry.modified)
 }
 
-function lastPromptTime(entry: AgentListEntry) {
+/** The time of your last message to an agent. */
+export function agentPromptTime(entry: AgentListEntry) {
   return timestampValue(
     entry.lastUserMessageAt || entry.modified || entry.lastMessageAt
   )

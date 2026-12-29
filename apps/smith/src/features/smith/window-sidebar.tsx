@@ -14,14 +14,16 @@ import {
 import { InboxFeed } from "@/features/smith/inbox-feed"
 import {
   SidebarMachineGroups,
+  useHasMachineGroupsFor,
   useSidebarMachines,
 } from "@/features/smith/machines"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import {
   OtherMachineAgentSource,
   OtherMachineProjects,
-  PinnedAgents,
   ProjectActions,
+  SidebarAgentLists,
+  useSidebarAgentSource,
 } from "@/features/smith/sidebar"
 import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
@@ -50,6 +52,7 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   const { hasStrip, isMobile, state } = useSidebar()
   useSidebarSwipe()
   const machines = useSidebarMachines(shownMachineId)
+  const hasGroups = useHasMachineGroupsFor(shownMachineId)
   const pagesSlot = useSidebarSlot("pages", shownMachineId)
   const stripPagesSlot = useSidebarSlot("strip-pages", shownMachineId)
   const portalsSlot = useSidebarSlot("portals", shownMachineId)
@@ -92,26 +95,34 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
           <PortalContainerProvider
             value={portalsSlot ?? portalContainer ?? null}
           >
-            <PinnedAgents machines={machines} />
-          </PortalContainerProvider>
-          <SidebarMachineGroups
-            shownMachineId={shownMachineId}
-            shownContent={
-              <div
-                key={`content:${shownMachineId}`}
-                ref={sidebarSlotRef("content", shownMachineId)}
-                className="contents"
+            <SidebarAgentLists
+              machines={machines}
+              projectsAction={
+                hasGroups ? undefined : (
+                  <ShownMachineProjectActions machineId={shownMachineId} />
+                )
+              }
+            >
+              <SidebarMachineGroups
+                shownMachineId={shownMachineId}
+                shownContent={
+                  <div
+                    key={`content:${shownMachineId}`}
+                    ref={sidebarSlotRef("content", shownMachineId)}
+                    className="contents"
+                  />
+                }
+                renderContent={(machine) => (
+                  <MachineProvider machineId={machine.id}>
+                    <OtherMachineProjects machine={machine} />
+                  </MachineProvider>
+                )}
+                renderActions={(machine, shown) => (
+                  <MachineProjectActions machine={machine} shown={shown} />
+                )}
               />
-            }
-            renderContent={(machine) => (
-              <MachineProvider machineId={machine.id}>
-                <OtherMachineProjects machine={machine} />
-              </MachineProvider>
-            )}
-            renderActions={(machine, shown) => (
-              <MachineProjectActions machine={machine} shown={shown} />
-            )}
-          />
+            </SidebarAgentLists>
+          </PortalContainerProvider>
         </SidebarContent>
         {/* As high as the bottom row of the icon strip. */}
         {isMobile ? null : (
@@ -139,6 +150,21 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
           ))}
       </Sidebar>
     </>
+  )
+}
+
+/** Add project, when the sidebar has one machine and no heading for it. */
+function ShownMachineProjectActions({ machineId }: { machineId: string }) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const source = useSidebarAgentSource(machineId)
+  return (
+    <ProjectActions
+      alwaysVisible={source?.projects.length === 0}
+      onOpenAddProjectDialog={() => {
+        if (isMobile) setOpenMobile(false)
+        queueMachineAction(machineId, { type: "add-project" })
+      }}
+    />
   )
 }
 

@@ -174,16 +174,15 @@ function openAdjacentSidebarAgent(offset: -1 | 1) {
   items[nextIndex]?.click()
 }
 
-// Open the first agent of the previous or next sidebar group (a project
-// or the pinned group). Groups without shown agents are skipped.
+// Open the first agent of the previous or next sidebar group (Pinned, Recent
+// or a project). Groups without shown agents are skipped.
 function openAdjacentSidebarGroup(offset: -1 | 1) {
-  const groups = Array.from(
-    document.querySelectorAll<HTMLElement>("[data-sidebar-agent-group]")
-  ).flatMap((group) => {
-    if (!isInShownMachineShell(group)) return []
-    const items = getShownSidebarAgentItems(group)
-    return items.length > 0 ? [{ group, items }] : []
-  })
+  const itemsByGroup = new Map<Element | null, Array<HTMLElement>>()
+  for (const item of getShownSidebarAgentItems()) {
+    const group = item.closest("[data-sidebar-agent-group]")
+    itemsByGroup.set(group, [...(itemsByGroup.get(group) ?? []), item])
+  }
+  const groups = [...itemsByGroup.values()].map((items) => ({ items }))
   if (groups.length === 0) return
 
   const currentIndex = groups.findIndex(({ items }) =>

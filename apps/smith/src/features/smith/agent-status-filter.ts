@@ -133,15 +133,11 @@ export function hasLiveJob(jobs: AgentListEntry["jobs"]) {
   return Boolean(jobs?.some((job) => job.state !== "failed"))
 }
 
-/**
- * Keeps only the agents with a state of the filter, and only the
- * projects that still have agents outside the pinned group.
- */
+/** Keeps only the agents with a state of the filter, and their projects. */
 export function filterProjectAgentsByStatus(
   projects: Array<string>,
   agentsByProject: Record<string, Array<AgentListEntry>>,
-  filter: AgentStatusFilter | AgentStatusFilters,
-  isPinned: (entry: AgentListEntry) => boolean
+  filter: AgentStatusFilter | AgentStatusFilters
 ) {
   const visibleProjects: Array<string> = []
   const filteredAgents: Record<string, Array<AgentListEntry>> = {}
@@ -150,7 +146,7 @@ export function filterProjectAgentsByStatus(
       agentMatchesStatusFilter(entry, filter)
     )
     filteredAgents[project] = agents
-    if (agents.some((entry) => !isPinned(entry))) visibleProjects.push(project)
+    if (agents.length > 0) visibleProjects.push(project)
   }
   return { visibleProjects, filteredAgents }
 }

@@ -28,10 +28,6 @@ import {
 } from "@/features/smith/sidebar"
 import { useActiveMachine } from "@/features/smith/machine-store"
 import {
-  buildAgentTree,
-  pinnedAgentTreeKeys,
-} from "@/features/smith/pinned-agent-tree"
-import {
   normalizeAgentSelectionKeys,
   normalizeStoredProjectList,
   PINNED_AGENTS_STORAGE_KEY,
@@ -50,7 +46,6 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { onServerReconnect } from "@/lib/smith/server-connection"
 import {
   filterProjectAgentsByStatus,
-  agentMatchesStatusFilter,
   useAgentStatusFilter,
 } from "@/features/smith/agent-status-filter"
 
@@ -168,7 +163,7 @@ function useAppShellSidebarControllerView({
     sameStringArray
   )
   let searchedProjectAgents = loadedProjectAgents
-  let allPinnedSidebarAgents = loadedPinnedSidebarAgents
+  let pinnedSidebarAgents = loadedPinnedSidebarAgents
   if (machineSummary && unloadedProjects.length > 0) {
     const summaryAgents = summaryAgentsByProject(machineSummary)
     searchedProjectAgents = { ...loadedProjectAgents }
@@ -182,7 +177,7 @@ function useAppShellSidebarControllerView({
     const loadedPinnedKeys = new Set(
       loadedPinnedSidebarAgents.map((entry) => agentListEntryKey(entry))
     )
-    allPinnedSidebarAgents = storedPinnedAgentKeys.flatMap((key) => {
+    pinnedSidebarAgents = storedPinnedAgentKeys.flatMap((key) => {
       if (loadedPinnedKeys.has(key))
         return loadedPinnedSidebarAgents.filter(
           (entry) => agentListEntryKey(entry) === key
@@ -199,24 +194,13 @@ function useAppShellSidebarControllerView({
   // A click on a count in the machine heading shows only the agents with
   // that state.
   const statusFilter = useAgentStatusFilter(machineId)
-  const pinnedSidebarAgents = statusFilter
-    ? allPinnedSidebarAgents.filter((entry) =>
-        agentMatchesStatusFilter(entry, statusFilter)
-      )
-    : allPinnedSidebarAgents
   let visibleProjects = searchedProjects
   let filteredProjectAgents = searchedProjectAgents
   if (statusFilter) {
-    // The subagents of a pinned agent show in the Pinned group too.
-    const pinnedKeys = pinnedAgentTreeKeys(
-      buildAgentTree(Object.values(searchedProjectAgents).flat()),
-      allPinnedSidebarAgents.map((entry) => agentListEntryKey(entry))
-    )
     const filtered = filterProjectAgentsByStatus(
       searchedProjects,
       searchedProjectAgents,
-      statusFilter,
-      (entry) => pinnedKeys.has(agentListEntryKey(entry))
+      statusFilter
     )
     visibleProjects = filtered.visibleProjects
     filteredProjectAgents = filtered.filteredAgents
@@ -292,14 +276,6 @@ function useAppShellSidebarControllerView({
     ? ""
     : sidebarAgentsEventSnapshot.activeAgentPath
   const activeSidebarAgentStreaming = sidebarAgentsEventSnapshot.activeStreaming
-  const matchingAgentCount = visibleProjects.reduce(
-    (total, project) => total + (filteredProjectAgents[project]?.length ?? 0),
-    0
-  )
-  const agentSearch = useAppShellSidebarValue(
-    sidebarStore,
-    (snapshot) => snapshot.state.agentSearch
-  )
   const sidebarDeferredProjectLoadingReady = useAppShellSidebarValue(
     sidebarStore,
     (snapshot) => snapshot.state.sidebarDeferredProjectLoadingReady
@@ -370,15 +346,17 @@ function useAppShellSidebarControllerView({
   }
 
   React.useLayoutEffect(() => {
-    projectAgentsStore.setData(
+    // A pinned agent also shows when its project is not in the sidebar.
+    const withPinned = (agents: Record<string, Array<AgentListEntry>>) =>
       pinnedSidebarAgents.length > 0
-        ? {
-            ...filteredProjectAgents,
-            [PINNED_AGENT_STORE_PROJECT]: pinnedSidebarAgents,
-          }
-        : filteredProjectAgents,
+        ? { ...agents, [PINNED_AGENT_STORE_PROJECT]: pinnedSidebarAgents }
+        : agents
+    projectAgentsStore.setData(
+      withPinned(filteredProjectAgents),
       projectIndexLoading,
-      searchedProjectAgents
+      filteredProjectAgents === searchedProjectAgents
+        ? undefined
+        : withPinned(searchedProjectAgents)
     )
   }, [
     projectIndexLoading,
@@ -873,8 +851,8 @@ function useAppShellSidebarControllerView({
     const normalizedTargetKey = targetKey.trim()
     if (!normalizedTargetKey) return
 
-    // A parent can show in more than one state group; keep its first row.
-    const orderedKeys = [...new Set(getRenderedSidebarAgentKeys())]
+    // An agent can show in Recent and in its project; keep its first row.
+    const orderedKeys = [...new Set(getRenderedSidebarAgentKeys(machineId))]
     const targetIndex = orderedKeys.indexOf(normalizedTargetKey)
     if (targetIndex < 0) {
       setSidebarSelection([normalizedTargetKey], normalizedTargetKey)
@@ -951,13 +929,11 @@ function useAppShellSidebarControllerView({
   return (
     <>
       <AppSidebar
-        agentSearch={agentSearch}
         onOpenAgentsDialog={() => {
           agentWorkspaceRef.current?.openAgentsDialog()
         }}
         visibleProjects={visibleProjects}
         projectAgentsStore={projectAgentsStore}
-        matchingAgentCount={matchingAgentCount}
         selectedAgentKeys={selectedSidebarAgentKeys}
         activeAgentId={activeSidebarAgentId || undefined}
         activeAgentKey={activeSidebarAgentKey || undefined}

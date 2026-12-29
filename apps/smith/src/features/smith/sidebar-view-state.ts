@@ -9,8 +9,8 @@
  *
  * - The collapsed projects are in local storage under the key that the
  *   sidebar sync sends to the machine's server (`sidebar-sync.ts`), so they
- *   are the same in all browsers. The one Pinned group of the window uses
- *   the state of the hub's machine.
+ *   are the same in all browsers. Pinned and Recent, which the window has one
+ *   time, use the state of the hub's machine.
  * - "Show N more" and the state filters of the project headings are page
  *   state, like the state filter of the machine heading
  *   (`agent-status-filter.ts`). They stay while the page is open.
@@ -22,6 +22,7 @@ import {
   type AgentStatusFilter,
   type AgentStatusFilters,
 } from "@/features/smith/agent-status-filter"
+import { createStoredChoice } from "@/features/smith/stored-choice"
 import {
   createSmithStore,
   setStoreState,
@@ -161,6 +162,17 @@ export function createCollapsedProjectStore(
   return store
 }
 
+/**
+ * Whether Projects, below the agents, is open: one state for the browser.
+ * "auto" is closed, but open while the sidebar has no agents, so a new user
+ * finds "Add project".
+ */
+export const projectsSection = createStoredChoice("smith-sidebar-projects", [
+  "auto",
+  "open",
+  "closed",
+])
+
 const collapsedStores = new Map<string, CollapsedProjectStore>()
 let listening = false
 
@@ -219,8 +231,8 @@ type GroupViewState = {
 
 const groupViewStore = createSmithStore<Record<string, GroupViewState>>({})
 
-/** A group: `project:<path>`, `pinned`, or `status:<state>`. */
-export type SidebarGroupId = `project:${string}` | "pinned" | `status:${string}`
+/** A group: `project:<path>`. */
+export type SidebarGroupId = `project:${string}`
 
 export function groupViewKey(machineId: string, group: SidebarGroupId) {
   return `${machineId}\0${group}`

@@ -11,7 +11,7 @@ import { useSidebarMachines } from "@/features/smith/machines"
 import { ProjectIcon } from "@/features/smith/project-icon"
 import {
   AgentStatusIcon,
-  agentTreeStyle,
+  AGENT_ROW_STYLE,
   SidebarAgentTime,
   useOrderedAgentSources,
   type SidebarAgentSource,
@@ -144,7 +144,7 @@ export function InboxPage({ shownMachineId }: WindowPageProps) {
         <div
           ref={listRef}
           className="flex flex-col gap-6"
-          style={agentTreeStyle(0) as React.CSSProperties}
+          style={AGENT_ROW_STYLE.page as React.CSSProperties}
         >
           <InboxSection title="Waiting for you">
             {waiting.map(row)}

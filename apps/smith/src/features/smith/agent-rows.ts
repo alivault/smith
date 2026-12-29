@@ -1,0 +1,158 @@
+/**
+ * Which agents have a row in the sidebar, and in which order.
+ *
+ * A subagent has no row of its own: its parent counts it. It has a row only
+ * when it is pinned itself, or when its parent is not in the list (it is
+ * archived, or on another machine).
+ */
+import {
+  agentPromptTime,
+  sortSidebarAgents,
+} from "@/features/smith/agent-order"
+import {
+  agentMatchesStatusFilter,
+  BUSY_STATUS_FILTERS,
+} from "@/features/smith/agent-status-filter"
+import type { AgentListEntry } from "@/lib/smith/api"
+import { agentListEntryKey } from "@/lib/smith/storage"
+
+/** The subagents below an agent, at all levels. */
+export type SubagentCount = {
+  count: number
+  /** One of them waits for an answer of the user. */
+  asks: boolean
+}
+
+/** The links between the agents of a machine. */
+export type AgentTree = {
+  /** The key of each agent ID. */
+  keyById: ReadonlyMap<string, string>
+  /** The key of the parent, for each subagent with a parent in the list. */
+  parentByKey: ReadonlyMap<string, string>
+  subagentsByKey: ReadonlyMap<string, SubagentCount>
+}
+
+export function buildAgentTree(entries: Iterable<AgentListEntry>): AgentTree {
+  const list = [...entries]
+  const keyById = new Map<string, string>()
+  for (const entry of list) {
+    const key = agentListEntryKey(entry)
+    if (key && entry.id && !keyById.has(entry.id)) keyById.set(entry.id, key)
+  }
+  const parentByKey = new Map<string, string>()
+  for (const entry of list) {
+    const key = agentListEntryKey(entry)
+    const parent = entry.parent && keyById.get(entry.parent)
+    if (!key || !parent || parentByKey.has(key)) continue
+    // Agents that are the parents of each other stay in the list.
+    let above: string | undefined = parent
+    while (above && above !== key) above = parentByKey.get(above)
+    if (!above) parentByKey.set(key, parent)
+  }
+  const subagentsByKey = new Map<string, SubagentCount>()
+  const counted = new Set<string>()
+  for (const entry of list) {
+    const key = agentListEntryKey(entry)
+    if (!key || counted.has(key)) continue
+    counted.add(key)
+    let above = parentByKey.get(key)
+    while (above) {
+      const current = subagentsByKey.get(above)
+      subagentsByKey.set(above, {
+        count: (current?.count ?? 0) + 1,
+        asks: Boolean(current?.asks || entry.needsInput),
+      })
+      above = parentByKey.get(above)
+    }
+  }
+  return { keyById, parentByKey, subagentsByKey }
+}
+
+const NO_PINS: ReadonlySet<string> = new Set()
+
+/** The row that stands for an agent: its own, or that of an agent above it. */
+export function agentRowKey(
+  tree: AgentTree,
+  key: string,
+  pinned: ReadonlySet<string> = NO_PINS
+) {
+  let row = key
+  while (!pinned.has(row)) {
+    const parent = tree.parentByKey.get(row)
+    if (!parent) break
+    row = parent
+  }
+  return row
+}
+
+/** Whether an agent works, or waits for something. */
+export function isBusyAgent(entry: AgentListEntry) {
+  return agentMatchesStatusFilter(entry, BUSY_STATUS_FILTERS)
+}
+
+/** The agents of one machine. */
+export type AgentRowSource = {
+  machineId: string
+  entries: ReadonlyMap<string, AgentListEntry>
+  tree: AgentTree
+  pinnedKeys: ReadonlyArray<string>
+}
+
+export type AgentRow = { machineId: string; key: string }
+
+/** Recent has the agents that you wrote to in this time. */
+const RECENT_MS = 7 * 24 * 60 * 60 * 1000
+/** And at least this many, for example after a holiday. */
+const RECENT_MIN = 5
+
+/**
+ * The rows of Pinned and Recent, for all machines.
+ *
+ * Pinned has the order of the machines and of their pins. Recent has the
+ * order of your last message, so an agent moves only when you write to it.
+ * An agent that works, waits or is unread is always in Recent, also when only
+ * its subagent works or waits; `older` adds that many of the others.
+ */
+export function agentLists(
+  sources: ReadonlyArray<AgentRowSource>,
+  { now, older }: { now: number; older: number }
+) {
+  const pinned: Array<AgentRow> = []
+  const others: Array<AgentRow & { time: number; busy: boolean }> = []
+  for (const { machineId, entries, tree, pinnedKeys } of sources) {
+    const pins = new Set(pinnedKeys)
+    for (const key of pins)
+      if (entries.has(key)) pinned.push({ machineId, key })
+    const busyRows = new Set<string>()
+    for (const [key, entry] of entries)
+      if (isBusyAgent(entry)) busyRows.add(agentRowKey(tree, key, pins))
+    for (const [key, entry] of entries) {
+      if (pins.has(key) || tree.parentByKey.has(key)) continue
+      others.push({
+        machineId,
+        key,
+        time: agentPromptTime(entry),
+        busy: busyRows.has(key) || Boolean(entry.unread),
+      })
+    }
+  }
+  others.sort((left, right) => right.time - left.time)
+  let idleLeft = older
+  const recent: Array<AgentRow> = []
+  others.forEach(({ machineId, key, time, busy }, index) => {
+    const isRecent = busy || index < RECENT_MIN || now - time < RECENT_MS
+    if (isRecent || idleLeft-- > 0) recent.push({ machineId, key })
+  })
+  return { pinned, recent, olderCount: others.length - recent.length }
+}
+
+/** The agents of a project that have a row, in sidebar order. */
+export function projectAgentKeys(
+  agents: Array<AgentListEntry>,
+  tree?: AgentTree
+) {
+  return sortSidebarAgents(agents).flatMap((entry) => {
+    const key = agentListEntryKey(entry)
+    return key && !tree?.parentByKey.has(key) ? [key] : []
+  })
+}

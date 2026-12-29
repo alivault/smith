@@ -504,13 +504,15 @@ export function sameAgentEntryRecord(
   return true
 }
 
-export function getRenderedSidebarAgentKeys() {
+/** The agents of a machine that have a row, in sidebar order. */
+export function getRenderedSidebarAgentKeys(machineId: string) {
   if (typeof document === "undefined") return []
 
   return Array.from(
     document.querySelectorAll<HTMLElement>("[data-sidebar-agent-item]")
   ).flatMap((element) => {
     if (!isInShownMachineShell(element)) return []
+    if (element.dataset.agentMachine !== machineId) return []
     const key = element.dataset.agentKey?.trim() || ""
     return key.length > 0 ? [key] : []
   })

@@ -1,0 +1,174 @@
+import { describe, expect, test } from "vite-plus/test"
+
+import {
+  agentLists,
+  agentRowKey,
+  buildAgentTree,
+  projectAgentKeys,
+} from "@/features/smith/agent-rows"
+import type { AgentListEntry } from "@/lib/smith/api"
+import { agentListEntryKey } from "@/lib/smith/storage"
+
+const DAY = 24 * 60 * 60 * 1000
+const NOW = Date.parse("2026-01-31T12:00:00Z")
+
+function agent(
+  id: string,
+  days: number,
+  more: Partial<AgentListEntry> = {}
+): AgentListEntry {
+  return {
+    id,
+    path: `smith:${id}`,
+    title: id,
+    lastUserMessageAt: new Date(NOW - days * DAY).toISOString(),
+    ...more,
+  } as AgentListEntry
+}
+
+const keyOf = (id: string) => agentListEntryKey(agent(id, 0))
+
+function source(
+  machineId: string,
+  agents: Array<AgentListEntry>,
+  pins: Array<string> = []
+) {
+  return {
+    machineId,
+    entries: new Map(agents.map((entry) => [agentListEntryKey(entry), entry])),
+    tree: buildAgentTree(agents),
+    pinnedKeys: pins.map(keyOf),
+  }
+}
+
+const names = (rows: Array<{ machineId: string; key: string }>) =>
+  rows.map(({ machineId, key }) => `${machineId}/${key.split(":").pop()}`)
+
+const lists = (sources: Array<ReturnType<typeof source>>, older = 0) => {
+  const view = agentLists(sources, { now: NOW, older })
+  return {
+    pinned: names(view.pinned),
+    recent: names(view.recent),
+    olderCount: view.olderCount,
+  }
+}
+
+describe("buildAgentTree", () => {
+  test("counts the subagents of all levels and says when one asks", () => {
+    const tree = buildAgentTree([
+      agent("a", 1),
+      agent("b", 1, { parent: "a" }),
+      agent("c", 1, { parent: "b", needsInput: true }),
+      agent("d", 1, { parent: "a" }),
+    ])
+    expect(tree.subagentsByKey.get(keyOf("a"))).toEqual({
+      count: 3,
+      asks: true,
+    })
+    expect(tree.subagentsByKey.get(keyOf("b"))).toEqual({
+      count: 1,
+      asks: true,
+    })
+    expect(tree.subagentsByKey.get(keyOf("d"))).toBeUndefined()
+  })
+
+  test("the row of a subagent is that of its parent, or the pinned one", () => {
+    const tree = buildAgentTree([
+      agent("c", 1, { parent: "b" }),
+      agent("b", 1, { parent: "a" }),
+      agent("a", 1),
+      agent("lost", 1, { parent: "archived" }),
+    ])
+    expect(agentRowKey(tree, keyOf("c"))).toBe(keyOf("a"))
+    expect(agentRowKey(tree, keyOf("c"), new Set([keyOf("b")]))).toBe(
+      keyOf("b")
+    )
+    expect(agentRowKey(tree, keyOf("lost"))).toBe(keyOf("lost"))
+  })
+
+  test("agents that are the parents of each other keep a row", () => {
+    const agents = [
+      agent("a", 1, { parent: "b" }),
+      agent("b", 1, { parent: "a" }),
+      agent("self", 1, { parent: "self" }),
+    ]
+    const keys = projectAgentKeys(agents, buildAgentTree(agents))
+    expect(keys).toHaveLength(2)
+    expect(keys).toContain(keyOf("self"))
+  })
+})
+
+describe("agentLists", () => {
+  test("Recent mixes the machines, in the order of your last message", () => {
+    expect(
+      lists([
+        source("m1", [agent("a", 3), agent("b", 1, { streaming: true })]),
+        source("m2", [agent("a", 2), agent("c", 0)]),
+      ]).recent
+    ).toEqual(["m2/c", "m1/b", "m2/a", "m1/a"])
+  })
+
+  test("pinned agents are only in Pinned, in the order of the pins", () => {
+    const view = lists([
+      source("m1", [agent("a", 1), agent("b", 2), agent("c", 3)], ["c", "a"]),
+      source("m2", [agent("d", 0)], ["d", "gone"]),
+    ])
+    expect(view.pinned).toEqual(["m1/c", "m1/a", "m2/d"])
+    expect(view.recent).toEqual(["m1/b"])
+  })
+
+  test("a subagent has a row only when it is pinned or its parent is gone", () => {
+    const agents = [
+      agent("a", 1),
+      agent("b", 0, { parent: "a" }),
+      agent("lost", 2, { parent: "archived" }),
+    ]
+    expect(lists([source("m1", agents)])).toEqual({
+      pinned: [],
+      recent: ["m1/a", "m1/lost"],
+      olderCount: 0,
+    })
+    expect(lists([source("m1", agents, ["b"])]).pinned).toEqual(["m1/b"])
+  })
+
+  test("shows a week, the agents that are not idle, and more on request", () => {
+    const old = Array.from({ length: 6 }, (_, index) =>
+      agent(`old${index}`, 20 + index)
+    )
+    const agents = [
+      ...Array.from({ length: 5 }, (_, index) => agent(`new${index}`, index)),
+      agent("week", 6.9),
+      ...old,
+      agent("works", 40, { streaming: true }),
+      agent("unread", 41, { unread: true }),
+      agent("parent", 42),
+      agent("child", 0, { parent: "parent", streaming: true }),
+    ]
+    const first = lists([source("m1", agents)])
+    expect(first.recent.slice(5)).toEqual([
+      "m1/week",
+      "m1/works",
+      "m1/unread",
+      "m1/parent",
+    ])
+    expect(first.olderCount).toBe(6)
+    const more = lists([source("m1", agents)], 4)
+    expect(more.recent.slice(6, 11)).toEqual([
+      "m1/old0",
+      "m1/old1",
+      "m1/old2",
+      "m1/old3",
+      "m1/works",
+    ])
+    expect(more.olderCount).toBe(2)
+  })
+
+  test("shows some agents also after a long time", () => {
+    const agents = Array.from({ length: 8 }, (_, index) =>
+      agent(`a${index}`, 30 + index)
+    )
+    const view = lists([source("m1", agents)])
+    expect(view.recent).toHaveLength(5)
+    expect(view.olderCount).toBe(3)
+  })
+})
