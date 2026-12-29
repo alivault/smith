@@ -174,8 +174,8 @@ function openAdjacentSidebarAgent(offset: -1 | 1) {
   items[nextIndex]?.click()
 }
 
-// Open the first agent of the previous or next sidebar group (Pinned, Recent
-// or a project). Groups without shown agents are skipped.
+// Open the first agent of the previous or next section of the sidebar (Pinned,
+// Recent). Sections without shown agents are skipped.
 function openAdjacentSidebarGroup(offset: -1 | 1) {
   const itemsByGroup = new Map<Element | null, Array<HTMLElement>>()
   for (const item of getShownSidebarAgentItems()) {

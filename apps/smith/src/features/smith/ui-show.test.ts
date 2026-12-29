@@ -23,7 +23,6 @@ describe("uiShowPlan", () => {
       })
     ).toEqual({
       navigate: { machineId: "m1", agentId: "s4" },
-      reveal: { machineId: "m1", project: "/p", highlight: false },
     })
   })
 
@@ -39,19 +38,17 @@ describe("uiShowPlan", () => {
         machineId: "local",
         agentId: "s4",
       })
-    ).toEqual({
-      reveal: { machineId: "local", project: "/p", highlight: false },
-    })
+    ).toEqual({})
   })
 
-  it("opens and highlights a project without a route change", () => {
+  it("starts a new agent in a project", () => {
     expect(
       uiShowPlan(event({ machineId: "m1", project: "/p" }), {
         machineId: "local",
         agentId: "s1",
       })
     ).toEqual({
-      reveal: { machineId: "m1", project: "/p", highlight: true },
+      newAgent: { machineId: "m1", project: "/p" },
     })
   })
 })

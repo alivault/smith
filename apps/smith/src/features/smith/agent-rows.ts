@@ -5,14 +5,8 @@
  * when it is pinned itself, or when its parent is not in the list (it is
  * archived, or on another machine).
  */
-import {
-  agentPromptTime,
-  sortSidebarAgents,
-} from "@/features/smith/agent-order"
-import {
-  agentMatchesStatusFilter,
-  BUSY_STATUS_FILTERS,
-} from "@/features/smith/agent-status-filter"
+import { agentPromptTime } from "@/features/smith/agent-order"
+import { agentStatusGroup } from "@/features/smith/agent-status"
 import type { AgentListEntry } from "@/lib/smith/api"
 import { agentListEntryKey } from "@/lib/smith/storage"
 
@@ -86,8 +80,9 @@ export function agentRowKey(
 }
 
 /** Whether an agent works, or waits for something. */
-export function isBusyAgent(entry: AgentListEntry) {
-  return agentMatchesStatusFilter(entry, BUSY_STATUS_FILTERS)
+function isBusyAgent(entry: AgentListEntry) {
+  const status = agentStatusGroup(entry)
+  return status !== "idle" && status !== "done"
 }
 
 /** The agents of one machine. */
@@ -146,13 +141,15 @@ export function agentLists(
   return { pinned, recent, olderCount: others.length - recent.length }
 }
 
-/** The agents of a project that have a row, in sidebar order. */
-export function projectAgentKeys(
-  agents: Array<AgentListEntry>,
-  tree?: AgentTree
+/**
+ * Projects for a list to choose from: the one that you used last is first.
+ * Projects without agents keep their order, after the others.
+ */
+export function projectsByLastUse(
+  projects: ReadonlyArray<string>,
+  lastUse: Readonly<Record<string, number>> = {}
 ) {
-  return sortSidebarAgents(agents).flatMap((entry) => {
-    const key = agentListEntryKey(entry)
-    return key && !tree?.parentByKey.has(key) ? [key] : []
-  })
+  return projects.toSorted(
+    (left, right) => (lastUse[right] ?? 0) - (lastUse[left] ?? 0)
+  )
 }

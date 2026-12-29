@@ -4,7 +4,7 @@ import {
   agentLists,
   agentRowKey,
   buildAgentTree,
-  projectAgentKeys,
+  projectsByLastUse,
 } from "@/features/smith/agent-rows"
 import type { AgentListEntry } from "@/lib/smith/api"
 import { agentListEntryKey } from "@/lib/smith/storage"
@@ -92,9 +92,9 @@ describe("buildAgentTree", () => {
       agent("b", 1, { parent: "a" }),
       agent("self", 1, { parent: "self" }),
     ]
-    const keys = projectAgentKeys(agents, buildAgentTree(agents))
-    expect(keys).toHaveLength(2)
-    expect(keys).toContain(keyOf("self"))
+    const { recent } = lists([source("m1", agents)])
+    expect(recent).toHaveLength(2)
+    expect(recent).toContain("m1/self")
   })
 })
 
@@ -171,4 +171,10 @@ describe("agentLists", () => {
     expect(view.recent).toHaveLength(5)
     expect(view.olderCount).toBe(3)
   })
+})
+
+test("projectsByLastUse puts the project that you used last first", () => {
+  expect(
+    projectsByLastUse(["/new", "/a", "/other", "/b"], { "/a": 1, "/b": 2 })
+  ).toEqual(["/b", "/a", "/new", "/other"])
 })

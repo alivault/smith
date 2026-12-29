@@ -607,7 +607,7 @@ function getSettingsCommandGroups({
           id: "collapsed-sidebar",
           title: "Collapsed sidebar",
           description:
-            "On a computer, keep a strip with the project icons, or hide the sidebar completely.",
+            "On a computer, keep a strip with your agents, or hide the sidebar completely.",
           valueLabel: collapsedSidebar === "icons" ? "Icons" : "Hidden",
           keywords: ["sidebar", "collapse", "strip", "icons", "hide", "rail"],
           onSelect: () =>

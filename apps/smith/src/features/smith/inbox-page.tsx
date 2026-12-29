@@ -173,7 +173,7 @@ function itemEntries(
   return items.flatMap((item) => {
     const entry =
       item.machineId === source?.machineId
-        ? source.store.state.allEntriesByKey.get(item.agentKey)
+        ? source.store.state.entriesByKey.get(item.agentKey)
         : undefined
     return entry ? [entry] : []
   })

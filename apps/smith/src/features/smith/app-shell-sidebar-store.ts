@@ -24,10 +24,6 @@ type ProjectAgentsIndexesData = Extract<
   { ok: true }
 >
 
-function sidebarTextContains(text: string, query: string) {
-  return text.indexOf(query) >= 0
-}
-
 type AppShellSidebarSnapshot = {
   baseSidebarProjects: Array<string>
   projectStateByPath: Map<string, ProjectState>
@@ -49,7 +45,6 @@ type AppShellSidebarState = {
   projectIndexLoading: Record<string, boolean>
   sidebarAgentStatusByKey: SidebarAgentStatusMap
   sidebarDeferredProjectLoadingReady: boolean
-  agentSearch: string
   pinnedSidebarAgentKeys: Array<string>
   selectedSidebarAgentKeys: Array<string>
   sidebarAgentSelectionAnchor: string
@@ -57,9 +52,6 @@ type AppShellSidebarState = {
 
 type AppShellSidebarDerived = AppShellSidebarSnapshot & {
   sidebarProjectIndexes: Record<string, Array<AgentListEntry>>
-  visibleProjects: Array<string>
-  filteredProjectAgents: Record<string, Array<AgentListEntry>>
-  emptySidebarStateText: string
   workspaceVersion: string
 }
 
@@ -93,7 +85,6 @@ export type AppShellSidebarStore = SmithStore<AppShellSidebarStoreSnapshot> & {
   setSidebarDeferredProjectLoadingReady: React.Dispatch<
     React.SetStateAction<boolean>
   >
-  setAgentSearch: React.Dispatch<React.SetStateAction<string>>
   setPinnedSidebarAgentKeys: React.Dispatch<React.SetStateAction<Array<string>>>
   setSelectedSidebarAgentKeys: React.Dispatch<
     React.SetStateAction<Array<string>>
@@ -776,7 +767,6 @@ function createInitialSidebarState(): AppShellSidebarState {
     projectIndexLoading: {},
     sidebarAgentStatusByKey: {},
     sidebarDeferredProjectLoadingReady: false,
-    agentSearch: "",
     pinnedSidebarAgentKeys: [],
     selectedSidebarAgentKeys: [],
     sidebarAgentSelectionAnchor: "",
@@ -802,54 +792,6 @@ function computeAppShellSidebarDerived(
     projectIndexes,
     state.sidebarAgentStatusByKey
   )
-  const query = state.agentSearch.trim().toLowerCase()
-  const sidebarSearchPending = query
-    ? baseSidebarProjects.some((project) => {
-        const totalCount = projectStateByPath.get(project)?.totalCount ?? 0
-        const loadedCount = Object.prototype.hasOwnProperty.call(
-          projectIndexes,
-          project
-        )
-          ? projectIndexes[project].length
-          : 0
-        const loading = Boolean(state.projectIndexLoading[project])
-        return loading || (!loadedCount && totalCount > 0)
-      })
-    : false
-  const visibleProjects: Array<string> = []
-  const filteredProjectAgents: Record<string, Array<AgentListEntry>> = {}
-
-  for (const project of baseSidebarProjects) {
-    const agents = Object.prototype.hasOwnProperty.call(
-      sidebarProjectIndexes,
-      project
-    )
-      ? sidebarProjectIndexes[project]
-      : []
-
-    if (!query) {
-      visibleProjects.push(project)
-      filteredProjectAgents[project] = agents
-      continue
-    }
-
-    const projectMatches = sidebarTextContains(project.toLowerCase(), query)
-    const filteredAgents = projectMatches
-      ? agents
-      : agents.filter((entry) => {
-          const haystack = [entry.title, entry.name, entry.path, entry.cwd]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-          return sidebarTextContains(haystack, query)
-        })
-
-    if (projectMatches || filteredAgents.length > 0) {
-      visibleProjects.push(project)
-      filteredProjectAgents[project] = filteredAgents
-    }
-  }
-
   const sidebarAgentEntriesByKey = new Map<string, AgentListEntry>()
   for (const project of baseSidebarProjects) {
     const entries = Object.prototype.hasOwnProperty.call(
@@ -896,15 +838,6 @@ function computeAppShellSidebarDerived(
     pinnedSidebarAgents,
     selectedSidebarAgents,
     sidebarAgentEntriesByKey,
-    visibleProjects,
-    filteredProjectAgents,
-    emptySidebarStateText: query
-      ? sidebarSearchPending
-        ? "Searching agents…"
-        : "No agents or projects match your search."
-      : baseSidebarProjects.length > 0
-        ? "No projects match this view."
-        : "No projects added yet.",
     workspaceVersion,
   }
 }
@@ -1006,14 +939,6 @@ export function createAppShellSidebarStore(): AppShellSidebarStore {
         return
       }
       setSidebarState({ sidebarDeferredProjectLoadingReady })
-    },
-    setAgentSearch: (action) => {
-      const agentSearch = applyStoreAction(
-        store.state.state.agentSearch,
-        action
-      )
-      if (agentSearch === store.state.state.agentSearch) return
-      setSidebarState({ agentSearch })
     },
     setPinnedSidebarAgentKeys: (action) => {
       const pinnedSidebarAgentKeys = applyStoreAction(

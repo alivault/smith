@@ -27,7 +27,7 @@ function firstLetter(name: string) {
 }
 
 /**
- * The icon of a project in the sidebar: its favicon when the project has
+ * The icon of a project: its favicon when the project has
  * one (see `projectFavicon` on the server), or a folder. Where the name of
  * the project does not show, `letterHue` gives its first letter on a tile of
  * this color in place of the folder.

@@ -7,6 +7,7 @@ import {
   FolderPlusIcon,
   GitBranchIcon,
   ServerIcon,
+  XIcon,
 } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
@@ -31,6 +32,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { TitleTooltip } from "@/components/ui/tooltip"
+import { projectsByLastUse } from "@/features/smith/agent-rows"
+import { ProjectIcon } from "@/features/smith/project-icon"
+import { useSidebarAgentSource } from "@/features/smith/sidebar"
 import {
   formatDisplayPath,
   formatFolderName,
@@ -62,7 +67,11 @@ import type {
   AppShellComposerActions,
   AppShellComposerSnapshot,
 } from "@/features/smith/app-shell-composer-state"
-import type { AgentState, StreamingBehavior } from "@/lib/smith"
+import {
+  normalizeStoredProjectList,
+  type AgentState,
+  type StreamingBehavior,
+} from "@/lib/smith"
 import { isApiErrorResponse } from "@/lib/smith/api"
 import type {
   FileCompletionsResponse,
@@ -72,7 +81,7 @@ import type {
   GitStatusResponse,
   PathCompletionsResponse,
 } from "@/lib/smith/api"
-import { useMachineId } from "@/lib/smith/machine-context"
+import { MachineProvider, useMachineId } from "@/lib/smith/machine-context"
 
 type GitStatusData = Extract<GitStatusResponse, { ok: true }>
 type GitChangesData = Extract<GitChangesResponse, { ok: true }>
@@ -151,9 +160,93 @@ function localBranchTrackText(branch: GitLocalBranch) {
 }
 
 /**
- * The projects of another machine in the new-agent project picker.
- * A choice opens that machine and starts the agent there; the prompt
- * draft goes with it.
+ * The projects of a machine in the project picker of a new agent, the one
+ * that you used last first. This is also the place that takes a project out
+ * of the sidebar.
+ */
+function ProjectPickerItems({
+  machineId,
+  projects,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  machineId: string
+  /** The projects, while the sidebar has none for the machine. */
+  projects: ReadonlyArray<string>
+  selected?: string
+  disabled?: boolean
+  onSelect: (project: string) => void
+}) {
+  const source = useSidebarAgentSource(machineId)
+  const [lastUse] = React.useState(() => source?.store.state.lastUseByProject)
+  const { onAddProject, onRemoveProject } = source?.projectActions ?? {}
+  const paths = projectsByLastUse(
+    normalizeStoredProjectList([selected, ...(source?.projects ?? projects)]),
+    lastUse
+  )
+  const remove = (project: string) => {
+    onRemoveProject?.(project)
+    toast.success(`Removed ${formatFolderName(project)} from the sidebar`, {
+      description: "Its files and agents are not deleted.",
+      action: { label: "Undo", onClick: () => onAddProject?.(project) },
+    })
+  }
+  return (
+    <MachineProvider machineId={machineId}>
+      {paths.map((project) => {
+        const canRemove = project !== selected && Boolean(onRemoveProject)
+        return (
+          <DropdownMenuItem
+            key={project}
+            disabled={disabled}
+            className="group/project"
+            onClick={() => onSelect(project)}
+            onKeyDown={(event) => {
+              if (!canRemove) return
+              if (event.key !== "Delete" && event.key !== "Backspace") return
+              event.preventDefault()
+              remove(project)
+            }}
+          >
+            <ProjectIcon project={project} />
+            <span className="max-w-[60%] shrink-0 truncate">
+              {formatFolderName(project)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {formatDisplayPath(project.replace(/[\\/][^\\/]+[\\/]?$/, ""))}
+            </span>
+            {project === selected ? (
+              <CheckIcon className="size-4 shrink-0" />
+            ) : canRemove ? (
+              <TitleTooltip title="Remove from the sidebar" side="right">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  tabIndex={-1}
+                  aria-label={`Remove ${formatFolderName(project)} from the sidebar`}
+                  className="-my-1 -mr-1 shrink-0 text-muted-foreground opacity-0 group-hover/project:opacity-100 group-data-highlighted/project:opacity-100 [@media(hover:none)]:opacity-100"
+                  // The item below it would choose the project.
+                  onMouseUp={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    remove(project)
+                  }}
+                >
+                  <XIcon />
+                </Button>
+              </TitleTooltip>
+            ) : null}
+          </DropdownMenuItem>
+        )
+      })}
+    </MachineProvider>
+  )
+}
+
+/**
+ * The projects of another machine. A choice opens that machine and starts
+ * the agent there; the prompt draft goes with it.
  */
 function OtherMachineProjectGroup({
   machine,
@@ -163,7 +256,6 @@ function OtherMachineProjectGroup({
   onSelect: (project: string) => void
 }) {
   const online = machine.state === "online"
-  const projects = machine.summary?.projects ?? []
   return (
     <DropdownMenuGroup>
       <DropdownMenuSeparator />
@@ -174,20 +266,12 @@ function OtherMachineProjectGroup({
           <span className="ml-auto text-xs font-normal">Offline</span>
         )}
       </DropdownMenuLabel>
-      {projects.map((project) => (
-        <DropdownMenuItem
-          key={project}
-          disabled={!online}
-          onClick={() => onSelect(project)}
-        >
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate">{formatFolderName(project)}</span>
-            <span className="truncate text-xs text-muted-foreground">
-              {project}
-            </span>
-          </div>
-        </DropdownMenuItem>
-      ))}
+      <ProjectPickerItems
+        machineId={machine.id}
+        projects={machine.summary?.projects ?? []}
+        disabled={!online}
+        onSelect={onSelect}
+      />
       {online ? (
         <DropdownMenuItem
           onClick={() =>
@@ -236,13 +320,6 @@ export function NewAgentComposerSelectors({
   const [createBranchOpen, setCreateBranchOpen] = React.useState(false)
   const [createBranchName, setCreateBranchName] = React.useState("")
   const selectedProject = cwd?.trim() || defaultNewAgentProject.trim()
-  const projectMenuPaths = Array.from(
-    new Set(
-      [selectedProject, ...projectOptions]
-        .map((path) => path.trim())
-        .filter(Boolean)
-    )
-  )
   const selectedProjectLabel =
     formatFolderName(selectedProject) || "Select project"
   const gitStatusQuery = useQuery({
@@ -361,16 +438,12 @@ export function NewAgentComposerSelectors({
                 {thisMachine?.label ?? "This machine"}
               </DropdownMenuLabel>
             ) : null}
-            {projectMenuPaths.map((path) => (
-              <DropdownMenuItem key={path} onClick={() => onCreateAgent(path)}>
-                <span className="min-w-0 flex-1 truncate">
-                  {formatDisplayPath(path)}
-                </span>
-                {path === selectedProject ? (
-                  <CheckIcon className="ml-2 size-4 shrink-0" />
-                ) : null}
-              </DropdownMenuItem>
-            ))}
+            <ProjectPickerItems
+              machineId={machineId}
+              projects={projectOptions}
+              selected={selectedProject}
+              onSelect={onCreateAgent}
+            />
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onOpenAddProjectDialog}>
               <FolderPlusIcon className="size-4 shrink-0" aria-hidden="true" />

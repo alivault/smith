@@ -1,5 +1,5 @@
 import type { AgentListEntry } from "@/lib/smith/api"
-import { agentStatusGroup } from "@/features/smith/agent-status-filter"
+import { agentStatusGroup } from "@/features/smith/agent-status"
 import {
   inboxItemId,
   shownAgentKey,

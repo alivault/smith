@@ -70,6 +70,7 @@ import {
 } from "@/features/smith/archive-agents"
 import type { AppShellUiRequestDialogHandle } from "@/features/smith/app-shell-ui-request-dialog"
 import {
+  formatFolderName,
   findSidebarAgentSelectionKey,
   getCurrentAgentTitleFromState,
   resolveNewAgentCwd,
@@ -3622,7 +3623,32 @@ function useAppShellAgentWorkspaceView({
   }
   const buildCommandPaletteCommands = () => {
     const commandState = commandPaletteStateRef.current
-    const currentThinkingLevel = agentStateRef.current.thinkingLevel
+    const {
+      cwd,
+      project = cwd,
+      thinkingLevel: currentThinkingLevel,
+    } = agentStateRef.current
+    const projectCommands: Array<AppCommand> = project
+      ? [
+          {
+            id: "move-project",
+            group: "Sidebar",
+            title: `Move ${formatFolderName(project)}…`,
+            description: "Move the project folder to a new path",
+            keywords: ["project", "directory", "folder", "rename", "path"],
+            onSelect: () =>
+              emitSmithEvent("smith:move-project", { machineId, project }),
+          },
+          {
+            id: "archive-old-agents",
+            group: "Sidebar",
+            title: `Archive old agents of ${formatFolderName(project)}…`,
+            description: "Archive the agents that you did not use for a time",
+            keywords: ["project", "delete", "clean", "agents"],
+            onSelect: () => openDeleteOldProjectAgentsDialog(project),
+          },
+        ]
+      : []
     const commands: Array<AppCommand> = [
       {
         id: "new-agent",
@@ -3796,6 +3822,7 @@ function useAppShellAgentWorkspaceView({
         keywords: ["workspace", "sidebar", "project", "directory", "folder"],
         onSelect: openAddProjectDialog,
       },
+      ...projectCommands,
       {
         id: "add-machine",
         group: "Sidebar",

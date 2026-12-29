@@ -12,37 +12,26 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { InboxFeed } from "@/features/smith/inbox-feed"
-import {
-  SidebarMachineGroups,
-  useHasMachineGroupsFor,
-  useSidebarMachines,
-} from "@/features/smith/machines"
-import type { MachineInfo } from "@/features/smith/machine-store"
+import { useSidebarMachines } from "@/features/smith/machines"
 import {
   OtherMachineAgentSource,
-  OtherMachineProjects,
-  ProjectActions,
   SidebarAgentLists,
-  useSidebarAgentSource,
 } from "@/features/smith/sidebar"
 import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
 import { SidebarStrip } from "@/features/smith/sidebar-strip"
 import { WindowPageButtons } from "@/features/smith/window-page-buttons"
-import { openMachine, queueMachineAction } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
 /**
  * The left sidebar of the window. The page draws it one time, above the app
- * shells of its machines, so the machine headings, their buttons, and the
- * scroll position stay when you switch machines. Like the machine list of
- * Herdr, each machine has the same heading and the same buttons.
+ * shells of its machines, with the agents of all machines, so the rows and
+ * the scroll position stay when you switch machines.
  *
  * The shell of the shown machine fills the slots of its machine (see
- * `sidebar-slots.ts`): the search button, its live projects, and its
- * footer. The other machines show their projects from their hub
- * summaries.
+ * `sidebar-slots.ts`): the header and the footer. It gives its live agents;
+ * those of the other machines come from their hub summaries.
  *
  * On the desktop, the button that opens and collapses the sidebar is over
  * the sidebar, the icon strip, or the first pane row: one button in the
@@ -52,7 +41,6 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
   const { hasStrip, isMobile, state } = useSidebar()
   useSidebarSwipe()
   const machines = useSidebarMachines(shownMachineId)
-  const hasGroups = useHasMachineGroupsFor(shownMachineId)
   const pagesSlot = useSidebarSlot("pages", shownMachineId)
   const stripPagesSlot = useSidebarSlot("strip-pages", shownMachineId)
   const portalsSlot = useSidebarSlot("portals", shownMachineId)
@@ -97,31 +85,8 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
           >
             <SidebarAgentLists
               machines={machines}
-              projectsAction={
-                hasGroups ? undefined : (
-                  <ShownMachineProjectActions machineId={shownMachineId} />
-                )
-              }
-            >
-              <SidebarMachineGroups
-                shownMachineId={shownMachineId}
-                shownContent={
-                  <div
-                    key={`content:${shownMachineId}`}
-                    ref={sidebarSlotRef("content", shownMachineId)}
-                    className="contents"
-                  />
-                }
-                renderContent={(machine) => (
-                  <MachineProvider machineId={machine.id}>
-                    <OtherMachineProjects machine={machine} />
-                  </MachineProvider>
-                )}
-                renderActions={(machine, shown) => (
-                  <MachineProjectActions machine={machine} shown={shown} />
-                )}
-              />
-            </SidebarAgentLists>
+              shownMachineId={shownMachineId}
+            />
           </PortalContainerProvider>
         </SidebarContent>
         {/* As high as the bottom row of the icon strip. */}
@@ -150,47 +115,5 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
           ))}
       </Sidebar>
     </>
-  )
-}
-
-/** Add project, when the sidebar has one machine and no heading for it. */
-function ShownMachineProjectActions({ machineId }: { machineId: string }) {
-  const { isMobile, setOpenMobile } = useSidebar()
-  const source = useSidebarAgentSource(machineId)
-  return (
-    <ProjectActions
-      alwaysVisible={source?.projects.length === 0}
-      onOpenAddProjectDialog={() => {
-        if (isMobile) setOpenMobile(false)
-        queueMachineAction(machineId, { type: "add-project" })
-      }}
-    />
-  )
-}
-
-/**
- * Add project on any machine. On the shown machine it opens the dialog at
- * once. On another machine it opens that machine with the dialog, because
- * the dialog completes paths and checks them on that machine.
- */
-function MachineProjectActions({
-  machine,
-  shown,
-}: {
-  machine: MachineInfo
-  shown: boolean
-}) {
-  const { isMobile, setOpenMobile } = useSidebar()
-  if (!shown && machine.state !== "online") return null
-  return (
-    <ProjectActions
-      title={shown ? "Add project" : `Add project on ${machine.label}`}
-      showShortcut={shown}
-      onOpenAddProjectDialog={() => {
-        if (isMobile) setOpenMobile(false)
-        if (shown) queueMachineAction(machine.id, { type: "add-project" })
-        else openMachine(machine.id, { action: { type: "add-project" } })
-      }}
-    />
   )
 }

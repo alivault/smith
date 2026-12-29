@@ -90,9 +90,6 @@ export {
 } from "@/lib/smith/sync"
 export { buildTree, flattenTree } from "@/lib/smith/tree"
 
-export const INITIAL_PROJECT_AGENT_RENDER_COUNT = 3
-export const PROJECT_AGENT_LOAD_MORE_COUNT = 3
-
 export type StreamingBehavior = "followUp" | "steer"
 
 export type PromptImage = {

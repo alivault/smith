@@ -1,11 +1,10 @@
 import * as React from "react"
 
 /**
- * The left sidebar is window UI: the page draws it one time, with a heading
- * for each machine (see `window-sidebar.tsx`). The app shell of the machine
+ * The left sidebar is window UI: the page draws it one time, with the agents
+ * of all machines (see `window-sidebar.tsx`). The app shell of the machine
  * that shows puts its own parts into the sidebar through portals: the
- * header ("top"), its projects ("content") and, on the desktop, the bottom
- * row ("bottom"), and the buttons at the top and at the bottom of the icon
+ * header ("top") and, on the desktop, the bottom row ("bottom"), and the buttons at the top and at the bottom of the icon
  * strip ("strip-top", "strip-bottom"). The other way round, the shell keeps
  * a place for the buttons of the window's pages in the header ("pages") and
  * in the strip ("strip-pages").
@@ -22,7 +21,6 @@ import * as React from "react"
 export type SidebarSlotKind =
   | "top"
   | "pages"
-  | "content"
   | "bottom"
   | "portals"
   | "strip-top"

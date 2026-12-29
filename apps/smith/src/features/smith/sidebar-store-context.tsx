@@ -5,7 +5,7 @@
  */
 import * as React from "react"
 
-import { agentMatchesStatusFilter } from "@/features/smith/agent-status-filter"
+import { agentStatusGroup } from "@/features/smith/agent-status"
 import type {
   AppShellSidebarStore,
   AppShellSidebarStoreSnapshot,
@@ -50,7 +50,7 @@ export function useAgentWaiting(agentId: string | undefined) {
     const agent = agentId
       ? snapshot.derived?.sidebarAgents.find((entry) => entry.id === agentId)
       : undefined
-    return agent?.waiting && agentMatchesStatusFilter(agent, "pending")
+    return agent?.waiting && agentStatusGroup(agent) === "pending"
       ? agent.waiting
       : ""
   })

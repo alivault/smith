@@ -36,7 +36,7 @@ export function InboxFeed({ machines }: { machines: Array<MachineInfo> }) {
         if (stopped) return
         const inboxSources = online.map((source) => ({
           machineId: source.machineId,
-          entriesByKey: source.store.state.allEntriesByKey,
+          entriesByKey: source.store.state.entriesByKey,
           activeAgent: source.activeAgentStore.state,
         }))
         updateInbox(inboxSources)

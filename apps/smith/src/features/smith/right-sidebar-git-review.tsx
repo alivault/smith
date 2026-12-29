@@ -132,7 +132,7 @@ import type {
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
-import { isAltChange } from "@/features/smith/machines"
+import { isAltChange } from "@/features/smith/alt-change"
 
 function GitFileStatus({ status }: { status: string | undefined }) {
   const [indexCharacter, worktreeCharacter] = gitFileStatusCharacters(status)

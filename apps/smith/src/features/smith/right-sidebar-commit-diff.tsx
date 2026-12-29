@@ -50,7 +50,7 @@ import {
 } from "@/features/smith/diff-line-comments"
 import { DiffWorkers } from "@/features/smith/diff-workers"
 import { NearView, useNearView } from "@/features/smith/near-view"
-import { isAltChange } from "@/features/smith/machines"
+import { isAltChange } from "@/features/smith/alt-change"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { useSmithDiffThemeOptions } from "@/features/smith/smith-diff-theme"
 import {

@@ -7,22 +7,15 @@ import { agentNumberModifier } from "./keyboard-shortcuts"
 // The number of sidebar agents that Alt+1…9 can open.
 export const SIDEBAR_AGENT_NUMBER_COUNT = 9
 
-// The agent rows that the sidebar shows, in sidebar order. Rows in a
-// collapsed group are not shown, so they are skipped. An agent can show in
-// Pinned or Recent and in its project: only its first row counts.
+// The agent rows that the sidebar shows, in sidebar order. Rows in a closed
+// section are not shown, so they are skipped.
 export function getShownSidebarAgentItems() {
-  const seen = new Set<string>()
   return Array.from(
     document.querySelectorAll<HTMLElement>("[data-sidebar-agent-item]")
-  ).filter((element) => {
-    if (!isInShownMachineShell(element)) return false
-    if (element.getClientRects().length === 0) return false
-    const { agentKey, agentMachine } = element.dataset
-    const id = `${agentMachine}\n${agentKey}`
-    if (seen.has(id)) return false
-    seen.add(id)
-    return true
-  })
+  ).filter(
+    (element) =>
+      isInShownMachineShell(element) && element.getClientRects().length > 0
+  )
 }
 
 // How long Alt must be held before the numbers show. A quick

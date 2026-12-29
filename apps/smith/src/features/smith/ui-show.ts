@@ -6,9 +6,8 @@
  * shows.
  *
  * - With `agentId`: the page goes to that agent on its machine.
- * - With only `project`: the page stays, and the sidebar opens the
- *   project's section: it expands it, scrolls it into view, and highlights
- *   it for a moment (`ui-show-follower.tsx`).
+ * - With only `project`: the page shows a new agent in the project
+ *   (`ui-show-follower.tsx`).
  */
 
 export type UiShowEvent = {
@@ -22,8 +21,8 @@ export type UiShowEvent = {
 export type UiShowPlan = {
   /** Go to this agent (the route changes). */
   navigate?: { machineId: string; agentId: string }
-  /** Open, scroll to, and (with `highlight`) highlight this project. */
-  reveal?: { machineId: string; project: string; highlight: boolean }
+  /** Start a new agent in this project. */
+  newAgent?: { machineId: string; project: string }
 }
 
 function text(value: unknown) {
@@ -60,13 +59,8 @@ export function uiShowPlan(
     !(shown.machineId === event.machineId && shown.agentId === event.agentId)
   )
     plan.navigate = { machineId: event.machineId, agentId: event.agentId }
-  if (event.project)
-    plan.reveal = {
-      machineId: event.machineId,
-      project: event.project,
-      // The agent's row is the point; its project only opens.
-      highlight: !event.agentId,
-    }
+  if (event.project && !event.agentId)
+    plan.newAgent = { machineId: event.machineId, project: event.project }
   return plan
 }
 
