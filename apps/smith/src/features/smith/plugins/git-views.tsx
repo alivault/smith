@@ -5,24 +5,46 @@ import type {
   RightSidebarDocumentKind,
   RightSidebarPluginProps,
 } from "@/features/smith/plugins/contract"
-import { GIT_COMMIT_DIFF_KIND } from "@/features/smith/plugins/git-tabs"
+import {
+  GIT_COMMIT_DIFF_KIND,
+  GIT_HISTORY_TAB,
+} from "@/features/smith/plugins/git-tabs"
 import {
   CommitDiffContent,
   createGitCommitDiffTab,
 } from "@/features/smith/right-sidebar-commit-diff"
 import { GitCommitsSection } from "@/features/smith/right-sidebar-git-commits"
+import { GitHistoryPanel } from "@/features/smith/right-sidebar-git-history-panel"
 import { FileReviewContent } from "@/features/smith/right-sidebar-git-review"
 import type {
   GitCommitDiffTab,
+  GitCommitDiffTabRequest,
   SidebarDocument,
 } from "@/features/smith/right-sidebar-types"
+
+function openCommitDiff(
+  request: GitCommitDiffTabRequest,
+  onOpenDocument: RightSidebarPluginProps["onOpenDocument"]
+) {
+  if (!request.commit) return
+  const tab = createGitCommitDiffTab(request)
+  onOpenDocument({
+    kind: GIT_COMMIT_DIFF_KIND,
+    key: tab.key,
+    title: tab.title,
+    data: tab,
+  })
+}
 
 export function ChangesTab({
   active,
   cwd,
   diffLineComments,
   onAddDiffLineComment,
+  onOpenDocument,
   onOpenFile,
+  onOpenTab,
+  openedTabs,
   viewerContextId,
 }: RightSidebarPluginProps) {
   return (
@@ -33,6 +55,20 @@ export function ChangesTab({
       onAddDiffLineComment={onAddDiffLineComment}
       // A file of the review opens in the preview tab.
       onOpenFile={(path, options = {}) => onOpenFile(path, options)}
+      // The history is here until the user opens its tab.
+      history={
+        openedTabs.includes(GIT_HISTORY_TAB) ? null : (
+          <GitHistoryPanel
+            active={active}
+            cwd={cwd}
+            onOpenCommitDiff={(request) =>
+              openCommitDiff(request, onOpenDocument)
+            }
+            onOpenTab={() => onOpenTab(GIT_HISTORY_TAB)}
+            viewerContextId={viewerContextId}
+          />
+        )
+      }
       viewerContextId={viewerContextId}
     />
   )
@@ -48,16 +84,7 @@ export function HistoryTab({
     <GitCommitsSection
       active={active}
       cwd={cwd}
-      onOpenCommitDiff={(request) => {
-        if (!request.commit) return
-        const tab = createGitCommitDiffTab(request)
-        onOpenDocument({
-          kind: GIT_COMMIT_DIFF_KIND,
-          key: tab.key,
-          title: tab.title,
-          data: tab,
-        })
-      }}
+      onOpenCommitDiff={(request) => openCommitDiff(request, onOpenDocument)}
       viewerContextId={viewerContextId}
     />
   )

@@ -7,7 +7,9 @@ import {
   GIT_HISTORY_TAB,
 } from "./git-tabs"
 import {
+  defaultPluginTabIds,
   leadingPluginTabIds,
+  requestedPluginTabIds,
   phoneHomeTab,
   rightSidebarDocumentKinds,
   rightSidebarPluginTabs,
@@ -52,6 +54,10 @@ test("Jobs and Subagents keep their live-work indicators", () => {
 
 test("the Git plugin adds Changes, History and the commit diffs", () => {
   expect(leadingPluginTabIds()).toEqual([GIT_CHANGES_TAB, GIT_HISTORY_TAB])
+  // The history is in Changes until the user opens its tab.
+  expect(requestedPluginTabIds()).toEqual([GIT_HISTORY_TAB])
+  expect(defaultPluginTabIds()).toContain(GIT_CHANGES_TAB)
+  expect(defaultPluginTabIds()).not.toContain(GIT_HISTORY_TAB)
   expect(phoneHomeTab()).toBe(GIT_CHANGES_TAB)
   const [changes, history] = rightSidebarPluginTabs()
   expect([changes?.title, history?.title]).toEqual(["Changes", "History"])

@@ -20,6 +20,7 @@ function css({ part, px }: Length) {
 export function PaneDivider({
   begin,
   divider,
+  label = "Resize panes",
   onCommit,
   onDoubleClick,
   onPreview,
@@ -27,7 +28,8 @@ export function PaneDivider({
 }: {
   /** Start a move: gives how far the line can move for a wanted distance. */
   begin: () => (delta: number) => number
-  divider: LayoutDivider
+  divider: Pick<LayoutDivider, "direction" | "x" | "y" | "length">
+  label?: string
   /** Move the line by pixels. */
   onCommit: (delta: number) => void
   onDoubleClick?: () => void
@@ -44,7 +46,7 @@ export function PaneDivider({
   return (
     <div
       role="separator"
-      aria-label="Resize panes"
+      aria-label={label}
       aria-orientation={row ? "vertical" : "horizontal"}
       aria-valuemin={0}
       aria-valuemax={100}

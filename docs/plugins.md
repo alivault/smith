@@ -71,7 +71,8 @@ and stay in `<data>/thumbnails` (at most 128 MB).
 
 ### The Git plugin
 
-The Git plugin has the Changes and History tabs, the commit diffs, and the
+The Git plugin has the Changes tab (with the history at the bottom, until the
+user opens the History tab), the commit diffs, and the
 git actions (commit, push, pull, fetch, stage, discard) with their
 `/api/git-*` routes, and the Git column of the Projects page. While it is off, stored layouts keep its tabs, so they
 come back with it. Smith itself keeps what works without it: worktrees, the

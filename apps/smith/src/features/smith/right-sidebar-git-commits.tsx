@@ -2120,7 +2120,7 @@ function GitCommitRows({
   )
 }
 
-/** The header of the History tab: the search, with how many commits it has. */
+/** The search, with how many commits there are. */
 function GitCommitSearchBar({
   mode,
   input,
@@ -2147,99 +2147,97 @@ function GitCommitSearchBar({
     GIT_COMMIT_SEARCH_MODES[0]!
 
   return (
-    <div className="flex min-h-10 shrink-0 items-center border-b border-border/70 bg-background px-1.5 py-1">
-      <InputGroup className={cn("h-7 flex-1", isMobile && "h-11")}>
-        <InputGroupAddon>
-          <DropdownMenu>
-            {/* Only the icon, as the search scope menu in Mail: the
+    <InputGroup className={cn("h-7 min-w-0 flex-1", isMobile && "h-9")}>
+      <InputGroupAddon>
+        <DropdownMenu>
+          {/* Only the icon, as the search scope menu in Mail: the
                 placeholder names the mode. */}
-            <TitleTooltip title={`Search by: ${current.label}`}>
-              <DropdownMenuTrigger
-                render={
-                  <InputGroupButton
-                    size="xs"
-                    aria-label={`Search by ${current.label.toLowerCase()}`}
-                    className="text-muted-foreground"
-                  />
-                }
-              >
-                <SearchIcon />
-                <ChevronDownIcon className="-ml-1 size-3 opacity-70" />
-              </DropdownMenuTrigger>
-            </TitleTooltip>
-            <DropdownMenuContent
-              align="start"
-              className="w-36"
-              finalFocus={inputRef}
+          <TitleTooltip title={`Search by: ${current.label}`}>
+            <DropdownMenuTrigger
+              render={
+                <InputGroupButton
+                  size="xs"
+                  aria-label={`Search by ${current.label.toLowerCase()}`}
+                  className="text-muted-foreground"
+                />
+              }
             >
-              <DropdownMenuRadioGroup
-                value={mode}
-                onValueChange={(value) => {
-                  if (isGitCommitSearchMode(value)) onModeChange(value)
-                }}
-              >
-                {GIT_COMMIT_SEARCH_MODES.map((item) => (
-                  <DropdownMenuRadioItem
-                    key={item.value}
-                    value={item.value}
-                    closeOnClick
-                  >
-                    {item.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <SearchIcon />
+              <ChevronDownIcon className="-ml-1 size-3 opacity-70" />
+            </DropdownMenuTrigger>
+          </TitleTooltip>
+          <DropdownMenuContent
+            align="start"
+            className="w-36"
+            finalFocus={inputRef}
+          >
+            <DropdownMenuRadioGroup
+              value={mode}
+              onValueChange={(value) => {
+                if (isGitCommitSearchMode(value)) onModeChange(value)
+              }}
+            >
+              {GIT_COMMIT_SEARCH_MODES.map((item) => (
+                <DropdownMenuRadioItem
+                  key={item.value}
+                  value={item.value}
+                  closeOnClick
+                >
+                  {item.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </InputGroupAddon>
+      <InputGroupInput
+        ref={inputRef}
+        type="search"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        maxLength={GIT_COMMIT_SEARCH_MAX_LENGTH}
+        className="placeholder:text-ellipsis [&::-webkit-search-cancel-button]:appearance-none"
+        aria-label={`Search commits by ${current.label.toLowerCase()}`}
+        placeholder={`Search ${commitsText || "commits"}${current.suffix}`}
+        value={input}
+        onChange={(event) => onInputChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && input) {
+            event.preventDefault()
+            event.stopPropagation()
+            onInputChange("")
+          }
+        }}
+      />
+      {loading || input ? (
+        <InputGroupAddon align="inline-end">
+          {loading ? (
+            <Spinner size="xs" aria-label="Searching commits" />
+          ) : input && matches !== undefined ? (
+            <span
+              role="status"
+              aria-label={`${matches} matching`}
+              className="text-xs tabular-nums"
+            >
+              {matches.toLocaleString()}
+            </span>
+          ) : null}
+          {input ? (
+            <InputGroupButton
+              size="icon-xs"
+              aria-label="Clear the search"
+              onClick={() => {
+                onInputChange("")
+                inputRef.current?.focus()
+              }}
+            >
+              <XIcon />
+            </InputGroupButton>
+          ) : null}
         </InputGroupAddon>
-        <InputGroupInput
-          ref={inputRef}
-          type="search"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          maxLength={GIT_COMMIT_SEARCH_MAX_LENGTH}
-          className="[&::-webkit-search-cancel-button]:appearance-none"
-          aria-label={`Search commits by ${current.label.toLowerCase()}`}
-          placeholder={`Search ${commitsText || "commits"}${current.suffix}`}
-          value={input}
-          onChange={(event) => onInputChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && input) {
-              event.preventDefault()
-              event.stopPropagation()
-              onInputChange("")
-            }
-          }}
-        />
-        {loading || input ? (
-          <InputGroupAddon align="inline-end">
-            {loading ? (
-              <Spinner size="xs" aria-label="Searching commits" />
-            ) : input && matches !== undefined ? (
-              <span
-                role="status"
-                aria-label={`${matches} matching`}
-                className="text-xs tabular-nums"
-              >
-                {matches.toLocaleString()}
-              </span>
-            ) : null}
-            {input ? (
-              <InputGroupButton
-                size="icon-xs"
-                aria-label="Clear the search"
-                onClick={() => {
-                  onInputChange("")
-                  inputRef.current?.focus()
-                }}
-              >
-                <XIcon />
-              </InputGroupButton>
-            ) : null}
-          </InputGroupAddon>
-        ) : null}
-      </InputGroup>
-    </div>
+      ) : null}
+    </InputGroup>
   )
 }
 
@@ -2270,8 +2268,11 @@ export function GitCommitsSection({
   viewerContextId,
   cwd,
   active,
+  header,
   onOpenCommitDiff,
 }: GitScopedProps & {
+  /** The row above the commits. Without it, the row has only the search. */
+  header?: (search: React.ReactNode) => React.ReactNode
   onOpenCommitDiff?: (request: GitCommitDiffTabRequest) => void
 }) {
   const machineId = useMachineId()
@@ -2451,9 +2452,9 @@ export function GitCommitsSection({
       />
     ) : commitsText ? (
       // An older server has no search.
-      <div className="flex min-h-10 shrink-0 items-center border-b border-border/70 px-3 text-xs text-muted-foreground tabular-nums">
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">
         {commitsText}
-      </div>
+      </span>
     ) : null
   const searchContent = !searching ? null : searchQuery.error && !searchData ? (
     <GitSectionNote tone="destructive" className="px-3 py-2.5">
@@ -2553,7 +2554,13 @@ export function GitCommitsSection({
   return (
     <section className="flex h-full min-h-0 flex-col bg-background">
       {/* The search stays above the list, outside its scroll area. */}
-      {searchBar}
+      {header ? (
+        header(searchBar)
+      ) : searchBar ? (
+        <div className="flex min-h-10 shrink-0 items-center border-b border-border/70 bg-background px-1.5 py-1">
+          {searchBar}
+        </div>
+      ) : null}
       <div className="safe-scroll-end min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className="grid min-w-0 gap-2">{content}</div>
       </div>

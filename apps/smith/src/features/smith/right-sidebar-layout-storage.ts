@@ -18,6 +18,7 @@
  */
 import {
   arriveTab,
+  closeTabs,
   createLayout,
   inheritedLayout,
   isDocument,
@@ -53,6 +54,7 @@ import {
   RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY,
   RIGHT_SIDEBAR_LAYOUTS_STORAGE_KEY,
   RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY,
+  RIGHT_SIDEBAR_OPENED_PLUGIN_TABS_STORAGE_KEY,
   RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
   RIGHT_SIDEBAR_TAB_ORDER_STORAGE_KEY,
   RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY,
@@ -68,7 +70,16 @@ export const AGENT_LIMIT = 200
  * `at` is the time of the last visit or change. `open` is of older versions:
  * whether the sidebar with the tools was open.
  */
-type Entries = Record<string, { open?: unknown; layout: unknown; at: number }>
+type Entries = Record<
+  string,
+  { open?: unknown; layout: unknown; at: number; v?: unknown }
+>
+
+/**
+ * Layouts without this version come from a time when the History tab opened
+ * by itself. Now it opens only when the user asks for it.
+ */
+const LAYOUT_VERSION = 2
 
 function parseJson(raw: string | null): unknown {
   try {
@@ -92,12 +103,13 @@ function readEntries(machineId: string): Entries {
     )
   )
   for (const [agentId, value] of Object.entries(stored)) {
-    const { open, layout, at } = record(value)
+    const { open, layout, at, v } = record(value)
     if (!agentId || !layout) continue
     entries[agentId] = {
       ...(open === undefined ? {} : { open }),
       layout,
       at: typeof at === "number" ? at : 0,
+      v,
     }
   }
   return entries
@@ -105,10 +117,14 @@ function readEntries(machineId: string): Entries {
 
 /** A layout from storage. `width` is for layouts without their width. */
 function readLayout(
-  { open, layout }: Record<string, unknown>,
+  { open, layout, v }: Record<string, unknown>,
   width: number | undefined
 ) {
-  const parsed = parseLayout(layout, width)
+  const stored = parseLayout(layout, width)
+  const parsed =
+    stored && v !== LAYOUT_VERSION
+      ? closeTabs(stored, [GIT_HISTORY_TAB])
+      : stored
   return parsed && open === false ? showConversationAlone(parsed) : parsed
 }
 
@@ -121,7 +137,7 @@ function writeEntry(
 ) {
   const kept = Object.entries({
     ...entries,
-    [agentId]: { layout, at: Date.now() },
+    [agentId]: { layout, at: Date.now(), v: LAYOUT_VERSION },
   })
     .sort(([left, { at: leftAt }], [right, { at: rightAt }]) =>
       left === agentId ? -1 : right === agentId ? 1 : rightAt - leftAt
@@ -201,7 +217,7 @@ export function visitAgentSidebar(
 function writeLast(layout: SidebarLayout, draftMachine?: string) {
   safeLocalStorageSetItem(
     RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY,
-    JSON.stringify({ layout, draftMachine })
+    JSON.stringify({ layout, draftMachine, v: LAYOUT_VERSION })
   )
 }
 
@@ -259,10 +275,17 @@ const LEGACY_TOOL_ORDER: ReadonlyArray<SidebarTabItem> = [
 ]
 
 /** The plugin tabs that the user closed, for the window. */
-export function readClosedPluginTabs(): Array<RightSidebarPluginTabId> {
-  const stored = parseJson(
-    safeLocalStorageGetItem(RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY)
-  )
+export function readClosedPluginTabs() {
+  return readPluginTabs(RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY)
+}
+
+/** The tabs with `onRequest` that the user opened on the phone. */
+export function readOpenedPluginTabs() {
+  return readPluginTabs(RIGHT_SIDEBAR_OPENED_PLUGIN_TABS_STORAGE_KEY)
+}
+
+function readPluginTabs(key: string): Array<RightSidebarPluginTabId> {
+  const stored = parseJson(safeLocalStorageGetItem(key))
   return Array.isArray(stored) ? stored.filter(isPluginRightSidebarTab) : []
 }
 

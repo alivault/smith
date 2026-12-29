@@ -17,7 +17,7 @@
 import * as React from "react"
 
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
+import { defaultPluginTabIds } from "@/features/smith/plugins/registry"
 import {
   closeTabs,
   layoutFilePaths,
@@ -73,7 +73,7 @@ function createMemory(sidebarStore: DesktopSidebarStore) {
       const layout = visitAgentSidebar(
         next.machineId,
         next.agentId,
-        rightSidebarPluginTabs().map((tab) => tab.id),
+        defaultPluginTabIds(),
         {
           continued:
             before && continues ? sidebarStore.state.layout : undefined,

@@ -27,6 +27,10 @@ export type RightSidebarPluginProps = Pick<
     onOpenFile: NonNullable<RightSidebarProps["onOpenFile"]>
     /** Open a document of a kind that a plugin contributes. */
     onOpenDocument: (document: SidebarDocument) => void
+    /** Open a tab of the plugin, next to this one. */
+    onOpenTab: (tab: RightSidebarPluginTabId) => void
+    /** The open tabs that have `onRequest`. */
+    openedTabs: ReadonlyArray<RightSidebarPluginTabId>
   }
 
 /** What the server must have for a view of a plugin. */
@@ -50,6 +54,11 @@ export type RightSidebarPluginTab = RequiredFeature & {
   preview?: boolean
   /** A new tab goes before Smith's own tools, not after them. */
   leading?: boolean
+  /**
+   * The tab opens only when the user asks for it. Other plugin tabs are open
+   * until the user closes them.
+   */
+  onRequest?: boolean
   /** The tab row of the phone always has it, next to the conversation. */
   fixedOnPhone?: boolean
   /** A short indicator while the agent has live work in this tab. */

@@ -3,13 +3,20 @@
  * the file tabs of the folder. The desktop layout has its own state
  * (right-sidebar-layout-state.ts).
  */
-import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
+import {
+  isPluginRightSidebarTab,
+  type RightSidebarTabValue,
+} from "@/features/smith/right-sidebar-types"
 import {
   setStoreField,
   setStoreState,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
-import { phoneHomeTab } from "@/features/smith/plugins/registry"
+import {
+  phoneHomeTab,
+  requestedPluginTabIds,
+} from "@/features/smith/plugins/registry"
+import { readOpenedPluginTabs } from "@/features/smith/right-sidebar-layout-storage"
 import { currentTabItem } from "@/features/smith/right-sidebar-layout-migration"
 import {
   documentIdOfTabRowItem,
@@ -53,6 +60,12 @@ function readLastTab(): RightSidebarTabValue {
   // The browser and the terminal are views of the page here, and a document
   // tab does not last after a reload.
   if (item === "browser" || item === "terminal" || documentIdOfTabRowItem(item))
+    return phoneHomeTab()
+  if (
+    isPluginRightSidebarTab(item) &&
+    requestedPluginTabIds().includes(item) &&
+    !readOpenedPluginTabs().includes(item)
+  )
     return phoneHomeTab()
   return item as RightSidebarTabValue
 }

@@ -141,6 +141,20 @@ describe("per-agent layout", () => {
     ).toEqual([[CHANGES]])
   })
 
+  test("the History tab of a layout is a choice of the user", () => {
+    // It opened by itself before, so an old layout loses it.
+    const layout = createLayout([CHANGES, HISTORY], HISTORY)
+    items.set("smith-right-sidebar-last-layout", JSON.stringify({ layout }))
+    expect(tabsOf(visit("a"))).toEqual([[CHANGES]])
+    const opened = openTab(visit("a"), HISTORY)
+    remember("a", opened)
+    expect(tabsOf(visit("a"))).toEqual([[CHANGES, HISTORY]])
+    expect(tabsOf(visit("b"))).toEqual([[CHANGES, HISTORY]])
+    remember("b", closeTabs(opened, [HISTORY]))
+    expect(tabsOf(visit("b"))).toEqual([[CHANGES]])
+    expect(tabsOf(visit("c"))).toEqual([[CHANGES]])
+  })
+
   test("keeps the newest agents, and bad data does no harm", () => {
     for (let index = 0; index < AGENT_LIMIT + 5; index += 1)
       remember(`agent-${index}`, split)
@@ -214,9 +228,8 @@ describe("the sidebar and its width of older versions", () => {
 })
 
 describe("the tabs of the Git plugin", () => {
-  const GIT_TABS = [CHANGES, HISTORY] as const
   const visitWithGit = (agentId?: string) =>
-    visitAgentSidebar(LOCAL_MACHINE_ID, agentId, GIT_TABS)
+    visitAgentSidebar(LOCAL_MACHINE_ID, agentId, [CHANGES])
   /** A layout as the version before the plugin stored it. */
   const old = (tabs: Array<string>, shown: string) => ({
     open: true,
@@ -239,53 +252,40 @@ describe("the tabs of the Git plugin", () => {
     at: 1,
   })
 
-  test("a new window has both, and shows Changes", () => {
+  test("a new window has only Changes", () => {
     expect(paneOfItem(visitWithGit("a"), CHANGES)).toMatchObject({
-      tabs: [CHANGES, HISTORY],
+      tabs: [CHANGES],
       shown: CHANGES,
     })
   })
 
-  test("History comes one time after Changes, and stays closed", () => {
+  test("History goes after Changes when the user opens it", () => {
     items.set(
       "smith-right-sidebar-layouts",
       JSON.stringify({ a: old(["issues", "review", "terminal"], "terminal") })
     )
     const layout = visitWithGit("a")
-    expect(tabsOf(layout)).toEqual([
+    expect(tabsOf(layout)).toEqual([["files"], ["issues", CHANGES, "terminal"]])
+    expect(paneOfItem(layout, CHANGES)!.shown).toBe("terminal")
+    expect(layout.focus).toEqual(["p0", "p1"])
+    remember("a", openTab(layout, HISTORY, { paneId: "p2" }))
+    expect(tabsOf(visitWithGit("a"))).toEqual([
       ["files"],
       ["issues", CHANGES, HISTORY, "terminal"],
     ])
-    expect(paneOfItem(layout, CHANGES)!.shown).toBe("terminal")
-    expect(layout.focus).toEqual(["p0", "p1"])
-    remember("a", closeTabs(layout, [HISTORY]))
-    expect(tabsOf(visitWithGit("a"))).toEqual([
-      ["files"],
-      ["issues", CHANGES, "terminal"],
-    ])
-  })
-
-  test("an open History tab keeps its place, also as the last layout", () => {
-    items.set(
-      "smith-right-sidebar-last-layout",
-      JSON.stringify(old(["history", "review"], "history"))
-    )
-    const layout = visitWithGit("new")
-    expect(tabsOf(layout)).toEqual([["files"], [HISTORY, CHANGES]])
-    expect(paneOfItem(layout, CHANGES)!.shown).toBe(HISTORY)
   })
 
   test("a conversation without tools stays alone", () => {
-    remember("a", closeTabs(visitWithGit("a"), [...GIT_TABS]))
+    remember("a", closeTabs(visitWithGit("a"), [CHANGES]))
     expect(tabsOf(visitWithGit("a"))).toEqual([])
     expect(tabsOf(visitWithGit("b"))).toEqual([])
   })
 
-  test("older window keys: History goes next to Changes", () => {
+  test("older window keys: the order of the tools stays", () => {
     items.set("smith-right-sidebar-active-tab", "review")
     items.set("smith-right-sidebar-files-tab", "1")
     items.set("smith-right-sidebar-tab-order", '["files","review","issues"]')
-    expect(tabsOf(visitWithGit("a"))).toEqual([["files", CHANGES, HISTORY]])
+    expect(tabsOf(visitWithGit("a"))).toEqual([["files", CHANGES]])
   })
 })
 

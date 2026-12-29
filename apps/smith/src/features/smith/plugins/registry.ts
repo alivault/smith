@@ -69,6 +69,20 @@ export function rightSidebarDocumentKinds(): ReadonlyArray<RightSidebarDocumentK
   return [...documentKinds.values()]
 }
 
+/** The tabs that are open until the user closes them. */
+export function defaultPluginTabIds() {
+  return rightSidebarPluginTabs().flatMap((tab) =>
+    tab.onRequest ? [] : tab.id
+  )
+}
+
+/** The tabs that open only when the user asks for them. */
+export function requestedPluginTabIds() {
+  return rightSidebarPluginTabs().flatMap((tab) =>
+    tab.onRequest ? tab.id : []
+  )
+}
+
 /** The tabs that go before Smith's own tools, in order. */
 export function leadingPluginTabIds() {
   return rightSidebarPluginTabs().flatMap((tab) => (tab.leading ? tab.id : []))

@@ -47,6 +47,10 @@ export const RIGHT_SIDEBAR_AGENT_WIDTHS_STORAGE_KEY =
   "smith-right-sidebar-agent-widths"
 export const RIGHT_SIDEBAR_FILE_TREE_WIDTH_STORAGE_KEY =
   "smith-right-sidebar-file-tree-width"
+export const RIGHT_SIDEBAR_HISTORY_HEIGHT_STORAGE_KEY =
+  "smith-right-sidebar-history-height"
+export const RIGHT_SIDEBAR_HISTORY_CLOSED_STORAGE_KEY =
+  "smith-right-sidebar-history-closed"
 export const RIGHT_SIDEBAR_HISTORY_TAB_STORAGE_KEY =
   "smith-right-sidebar-history-tab"
 export const RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY =
@@ -57,6 +61,8 @@ export const RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY =
   "smith-right-sidebar-linear-tab"
 export const RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY =
   "smith-right-sidebar-closed-plugin-tabs"
+export const RIGHT_SIDEBAR_OPENED_PLUGIN_TABS_STORAGE_KEY =
+  "smith-right-sidebar-opened-plugin-tabs"
 export const MOBILE_TERMINAL_TAB_STORAGE_KEY = "smith-mobile-terminal-tab"
 export const MOBILE_BROWSER_TAB_STORAGE_KEY = "smith-mobile-browser-tab"
 export const AGENT_SECTIONS_OPEN_STORAGE_KEY = "smith-agent-sections-open"

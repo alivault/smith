@@ -16,6 +16,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { Spinner } from "@/components/ui/spinner"
 import { BrowserPanel } from "@/features/smith/agent/browser-panel"
+import { sameStringArray } from "@/features/smith/app-shell-common"
 import { usePreviewAddress } from "@/features/smith/agent/browser-preview"
 import { useLatestRef } from "@/features/smith/app-shell-common"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
@@ -55,6 +56,7 @@ import {
 } from "@/features/smith/pane-area"
 import {
   rightSidebarDocumentKinds,
+  requestedPluginTabIds,
   rightSidebarPluginTabs,
 } from "@/features/smith/plugins/registry"
 import { LinearPanel } from "@/features/smith/right-sidebar-linear"
@@ -488,6 +490,12 @@ const TabBody = React.memo(function TabBody({
 }) {
   const normalizedCwd = normalizeCwd(cwd)
   const documents = useSelector(store, (state) => state.layout.documents)
+  const openedTabs = useSelector(
+    store,
+    ({ layout }) =>
+      requestedPluginTabIds().filter((tab) => paneOfItem(layout, tab)),
+    { compare: sameStringArray }
+  )
   const change = (next: (layout: SidebarLayout) => SidebarLayout) =>
     changeLayout(store, next)
   const viewProps = {
@@ -542,6 +550,10 @@ const TabBody = React.memo(function TabBody({
         onOpenFile={(file, options = { pin: true }) =>
           actionsRef.current.onOpenFile(file, options)
         }
+        onOpenTab={(tab) =>
+          change((current) => openTab(current, tab, { paneId }))
+        }
+        openedTabs={openedTabs}
       />
     ) : null
   }
