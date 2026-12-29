@@ -58,6 +58,7 @@ import {
   isServerLost,
   useServerConnection,
 } from "@/lib/smith/server-connection"
+import { cn } from "@/lib/utils"
 import { promptImageKey } from "@/features/smith/conversation-view"
 import {
   findExactSlashCommand,
@@ -571,8 +572,11 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     } else if (text.includes("\n")) {
       next = true
     } else if (!next) {
-      const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 20
-      next = textarea.scrollHeight > lineHeight * 1.5
+      const style = getComputedStyle(textarea)
+      const lineHeight = parseFloat(style.lineHeight) || 20
+      const padding =
+        parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+      next = textarea.scrollHeight - padding > lineHeight * 1.5
     }
 
     if (next !== multilineRef.current) {
@@ -1133,7 +1137,18 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
                     ? `Ask with ${formatComposerSkillName(draftSkill)}…`
                     : "Ask anything…"
             }
-            className="max-h-[min(40dvh,18rem)] min-h-[22px] max-w-full min-w-0 flex-1 basis-[min(240px,100%)] resize-none overflow-y-auto rounded-none border-0 bg-transparent p-0 text-base shadow-none ring-0 focus-visible:border-transparent focus-visible:ring-0 disabled:cursor-text disabled:bg-transparent disabled:opacity-60 md:text-sm dark:bg-transparent dark:disabled:bg-transparent"
+            className={cn(
+              "max-h-[min(40dvh,18rem)] min-h-[22px] max-w-full min-w-0 flex-1 basis-[min(240px,100%)] resize-none overflow-y-auto rounded-none border-0 bg-transparent p-0 text-base shadow-none ring-0 focus-visible:border-transparent focus-visible:ring-0 disabled:cursor-text disabled:bg-transparent disabled:opacity-60 md:text-sm dark:bg-transparent dark:disabled:bg-transparent",
+              // The space around the text is a part of what scrolls, so a
+              // line goes out at the edge of the composer and not before it.
+              expanded &&
+                "-my-2 max-h-[calc(min(40dvh,18rem)+1.25rem)] min-h-[38px] py-2",
+              expanded && !hasChips && "-mx-3 max-w-none px-3",
+              expanded &&
+                !hasChips &&
+                !hasImages &&
+                "-mt-3 min-h-[42px] rounded-t-[calc(18px*var(--corner-scale,1)-1px)] pt-3"
+            )}
           />
         </div>
       </div>
