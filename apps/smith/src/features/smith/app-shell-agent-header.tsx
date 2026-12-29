@@ -195,15 +195,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
       <TitleTooltip title="Agent menu">
         <DropdownMenuTrigger
           render={
-            <Button
-              size={isMobile ? "icon" : "icon-xs"}
-              variant="ghost"
-              aria-label="Agent menu"
-              // Beside the title: not higher than its line.
-              className={cn(
-                !isMobile && "-my-0.5 size-5 shrink-0 text-muted-foreground"
-              )}
-            />
+            <Button size="icon" variant="ghost" aria-label="Agent menu" />
           }
         >
           <EllipsisIcon />
@@ -356,100 +348,102 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         ) : null}
         <TitleBox
           className={cn(
-            "ml-1 flex min-w-0 flex-1 flex-col items-start justify-center gap-0 text-left",
+            "ml-1 flex min-w-0 flex-1 items-center gap-1 text-left",
             row && "select-none"
           )}
         >
-          <div className="flex max-w-full min-w-0 items-center gap-1">
-            <TitleTooltip title={displayAgentTitle} onlyWhenTruncated>
-              <h2 className="min-w-0 truncate text-[13px] leading-tight font-semibold">
-                {displayAgentTitle}
-              </h2>
-            </TitleTooltip>
-            {agentHeaderState.archived && !isAgentViewLoading ? (
-              <TitleTooltip title="This agent is archived. Restore it to show it in the sidebar and send messages.">
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-muted px-1 py-px text-[11px] leading-tight font-medium text-muted-foreground">
-                  <ArchiveIcon className="size-3" />
-                  Archived
-                </span>
+          <div className="flex min-w-0 flex-col items-start justify-center">
+            <div className="flex max-w-full min-w-0 items-center gap-1">
+              <TitleTooltip title={displayAgentTitle} onlyWhenTruncated>
+                <h2 className="min-w-0 truncate text-[13px] leading-tight font-semibold">
+                  {displayAgentTitle}
+                </h2>
               </TitleTooltip>
-            ) : null}
-            {isMobile && agentHeaderState.agentHasFile ? (
-              <TitleTooltip
-                title={`Rename agent (${formatShortcutLabel(appShortcut("E"))})`}
-              >
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Rename agent"
-                  className="size-4 shrink-0 rounded-sm text-muted-foreground [&_svg:not([class*='size-'])]:size-2.5"
-                  onClick={() => {
-                    actionsRef.current.onRenameAgent()
-                  }}
-                >
-                  <PencilIcon />
-                </Button>
-              </TitleTooltip>
-            ) : null}
-            {isMobile ? null : (
-              // The title is a drag handle, and React sends it the events of
-              // the menu too.
-              <span
-                className="contents"
-                onPointerDown={(event) => event.stopPropagation()}
-                onTouchStart={(event) => event.stopPropagation()}
-              >
-                {agentMenu}
-              </span>
-            )}
-          </div>
-          <div className="flex max-w-full min-w-0 items-center gap-x-1">
-            {locationLabel ? (
-              <TitleTooltip title={locationTitle}>
-                <span className="inline-flex min-w-0 items-center text-xs text-muted-foreground">
-                  <span className="truncate">{locationLabel}</span>
-                </span>
-              </TitleTooltip>
-            ) : null}
-            <HeaderGitStatusText
-              viewerContextId={viewerContextId}
-              className={cn(locationLabel && "before:content-['·']")}
-              cwd={displayAgentCwd}
-              onOpenTab={(tab) => {
-                actionsRef.current.onOpenRightSidebarTab(tab)
-              }}
-            />
-            <HeaderPrChip
-              viewerContextId={viewerContextId}
-              cwd={displayAgentCwd}
-              worktreeBranch={agentInfo?.worktree?.branch}
-              agentId={agentHeaderState.agentId}
-              className="before:content-['·']"
-            />
-            <HeaderLinearChip
-              viewerContextId={viewerContextId}
-              agentId={agentHeaderState.agentId}
-              className="before:content-['·']"
-            />
-            <span className="ml-1 inline-flex shrink-0 items-center gap-x-2 empty:hidden">
-              <AgentLineage
-                agentId={agentHeaderState.agentId}
-                viewerContextId={viewerContextId}
-              />
-              {waiting && !isAgentViewLoading ? (
-                <TitleTooltip title={agentWaitingLabel(waiting)}>
-                  <span
-                    role="img"
-                    aria-label={agentWaitingLabel(waiting)}
-                    data-agent-waiting=""
-                    className="text-muted-foreground"
-                  >
-                    <ClockIcon className="size-3" />
+              {agentHeaderState.archived && !isAgentViewLoading ? (
+                <TitleTooltip title="This agent is archived. Restore it to show it in the sidebar and send messages.">
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-muted px-1 py-px text-[11px] leading-tight font-medium text-muted-foreground">
+                    <ArchiveIcon className="size-3" />
+                    Archived
                   </span>
                 </TitleTooltip>
               ) : null}
-            </span>
+              {isMobile && agentHeaderState.agentHasFile ? (
+                <TitleTooltip
+                  title={`Rename agent (${formatShortcutLabel(appShortcut("E"))})`}
+                >
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Rename agent"
+                    className="size-4 shrink-0 rounded-sm text-muted-foreground [&_svg:not([class*='size-'])]:size-2.5"
+                    onClick={() => {
+                      actionsRef.current.onRenameAgent()
+                    }}
+                  >
+                    <PencilIcon />
+                  </Button>
+                </TitleTooltip>
+              ) : null}
+            </div>
+            <div className="flex max-w-full min-w-0 items-center gap-x-1">
+              {locationLabel ? (
+                <TitleTooltip title={locationTitle}>
+                  <span className="inline-flex min-w-0 items-center text-xs text-muted-foreground">
+                    <span className="truncate">{locationLabel}</span>
+                  </span>
+                </TitleTooltip>
+              ) : null}
+              <HeaderGitStatusText
+                viewerContextId={viewerContextId}
+                className={cn(locationLabel && "before:content-['·']")}
+                cwd={displayAgentCwd}
+                onOpenTab={(tab) => {
+                  actionsRef.current.onOpenRightSidebarTab(tab)
+                }}
+              />
+              <HeaderPrChip
+                viewerContextId={viewerContextId}
+                cwd={displayAgentCwd}
+                worktreeBranch={agentInfo?.worktree?.branch}
+                agentId={agentHeaderState.agentId}
+                className="before:content-['·']"
+              />
+              <HeaderLinearChip
+                viewerContextId={viewerContextId}
+                agentId={agentHeaderState.agentId}
+                className="before:content-['·']"
+              />
+              <span className="ml-1 inline-flex shrink-0 items-center gap-x-2 empty:hidden">
+                <AgentLineage
+                  agentId={agentHeaderState.agentId}
+                  viewerContextId={viewerContextId}
+                />
+                {waiting && !isAgentViewLoading ? (
+                  <TitleTooltip title={agentWaitingLabel(waiting)}>
+                    <span
+                      role="img"
+                      aria-label={agentWaitingLabel(waiting)}
+                      data-agent-waiting=""
+                      className="text-muted-foreground"
+                    >
+                      <ClockIcon className="size-3" />
+                    </span>
+                  </TitleTooltip>
+                ) : null}
+              </span>
+            </div>
           </div>
+          {isMobile ? null : (
+            // The title is a drag handle, and React sends it the events of
+            // the menu too.
+            <span
+              className="contents"
+              onPointerDown={(event) => event.stopPropagation()}
+              onTouchStart={(event) => event.stopPropagation()}
+            >
+              {agentMenu}
+            </span>
+          )}
         </TitleBox>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
           {!isMobile && agentHeaderState.agentId && !isAgentViewLoading ? (
