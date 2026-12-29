@@ -184,7 +184,21 @@ function CommandShortcut({
   )
 }
 
+/**
+ * Brings an item into view that came into the list together with its
+ * highlight: cmdk scrolls before the item is there. `inside` is an element of
+ * the `Command`, for example its input. Call it in an effect.
+ */
+function showCommandItem(inside: Element | null, value: string) {
+  if (!value) return
+  inside
+    ?.closest("[cmdk-root]")
+    ?.querySelector(`[cmdk-item][data-value="${CSS.escape(value)}"]`)
+    ?.scrollIntoView({ block: "nearest" })
+}
+
 export {
+  showCommandItem,
   Command,
   CommandDialog,
   CommandInput,

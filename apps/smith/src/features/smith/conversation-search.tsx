@@ -9,6 +9,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  showCommandItem,
 } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
@@ -186,14 +187,9 @@ export function ConversationSearch({
     (more && selected === MORE) || items.some(({ id }) => id === selected)
       ? selected
       : (items[0]?.id ?? "")
-  // The highlighted hit can be new in the list, and cmdk scrolls too early.
-  const showHighlighted = React.useEffectEvent(() => {
-    if (!highlighted) return
-    field.current
-      ?.closest("[cmdk-root]")
-      ?.querySelector(`[cmdk-item][data-value="${CSS.escape(highlighted)}"]`)
-      ?.scrollIntoView({ block: "nearest" })
-  })
+  const showHighlighted = React.useEffectEvent(() =>
+    showCommandItem(field.current, highlighted)
+  )
   React.useEffect(() => showHighlighted(), [results])
   const loadingMore = more && results.items.length <= offset
   const status = busy
