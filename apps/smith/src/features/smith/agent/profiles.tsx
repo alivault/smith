@@ -1,13 +1,13 @@
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  BotIcon,
   CheckIcon,
   EyeIcon,
   HammerIcon,
   ScanSearchIcon,
   SlidersHorizontalIcon,
   TelescopeIcon,
-  WrenchIcon,
   type LucideIcon,
 } from "lucide-react"
 import { toast } from "@/lib/smith/toast"
@@ -48,7 +48,7 @@ export function profileLabel(name: string) {
 }
 
 const PROFILE_ICONS: Record<string, LucideIcon> = {
-  full: WrenchIcon,
+  full: BotIcon,
   builder: HammerIcon,
   researcher: TelescopeIcon,
   reviewer: ScanSearchIcon,
