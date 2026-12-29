@@ -1,3 +1,4 @@
+import { withPinBefore } from "@/features/smith/agent-rows"
 import * as React from "react"
 import { toast } from "@/lib/smith/toast"
 
@@ -759,16 +760,11 @@ function useAppShellSidebarControllerView({
     })
   }
 
-  const togglePinnedAgent = (entry: AgentListEntry) => {
-    const key = agentListEntryKey(entry)
-    if (!key) return
-
+  const changePinnedKeys = (
+    update: (current: Array<string>) => Array<string>
+  ) => {
     sidebarStore.setPinnedSidebarAgentKeys((current) => {
-      const currentKeys = normalizeAgentSelectionKeys(current)
-      const nextKeys = currentKeys.includes(key)
-        ? currentKeys.filter((currentKey) => currentKey !== key)
-        : [key, ...currentKeys]
-
+      const nextKeys = update(normalizeAgentSelectionKeys(current))
       machineLocalStorageSetItem(
         machineId,
         PINNED_AGENTS_STORAGE_KEY,
@@ -776,6 +772,21 @@ function useAppShellSidebarControllerView({
       )
       return nextKeys
     })
+  }
+
+  const togglePinnedAgent = (entry: AgentListEntry) => {
+    const key = agentListEntryKey(entry)
+    if (!key) return
+    changePinnedKeys((current) =>
+      current.includes(key)
+        ? current.filter((currentKey) => currentKey !== key)
+        : [key, ...current]
+    )
+  }
+
+  const pinAgentBefore = (entry: AgentListEntry, before?: string) => {
+    const key = agentListEntryKey(entry)
+    if (key) changePinnedKeys((current) => withPinBefore(current, key, before))
   }
 
   useSmithEvent("smith:agent-menu", ({ action, entry, machineId: machine }) => {
@@ -909,6 +920,7 @@ function useAppShellSidebarControllerView({
           agentWorkspaceRef.current?.openMoveAgentProjectDialogForEntry(entry)
         }}
         onTogglePinnedAgent={togglePinnedAgent}
+        onPinAgentBefore={pinAgentBefore}
         onCreateAgent={() => {
           void agentWorkspaceRef.current?.createAgent(undefined, {
             closeMobileSidebar: true,

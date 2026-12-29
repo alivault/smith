@@ -130,10 +130,17 @@ import {
   agentRowStatus,
   buildAgentTree,
   subagentsWorkingLabel,
+  withPinBefore,
   type AgentRow,
   type AgentTree,
   type SubagentCount as SubagentCountState,
 } from "@/features/smith/agent-rows"
+import {
+  PinDragArea,
+  PinDropLine,
+  usePinDragRow,
+  usePinDrop,
+} from "@/features/smith/sidebar-pin-drag"
 import { agentPromptTime } from "@/features/smith/agent-order"
 import { collapsedSectionStore } from "@/features/smith/sidebar-view-state"
 
@@ -490,10 +497,14 @@ type SidebarAgentItemProps = {
   /** The machine of the agent, when it is not this computer. */
   machineLabel?: string
   moveTargetProjects: Array<string>
+  /** For the element of the row. */
+  rowProps?: ReturnType<typeof usePinDragRow>
 } & SidebarAgentActions
 
 type SidebarAgentActions = AgentMenuActions & {
   onAgentClick?: (entry: AgentListEntry, modifiers: AgentClickModifiers) => void
+  /** Pin an agent, or move its pin, before another pin or to the end. */
+  onPinAgentBefore?: (entry: AgentListEntry, before?: string) => void
 }
 
 /**
@@ -574,6 +585,7 @@ function SidebarAgentItem({
   pinnedAgentKeys,
   machineLabel,
   moveTargetProjects,
+  rowProps,
   ...agentActions
 }: SidebarAgentItemProps) {
   const { isMobile, setOpenMobile } = useSidebar()
@@ -737,7 +749,7 @@ function SidebarAgentItem({
   )
 
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem data-pin-row="">
       <AgentContextMenu
         entry={entry}
         pinnedAgentKeys={pinnedAgentKeys}
@@ -745,8 +757,12 @@ function SidebarAgentItem({
         actions={agentActions}
       >
         <div
-          ref={rowRef}
-          className="group/agent relative"
+          {...rowProps}
+          ref={(element) => {
+            rowRef.current = element
+            rowProps?.ref(element)
+          }}
+          className={cn("group/agent relative", rowProps?.className)}
           style={AGENT_ROW_STYLE.flat as React.CSSProperties}
         >
           {agentButton}
@@ -1020,11 +1036,14 @@ function AgentListSection({
 }) {
   const store = collapsedSectionStore()
   const open = useSelector(store, (state) => !state[collapseKey])
-  if (rows.length === 0) return null
+  const { dragging, over, line } = usePinDrop(rows)
+  const isPinned = collapseKey === PINNED_COLLAPSE_KEY
+  const takesDrop = isPinned && dragging
+  if (rows.length === 0 && !takesDrop) return null
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon
   return (
     <Collapsible
-      open={open}
+      open={open || takesDrop}
       onOpenChange={(next) => store.setCollapsed(collapseKey, !next)}
       data-sidebar-agent-group=""
       data-sidebar-section={title.toLowerCase()}
@@ -1050,19 +1069,34 @@ function AgentListSection({
       <CollapsibleContent>
         <SidebarGroup className="py-0">
           <SidebarMenu>
-            {rows.map(({ machineId, key }) => {
+            {rows.map(({ machineId, key }, index) => {
               const source = sources.find(
                 (item) => item.machineId === machineId
               )
               return source ? (
-                <FlatAgentRow
-                  key={`${machineId}\n${key}`}
-                  entryKey={key}
-                  source={source}
-                  machine={machines.find(({ id }) => id === machineId)}
-                />
+                <React.Fragment key={`${machineId}\n${key}`}>
+                  {takesDrop && line === index ? <PinDropLine /> : null}
+                  <FlatAgentRow
+                    entryKey={key}
+                    source={source}
+                    machine={machines.find(({ id }) => id === machineId)}
+                  />
+                </React.Fragment>
               ) : null
             })}
+            {takesDrop && rows.length > 0 && line === rows.length ? (
+              <PinDropLine />
+            ) : null}
+            {takesDrop && rows.length === 0 ? (
+              <li
+                className={cn(
+                  "flex h-12 items-center justify-center rounded-md border border-dashed text-xs text-sidebar-foreground/60",
+                  over && "border-primary bg-primary/10 text-sidebar-foreground"
+                )}
+              >
+                Drop here to pin
+              </li>
+            ) : null}
           </SidebarMenu>
           {children}
         </SidebarGroup>
@@ -1082,6 +1116,10 @@ function FlatAgentRow({
   machine: MachineInfo | undefined
 }) {
   const elsewhere = source.machineId !== LOCAL_MACHINE_ID
+  const rowProps = usePinDragRow(
+    { machineId: source.machineId, key: entryKey },
+    Boolean(source.agentActions.onPinAgentBefore)
+  )
   return (
     <MachineProvider machineId={source.machineId}>
       <SidebarAgentJobsContext value={source.jobActions}>
@@ -1093,6 +1131,7 @@ function FlatAgentRow({
           pinnedAgentKeys={source.pinnedAgentKeys}
           machineLabel={elsewhere ? machine?.label : undefined}
           moveTargetProjects={source.moveTargetProjects}
+          rowProps={rowProps}
           {...source.agentActions}
         />
       </SidebarAgentJobsContext>
@@ -1132,7 +1171,14 @@ export function SidebarAgentLists({
     )
   }
   return (
-    <>
+    <PinDragArea
+      pinned={pinned}
+      sources={sources}
+      // A closed section opens for the drag, and stays open.
+      onPin={() =>
+        collapsedSectionStore().setCollapsed(PINNED_COLLAPSE_KEY, false)
+      }
+    >
       <AgentListSection
         {...lists}
         title="Pinned"
@@ -1154,7 +1200,7 @@ export function SidebarAgentLists({
           </SidebarRowButton>
         ) : null}
       </AgentListSection>
-    </>
+    </PinDragArea>
   )
 }
 
@@ -1728,11 +1774,8 @@ function useOtherMachineStoredSidebar(machineId: string, online: boolean) {
     }
   )
 
-  const toggle = (key: string) => {
-    const current = readStoredPinnedAgentKeys(machineId)
-    const next = current.includes(key)
-      ? current.filter((entry) => entry !== key)
-      : [key, ...current]
+  const change = (update: (current: Array<string>) => Array<string>) => {
+    const next = update(readStoredPinnedAgentKeys(machineId))
     machineLocalStorageSetItem(
       machineId,
       PINNED_AGENTS_STORAGE_KEY,
@@ -1752,7 +1795,7 @@ function useOtherMachineStoredSidebar(machineId: string, online: boolean) {
 
   return {
     pinnedAgentKeys: keys,
-    togglePinnedKey: toggle,
+    changePinnedKeys: change,
     storedProjects: projects,
     setStoredProjects,
   }
@@ -1766,7 +1809,7 @@ function useOtherMachineSidebar(machine: MachineInfo) {
   const { isMobile, setOpenMobile } = useSidebar()
   const {
     pinnedAgentKeys: storedPinnedKeys,
-    togglePinnedKey,
+    changePinnedKeys,
     storedProjects,
     setStoredProjects,
   } = useOtherMachineStoredSidebar(machine.id, machine.state === "online")
@@ -1826,8 +1869,18 @@ function useOtherMachineSidebar(machine: MachineInfo) {
         onSetAgentUnread: (entry, unread) => {
           void setOtherMachineAgentsUnread(machine.id, [entry], unread)
         },
-        onTogglePinnedAgent: (entry: AgentListEntry) =>
-          togglePinnedKey(agentListEntryKey(entry)),
+        onTogglePinnedAgent: (entry: AgentListEntry) => {
+          const key = agentListEntryKey(entry)
+          changePinnedKeys((current) =>
+            current.includes(key)
+              ? current.filter((other) => other !== key)
+              : [key, ...current]
+          )
+        },
+        onPinAgentBefore: (entry, before) =>
+          changePinnedKeys((current) =>
+            withPinBefore(current, agentListEntryKey(entry), before)
+          ),
       }
     : { onAgentClick: openAgent }
   // The Terminal tab of another machine is not on this page: a click on
@@ -1924,6 +1977,7 @@ const AGENT_ACTION_NAMES = [
   "onMoveAgent",
   "onMoveAgentAnyProject",
   "onTogglePinnedAgent",
+  "onPinAgentBefore",
 ] as const satisfies ReadonlyArray<keyof SidebarAgentActions>
 
 const PROJECT_ACTION_NAMES = [
@@ -2109,6 +2163,7 @@ function useAppSidebarView({
   onMoveAgent,
   onMoveAgentAnyProject: moveAgentAnyProject,
   onTogglePinnedAgent,
+  onPinAgentBefore,
   onCreateAgent,
   archived,
 }: AppSidebarProps) {
@@ -2168,6 +2223,7 @@ function useAppSidebarView({
       onMoveAgentAnyProject:
         moveAgentAnyProject && closingSheet(moveAgentAnyProject),
       onTogglePinnedAgent,
+      onPinAgentBefore,
     },
     projectActions,
     jobActions: {

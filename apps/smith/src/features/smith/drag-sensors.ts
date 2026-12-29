@@ -7,6 +7,8 @@ import {
   type SensorProps,
 } from "@dnd-kit/core"
 
+import type * as React from "react"
+
 import { closeContextMenu } from "@/components/ui/context-menu"
 
 /** A drag with the mouse starts after this distance; a shorter move clicks. */
@@ -18,6 +20,14 @@ const HOLD_SLOP_PX = 8
 /** How far a finger moves after the hold to drag a row with a menu. */
 const TOUCH_DISTANCE_PX = 6
 
+/**
+ * Whether the element itself was pressed. The events of its open menu, which
+ * is elsewhere in the page, also bubble to it in React.
+ */
+function startsInside(event: React.SyntheticEvent) {
+  return event.currentTarget.contains(event.target as Node)
+}
+
 /** The pointer sensor of dnd-kit, without touch: a finger has its own. */
 class MouseDragSensor extends PointerSensor {
   static activators = PointerSensor.activators.map((activator) => ({
@@ -26,6 +36,7 @@ class MouseDragSensor extends PointerSensor {
       event: Parameters<typeof activator.handler>[0],
       options: PointerSensorOptions
     ) =>
+      startsInside(event) &&
       event.nativeEvent.pointerType !== "touch" &&
       activator.handler(event, options),
   }))
@@ -50,8 +61,8 @@ class HoldDragSensor implements SensorInstance {
   static activators = [
     {
       eventName: "onTouchStart" as const,
-      handler: ({ nativeEvent }: { nativeEvent: TouchEvent }) =>
-        nativeEvent.touches.length === 1,
+      handler: (event: React.TouchEvent) =>
+        startsInside(event) && event.nativeEvent.touches.length === 1,
     },
   ]
 

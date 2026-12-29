@@ -137,6 +137,53 @@ export type AgentRowSource = {
 
 export type AgentRow = { machineId: string; key: string }
 
+export function samePlace(left: AgentRow, right: AgentRow | null) {
+  return left.machineId === right?.machineId && left.key === right.key
+}
+
+export type PinPlace = {
+  /** Before which row of Pinned the agent goes; the row count is the end. */
+  line: number
+  /** The pin of the same machine that comes after it. None: it is the last. */
+  before?: string
+}
+
+/**
+ * Where in Pinned an agent goes that is dropped at `gap` (0 is above the
+ * first row). Each machine has its own pins and they are in the order of the
+ * machines, so the agent stays among the pins of its machine.
+ */
+export function pinPlace(
+  pinned: ReadonlyArray<AgentRow>,
+  machineIds: ReadonlyArray<string>,
+  row: AgentRow,
+  gap: number
+): PinPlace {
+  const order = machineIds.indexOf(row.machineId)
+  const first = pinned.filter(
+    ({ machineId }) => machineIds.indexOf(machineId) < order
+  ).length
+  const count = pinned.filter(
+    ({ machineId }) => machineId === row.machineId
+  ).length
+  const line = Math.min(Math.max(gap, first), first + count)
+  return line < first + count ? { line, before: pinned[line]!.key } : { line }
+}
+
+/** The pins of a machine with `key` before `before`, or as the last one. */
+export function withPinBefore(
+  keys: ReadonlyArray<string>,
+  key: string,
+  before?: string
+) {
+  if (key === before) return [...keys]
+  const others = keys.filter((other) => other !== key)
+  const index = before === undefined ? -1 : others.indexOf(before)
+  return index < 0
+    ? [...others, key]
+    : [...others.slice(0, index), key, ...others.slice(index)]
+}
+
 /** Recent has the agents that you wrote to in this time. */
 const RECENT_MS = 7 * 24 * 60 * 60 * 1000
 /** And at least this many, for example after a holiday. */
