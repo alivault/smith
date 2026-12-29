@@ -1,11 +1,13 @@
 import * as React from "react"
-import type {
-  AnnotationSide,
-  DiffLineAnnotation,
-  SelectedLineRange,
-} from "@pierre/diffs"
+import type { AnnotationSide, SelectedLineRange } from "@pierre/diffs"
 import { MultiFileDiff, PatchDiff } from "@pierre/diffs/react"
-import { LineCommentForm } from "@/features/smith/line-comment-form"
+import {
+  DiffLineCommentView,
+  diffLineCommentAnnotations,
+  type DiffLineCommentMetadata,
+  type DiffLineCommentTarget,
+  type PendingDiffLineComment,
+} from "@/features/smith/diff-line-comments"
 import {
   DiffStyleToggle,
   ToggleAllDiffsButton,
@@ -24,6 +26,7 @@ import {
   diffTreeIndent,
   useClosedDiffFolders,
 } from "@/features/smith/diff-tree"
+import { DiffWorkers } from "@/features/smith/diff-workers"
 import { NearView, useNearView } from "@/features/smith/near-view"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import {
@@ -262,25 +265,6 @@ function reviewBulkGitActionErrorFallback(action: ReviewBulkGitAction) {
   }
 }
 
-type ReviewDiffCommentTarget = Omit<
-  ComposerDiffLineComment,
-  "cwd" | "id" | "kind" | "text"
->
-
-type PendingReviewDiffLineComment = ReviewDiffCommentTarget & {
-  kind: "pending"
-  onCancel: () => void
-  onSubmit: (text: string) => void
-}
-
-type ReviewDiffLineAnnotationMetadata =
-  | ComposerDiffLineComment
-  | PendingReviewDiffLineComment
-
-function reviewDiffCommentSideLabel(side: AnnotationSide) {
-  return side === "deletions" ? "old" : "new"
-}
-
 function reviewDiffCommentLineFromRange(range: SelectedLineRange) {
   return Math.min(range.start, range.end)
 }
@@ -298,72 +282,6 @@ function reviewDiffCommentTabKey(
   base: GitBranchBase | undefined
 ) {
   return `${base ? "branch" : "changes"}:${reviewFileValue(file)}`
-}
-
-function reviewDiffLineCommentAnnotations({
-  comments,
-  pendingComment,
-}: {
-  comments: Array<ComposerDiffLineComment>
-  pendingComment?: PendingReviewDiffLineComment | null
-}): Array<DiffLineAnnotation<ReviewDiffLineAnnotationMetadata>> {
-  const annotations: Array<
-    DiffLineAnnotation<ReviewDiffLineAnnotationMetadata>
-  > = comments.map((comment) => ({
-    lineNumber: comment.lineNumber,
-    metadata: comment,
-    side: comment.side,
-  }))
-
-  if (pendingComment) {
-    annotations.push({
-      lineNumber: pendingComment.lineNumber,
-      metadata: pendingComment,
-      side: pendingComment.side,
-    })
-  }
-
-  return annotations
-}
-
-function ReviewDiffPendingLineComment({
-  comment,
-}: {
-  comment: PendingReviewDiffLineComment
-}) {
-  return (
-    <LineCommentForm
-      title={`Comment on ${comment.path}:L${comment.lineNumber} (${reviewDiffCommentSideLabel(comment.side)})`}
-      onCancel={comment.onCancel}
-      onSubmit={comment.onSubmit}
-    />
-  )
-}
-
-function ReviewDiffLineAnnotation({
-  annotation,
-}: {
-  annotation: DiffLineAnnotation<ReviewDiffLineAnnotationMetadata>
-}) {
-  const comment = annotation.metadata
-  if (!comment) return null
-
-  if ((comment as PendingReviewDiffLineComment).kind === "pending") {
-    return (
-      <ReviewDiffPendingLineComment
-        comment={comment as PendingReviewDiffLineComment}
-      />
-    )
-  }
-
-  const savedComment = comment as ComposerDiffLineComment
-
-  return (
-    <div className="my-1 ml-2 inline-flex max-w-[min(32rem,calc(100vw_-_5rem),90%)] items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-200">
-      <span className="shrink-0">💬</span>
-      <span className="truncate">{savedComment.text}</span>
-    </div>
-  )
 }
 
 type FileReviewState = {
@@ -889,7 +807,7 @@ function ReviewFileAccordionItem({
   const value = reviewFileValue(file)
   const commentTabKey = reviewDiffCommentTabKey(file, base)
   const [commentTarget, setCommentTarget] =
-    React.useState<ReviewDiffCommentTarget | null>(null)
+    React.useState<DiffLineCommentTarget | null>(null)
   const [fullContextRequested, setFullContextRequested] = React.useState(false)
   const previewPatch = gitFileShouldPreviewPatch(file) && !fullContextRequested
   // With all files open, only the diffs near the view load and draw.
@@ -944,7 +862,7 @@ function ReviewFileAccordionItem({
       tabTitle: base ? "Branch changes" : "Working tree changes",
     })
   }
-  const pendingComment: PendingReviewDiffLineComment | null = commentTarget
+  const pendingComment: PendingDiffLineComment | null = commentTarget
     ? {
         ...commentTarget,
         kind: "pending",
@@ -955,7 +873,7 @@ function ReviewFileAccordionItem({
         },
       }
     : null
-  const lineAnnotations = reviewDiffLineCommentAnnotations({
+  const lineAnnotations = diffLineCommentAnnotations({
     comments: commentsForFile,
     pendingComment,
   })
@@ -1239,21 +1157,22 @@ function ReviewFileAccordionItem({
                     Load full context
                   </Button>
                 </div>
-                <PatchDiff<ReviewDiffLineAnnotationMetadata>
-                  patch={patch}
-                  disableWorkerPool
-                  lineAnnotations={lineAnnotations}
-                  renderAnnotation={(annotation) => (
-                    <ReviewDiffLineAnnotation annotation={annotation} />
-                  )}
-                  options={{
-                    ...themeOptions,
-                    diffStyle,
-                    disableFileHeader: true,
-                    ...commentableOptions,
-                    overflow: "wrap",
-                  }}
-                />
+                <DiffWorkers>
+                  <PatchDiff<DiffLineCommentMetadata>
+                    patch={patch}
+                    lineAnnotations={lineAnnotations}
+                    renderAnnotation={(annotation) => (
+                      <DiffLineCommentView annotation={annotation} />
+                    )}
+                    options={{
+                      ...themeOptions,
+                      diffStyle,
+                      disableFileHeader: true,
+                      ...commentableOptions,
+                      overflow: "wrap",
+                    }}
+                  />
+                </DiffWorkers>
               </div>
             ) : (
               <div className="p-3">
@@ -1279,28 +1198,29 @@ function ReviewFileAccordionItem({
               </GitSectionNote>
             </div>
           ) : oldContent !== newContent ? (
-            <MultiFileDiff<ReviewDiffLineAnnotationMetadata>
-              oldFile={{
-                name: file.previousPath || file.path,
-                contents: oldContent,
-              }}
-              newFile={{
-                name: file.path,
-                contents: newContent,
-              }}
-              disableWorkerPool
-              lineAnnotations={lineAnnotations}
-              renderAnnotation={(annotation) => (
-                <ReviewDiffLineAnnotation annotation={annotation} />
-              )}
-              options={{
-                ...themeOptions,
-                diffStyle,
-                disableFileHeader: true,
-                ...commentableOptions,
-                overflow: "wrap",
-              }}
-            />
+            <DiffWorkers>
+              <MultiFileDiff<DiffLineCommentMetadata>
+                oldFile={{
+                  name: file.previousPath || file.path,
+                  contents: oldContent,
+                }}
+                newFile={{
+                  name: file.path,
+                  contents: newContent,
+                }}
+                lineAnnotations={lineAnnotations}
+                renderAnnotation={(annotation) => (
+                  <DiffLineCommentView annotation={annotation} />
+                )}
+                options={{
+                  ...themeOptions,
+                  diffStyle,
+                  disableFileHeader: true,
+                  ...commentableOptions,
+                  overflow: "wrap",
+                }}
+              />
+            </DiffWorkers>
           ) : (
             <div className="p-3">
               <GitSectionNote>No line changes.</GitSectionNote>

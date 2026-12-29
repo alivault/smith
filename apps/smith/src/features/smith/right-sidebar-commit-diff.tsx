@@ -1,12 +1,11 @@
 import * as React from "react"
 import {
-  FileDiff as FileDiffInstance,
   parsePatchFiles,
   type AnnotationSide,
-  type DiffLineAnnotation,
   type FileDiffMetadata,
-  type FileDiffOptions,
+  type SelectedLineRange,
 } from "@pierre/diffs"
+import { FileDiff } from "@pierre/diffs/react"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
@@ -42,6 +41,14 @@ import {
   ProjectFileIconSprite,
   ProjectFileTypeIcon,
 } from "@/features/smith/right-sidebar-file-icons"
+import {
+  DiffLineCommentView,
+  diffLineCommentAnnotations,
+  type DiffLineCommentMetadata,
+  type DiffLineCommentTarget,
+  type PendingDiffLineComment,
+} from "@/features/smith/diff-line-comments"
+import { DiffWorkers } from "@/features/smith/diff-workers"
 import { NearView, useNearView } from "@/features/smith/near-view"
 import { isAltChange } from "@/features/smith/machines"
 import { smithQueryKeys } from "@/features/smith/query-keys"
@@ -70,21 +77,6 @@ export { preloadProjectFileEditor } from "@/features/smith/right-sidebar-project
 const EMPTY_DIFF_LINE_COMMENTS: Array<ComposerDiffLineComment> = []
 
 type GitCommitDiffData = Extract<GitCommitDiffResponse, { ok: true }>
-
-type CommitDiffCommentTarget = Omit<
-  ComposerDiffLineComment,
-  "cwd" | "id" | "kind" | "text"
->
-
-type PendingCommitDiffLineComment = CommitDiffCommentTarget & {
-  kind: "pending"
-  onCancel: () => void
-  onSubmit: (text: string) => void
-}
-
-type CommitDiffLineAnnotationMetadata =
-  | ComposerDiffLineComment
-  | PendingCommitDiffLineComment
 
 function gitCommitDiffTabKey(
   commit: string,
@@ -153,167 +145,6 @@ function commitFileDiffLineCounts(fileDiff: FileDiffMetadata) {
   )
 }
 
-function commitDiffCommentSideLabel(side: AnnotationSide) {
-  return side === "deletions" ? "old" : "new"
-}
-
-function commitDiffLineCommentAnnotations({
-  comments,
-  pendingComment,
-}: {
-  comments: Array<ComposerDiffLineComment>
-  pendingComment?: PendingCommitDiffLineComment | null
-}): Array<DiffLineAnnotation<CommitDiffLineAnnotationMetadata>> {
-  const annotations: Array<
-    DiffLineAnnotation<CommitDiffLineAnnotationMetadata>
-  > = comments.map((comment) => ({
-    lineNumber: comment.lineNumber,
-    metadata: comment,
-    side: comment.side,
-  }))
-
-  if (pendingComment) {
-    annotations.push({
-      lineNumber: pendingComment.lineNumber,
-      metadata: pendingComment,
-      side: pendingComment.side,
-    })
-  }
-
-  return annotations
-}
-
-function assignClassName(element: HTMLElement, className: string) {
-  for (const classItem of className.split(/\s+/)) {
-    if (classItem) element.classList.add(classItem)
-  }
-}
-
-function renderPendingCommitDiffLineComment(
-  pendingComment: PendingCommitDiffLineComment
-) {
-  const form = document.createElement("form")
-  assignClassName(
-    form,
-    "m-2 w-[calc(100%_-_1rem)] max-w-[38rem] rounded-lg border border-border/70 bg-background p-2 shadow-sm"
-  )
-
-  const header = document.createElement("div")
-  assignClassName(
-    header,
-    "mb-2 flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground"
-  )
-
-  const label = document.createElement("span")
-  label.textContent = `Comment on ${pendingComment.path}:L${pendingComment.lineNumber} (${commitDiffCommentSideLabel(pendingComment.side)})`
-  assignClassName(label, "min-w-0 truncate")
-
-  const cancelButton = document.createElement("button")
-  cancelButton.type = "button"
-  cancelButton.textContent = "×"
-  cancelButton.setAttribute("aria-label", "Cancel line comment")
-  assignClassName(
-    cancelButton,
-    "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-  )
-  cancelButton.addEventListener("click", () => pendingComment.onCancel())
-
-  header.append(label, cancelButton)
-
-  const textarea = document.createElement("textarea")
-  textarea.rows = 2
-  textarea.placeholder = "Add a note for the prompt…"
-  assignClassName(
-    textarea,
-    "flex min-h-16 w-full resize-none rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-  )
-  textarea.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault()
-      submit()
-    }
-    if (event.key === "Escape") {
-      event.preventDefault()
-      pendingComment.onCancel()
-    }
-  })
-
-  const footer = document.createElement("div")
-  assignClassName(footer, "mt-2 flex flex-wrap justify-end gap-2")
-
-  const secondaryCancelButton = document.createElement("button")
-  secondaryCancelButton.type = "button"
-  secondaryCancelButton.textContent = "Cancel"
-  assignClassName(
-    secondaryCancelButton,
-    "inline-flex h-8 items-center rounded-md px-3 text-sm hover:bg-muted"
-  )
-  secondaryCancelButton.addEventListener("click", () =>
-    pendingComment.onCancel()
-  )
-
-  const submitButton = document.createElement("button")
-  submitButton.type = "submit"
-  submitButton.textContent = "Add to prompt"
-  assignClassName(
-    submitButton,
-    "inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground disabled:pointer-events-none disabled:opacity-50"
-  )
-
-  function syncSubmitDisabled() {
-    submitButton.disabled = textarea.value.trim().length === 0
-  }
-
-  function submit() {
-    const text = textarea.value.trim()
-    if (!text) return
-    pendingComment.onSubmit(text)
-  }
-
-  textarea.addEventListener("input", syncSubmitDisabled)
-  form.addEventListener("submit", (event) => {
-    event.preventDefault()
-    submit()
-  })
-
-  footer.append(secondaryCancelButton, submitButton)
-  form.append(header, textarea, footer)
-  syncSubmitDisabled()
-  window.setTimeout(() => textarea.focus(), 0)
-  return form
-}
-
-function renderCommitDiffLineAnnotation(
-  annotation: DiffLineAnnotation<CommitDiffLineAnnotationMetadata>
-) {
-  const comment = annotation.metadata
-  if (!comment) return undefined
-
-  if ((comment as PendingCommitDiffLineComment).kind === "pending") {
-    return renderPendingCommitDiffLineComment(
-      comment as PendingCommitDiffLineComment
-    )
-  }
-
-  const savedComment = comment as ComposerDiffLineComment
-  const wrapper = document.createElement("div")
-  assignClassName(
-    wrapper,
-    "my-1 ml-2 inline-flex max-w-[min(32rem,calc(100vw_-_5rem),90%)] items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-200"
-  )
-
-  const icon = document.createElement("span")
-  icon.textContent = "💬"
-  assignClassName(icon, "shrink-0")
-
-  const text = document.createElement("span")
-  text.textContent = savedComment.text
-  assignClassName(text, "truncate")
-
-  wrapper.append(icon, text)
-  return wrapper
-}
-
 function CommitDiffFileRenderer({
   comments,
   diffStyle,
@@ -331,83 +162,47 @@ function CommitDiffFileRenderer({
     path: string
     side: AnnotationSide
   }) => void
-  pendingComment?: PendingCommitDiffLineComment | null
+  pendingComment?: PendingDiffLineComment | null
 }) {
-  const [container, setContainer] = React.useState<HTMLElement | null>(null)
-  const instanceRef =
-    React.useRef<FileDiffInstance<CommitDiffLineAnnotationMetadata> | null>(
-      null
-    )
-  const lineAnnotations = commitDiffLineCommentAnnotations({
-    comments,
-    pendingComment,
-  })
   const themeOptions = useSmithDiffThemeOptions()
-  const options = {
-    ...themeOptions,
-    diffStyle,
-    disableFileHeader,
-    enableGutterUtility: true,
-    lineDiffType: "word-alt",
-    lineHoverHighlight: "both",
-    maxLineDiffLength: 1000,
-    onGutterUtilityClick: (range) => {
-      onStartComment({
-        lineNumber: Math.min(range.start, range.end),
-        path: fileDiff.name,
-        side: (range.side || range.endSide || "additions") as AnnotationSide,
-      })
-    },
-    onLineNumberClick: (props) => {
-      onStartComment({
-        lineNumber: props.lineNumber,
-        path: fileDiff.name,
-        side: props.annotationSide,
-      })
-    },
-    overflow: "wrap",
-    renderAnnotation: renderCommitDiffLineAnnotation,
-  } satisfies FileDiffOptions<CommitDiffLineAnnotationMetadata>
-
-  React.useLayoutEffect(() => {
-    if (!container) return
-
-    const existing = instanceRef.current
-    if (existing) {
-      existing.setOptions(options)
-      existing.render({
-        containerWrapper: container,
-        fileDiff,
-        forceRender: true,
-        lineAnnotations,
-      })
-      return
-    }
-
-    const instance = new FileDiffInstance<CommitDiffLineAnnotationMetadata>(
-      options,
-      undefined,
-      false
-    )
-    instanceRef.current = instance
-    instance.render({
-      containerWrapper: container,
-      fileDiff,
-      lineAnnotations,
+  const startComment = (range: SelectedLineRange) =>
+    onStartComment({
+      lineNumber: Math.min(range.start, range.end),
+      path: fileDiff.name,
+      side: range.side || range.endSide || "additions",
     })
-  })
 
-  React.useLayoutEffect(
-    () => () => {
-      instanceRef.current?.cleanUp()
-      instanceRef.current = null
-    },
-    []
+  return (
+    <DiffWorkers>
+      <FileDiff<DiffLineCommentMetadata>
+        fileDiff={fileDiff}
+        lineAnnotations={diffLineCommentAnnotations({
+          comments,
+          pendingComment,
+        })}
+        renderAnnotation={(annotation) => (
+          <DiffLineCommentView annotation={annotation} />
+        )}
+        options={{
+          ...themeOptions,
+          diffStyle,
+          disableFileHeader,
+          enableGutterUtility: true,
+          lineDiffType: "word-alt",
+          lineHoverHighlight: "both",
+          maxLineDiffLength: 1000,
+          onGutterUtilityClick: startComment,
+          onLineNumberClick: (line) =>
+            startComment({
+              start: line.lineNumber,
+              end: line.lineNumber,
+              side: line.annotationSide,
+            }),
+          overflow: "wrap",
+        }}
+      />
+    </DiffWorkers>
   )
-
-  return React.createElement("div", {
-    ref: setContainer,
-  })
 }
 
 function CommitFileDiffAccordionItem({
@@ -431,7 +226,7 @@ function CommitFileDiffAccordionItem({
     path: string
     side: AnnotationSide
   }) => void
-  pendingComment?: PendingCommitDiffLineComment | null
+  pendingComment?: PendingDiffLineComment | null
   stuck: boolean
 }) {
   const value = commitFileDiffValue(fileDiff, index)
@@ -515,9 +310,12 @@ function CommitSingleFileDiff({
     side: AnnotationSide
   }) => void
   patch: string
-  pendingComment?: PendingCommitDiffLineComment | null
+  pendingComment?: PendingDiffLineComment | null
 }) {
-  const fileDiff = parsePatchFiles(patch).flatMap((parsed) => parsed.files)[0]
+  const fileDiff = React.useMemo(
+    () => parsePatchFiles(patch).flatMap((parsed) => parsed.files)[0],
+    [patch]
+  )
 
   if (!fileDiff) {
     return (
@@ -572,7 +370,7 @@ function CommitPatchDiffs({
   openFiles: Array<string>
   onOpenFilesChange: (openFiles: Array<string>) => void
   onToggleAll: (open: boolean) => void
-  pendingComment?: PendingCommitDiffLineComment | null
+  pendingComment?: PendingDiffLineComment | null
   stuckFileValue: string
 }) {
   if (fileDiffs.length === 0) {
@@ -710,7 +508,7 @@ export function CommitDiffContent({
   const diffStyle = useDiffStyle()
   const [stickyCommitFileValue, setStickyCommitFileValue] = React.useState("")
   const [commentTarget, setCommentTarget] =
-    React.useState<CommitDiffCommentTarget | null>(null)
+    React.useState<DiffLineCommentTarget | null>(null)
   const diffScrollRef = React.useRef<HTMLDivElement>(null)
   const {
     bottomHeight: diffScrollBottomGradientHeight,
@@ -791,9 +589,13 @@ export function CommitDiffContent({
   }
   // The files of a whole commit; the diff of one file has no list.
   const patch = tab?.path ? undefined : diffQuery.data?.patch
-  const fileDiffs = patch
-    ? parsePatchFiles(patch).flatMap((parsed) => parsed.files)
-    : []
+  // Parsed once: a new object for a file draws all its lines again, and a
+  // scroll renders this component.
+  const fileDiffs = React.useMemo(
+    () =>
+      patch ? parsePatchFiles(patch).flatMap((parsed) => parsed.files) : [],
+    [patch]
+  )
   // The first file is open until the user changes something.
   const [chosenOpenFiles, setChosenOpenFiles] = React.useState<{
     tabKey: string
@@ -811,7 +613,7 @@ export function CommitDiffContent({
     if (open) closedFolders.setClosed([])
     setOpenFiles(open ? fileDiffs.map(commitFileDiffValue) : [])
   }
-  const pendingComment: PendingCommitDiffLineComment | null = commentTarget
+  const pendingComment: PendingDiffLineComment | null = commentTarget
     ? {
         ...commentTarget,
         kind: "pending",

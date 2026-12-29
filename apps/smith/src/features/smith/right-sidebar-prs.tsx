@@ -13,6 +13,7 @@ import {
   type SelectedLineRange,
 } from "@pierre/diffs"
 import { FileDiff } from "@pierre/diffs/react"
+import { DiffWorkers } from "@/features/smith/diff-workers"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   BotIcon,
@@ -1405,51 +1406,54 @@ function FilesSection({
               {open ? (
                 <div className="border-t text-xs" style={DIFF_STYLE}>
                   {fileDiff ? (
-                    <FileDiff<LineAnnotationData>
-                      fileDiff={fileDiff}
-                      disableWorkerPool
-                      lineAnnotations={annotationsFor(file.path)}
-                      renderAnnotation={(annotation) => (
-                        <LineAnnotation annotation={annotation} />
-                      )}
-                      options={{
-                        ...themeOptions,
-                        diffStyle: "unified",
-                        disableFileHeader: true,
-                        lineDiffType: "word-alt",
-                        maxLineDiffLength: 1000,
-                        overflow: "wrap",
-                        ...(review
-                          ? {
-                              enableGutterUtility: true,
-                              onGutterUtilityClick: (
-                                range: SelectedLineRange
-                              ) => {
-                                const start = Math.min(range.start, range.end)
-                                const end = Math.max(range.start, range.end)
-                                setTarget({
-                                  path: file.path,
-                                  line: end,
-                                  ...(start < end ? { startLine: start } : {}),
-                                  side: (range.endSide ||
-                                    range.side ||
-                                    "additions") as AnnotationSide,
-                                })
-                              },
-                              onLineNumberClick: (props: {
-                                lineNumber: number
-                                annotationSide: AnnotationSide
-                              }) => {
-                                setTarget({
-                                  path: file.path,
-                                  line: props.lineNumber,
-                                  side: props.annotationSide,
-                                })
-                              },
-                            }
-                          : {}),
-                      }}
-                    />
+                    <DiffWorkers>
+                      <FileDiff<LineAnnotationData>
+                        fileDiff={fileDiff}
+                        lineAnnotations={annotationsFor(file.path)}
+                        renderAnnotation={(annotation) => (
+                          <LineAnnotation annotation={annotation} />
+                        )}
+                        options={{
+                          ...themeOptions,
+                          diffStyle: "unified",
+                          disableFileHeader: true,
+                          lineDiffType: "word-alt",
+                          maxLineDiffLength: 1000,
+                          overflow: "wrap",
+                          ...(review
+                            ? {
+                                enableGutterUtility: true,
+                                onGutterUtilityClick: (
+                                  range: SelectedLineRange
+                                ) => {
+                                  const start = Math.min(range.start, range.end)
+                                  const end = Math.max(range.start, range.end)
+                                  setTarget({
+                                    path: file.path,
+                                    line: end,
+                                    ...(start < end
+                                      ? { startLine: start }
+                                      : {}),
+                                    side: (range.endSide ||
+                                      range.side ||
+                                      "additions") as AnnotationSide,
+                                  })
+                                },
+                                onLineNumberClick: (props: {
+                                  lineNumber: number
+                                  annotationSide: AnnotationSide
+                                }) => {
+                                  setTarget({
+                                    path: file.path,
+                                    line: props.lineNumber,
+                                    side: props.annotationSide,
+                                  })
+                                },
+                              }
+                            : {}),
+                        }}
+                      />
+                    </DiffWorkers>
                   ) : diffQuery.isPending ? (
                     <GitSectionNote className="px-2 py-1.5">
                       <Spinner /> Loading the diff…

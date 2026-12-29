@@ -23,8 +23,6 @@ export function useNearView({ lines, hold }: { lines: number; hold: boolean }) {
   const [near, setNear] = React.useState(false)
   // The height it had in the page; before that, a guess from its lines.
   const [height, setHeight] = React.useState<number | null>(null)
-  // The content is drawn, so it holds its own height.
-  const [settled, setSettled] = React.useState(false)
   const ref = React.useCallback((element: HTMLElement | null) => {
     if (!element) return
     const root = element.closest("[data-near-view-root]")
@@ -42,7 +40,6 @@ export function useNearView({ lines, hold }: { lines: number; hold: boolean }) {
         if (entry.boundingClientRect.height > 0)
           setHeight(entry.boundingClientRect.height)
         setNear(false)
-        setSettled(false)
       },
       { root, rootMargin: `${LEAVE_MARGIN_PX}px 0px` }
     )
@@ -56,8 +53,6 @@ export function useNearView({ lines, hold }: { lines: number; hold: boolean }) {
   return {
     ref,
     near: near || hold,
-    settled,
-    setSettled,
     measured: height !== null,
     height:
       height ??
@@ -66,13 +61,14 @@ export function useNearView({ lines, hold }: { lines: number; hold: boolean }) {
 }
 
 /**
- * Keeps the height while the content is out of the page, while it loads
- * (`pending`) and until it is drawn, which can be some frames later. Else
- * what is below comes near and loads too, and a moment without height makes
- * WebKit move the reader away when it corrects the scroll position.
+ * The box keeps a height of its own: the one from before while the content is
+ * out of the page, loads (`pending`) or draws, then the height of the content.
+ * Else what is below comes near and loads too. And a moment without height
+ * makes WebKit move the reader away when it corrects the scroll position: a
+ * diff has such a moment when its colors arrive and it draws all lines again.
  */
 export function NearView({
-  view: { ref, near, settled, setSettled, measured, height },
+  view: { ref, near, measured, height },
   pending = false,
   children,
 }: {
@@ -81,27 +77,35 @@ export function NearView({
   children: React.ReactNode
 }) {
   const contentRef = React.useRef<HTMLDivElement>(null)
-  const waits = near && !pending && !settled
+  const draws = near && !pending
   React.useEffect(() => {
     const content = contentRef.current
-    if (!waits || !content) return
+    const box = content?.parentElement
+    if (!draws || !content || !box) return
     const enough = measured ? height - 1 : LINE_PX
-    const observer = new ResizeObserver(() => {
-      if (content.offsetHeight >= enough) setSettled(true)
-    })
+    let settled = false
+    const follow = () => {
+      settled ||= content.offsetHeight >= enough
+      if (settled && content.offsetHeight > 0)
+        box.style.minHeight = `${content.offsetHeight}px`
+    }
+    const observer = new ResizeObserver(follow)
     observer.observe(content)
-    const timer = window.setTimeout(() => setSettled(true), SETTLE_MS)
+    const timer = window.setTimeout(() => {
+      settled = true
+      follow()
+    }, SETTLE_MS)
     return () => {
       observer.disconnect()
       window.clearTimeout(timer)
     }
-  }, [height, measured, setSettled, waits])
+  }, [draws, height, measured])
 
   return (
     <div
       ref={ref}
       data-near-view={near ? "in" : "out"}
-      style={near && settled ? undefined : { minHeight: height }}
+      style={{ minHeight: height }}
     >
       {near ? <div ref={contentRef}>{children}</div> : null}
     </div>
