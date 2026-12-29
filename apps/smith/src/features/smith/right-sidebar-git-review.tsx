@@ -100,7 +100,6 @@ import {
   useScrollGradients,
 } from "@/features/smith/scroll-gradient-utils"
 import type { GitActionResponse, GitChangeFile } from "@/lib/smith/api"
-import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { isAltChange } from "@/features/smith/machines"
@@ -407,7 +406,6 @@ function useFileReviewContentView({
   const machineId = useMachineId()
   const normalizedCwd = normalizeCwd(cwd)
   const queryClient = useQueryClient()
-  const isMobile = useIsMobile()
   const [state, dispatch] = React.useReducer(
     fileReviewReducer,
     initialFileReviewState
@@ -571,7 +569,7 @@ function useFileReviewContentView({
               render={
                 <Button
                   variant="ghost"
-                  size={isMobile ? "icon" : "icon-sm"}
+                  size="icon"
                   aria-label="Diff actions"
                   disabled={bulkActionDisabled}
                 />
@@ -625,7 +623,6 @@ function useFileReviewContentView({
           </DropdownMenu>
           <ToggleGroup
             variant="outline"
-            size={isMobile ? "default" : "sm"}
             value={[diffStyle]}
             onValueChange={(values) => {
               const value = values[0]

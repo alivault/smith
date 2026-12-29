@@ -42,7 +42,6 @@ import type {
   GitCommitDiffTab,
   GitCommitDiffTabRequest,
 } from "@/features/smith/right-sidebar-types"
-import { useIsMobile } from "@/hooks/use-mobile"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import "@/features/smith/agent/register"
 import type { GitCommitDiffMode, GitCommitDiffResponse } from "@/lib/smith/api"
@@ -671,7 +670,6 @@ export function CommitDiffContent({
   const machineId = useMachineId()
   const [diffStyle, setDiffStyle] = React.useState<CommitDiffStyle>("unified")
   const [stickyCommitFileValue, setStickyCommitFileValue] = React.useState("")
-  const isMobile = useIsMobile()
   const [commentTarget, setCommentTarget] =
     React.useState<CommitDiffCommentTarget | null>(null)
   const diffScrollRef = React.useRef<HTMLDivElement>(null)
@@ -784,7 +782,6 @@ export function CommitDiffContent({
         <CommitDiffHeaderTitle tab={tab} />
         <ToggleGroup
           variant="outline"
-          size={isMobile ? "default" : "sm"}
           value={[diffStyle]}
           onValueChange={(values) => {
             const value = values[0]
