@@ -1,8 +1,8 @@
 import * as React from "react"
 import {
+  ClockIcon,
   DiagramFlowVerticalIcon,
   GitForkIcon,
-  HourglassIcon,
   MessageCircleQuestionIcon,
   SquareIcon,
 } from "lucide-react"
@@ -102,10 +102,10 @@ function SubagentStatus({ subagent }: { subagent: Subagent }) {
       />
     )
   if (subagent.busy) return <Spinner size="xs" aria-label="Working" />
-  // The same hourglass as the agent's row in the left sidebar.
+  // The same clock as the agent's row in the left sidebar.
   if (subagent.waiting)
     return (
-      <HourglassIcon
+      <ClockIcon
         className="size-3.5 shrink-0 text-muted-foreground"
         aria-label={agentWaitingLabel(subagent.waiting)}
       />

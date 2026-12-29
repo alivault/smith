@@ -1,10 +1,10 @@
 import * as React from "react"
 import {
   CheckIcon,
+  ClockIcon,
   CornerDownLeftIcon,
   ExternalLinkIcon,
   FileTextIcon,
-  HourglassIcon,
   KeyRoundIcon,
   SquareIcon,
   SquareTerminalIcon,
@@ -280,8 +280,8 @@ function JobsSection({
               aria-label="The agent waits on this job now"
             />
           ) : agentWaitsOn(job) ? (
-            // The same hourglass as the agent's row in the sidebar.
-            <HourglassIcon
+            // The same clock as the agent's row in the sidebar.
+            <ClockIcon
               className="size-3.5 text-success"
               aria-label="The agent waits for this job"
             />
