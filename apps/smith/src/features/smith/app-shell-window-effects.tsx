@@ -8,11 +8,7 @@ import {
   shallowRecordEqual,
 } from "@/features/smith/app-shell-common"
 import type { AppShellNotificationState } from "@/features/smith/app-shell-types"
-import {
-  playAgentDoneSound,
-  prepareAgentDoneSound,
-  primeAgentDoneSound,
-} from "@/features/smith/agent-done-notifications"
+import { playSound, prepareSounds, primeSounds } from "@/features/smith/sounds"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import {
   setStoreField,
@@ -30,6 +26,10 @@ import {
   openAgent,
 } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
+
+function playSoundOf(event: AgentDoneEvent) {
+  void playSound(event.outcome === "error" ? "error" : "done")
+}
 
 /** The desktop notification for a finished agent. */
 function showDoneNotice(
@@ -177,10 +177,10 @@ export function AppShellWindowEffectsHost({
     if (!notificationState.agentDoneSoundEnabled) return
 
     const handleInteraction = () => {
-      void primeAgentDoneSound()
+      void primeSounds()
     }
 
-    const cancelPrepare = whenIdle(prepareAgentDoneSound)
+    const cancelPrepare = whenIdle(prepareSounds)
     window.addEventListener("pointerdown", handleInteraction, true)
     window.addEventListener("keydown", handleInteraction, true)
 
@@ -343,7 +343,6 @@ function AppShellWindowEffects({
     if (agentDoneEvents.length === 0) return
 
     const consumedIds: Array<string> = []
-    let playedSound = false
 
     for (const event of agentDoneEvents) {
       consumedIds.push(event.id)
@@ -376,9 +375,8 @@ function AppShellWindowEffects({
           showDoneNotice(event, machineId, { title: label, body })
         }
 
-        if (agentDoneSoundEnabled && !isPageForeground && !playedSound) {
-          playedSound = true
-          void playAgentDoneSound()
+        if (agentDoneSoundEnabled && !isPageForeground) {
+          playSoundOf(event)
         }
         continue
       }
@@ -410,9 +408,8 @@ function AppShellWindowEffects({
         showDoneNotice(event, machineId, { title: label, body })
       }
 
-      if (agentDoneSoundEnabled && !playedSound) {
-        playedSound = true
-        void playAgentDoneSound()
+      if (agentDoneSoundEnabled) {
+        playSoundOf(event)
       }
     }
 

@@ -764,9 +764,9 @@ function getSettingsCommandGroups({
         },
         {
           id: "completion-sound",
-          title: "Completion sound",
+          title: "Sounds",
           description:
-            "Play a short sound when an agent finishes its turn or asks a question.",
+            "Play a short sound when an agent finishes, asks a question, or stops on an error. Each has its own.",
           valueLabel: formatToggleValue(agentDoneSoundEnabled),
           toggled: agentDoneSoundEnabled,
           keywords: ["sound", "audio", "completion", "notifications"],

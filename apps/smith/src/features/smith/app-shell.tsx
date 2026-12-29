@@ -224,10 +224,10 @@ import {
 } from "@/features/smith/right-sidebar-types"
 import {
   getDesktopNotificationPermission,
-  primeAgentDoneSound,
   requestDesktopNotificationPermission,
   type DesktopNotificationPermission,
 } from "@/features/smith/agent-done-notifications"
+import { primeSounds } from "@/features/smith/sounds"
 import {
   promptSidebarPreview,
   useAppShellPromptMutations,
@@ -2240,7 +2240,7 @@ function useAppShellAgentWorkspaceView({
     )
 
     if (enabled) {
-      void primeAgentDoneSound()
+      void primeSounds()
     }
   }
 

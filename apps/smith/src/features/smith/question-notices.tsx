@@ -1,6 +1,5 @@
 import { MessageCircleQuestionIcon } from "lucide-react"
 
-import { playAgentDoneSound } from "@/features/smith/agent-done-notifications"
 import {
   isPageInFront,
   isSmithInFront,
@@ -16,6 +15,7 @@ import {
   readStoredAgentDoneDesktopNotificationsEnabled,
   readStoredAgentDoneSoundEnabled,
 } from "@/lib/smith"
+import { playSound } from "@/features/smith/sounds"
 import {
   LOCAL_MACHINE_ID,
   machinePageUrl,
@@ -62,14 +62,14 @@ export function announceQuestions(sources: ReadonlyArray<InboxSource>) {
         onClick: () => open(agent),
       })
   }
-  if (news.length > 0) void playSound(inFront)
+  if (news.length > 0) void playQuestionSound(inFront)
 }
 
-async function playSound(inFront: boolean) {
+async function playQuestionSound(inFront: boolean) {
   if (!readStoredAgentDoneSoundEnabled()) return
   // Another page of Smith is in front: it plays the sound.
   if (!inFront && (await isSmithInFront())) return
-  await playAgentDoneSound()
+  await playSound("needs-input")
 }
 
 function open({ machineId, agentId }: AskingAgent) {
