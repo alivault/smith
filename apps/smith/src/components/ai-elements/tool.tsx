@@ -34,16 +34,7 @@ function Tool({
   )
 }
 
-function ToolHeader(props: React.ComponentProps<typeof ToolLine>) {
-  return (
-    <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
-      <ToolLine {...props} />
-    </TraceCollapsibleTrigger>
-  )
-}
-
-/** The line of a tool call, without the button that opens it. */
-function ToolLine({
+function ToolHeader({
   callStartedAt,
   children,
   endedAt,
@@ -77,27 +68,29 @@ function ToolLine({
   const start = callStartedAt ?? startedAt
   const end = running ? undefined : endedAt
   return (
-    <TraceLine status={traceStatus(running, isError)}>
-      <TraceTitle className="shrink-0 overflow-visible font-medium whitespace-nowrap">
-        {label}
-      </TraceTitle>
-      {summary ? (
-        <TraceSummary className={summaryClassName}>{summary}</TraceSummary>
-      ) : null}
-      {children ? <TraceDescription>{children}</TraceDescription> : null}
-      {start !== undefined && (running || end !== undefined) ? (
-        <Elapsed
-          data-tool-duration="true"
-          endedAt={end}
-          startedAt={start}
-          title={toolDurationTitle({
-            callStartedAt,
-            endedAt: end,
-            startedAt,
-          })}
-        />
-      ) : null}
-    </TraceLine>
+    <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
+      <TraceLine status={traceStatus(running, isError)}>
+        <TraceTitle className="shrink-0 overflow-visible font-medium whitespace-nowrap">
+          {label}
+        </TraceTitle>
+        {summary ? (
+          <TraceSummary className={summaryClassName}>{summary}</TraceSummary>
+        ) : null}
+        {children ? <TraceDescription>{children}</TraceDescription> : null}
+        {start !== undefined && (running || end !== undefined) ? (
+          <Elapsed
+            data-tool-duration="true"
+            endedAt={end}
+            startedAt={start}
+            title={toolDurationTitle({
+              callStartedAt,
+              endedAt: end,
+              startedAt,
+            })}
+          />
+        ) : null}
+      </TraceLine>
+    </TraceCollapsibleTrigger>
   )
 }
 
@@ -108,4 +101,4 @@ function ToolContent({
   return <TraceCollapsibleContent className={cn(className)} {...props} />
 }
 
-export { Tool, ToolHeader, ToolLine, ToolContent }
+export { Tool, ToolHeader, ToolContent }

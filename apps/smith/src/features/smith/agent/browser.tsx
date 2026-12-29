@@ -195,7 +195,6 @@ function browserActSummary(args: Record<string, unknown>) {
 
 registerToolRenderer("browser", {
   Card: BrowserCard,
-  standsOut: (block) => toolArgs(block).action === "handoff",
   summary: (block) => {
     const args = toolArgs(block)
     const action = typeof args.action === "string" ? args.action : ""

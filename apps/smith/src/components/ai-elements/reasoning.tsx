@@ -20,16 +20,7 @@ function Reasoning(props: React.ComponentProps<typeof TraceCollapsible>) {
   return <TraceCollapsible data-conversation-row="true" {...props} />
 }
 
-function ReasoningTrigger(props: React.ComponentProps<typeof ReasoningLine>) {
-  return (
-    <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
-      <ReasoningLine {...props} />
-    </TraceCollapsibleTrigger>
-  )
-}
-
-/** The line of the thinking, without the button that opens it. */
-function ReasoningLine({
+function ReasoningTrigger({
   children,
   label,
   streaming = false,
@@ -40,10 +31,12 @@ function ReasoningLine({
   streaming?: boolean
 }) {
   return (
-    <TraceLine status={traceStatus(streaming, false)}>
-      <TraceTitle>{label}</TraceTitle>
-      {children}
-    </TraceLine>
+    <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
+      <TraceLine status={traceStatus(streaming, false)}>
+        <TraceTitle>{label}</TraceTitle>
+        {children}
+      </TraceLine>
+    </TraceCollapsibleTrigger>
   )
 }
 
@@ -77,10 +70,4 @@ function ReasoningText({
   )
 }
 
-export {
-  Reasoning,
-  ReasoningTrigger,
-  ReasoningLine,
-  ReasoningContent,
-  ReasoningText,
-}
+export { Reasoning, ReasoningTrigger, ReasoningContent, ReasoningText }

@@ -676,7 +676,6 @@ function JobStartCard({ block, fallback }: ToolRendererProps) {
 
 registerToolRenderer("job_start", {
   Card: JobStartCard,
-  standsOut: (block) => toolArgs(block).interactive === true && block.running,
   summary(block) {
     const args = toolArgs(block)
     const id = toolDetails<{ id: string }>(block).id
