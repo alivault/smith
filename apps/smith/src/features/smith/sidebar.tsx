@@ -156,6 +156,7 @@ import {
 import { ProjectIcon } from "@/features/smith/project-icon"
 import { useSidebarAgentNumber } from "@/features/smith/sidebar-agent-numbers"
 import {
+  LOCAL_MACHINE_ID,
   openMachine,
   openAgent as openMachineAgent,
   queueMachineAction,
@@ -177,7 +178,7 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import { cn } from "@/lib/utils"
-import { useMachineId } from "@/lib/smith/machine-context"
+import { MachineProvider, useMachineId } from "@/lib/smith/machine-context"
 import { stripTooltips } from "@/features/smith/sidebar-strip-tooltips"
 import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
 import { sortSidebarAgents } from "@/features/smith/agent-order"
@@ -656,6 +657,8 @@ type SidebarAgentItemProps = {
   activeAgentStore: ActiveSidebarAgentStore
   selectedAgentKeyStore: SelectedAgentKeyStore
   isPinned: boolean
+  /** The machine of a pinned agent, when the hub has more than one. */
+  machineLabel?: string
   /**
    * The subagent depth of the row in its group. Without it, the depth in
    * its project. The Pinned group gives the depth under the pinned agent.
@@ -726,6 +729,7 @@ function SidebarAgentItem({
   activeAgentStore,
   selectedAgentKeyStore,
   isPinned,
+  machineLabel,
   depth,
   isMobile,
   overlay,
@@ -789,7 +793,12 @@ function SidebarAgentItem({
   // A subagent row does not repeat the project: its parent shows it.
   const projectLabel =
     isPinned && subagentDepth === 0
-      ? formatFolderName(entry.cwd?.trim() || entry.path?.trim() || "")
+      ? [
+          machineLabel,
+          formatFolderName(entry.cwd?.trim() || entry.path?.trim() || ""),
+        ]
+          .filter(Boolean)
+          .join(":")
       : ""
   const exactTimestamp =
     hasTimestamp && timestamp ? new Date(timestamp).toLocaleString() : undefined
@@ -2131,177 +2140,177 @@ const ProjectAgentGroup = React.memo(function ProjectAgentGroup({
   )
 })
 
-type PinnedAgentGroupProps = {
-  pinnedAgentKeys: Array<string>
-  /** The group is inside another sidebar group that already adds the side gutter. */
-  nested?: boolean
-  projectAgentsStore: ProjectAgentsStore
-  collapsedProjectStore: CollapsedProjectStore
-  /** The groups that an Option-click expands or collapses together. */
-  collapseAllKeys: Array<string>
-  searchActive: boolean
-  activeAgentStore: ActiveSidebarAgentStore
-  selectedAgentKeyStore: SelectedAgentKeyStore
-  isMobile: boolean
-  moveTargetProjects: Array<string>
-  setOpenMobile: (open: boolean) => void
-  /** False for the agents of another machine. */
-  agentsDraggable?: boolean
-  onAgentClick?: (entry: AgentListEntry, modifiers: AgentClickModifiers) => void
-  onRenameAgent?: (entry: AgentListEntry) => void
-  onDeleteAgent?: (
-    entry: AgentListEntry,
-    options?: { removeWorktree?: boolean }
-  ) => void
-  onSetAgentUnread?: (entry: AgentListEntry, unread: boolean) => void
-  onMoveAgent?: (entry: AgentListEntry, project: string) => void
-  onMoveAgentAnyProject?: (entry: AgentListEntry) => void
-  onTogglePinnedAgent?: (entry: AgentListEntry) => void
+/** The rows of the Pinned group for one machine: agents with subagent trees. */
+function pinnedRowsOf(
+  state: ProjectAgentsState,
+  pinnedAgentKeys: Array<string>,
+  statusFilter: AgentStatusFilters | null
+) {
+  const rows = pinnedAgentRows(state.agentTree, pinnedAgentKeys)
+  if (!statusFilter) return rows
+  return rows.filter(({ key }) => {
+    const entry = state.entriesByKey.get(key)
+    return entry ? agentMatchesStatusFilter(entry, statusFilter) : false
+  })
 }
 
-function PinnedAgentGroup({
-  pinnedAgentKeys,
-  nested = false,
-  projectAgentsStore,
-  collapsedProjectStore,
-  collapseAllKeys,
-  searchActive,
-  activeAgentStore,
-  selectedAgentKeyStore,
-  isMobile,
-  moveTargetProjects,
-  setOpenMobile,
-  agentsDraggable,
-  onAgentClick,
-  onRenameAgent,
-  onDeleteAgent,
-  onSetAgentUnread,
-  onMoveAgent,
-  onMoveAgentAnyProject,
-  onTogglePinnedAgent,
-}: PinnedAgentGroupProps) {
+/** The status counts and the number of rows of the Pinned group. */
+function usePinnedCounts(
+  sources: Array<SidebarAgentSource>,
+  statusFilter: AgentStatusFilters | null
+) {
+  // A string, so that a change that does not change a number draws nothing.
+  const snapshot = React.useSyncExternalStore(
+    (listener) => {
+      const subscriptions = sources.map(({ store }) =>
+        store.subscribe(listener)
+      )
+      return () => {
+        for (const subscription of subscriptions) subscription.unsubscribe()
+      }
+    },
+    () => {
+      const counts = { working: 0, pending: 0, waiting: 0, done: 0, live: 0 }
+      let shown = 0
+      for (const { store, pinnedAgentKeys } of sources) {
+        const rows = pinnedRowsOf(store.state, pinnedAgentKeys, null)
+        const own = agentStatusCounts(
+          store.state,
+          rows.map((row) => row.key)
+        )
+        for (const name of Object.keys(counts) as Array<keyof typeof counts>)
+          counts[name] += own[name]
+        shown += pinnedRowsOf(store.state, pinnedAgentKeys, statusFilter).length
+      }
+      return JSON.stringify({ counts, shown })
+    }
+  )
+  return JSON.parse(snapshot) as { counts: ProjectStatusCounts; shown: number }
+}
+
+/** The pinned agents of one machine, each with its subagent tree. */
+function PinnedAgentRows({
+  source,
+  machineLabel,
+  statusFilter,
+}: {
+  source: SidebarAgentSource
+  machineLabel: string
+  statusFilter: AgentStatusFilters | null
+}) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const { store, pinnedAgentKeys } = source
+  const rows = useSelector(
+    store,
+    (state) => pinnedRowsOf(state, pinnedAgentKeys, statusFilter),
+    { compare: samePinnedAgentRows }
+  )
+  return (
+    <MachineProvider machineId={source.machineId}>
+      <SidebarAgentJobsContext value={source.jobActions}>
+        {rows.map(({ key: entryKey, depth }) => (
+          <SidebarAgentItem
+            key={entryKey}
+            entryKey={entryKey}
+            inProject
+            projectAgentsStore={store}
+            activeAgentStore={source.activeAgentStore}
+            selectedAgentKeyStore={source.selectedAgentKeyStore}
+            isPinned={pinnedAgentKeys.includes(entryKey)}
+            machineLabel={machineLabel}
+            depth={depth}
+            isMobile={isMobile}
+            overlay={false}
+            agentDraggable={false}
+            moveTargetProjects={source.moveTargetProjects}
+            setOpenMobile={setOpenMobile}
+            {...source.agentActions}
+          />
+        ))}
+      </SidebarAgentJobsContext>
+    </MachineProvider>
+  )
+}
+
+/**
+ * The pinned agents of all machines, in one group of the window above the
+ * machines. Each machine keeps its own pins, so they come in the order of
+ * the machines, also of a machine that is folded. The hub's machine keeps
+ * whether the group is collapsed.
+ */
+export function PinnedAgents({ machines }: { machines: Array<MachineInfo> }) {
+  const sources = useOrderedAgentSources(machines).filter(
+    (source) => source.pinnedAgentKeys.length > 0
+  )
+  const collapsedProjectStore = collapsedProjectStoreFor(LOCAL_MACHINE_ID)
   const collapsed = useProjectCollapsed(
     collapsedProjectStore,
     PINNED_AGENT_GROUP_COLLAPSE_KEY,
-    searchActive
+    false
   )
-  const [statusFilter, togglePinnedStatusFilter] = useGroupStatusFilter(
-    useMachineId(),
+  const [statusFilter, toggleStatus] = useGroupStatusFilter(
+    LOCAL_MACHINE_ID,
     "pinned"
   )
-  // Each pinned agent with its subagent tree.
-  const allRows = useSelector(
-    projectAgentsStore,
-    (state) => pinnedAgentRows(state.agentTree, pinnedAgentKeys),
-    { compare: samePinnedAgentRows }
-  )
-  const rows = useSelector(
-    projectAgentsStore,
-    (state) => {
-      if (!statusFilter) return allRows
-      return allRows.filter(({ key }) => {
-        const entry = state.entriesByKey.get(key)
-        return entry ? agentMatchesStatusFilter(entry, statusFilter) : false
-      })
-    },
-    { compare: samePinnedAgentRows }
-  )
-  const statusCounts = useSelector(
-    projectAgentsStore,
-    (state) =>
-      agentStatusCounts(
-        state,
-        allRows.map((row) => row.key)
-      ),
-    { compare: sameProjectStatusCounts }
-  )
-  const pinnedAgentKeySet = new Set(pinnedAgentKeys)
-
-  if (pinnedAgentKeys.length === 0) return null
+  const { counts, shown } = usePinnedCounts(sources, statusFilter)
+  if (sources.length === 0) return null
+  const setCollapsed = (value: boolean) =>
+    collapsedProjectStore.setCollapsed(PINNED_AGENT_GROUP_COLLAPSE_KEY, value)
+  const Chevron = collapsed ? ChevronRightIcon : ChevronDownIcon
 
   return (
     <Collapsible
       data-sidebar-agent-group=""
+      data-sidebar-pinned=""
       open={!collapsed}
-      onOpenChange={(open, details) => {
-        if (searchActive) return
-        if (isAltChange(details)) {
-          collapsedProjectStore.setAll(collapseAllKeys, !open)
-          return
-        }
-        collapsedProjectStore.setCollapsed(
-          PINNED_AGENT_GROUP_COLLAPSE_KEY,
-          !open
-        )
-      }}
+      onOpenChange={(open) => setCollapsed(!open)}
     >
-      <SidebarGroup className={cn("py-1", nested && "px-0")}>
+      <SidebarGroup className="py-1">
         {/* Same header shape as a project, so the icon sits on the
             sidebar icon column and the line starts under it. */}
         <div className="flex h-(--sidebar-item-size) items-center gap-2 rounded-lg pl-(--sidebar-item-pad)">
           <CollapsibleTrigger
             type="button"
             className="group/pinned-label flex min-w-0 flex-1 cursor-default items-center gap-2 text-left text-sm text-sidebar-foreground"
-            disabled={searchActive}
           >
             <PinIcon className="size-4 shrink-0 text-sidebar-foreground/50" />
             <span className="min-w-0 truncate">Pinned</span>
-            {!searchActive ? (
-              collapsed ? (
-                <ChevronRightIcon className="size-4 shrink-0 opacity-0 transition-opacity group-hover/pinned-label:opacity-100 group-focus-visible/pinned-label:opacity-100" />
-              ) : (
-                <ChevronDownIcon className="size-4 shrink-0 opacity-0 transition-opacity group-hover/pinned-label:opacity-100 group-focus-visible/pinned-label:opacity-100" />
-              )
-            ) : null}
+            <Chevron className="size-4 shrink-0 opacity-0 transition-opacity group-hover/pinned-label:opacity-100 group-focus-visible/pinned-label:opacity-100" />
           </CollapsibleTrigger>
           {collapsed || statusFilter?.length ? (
             <ProjectCounts
               project="Pinned"
-              counts={statusCounts}
+              counts={counts}
               activeFilter={statusFilter}
               disabled={false}
               onToggle={(filter) => {
-                collapsedProjectStore.setCollapsed(
-                  PINNED_AGENT_GROUP_COLLAPSE_KEY,
-                  false
-                )
-                togglePinnedStatusFilter(filter)
+                setCollapsed(false)
+                toggleStatus(filter)
               }}
             />
           ) : null}
         </div>
         <CollapsibleContent>
           <SidebarGroupContent>
-            {rows.length === 0 ? (
+            {shown === 0 ? (
               <div className="p-2 text-sm text-sidebar-foreground/70">
                 No matching pinned agents.
               </div>
             ) : null}
             <div className="relative flex flex-col">
-              {rows.length > 0 ? <SidebarTreeLine level={0} /> : null}
+              {shown > 0 ? <SidebarTreeLine level={0} /> : null}
               <SidebarMenu>
-                {rows.map(({ key: entryKey, depth }) => (
-                  <SidebarAgentItem
-                    key={entryKey}
-                    entryKey={entryKey}
-                    inProject
-                    projectAgentsStore={projectAgentsStore}
-                    activeAgentStore={activeAgentStore}
-                    selectedAgentKeyStore={selectedAgentKeyStore}
-                    isPinned={pinnedAgentKeySet.has(entryKey)}
-                    depth={depth}
-                    isMobile={isMobile}
-                    overlay={false}
-                    agentDraggable={agentsDraggable}
-                    moveTargetProjects={moveTargetProjects}
-                    setOpenMobile={setOpenMobile}
-                    onAgentClick={onAgentClick}
-                    onRenameAgent={onRenameAgent}
-                    onDeleteAgent={onDeleteAgent}
-                    onSetAgentUnread={onSetAgentUnread}
-                    onMoveAgent={onMoveAgent}
-                    onMoveAgentAnyProject={onMoveAgentAnyProject}
-                    onTogglePinnedAgent={onTogglePinnedAgent}
+                {sources.map((source) => (
+                  <PinnedAgentRows
+                    key={source.machineId}
+                    source={source}
+                    machineLabel={
+                      machines.length > 1
+                        ? (machines.find(({ id }) => id === source.machineId)
+                            ?.label ?? "")
+                        : ""
+                    }
+                    statusFilter={statusFilter}
                   />
                 ))}
               </SidebarMenu>
@@ -3212,7 +3221,7 @@ function OtherMachineGroupedProjects({
   const statusFilter = useAgentStatusFilter(machine.id)
   // The same store as the shell of the machine.
   const collapsedProjectStore = collapsedProjectStoreFor(machine.id)
-  const collapseAllKeys = [PINNED_AGENT_GROUP_COLLAPSE_KEY, ...projects]
+  const collapseAllKeys = projects
   useSmithEvent("smith:collapse-projects", (detail) => {
     if (detail.machineId === machine.id)
       collapsedProjectStore.setAll(collapseAllKeys, detail.collapsed)
@@ -3229,21 +3238,6 @@ function OtherMachineGroupedProjects({
 
   return (
     <SidebarAgentJobsContext value={jobActions}>
-      <PinnedAgentGroup
-        nested
-        pinnedAgentKeys={pinnedAgentKeys}
-        projectAgentsStore={store}
-        collapsedProjectStore={collapsedProjectStore}
-        collapseAllKeys={collapseAllKeys}
-        searchActive={Boolean(statusFilter)}
-        activeAgentStore={activeAgentStore}
-        selectedAgentKeyStore={selectedAgentKeyStore}
-        isMobile={isMobile}
-        moveTargetProjects={NO_MOVE_TARGET_PROJECTS}
-        setOpenMobile={setOpenMobile}
-        agentsDraggable={false}
-        {...agentActions}
-      />
       {projects.map((project) => (
         <ProjectAgentGroup
           key={project}
@@ -3626,9 +3620,8 @@ function useAppSidebarView({
     PROJECTS_AGENT_GROUP_COLLAPSE_KEY,
     searchActive
   )
-  // An Option-click on the pinned group or a project expands or collapses
-  // all of them.
-  const collapseAllKeys = [PINNED_AGENT_GROUP_COLLAPSE_KEY, ...visibleProjects]
+  // An Option-click on a project expands or collapses all of them.
+  const collapseAllKeys = visibleProjects
 
   React.useLayoutEffect(() => {
     // One selected agent is the agent of the shell. Behind a page, its row
@@ -3917,24 +3910,6 @@ function useAppSidebarView({
                 onDragEnd={handleDragEnd}
                 onDragCancel={handleDragCancel}
               >
-                <PinnedAgentGroup
-                  pinnedAgentKeys={pinnedAgentKeys}
-                  projectAgentsStore={projectAgentsStore}
-                  collapsedProjectStore={collapsedProjectStore}
-                  collapseAllKeys={collapseAllKeys}
-                  searchActive={listFiltered}
-                  activeAgentStore={activeAgentStore}
-                  selectedAgentKeyStore={selectedAgentKeyStore}
-                  isMobile={isMobile}
-                  moveTargetProjects={visibleProjects}
-                  setOpenMobile={setOpenMobile}
-                  onAgentClick={onAgentClick}
-                  onRenameAgent={onRenameAgent}
-                  onDeleteAgent={onDeleteAgent}
-                  onSetAgentUnread={onSetAgentUnread}
-                  onMoveAgent={onMoveAgent}
-                  onTogglePinnedAgent={onTogglePinnedAgent}
-                />
                 <Collapsible
                   open={showProjectsHeader ? !projectsCollapsed : true}
                   onOpenChange={(open, details) => {

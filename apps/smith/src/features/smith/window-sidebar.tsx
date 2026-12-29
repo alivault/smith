@@ -20,6 +20,7 @@ import type { MachineInfo } from "@/features/smith/machine-store"
 import {
   OtherMachineAgentSource,
   OtherMachineProjects,
+  PinnedAgents,
   ProjectActions,
 } from "@/features/smith/sidebar"
 import { useSidebarSwipe } from "@/features/smith/sidebar-swipe"
@@ -88,6 +89,11 @@ export function WindowSidebar({ shownMachineId }: { shownMachineId: string }) {
             : null}
         </PortalContainerProvider>
         <SidebarContent className="safe-scroll-end">
+          <PortalContainerProvider
+            value={portalsSlot ?? portalContainer ?? null}
+          >
+            <PinnedAgents machines={machines} />
+          </PortalContainerProvider>
           <SidebarMachineGroups
             shownMachineId={shownMachineId}
             shownContent={

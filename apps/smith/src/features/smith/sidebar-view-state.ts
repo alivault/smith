@@ -7,9 +7,10 @@
  * so a machine looks the same in both ways, and a change in one way stays
  * in the other.
  *
- * - The collapsed projects (and the Pinned group) are in local storage
- *   under the key that the sidebar sync sends to the machine's server
- *   (`sidebar-sync.ts`), so they are the same in all browsers.
+ * - The collapsed projects are in local storage under the key that the
+ *   sidebar sync sends to the machine's server (`sidebar-sync.ts`), so they
+ *   are the same in all browsers. The one Pinned group of the window uses
+ *   the state of the hub's machine.
  * - "Show N more" and the state filters of the project headings are page
  *   state, like the state filter of the machine heading
  *   (`agent-status-filter.ts`). They stay while the page is open.
