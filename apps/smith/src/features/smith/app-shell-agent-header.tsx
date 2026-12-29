@@ -1,5 +1,9 @@
 import * as React from "react"
-import { ConversationSearch, type SearchHit } from "./conversation-search"
+import {
+  ConversationSearch,
+  FIND_SHORTCUT,
+  type SearchHit,
+} from "./conversation-search"
 import { ProfileMenuSub } from "@/features/smith/agent/profiles"
 import {
   AgentLineage,
@@ -189,7 +193,11 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         .filter(Boolean)
         .join(" ")
     : ""
-  // At the end of the row on a phone, before Search on the desktop.
+  const searchableAgentId = isAgentViewLoading
+    ? undefined
+    : agentHeaderState.agentId
+  /** The agent whose conversation search is open. */
+  const [searchedAgentId, setSearchedAgentId] = React.useState<string>()
   const agentMenu = (
     <DropdownMenu>
       <TitleTooltip title="Agent menu">
@@ -202,6 +210,17 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         </DropdownMenuTrigger>
       </TitleTooltip>
       <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuItem
+          disabled={!searchableAgentId}
+          aria-keyshortcuts={FIND_SHORTCUT}
+          onClick={() => setSearchedAgentId(searchableAgentId)}
+        >
+          <span>Search conversation</span>
+          <DropdownMenuShortcut>
+            {formatShortcutLabel(FIND_SHORTCUT)}
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <ProfileMenuSub
           cwd={displayAgentCwd || agentHeaderState.cwd}
           agentId={agentHeaderState.agentId}
@@ -441,18 +460,21 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               viewerContextId={viewerContextId}
             />
           ) : null}
-          {isMobile ? null : agentMenu}
-          {agentHeaderState.agentId && !isAgentViewLoading && (
+          {searchableAgentId ? (
             <ConversationSearch
-              key={agentHeaderState.agentId}
-              agentId={agentHeaderState.agentId}
+              key={searchableAgentId}
+              agentId={searchableAgentId}
               contextId={viewerContextId}
+              open={searchedAgentId === searchableAgentId}
+              onOpenChange={(open) =>
+                setSearchedAgentId(open ? searchableAgentId : undefined)
+              }
               onJump={(hit, query, signal) =>
                 actionsRef.current.onSearchHit(hit, query, signal)
               }
             />
-          )}
-          {isMobile ? agentMenu : null}
+          ) : null}
+          {agentMenu}
           {row ? <PaneViewButton row={row} /> : null}
         </div>
       </div>

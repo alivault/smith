@@ -1,6 +1,4 @@
 import * as React from "react"
-import { SearchIcon } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import {
   Command,
   CommandDialog,
@@ -13,16 +11,11 @@ import {
 } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
-import { TitleTooltip } from "@/components/ui/tooltip"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { buildRequestUrl, fetchJson } from "./app-shell-utils"
-import {
-  formatShortcutLabel,
-  isMacPlatform,
-  matchesShortcutEvent,
-} from "./keyboard-shortcuts"
+import { isMacPlatform, matchesShortcutEvent } from "./keyboard-shortcuts"
 
-const findShortcut = isMacPlatform ? "Meta+F" : "Control+F"
+export const FIND_SHORTCUT = isMacPlatform ? "Meta+F" : "Control+F"
 
 export type SearchHit = {
   id: string
@@ -59,17 +52,21 @@ function Snippet({ text, query }: { text: string; query: string }) {
   )
 }
 
+/** The search opens from the agent menu of the header, and with a shortcut. */
 export function ConversationSearch({
   agentId,
   contextId,
+  open,
+  onOpenChange,
   onJump,
 }: {
   agentId: string
   contextId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
   onJump: (hit: SearchHit, query: string, signal: AbortSignal) => Promise<void>
 }) {
   const machineId = useMachineId()
-  const [open, setOpen] = React.useState(false)
   const [input, setInput] = React.useState("")
   const query = input.trim()
   const [offset, setOffset] = React.useState(0)
@@ -80,20 +77,22 @@ export function ConversationSearch({
   const openedRef = React.useRef("")
   const [error, setError] = React.useState("")
   const [busy, setBusy] = React.useState(false)
-  const trigger = React.useRef<HTMLButtonElement>(null)
+  /** Where the search is in the page, for the shortcut. */
+  const place = React.useRef<HTMLSpanElement>(null)
   const field = React.useRef<HTMLInputElement>(null)
+  const openFromShortcut = React.useEffectEvent(() => onOpenChange(true))
   React.useEffect(() => {
     function find(event: KeyboardEvent) {
       if (
         event.defaultPrevented ||
         event.isComposing ||
-        !matchesShortcutEvent(event, findShortcut)
+        !matchesShortcutEvent(event, FIND_SHORTCUT)
       )
         return
-      const button = trigger.current
-      if (!button?.closest('[data-conversation-visible="true"]')) return
+      const header = place.current
+      if (!header?.closest('[data-conversation-visible="true"]')) return
       // A page of the window is in front of the conversation.
-      if (button.closest("[inert]")) return
+      if (header.closest("[inert]")) return
       if (open) {
         event.preventDefault()
         field.current?.focus()
@@ -104,7 +103,7 @@ export function ConversationSearch({
       // Find intact when another pane or a dialog has focus.
       const target = event.target
       if (
-        button.closest('[inert],[aria-hidden="true"]') ||
+        header.closest('[inert],[aria-hidden="true"]') ||
         (target instanceof Element &&
           target !== document.body &&
           !target.closest(
@@ -113,7 +112,7 @@ export function ConversationSearch({
       )
         return
       event.preventDefault()
-      button.click()
+      openFromShortcut()
     }
     window.addEventListener("keydown", find)
     return () => window.removeEventListener("keydown", find)
@@ -172,10 +171,10 @@ export function ConversationSearch({
       controller.abort()
     }
   }, [agentId, contextId, machineId, query, open, offset])
-  function changeOpen(value: boolean) {
+  function close() {
     navigation.current?.abort()
     setBusy(false)
-    setOpen(value)
+    onOpenChange(false)
     setError("")
     setResults(undefined)
     setOffset(0)
@@ -210,7 +209,7 @@ export function ConversationSearch({
       await onJump(hit, query, controller.signal)
       if (controller.signal.aborted) return
       openedRef.current = hit.id
-      changeOpen(false)
+      close()
     } catch {
       if (!controller.signal.aborted) {
         setError(
@@ -222,25 +221,12 @@ export function ConversationSearch({
   }
   return (
     <>
-      <TitleTooltip
-        title="Search conversation"
-        kbd={formatShortcutLabel(findShortcut)}
-      >
-        <Button
-          ref={trigger}
-          aria-keyshortcuts={findShortcut}
-          size="icon"
-          variant="ghost"
-          className="shrink-0"
-          aria-label="Search conversation"
-          onClick={() => changeOpen(true)}
-        >
-          <SearchIcon />
-        </Button>
-      </TitleTooltip>
+      <span ref={place} hidden />
       <CommandDialog
         open={open}
-        onOpenChange={changeOpen}
+        onOpenChange={(value) => {
+          if (!value) close()
+        }}
         title="Search conversation"
         description="Search the messages and the tool output of this conversation."
         // On a phone, at the top: the keyboard covers the bottom.
