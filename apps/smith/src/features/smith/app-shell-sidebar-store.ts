@@ -591,6 +591,7 @@ function sameSidebarAgentStatus(
     left?.question === right.question &&
     left?.lastMessageAt === right.lastMessageAt &&
     left?.lastMessagePreview === right.lastMessagePreview &&
+    left?.turnStartedAt === right.turnStartedAt &&
     left?.waiting === right.waiting &&
     left?.jobs === right.jobs
   )
@@ -630,6 +631,11 @@ export function mergeSidebarAgentStatusMap(
       lastMessagePreview: event.lastMessageAt
         ? event.lastMessagePreview
         : previous?.lastMessagePreview,
+      // The next turn must not start with the time of this one.
+      turnStartedAt:
+        event.streaming === false
+          ? undefined
+          : (event.turnStartedAt ?? previous?.turnStartedAt),
       waiting:
         typeof event.waiting === "string" ? event.waiting : previous?.waiting,
       jobs: Array.isArray(event.jobs) ? event.jobs : previous?.jobs,
@@ -684,6 +690,10 @@ function applySidebarAgentStatus(
           lastMessagePreview: status.lastMessagePreview,
         }
       : undefined
+  const newerTurn =
+    status.turnStartedAt && status.turnStartedAt > (entry.turnStartedAt ?? "")
+      ? { turnStartedAt: status.turnStartedAt }
+      : undefined
   // An empty string: the agent waits on nothing.
   const nextWaiting =
     (typeof status.waiting === "string" ? status.waiting : entry.waiting) ||
@@ -702,6 +712,7 @@ function applySidebarAgentStatus(
     Boolean(entry.needsInput) === Boolean(nextNeedsInput) &&
     entry.question === nextQuestion &&
     !newerMessage &&
+    !newerTurn &&
     entry.waiting === nextWaiting &&
     entry.jobs === nextJobs
   ) {
@@ -712,6 +723,7 @@ function applySidebarAgentStatus(
   return {
     ...rest,
     ...newerMessage,
+    ...newerTurn,
     streaming: nextStreaming,
     unread: nextUnread,
     needsInput: nextNeedsInput,

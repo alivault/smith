@@ -1002,11 +1002,30 @@ export class Agents implements HostAgents {
     const id = publicId(conversationId)
     // An idle agent starts to work with it; that sets the time.
     if (!this.#metas.has(id) || !this.#busy.get(id)) return
-    const turnStartedAt = Date.now()
+    const at = Date.now()
     const origins = await queueOrigins(this.#harness, conversationId)
-    if (origins[String(submission)]?.from !== "user") return
-    this.#updateMeta(id, { turnStartedAt })
+    if (origins[String(submission)]?.from === "user")
+      this.#startTurnTime(id, at)
+  }
+
+  /**
+   * Count the time of the turn from `at`. Clients get it at once: they do not
+   * load the agent list while the shown agent works.
+   */
+  #startTurnTime(id: string, at = Date.now()) {
+    this.#updateMeta(id, { turnStartedAt: at })
     this.#updateJobs(id)
+    this.#hub.push(
+      {
+        type: "agent_status",
+        agentId: id,
+        agentKey: agentKey(id),
+        agentPath: agentPath(id),
+        streaming: true,
+        turnStartedAt: iso(at),
+      },
+      { agentId: id }
+    )
     this.#scheduleAgentsBroadcast()
   }
 
@@ -1615,11 +1634,10 @@ export class Agents implements HostAgents {
     // A turn that ended has no tool that waits for an answer.
     if (!busy && wasBusy) await this.#runFeatureHook(id, "idle")
     if (busy && !wasBusy) {
-      const turnStartedAt = Date.now()
-      this.#updateMeta(id, { turnStartedAt })
-      this.#updateJobs(id)
+      this.#parentSubagentsChanged(id)
+      this.#startTurnTime(id)
     }
-    if (busy !== wasBusy) {
+    if (!busy && wasBusy) {
       this.#parentSubagentsChanged(id)
       this.#hub.push(
         {
@@ -1627,7 +1645,7 @@ export class Agents implements HostAgents {
           agentId: id,
           agentKey: agentKey(id),
           agentPath: agentPath(id),
-          streaming: busy,
+          streaming: false,
         },
         { agentId: id }
       )
@@ -2539,8 +2557,10 @@ export class Agents implements HostAgents {
         via: fromAgent ? "agent" : "chat",
         images: await promptImages(input.images, this.#runtime.originals),
       })
-      if (answered)
+      if (answered) {
+        if (!fromAgent) this.#startTurnTime(id)
         return { queued: false, pendingId: undefined, answered: true }
+      }
     }
     // An idle agent has no tool that waits for an answer: the open
     // questions are left over, so the new prompt closes them.
@@ -2590,6 +2610,14 @@ export class Agents implements HostAgents {
           at: Date.now(),
         }
       )
+    // The agent took it up before its sender was saved.
+    if (
+      busy &&
+      (input.from ?? "user") === "user" &&
+      (await submission.status(ctx)).status !== "queued" &&
+      this.#busy.get(id)
+    )
+      this.#startTurnTime(id)
     if (!meta.name) this.#autoName(id, input.message, input.images.length)
     return {
       queued,

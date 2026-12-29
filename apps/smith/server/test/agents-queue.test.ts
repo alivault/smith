@@ -216,6 +216,17 @@ void test("agents queue and unsend work on Smith's agents", async () => {
     await eventually(async () =>
       fromUser.after() > started ? true : undefined
     )
+    // Clients do not load the agent list while the shown agent works, so the
+    // time also comes with a status event.
+    const times = events.flatMap(({ payload }) =>
+      payload.type === "agent_status" &&
+      payload.agentId === b &&
+      payload.turnStartedAt
+        ? [Date.parse(String(payload.turnStartedAt))]
+        : []
+    )
+    assert.equal(times[0], started)
+    assert.equal(times.at(-1), fromUser.after())
     assert.ok(agents.isBusy(b))
 
     // Withdrawal follows a report through pause, resume and reorder. A

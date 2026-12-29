@@ -1001,6 +1001,8 @@ export type AgentStatusEvent = {
    */
   lastMessageAt?: string
   lastMessagePreview?: string
+  /** When the turn started, for the same reason not only in the list. */
+  turnStartedAt?: string
   /** What the agent waits on; an empty string when it waits on nothing. */
   waiting?: string
   /** The jobs that the sidebar shows; an empty list when there are none. */

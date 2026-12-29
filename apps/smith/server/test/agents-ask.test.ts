@@ -171,11 +171,16 @@ void test("a chat message answers an open question once, with its images", async
     await agents.prompt(id, { message: "Ask me", images: [] })
     await eventually(() => agents.needsInput(id))
 
+    const askedAt = agents.meta(id).turnStartedAt!
     const sent = await agents.prompt(id, {
       message: "This one",
       images: [{ mimeType: "image/png", data: PNG }],
     })
     assert.equal(sent.queued, false)
+    assert.ok(
+      agents.meta(id).turnStartedAt! > askedAt,
+      "the time of the turn counts from the answer"
+    )
     const { users, content } = await transcript(harness, id)
     assert.equal(users.length, 1, "the answer is not sent again")
     assert.equal(content[0]?.text, "The user answered in chat: This one")
