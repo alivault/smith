@@ -29,10 +29,6 @@ const commitDiff = preloadableLazy(
 export const gitWebPlugin: SmithWebPlugin = {
   id: "git",
   contribute(contributions) {
-    contributions.projectsColumn(
-      async () =>
-        (await import("@/features/smith/plugins/git-projects")).gitProjects
-    )
     contributions.rightSidebarTab({
       id: GIT_CHANGES_TAB,
       title: "Changes",

@@ -454,8 +454,6 @@ type AppSidebarProps = {
   agentSearch: string
   onOpenAgentsDialog: () => void
   visibleProjects: Array<string>
-  /** Also the projects that a state filter hides. */
-  allProjects: Array<string>
   projectAgentsStore: ProjectAgentsStore
   matchingAgentCount: number
   selectedAgentKeys: Array<string>
@@ -1052,7 +1050,7 @@ type ProjectAgentsSnapshot = {
 type ProjectAgentsState = {
   agentKeysByProject: Record<string, Array<string>>
   entriesByKey: Map<string, AgentListEntry>
-  /** Also the agents that a state filter hides, for the pages of the window. */
+  /** Also the agents that a state filter hides, for the inbox. */
   allEntriesByKey: Map<string, AgentListEntry>
   allAgentKeysByProject: Record<string, Array<string>>
   /** Nesting depth per subagent; see `buildAgentDepths`. */
@@ -1781,8 +1779,7 @@ type ProjectMenuItemProps = {
 
 /**
  * The actions of a project, for a dropdown menu and a context menu (`Item`
- * is the item of the menu): the same in the sidebar, in its icon strip and on
- * the Projects page.
+ * is the item of the menu): the same in the sidebar and in its icon strip.
  */
 export function ProjectMenuItems({
   Item,
@@ -1795,14 +1792,11 @@ export function ProjectMenuItems({
     onRemoveProject,
     onMoveProject,
   },
-  children,
 }: {
   Item: React.ComponentType<ProjectMenuItemProps>
   project: string
   store: ProjectAgentsStore
   actions: SidebarProjectActions
-  /** More items, after New agent. */
-  children?: React.ReactNode
 }) {
   const hasUnreadAgents = useSelector(
     store,
@@ -1813,7 +1807,6 @@ export function ProjectMenuItems({
       {onCreateAgentInProject ? (
         <Item onClick={() => onCreateAgentInProject(project)}>New agent</Item>
       ) : null}
-      {children}
       {onDeleteOldAgentsInProject ? (
         <Item onClick={() => onDeleteOldAgentsInProject(project)}>
           Archive old agents…
@@ -3182,7 +3175,6 @@ function useOtherMachineSidebar(machine: MachineInfo) {
 
   return {
     grouped,
-    allProjects: projectList,
     stores,
     pinnedAgentKeys,
     agentActions,
@@ -3374,8 +3366,6 @@ export type SidebarAgentSource = {
   activeAgentStore: ActiveSidebarAgentStore
   selectedAgentKeyStore: SelectedAgentKeyStore
   projects: Array<string>
-  /** Also the projects that a state filter hides. */
-  allProjects: Array<string>
   pinnedAgentKeys: Array<string>
   moveTargetProjects: Array<string>
   agentActions: SidebarAgentActions
@@ -3426,7 +3416,6 @@ function useRegisterSidebarAgentSource(source: SidebarAgentSource) {
   const signature = [
     source.machineId,
     source.projects.join("\n"),
-    source.allProjects.join("\n"),
     source.pinnedAgentKeys.join("\n"),
     source.moveTargetProjects.join("\n"),
     actionNames(source.agentActions),
@@ -3528,7 +3517,6 @@ export function useProjectHasActiveAgent(
 export function OtherMachineAgentSource({ machine }: { machine: MachineInfo }) {
   const {
     grouped,
-    allProjects,
     stores,
     pinnedAgentKeys,
     agentActions,
@@ -3542,7 +3530,6 @@ export function OtherMachineAgentSource({ machine }: { machine: MachineInfo }) {
     activeAgentStore: stores.active,
     selectedAgentKeyStore: stores.selected,
     projects: grouped.projects,
-    allProjects,
     pinnedAgentKeys,
     moveTargetProjects: NO_MOVE_TARGET_PROJECTS,
     agentActions,
@@ -3560,7 +3547,6 @@ function useAppSidebarView({
   agentSearch,
   onOpenAgentsDialog,
   visibleProjects,
-  allProjects,
   projectAgentsStore,
   matchingAgentCount,
   selectedAgentKeys,
@@ -3869,7 +3855,6 @@ function useAppSidebarView({
     activeAgentStore,
     selectedAgentKeyStore,
     projects: visibleProjects,
-    allProjects,
     pinnedAgentKeys,
     moveTargetProjects: visibleProjects,
     agentActions,

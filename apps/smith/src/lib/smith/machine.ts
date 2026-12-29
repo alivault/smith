@@ -274,7 +274,6 @@ export type MachineAction =
       draft?: { text: string; images: Array<PromptImage> }
     }
   /** Show a tab of a plugin when this agent shows. Open the agent with it. */
-  | { type: "open-agent-tab"; agentId: string; tab: `plugin:${string}` }
   | { type: "insert-prompt"; text: string }
   | { type: "add-project" }
   | { type: "open-settings" }

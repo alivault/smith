@@ -7,7 +7,6 @@
  * an agent. The status of a folder and its branches are not here: Smith
  * needs them also while this plugin is off (`services/git.ts`).
  */
-import { isAbsolute } from "node:path"
 
 import type {
   SmithPlugin,
@@ -17,7 +16,6 @@ import type {
 import { badRequest, stringField } from "../../toolkit.ts"
 import * as actions from "./actions.ts"
 import * as changes from "./changes.ts"
-import { FRESH_MAX_AGE_MS, GitOverviews } from "./overview.ts"
 
 type GitBody = {
   cwd?: string
@@ -113,25 +111,7 @@ async function commitMessage(request: SmithPluginRouteRequest) {
   }
 }
 
-const overviews = new GitOverviews()
-
 const routes: readonly SmithPluginRoute[] = [
-  // The state of many folders (`cwd`, more than one time), for the Projects
-  // page. It does not watch them: that would poll each one each second.
-  // `fresh=1` is for the read after a git event.
-  {
-    method: "GET",
-    path: "/api/git-overview",
-    run: async (request) => {
-      const folders = request.query.getAll("cwd").filter(isAbsolute)
-      const answers = await overviews.read(
-        folders,
-        request.query.get("fresh") === "1" ? FRESH_MAX_AGE_MS : undefined
-      )
-      return { ok: true, folders: answers }
-    },
-  },
-
   read("/api/git-changes", async (query, folder) => {
     const requested = query.get("gitScope") ?? query.get("scope") ?? "all"
     const scope = ["all", "files", "branches", "commits"].includes(requested)
@@ -280,7 +260,6 @@ export const gitPlugin: SmithPlugin = {
     title: "Git",
     version: "1.0.0",
     features: [
-      "git-overview",
       "git-history",
       "git-history-search",
       "git-commit-body",

@@ -39,10 +39,6 @@ contributes through `contract.ts` there:
 - `rightSidebarDocument`: a kind of document tab, for example a commit diff.
   A tab opens one with `onOpenDocument`.
 - `toolRenderer`: how a tool call looks in the conversation.
-- `projectsColumn`: a place in the rows of the Projects page. The page says
-  when to load the facts of the projects of a machine, and keeps them; the
-  plugin asks its own server part, draws the cell (nothing when nothing needs
-  a look), and gives the text for the open row and the search.
 
 A view asks the app for things outside its tab with events
 (`agent/events.ts`), and does not reach into the app shell:
@@ -74,7 +70,7 @@ and stay in `<data>/thumbnails` (at most 128 MB).
 The Git plugin has the Changes tab (with the history at the bottom, until the
 user opens the History tab), the commit diffs, and the
 git actions (commit, push, pull, fetch, stage, discard) with their
-`/api/git-*` routes, and the Git column of the Projects page. While it is off, stored layouts keep its tabs, so they
+`/api/git-*` routes. While it is off, stored layouts keep its tabs, so they
 come back with it. Smith itself keeps what works without it: worktrees, the
 branch in the header (`/api/git-status`), and the branch picker of a new
 agent (`/api/git-changes?gitScope=branches`, `/api/git-checkout`).
