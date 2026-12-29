@@ -103,6 +103,10 @@ import {
 import type { AgentState, ConversationItem } from "@/lib/smith"
 import type { SearchHit } from "./conversation-search"
 import type { HistoryPage } from "./conversation-history-window"
+import {
+  ConversationOpenedContext,
+  useStaysInPlace,
+} from "@/features/smith/sent-message-room"
 import { toast } from "@/lib/smith/toast"
 import { parseAgentNotice } from "@/lib/smith/agent-notice"
 import {
@@ -1484,7 +1488,8 @@ function ConversationQuestionGroupRow({
 
 /**
  * A user message is a scroll anchor: when the user sends it, the view
- * scrolls it to the top. A notice of an agent or a job is not, so it does
+ * scrolls it to the top, but not while there is room for the answer below it
+ * (`useStaysInPlace`). A notice of an agent or a job is not, so it does
  * not move the view. A message from the queue is not either: the user sent it
  * before, and it is in view or not, as it was while it waited.
  */
@@ -1508,16 +1513,19 @@ function ConversationUserGroupRow({
   )
   const deliveredKeys = React.useContext(DeliveredKeysContext)
   const [waited] = React.useState(() => deliveredKeys.has(itemKey))
+  const markerRef = React.useRef<HTMLDivElement>(null)
+  const stays = useStaysInPlace(markerRef)
   return (
     <ConversationRow
       messageId={messageId}
-      scrollAnchor={!notice && !waited}
+      scrollAnchor={!notice && !waited && !stays}
       className={conversationItemClassName}
     >
       {userItem ? (
         // A notice from another agent is a stop of the message jumps too,
         // but not the anchor of a sent message (`scrollAnchor`).
         <div
+          ref={markerRef}
           data-user-message-anchor="true"
           data-search-message={itemKey}
           className={className}
@@ -1630,6 +1638,11 @@ function AppShellConversationItemGroups({
   })
   const { groups: renderedConversationGroups, rowKey } =
     usePendingCompactionRow(conversationGroups, compacting, streaming)
+  // The layout effects of the rows run before this one.
+  const openedRef = React.useRef(false)
+  React.useLayoutEffect(() => {
+    openedRef.current = true
+  }, [])
 
   if (renderedConversationGroups.length === 0) {
     return (
@@ -1648,7 +1661,7 @@ function AppShellConversationItemGroups({
   // The scroller looks for a new turn only after the rows it already knows,
   // so a footer row at the end would hide the new user message from it.
   return (
-    <>
+    <ConversationOpenedContext value={openedRef}>
       {renderedConversationGroups.map((group, index) => (
         <ConversationGroupView
           key={rowKey(group)}
@@ -1663,7 +1676,7 @@ function AppShellConversationItemGroups({
           workingFooter={index === lastGroupIndex ? workingFooter : null}
         />
       ))}
-    </>
+    </ConversationOpenedContext>
   )
 }
 

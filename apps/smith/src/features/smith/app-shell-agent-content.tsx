@@ -161,7 +161,8 @@ export function AppShellAgentContent({
     return (
       <div
         {...fileDrop.handlers}
-        className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-end justify-items-center overflow-auto p-4 pb-[max(1rem,var(--safe-bottom))] md:place-items-center"
+        // The composer is where it stays after the first message.
+        className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-end justify-items-center overflow-auto px-4 pt-4 pb-[max(0.375rem,var(--safe-bottom))]"
       >
         <AppShellComposerController
           actionsRef={actionsRef}
