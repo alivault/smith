@@ -60,13 +60,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
-          // The button is small and hangs over the corner of the toast. Its
-          // hit area goes on into the toast, where a near miss lands, up to
-          // the end of the type icon and before the text. A press on the X
-          // itself must not start a swipe of the toast.
-          closeButton:
-            "after:absolute after:-top-1 after:-right-4 after:-bottom-4 after:-left-1 [&>svg]:pointer-events-none",
+          // A closed toast stays for 200 ms, invisible and twice as high.
+          // It must be below the others, else it covers the close button of
+          // the toast that moves to its place. It still takes the pointer
+          // where no other toast is, so the open stack does not fold.
+          toast: "cn-toast data-[removed=true]:z-0!",
           // The shape of our small Button. Sonner draws the action button in
           // the inverse of the toast text, so it is light in dark mode. A
           // tint of the toast's own color fits both themes and every toast
