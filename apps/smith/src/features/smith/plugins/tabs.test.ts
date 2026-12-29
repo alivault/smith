@@ -36,6 +36,19 @@ test("the web plugins add their right sidebar tabs", () => {
   expect(tabs.some((tab) => tab.id === "plugin:todo")).toBe(true)
 })
 
+test("Timers counts the timers that wait", () => {
+  const timers = rightSidebarPluginTabs().find(
+    (tab) => tab.id === "plugin:timers"
+  )
+  const state = { timers: [{ status: "pending" }, { status: "done" }] }
+  expect(timers?.indicator?.(state)).toEqual({
+    label: "1 active",
+    count: 1,
+    dot: false,
+  })
+  expect(timers?.indicator?.({ timers: [{ status: "done" }] })).toBe(undefined)
+})
+
 test("Jobs and Subagents keep their live-work indicators", () => {
   const tabs = rightSidebarPluginTabs()
   const jobs = tabs.find((tab) => tab.id === "plugin:jobs")
@@ -43,7 +56,7 @@ test("Jobs and Subagents keep their live-work indicators", () => {
   const job = (status: string) => ({ status })
   expect(
     jobs?.indicator?.({ jobs: [job("running"), job("exited"), job("running")] })
-  ).toEqual({ label: "2 jobs run", count: 2, color: "green" })
+  ).toEqual({ label: "2 jobs run", count: 2, dot: "green" })
   expect(jobs?.indicator?.({ jobs: [{ status: "exited" }] })).toBeUndefined()
   expect(subagents?.indicator?.({ subagents: [{ busy: true }] })).toEqual({
     label: "The agent has live work",

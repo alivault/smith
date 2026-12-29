@@ -85,16 +85,16 @@ export function BrowserTabIcon({ favicon }: { favicon?: string }) {
   )
 }
 
-/** A dot after the label of a tab. The label is for screen readers. */
+/** A number and a dot after the label of a tab. */
 export type TabIndicator = {
+  /** For screen readers. */
   label: string
-  /** How many, before the dot. */
   count?: number
-  /** Green: something runs, as the dots of jobs elsewhere. */
-  color?: "green"
+  /** Green: something runs, as the dots of jobs elsewhere. False: no dot. */
+  dot?: "blue" | "green" | false
 }
 
-function PaneTabIndicator({ label, count, color }: TabIndicator) {
+function PaneTabIndicator({ label, count, dot = "blue" }: TabIndicator) {
   return (
     <span role="img" aria-label={label} className="flex items-center">
       {count ? (
@@ -102,12 +102,14 @@ function PaneTabIndicator({ label, count, color }: TabIndicator) {
           {count}
         </span>
       ) : null}
-      <span
-        className={cn(
-          "ml-1.5 size-1.5 rounded-full",
-          color === "green" ? "bg-success" : "bg-primary"
-        )}
-      />
+      {dot ? (
+        <span
+          className={cn(
+            "ml-1.5 size-1.5 rounded-full",
+            dot === "green" ? "bg-success" : "bg-primary"
+          )}
+        />
+      ) : null}
     </span>
   )
 }

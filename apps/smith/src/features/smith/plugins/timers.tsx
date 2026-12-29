@@ -4,6 +4,7 @@
  * transcripts have `schedule` calls with a `watch` action and a `check`
  * object; the renderers read both forms.
  */
+import type { TabIndicator } from "@/features/smith/pane-tab"
 import { AlarmClockIcon, EyeIcon, XIcon } from "lucide-react"
 
 import {
@@ -244,6 +245,16 @@ function TimersPanel({
   )
 }
 
+/** The timers and watches that wait. They do not run, so there is no dot. */
+function pendingTimers(
+  state: Record<string, unknown>
+): TabIndicator | undefined {
+  const count = timersOf(state).filter(
+    (item) => item.status === "pending"
+  ).length
+  return count ? { label: `${count} active`, count, dot: false } : undefined
+}
+
 export const timersWebPlugin: SmithWebPlugin = {
   id: "timers",
   contribute(contributions) {
@@ -252,6 +263,7 @@ export const timersWebPlugin: SmithWebPlugin = {
       title: "Timers",
       icon: <AlarmClockIcon />,
       requiresAgent: true,
+      indicator: pendingTimers,
       Component: TimersPanel,
     })
 

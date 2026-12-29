@@ -62,7 +62,7 @@ export type RightSidebarPluginTab = RequiredFeature & {
   onRequest?: boolean
   /** The tab row of the phone always has it, next to the conversation. */
   fixedOnPhone?: boolean
-  /** A dot while the agent has live work in this tab. */
+  /** A number or a dot while the agent has live work in this tab. */
   indicator?(state: AgentExtensionState): TabIndicator | undefined
   /** A live value after the title, for example a count. */
   Extra?: React.ComponentType<{ cwd: string; viewerContextId: string }>

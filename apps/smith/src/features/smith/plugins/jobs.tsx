@@ -467,7 +467,7 @@ function runningJobs(state: AgentExtensionState): TabIndicator | undefined {
   const count = jobsOf(state).filter((job) => job.status === "running").length
   if (count === 0) return undefined
   const label = count === 1 ? "1 job runs" : `${count} jobs run`
-  return { label, count, color: "green" }
+  return { label, count, dot: "green" }
 }
 
 function JobsPanel({
