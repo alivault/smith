@@ -82,7 +82,17 @@ function ToolLine({
         {label}
       </TraceTitle>
       {summary ? (
-        <TraceSummary className={summaryClassName}>{summary}</TraceSummary>
+        // Safari shows a cut text in full as a tooltip, and a command can be
+        // very long. It does not when the pointer goes through the text to
+        // the row. A link or a button in it still takes the pointer.
+        <TraceSummary
+          className={cn(
+            "pointer-events-none [&_:is(a,button,[role=button],[role=link])]:pointer-events-auto",
+            summaryClassName
+          )}
+        >
+          {summary}
+        </TraceSummary>
       ) : null}
       {children ? <TraceDescription>{children}</TraceDescription> : null}
       {start !== undefined && (running || end !== undefined) ? (

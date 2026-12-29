@@ -58,5 +58,7 @@ test("the line of a command starts after its cd", () => {
   expect(withoutLeadingCd("cd 'my app'\ngit status")).toBe("git status")
   expect(withoutLeadingCd("cd app; ls")).toBe("ls")
   expect(withoutLeadingCd("cd app")).toBe("cd app")
+  expect(withoutLeadingCd("set -e; cd ~/a; ls")).toBe("ls")
+  expect(withoutLeadingCd("set -euo pipefail\ncd ~/a\nls")).toBe("ls")
   expect(withoutLeadingCd("cdk deploy; ls")).toBe("cdk deploy; ls")
 })

@@ -33,10 +33,10 @@ export function isSearchCommand(command: string) {
   return searches
 }
 
-/** A command without the `cd` before it: in one line, the work comes first. */
+/** A command without the `cd` (and `set -e`) before it: in one line, the work comes first. */
 export function withoutLeadingCd(command: string) {
   return command.replace(
-    /^\s*cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;|\n)\s*(?=\S)/,
+    /^\s*(?:set\s+-\S+(?:\s+pipefail)?\s*(?:&&|;|\n)\s*)?cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;|\n)\s*(?=\S)/,
     ""
   )
 }
