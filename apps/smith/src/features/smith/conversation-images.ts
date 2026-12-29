@@ -1,3 +1,4 @@
+import { isToolForUser } from "@/features/smith/assistant-blocks"
 import type {
   ConversationImage,
   ConversationItem,
@@ -110,7 +111,7 @@ const DETAILS_IMAGE_TOOLS = new Set([
 ])
 
 export type CollectConversationImagesOptions = {
-  /** The tool blocks are hidden in the chat: leave out their images. */
+  /** Leave out the images of the tool blocks that this hides in the chat. */
   hideToolBlocks?: boolean
   /** Defaults to the tool renderer registry. */
   showsHeaderImages?: (name: string | undefined) => boolean
@@ -152,10 +153,10 @@ export function collectConversationImages(
       return
     }
 
-    if (options.hideToolBlocks) return
     const itemKey = item.itemKey || item.renderKey || `index:${itemIndex}`
     item.blocks.forEach((block, blockIndex) => {
       if (block.type !== "tool" || block.running) return
+      if (options.hideToolBlocks && !isToolForUser(block)) return
       const callId = block.callId || `${itemKey}:${blockIndex}`
       const label = toolImageLabel(block.name)
       const headerImages =

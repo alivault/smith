@@ -100,6 +100,21 @@ describe("collectConversationImages", () => {
     ])
   })
 
+  test("keeps the images of an answer when tool blocks are hidden", () => {
+    const answer = assistant("a9", [
+      tool("q1", "ask_user", {
+        images: [{ url: "data:image/png;base64,QQ==", mimeType: "image/png" }],
+      }),
+    ])
+    const ids = (hideToolBlocks: boolean) =>
+      collectConversationImages([answer], {
+        showsHeaderImages,
+        hideToolBlocks,
+      }).map((entry) => entry.id)
+    expect(ids(false)).toHaveLength(1)
+    expect(ids(true)).toEqual(ids(false))
+  })
+
   test("keeps an image whose data is not loaded, with an empty URL", () => {
     const entries = collectConversationImages(
       [

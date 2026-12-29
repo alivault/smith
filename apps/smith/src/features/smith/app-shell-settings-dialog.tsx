@@ -544,7 +544,7 @@ function getSettingsCommandGroups({
           id: "hide-tool-calls",
           title: "Hide tool calls",
           description:
-            "Hide assistant tool execution cards in the conversation view.",
+            "Hide the tool calls in the conversation. Questions for you still show.",
           valueLabel: formatToggleValue(hideToolBlocks),
           toggled: hideToolBlocks,
           shortcut: formatShortcutLabel(appShortcut("O")),

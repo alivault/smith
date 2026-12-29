@@ -35,7 +35,6 @@ export type RenderConversationGroupDescriptor =
       // scroller anchors to the top like a user message.
       kind: "question"
       key: string
-      hidden: boolean
     }
   | {
       // A compaction between turns is a turn boundary: it gets its own row that
@@ -91,11 +90,7 @@ export function groupConversationItemsForRender(options: {
     const items = partItems(segment.parts, getItem)
 
     if (segment.kind === "question") {
-      groups.push({
-        kind: "question",
-        key: segment.key,
-        hidden: !items.some(hasVisibleBlocks),
-      })
+      groups.push({ kind: "question", key: segment.key })
       continue
     }
 
@@ -128,9 +123,7 @@ function sameRenderConversationGroupDescriptor(
     return left.pending === right.pending
   }
 
-  if (left.kind === "question" && right.kind === "question") {
-    return left.hidden === right.hidden
-  }
+  if (left.kind === "question") return true
 
   return (
     left.kind === "assistant" &&

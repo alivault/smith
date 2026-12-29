@@ -206,7 +206,6 @@ describe("groupConversationItemsForRender", () => {
     expect(after[2]).toEqual({
       kind: "question",
       key: "question:q1",
-      hidden: false,
     })
   })
 
@@ -218,11 +217,11 @@ describe("groupConversationItemsForRender", () => {
     expect(groups).toEqual([
       { kind: "user", key: "u1", itemKey: "u1" },
       { kind: "assistant", key: "a1", hidden: true },
-      { kind: "question", key: "question:q1", hidden: false },
+      { kind: "question", key: "question:q1" },
     ])
   })
 
-  test("hidden tool blocks hide the question row", () => {
+  test("hidden tool blocks keep the question row", () => {
     const groups = render(
       [
         user("u1"),
@@ -234,7 +233,7 @@ describe("groupConversationItemsForRender", () => {
     expect(groups).toEqual([
       { kind: "user", key: "u1", itemKey: "u1" },
       { kind: "assistant", key: "a1" },
-      { kind: "question", key: "question:q1", hidden: true },
+      { kind: "question", key: "question:q1" },
       { kind: "assistant", key: "a2" },
     ])
   })

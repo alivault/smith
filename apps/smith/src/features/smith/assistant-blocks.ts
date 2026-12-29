@@ -56,6 +56,21 @@ export function assistantBlockRenderKeys(
 }
 
 /**
+ * A tool call that is for the user, so "Hide tools" does not hide it: a
+ * question, and a terminal in which the user must type.
+ */
+export function isToolForUser(block: AssistantConversationBlock) {
+  if (block.type !== "tool") return false
+  if (block.name === "ask_user") return true
+  return (
+    block.name === "job_start" &&
+    Boolean(block.running) &&
+    (block.args as { interactive?: unknown } | null | undefined)
+      ?.interactive === true
+  )
+}
+
+/**
  * True when a block shows. A tool call shows as soon as it starts to
  * stream, also before its name or arguments are complete.
  */
@@ -76,7 +91,7 @@ export function assistantBlockIsVisible({
       // Hidden thinking shows as a collapsed row.
       return Boolean(block.text.trim())
     case "tool":
-      return !hideToolBlocks
+      return !hideToolBlocks || isToolForUser(block)
     default:
       return false
   }

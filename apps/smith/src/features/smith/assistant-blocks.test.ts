@@ -64,6 +64,20 @@ describe("assistant block rows", () => {
     expect(visible(turn, true)).toEqual([turn[4]])
   })
 
+  test("hidden tool blocks keep what waits for the user", () => {
+    const forUser = [
+      tool("q1", "ask_user", { question: "Which?" }, true),
+      tool("q2", "ask_user", { question: "Which?" }),
+      tool("j1", "job_start", { command: "login", interactive: true }, true),
+    ]
+    const others = [
+      tool("j2", "job_start", { command: "login", interactive: true }),
+      tool("j3", "job_start", { command: "pnpm dev" }, true),
+      tool("j4", "job_start", '{"command":"lo', true),
+    ]
+    expect(visible([...forUser, ...others], true)).toEqual(forUser)
+  })
+
   test("rows keep their objects while a call streams", () => {
     const streaming = [tool("c1", "read", { path: "src/a.ts" }, true)]
     const first = assistantBlockDescriptors(

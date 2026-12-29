@@ -1436,7 +1436,6 @@ function ConversationGroupView({
       <ConversationQuestionGroupRow
         className={className}
         groupKey={group.key}
-        hidden={group.hidden}
         hideThinking={hideThinking}
         hideToolBlocks={hideToolBlocks}
         messageId={messageId}
@@ -1489,7 +1488,6 @@ function ConversationGroupView({
 function ConversationQuestionGroupRow({
   className,
   groupKey,
-  hidden,
   hideThinking,
   hideToolBlocks,
   messageId,
@@ -1498,7 +1496,6 @@ function ConversationQuestionGroupRow({
 }: {
   className: string
   groupKey: string
-  hidden: boolean
   hideThinking: boolean
   hideToolBlocks: boolean
   messageId: string
@@ -1510,16 +1507,10 @@ function ConversationQuestionGroupRow({
   return (
     <ConversationRow
       messageId={messageId}
-      scrollAnchor={!hidden && !stays}
-      className={cn(
-        conversationItemClassName,
-        hidden && !workingFooter && "hidden"
-      )}
+      scrollAnchor={!stays}
+      className={conversationItemClassName}
     >
-      <div
-        ref={markerRef}
-        data-user-message-anchor={hidden ? undefined : "true"}
-      >
+      <div ref={markerRef} data-user-message-anchor="true">
         <ConversationAssistantGroupView
           className={className}
           groupKey={groupKey}
