@@ -390,3 +390,13 @@ html[data-sidebar-drag="opening"] [data-slot="sheet-overlay"] {
     opacity: 0;
   }
 }
+
+/* A finger that rests drags the row; Safari would also select its text. */
+@media (pointer: coarse) {
+  [data-sidebar="sidebar"],
+  [aria-roledescription="sortable"],
+  [aria-roledescription="draggable"] {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}

@@ -16,15 +16,13 @@ import * as React from "react"
 import {
   closestCenter,
   DndContext,
-  PointerSensor,
-  useSensor,
-  useSensors,
   type CollisionDetection,
   type DragEndEvent,
 } from "@dnd-kit/core"
 import { arrayMove } from "@dnd-kit/sortable"
 
 import { useLatestRef } from "@/features/smith/app-shell-common"
+import { useDragSensors } from "@/features/smith/drag-sensors"
 import { ConversationReadPosition } from "@/features/smith/conversation-read-position"
 import {
   ConversationRowProvider,
@@ -366,10 +364,7 @@ export function PaneArea({
   const [dragItem, setDragItem] = React.useState<TabRowItem | null>(null)
   const [drop, setDrop] = React.useState<PaneDrop | null>(null)
   const dragPane = dragItem ? paneOfItem(visible, dragItem) : undefined
-  const sensors = useSensors(
-    // A short move still clicks.
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
-  )
+  const sensors = useDragSensors()
   const findStrip = (paneId: string | undefined) =>
     areaRef.current?.querySelector<HTMLElement>(
       `[data-pane-strip="${paneId}"]`

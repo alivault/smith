@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useDragSensors } from "@/features/smith/drag-sensors"
 import {
   takePendingJobTerminals,
   useSmithEvent,
@@ -12,9 +13,6 @@ import type {
 import {
   closestCenter,
   DndContext,
-  PointerSensor,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type Modifier,
 } from "@dnd-kit/core"
@@ -1684,9 +1682,7 @@ export function TerminalPanel({
     })
   }
 
-  const tabSensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
-  )
+  const tabSensors = useDragSensors()
 
   const handleTabDragEnd = ({ active: dragged, over }: DragEndEvent) => {
     if (!over || dragged.id === over.id) return

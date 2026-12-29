@@ -1,5 +1,6 @@
 import { SmithMark } from "@/components/smith-mark"
 import * as React from "react"
+import { useDragSensors } from "@/features/smith/drag-sensors"
 import {
   agentWaitingLabel,
   PENDING_AGENTS_LABEL,
@@ -11,10 +12,7 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
-  PointerSensor,
   useDraggable,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -3516,13 +3514,7 @@ function useAppSidebarView({
     })
   }, [activeAgentId, activeAgentKey, activeAgentStore, covered])
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 6,
-      },
-    })
-  )
+  const sensors = useDragSensors()
 
   useSmithEvent("smith:collapse-projects", (detail) => {
     if (detail.machineId === machineId)

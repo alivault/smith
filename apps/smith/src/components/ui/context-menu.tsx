@@ -6,8 +6,35 @@ import { KeyboardShortcutContent } from "@/components/ui/kbd"
 import { ChevronRightIcon, CheckIcon } from "lucide-react"
 import { usePortalContainer } from "@/components/ui/portal-container"
 
-function ContextMenu({ ...props }: ContextMenuPrimitive.Root.Props) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
+type ContextMenuActions =
+  React.RefObject<ContextMenuPrimitive.Root.Actions | null>
+
+let openContextMenu: ContextMenuActions | null = null
+
+/** Close the open context menu, for example when its row starts to move. */
+export function closeContextMenu() {
+  openContextMenu?.current?.close()
+}
+
+function ContextMenu({
+  actionsRef: givenActionsRef,
+  onOpenChange,
+  ...props
+}: ContextMenuPrimitive.Root.Props) {
+  const ownActionsRef: ContextMenuActions = React.useRef(null)
+  const actionsRef = givenActionsRef ?? ownActionsRef
+  return (
+    <ContextMenuPrimitive.Root
+      data-slot="context-menu"
+      {...props}
+      actionsRef={actionsRef}
+      onOpenChange={(open, details) => {
+        if (open) openContextMenu = actionsRef
+        else if (openContextMenu === actionsRef) openContextMenu = null
+        onOpenChange?.(open, details)
+      }}
+    />
+  )
 }
 
 export function ContextMenuPortal({

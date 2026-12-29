@@ -4,9 +4,6 @@ import {
   DndContext,
   DragOverlay,
   MeasuringStrategy,
-  PointerSensor,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core"
@@ -64,6 +61,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
+import { useDragSensors } from "@/features/smith/drag-sensors"
 import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
 import { errorText, relativeTime } from "@/features/smith/agent/shared"
 import { PENDING_AGENTS_LABEL } from "@/features/smith/agent-waiting"
@@ -1252,9 +1250,7 @@ export function SidebarMachineGroups({
   const { machines } = useMachines()
   const prefs = useMachineSidebarPrefs()
   const [dragged, setDragged] = React.useState<string | null>(null)
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
-  )
+  const sensors = useDragSensors()
   const hasGroups = useHasMachineGroupsFor(shownMachineId)
   if (!hasGroups) return <>{shownContent}</>
   const visible = visibleMachines(machines, prefs, shownMachineId)
