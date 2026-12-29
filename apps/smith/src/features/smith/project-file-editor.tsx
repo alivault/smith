@@ -6,6 +6,7 @@
  * `onChange`, and gives a new `docVersion` to replace the document (for
  * example after a reload, or when the file changes on disk).
  */
+import { XIcon } from "lucide-react"
 import * as React from "react"
 // First: it changes how CodeMirror mounts its styles.
 import "@/features/smith/codemirror-styles"
@@ -548,7 +549,7 @@ function FileCommentNote({
           className="inline-flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-amber-500/20"
           onClick={onRemove}
         >
-          ×
+          <XIcon className="size-3" />
         </button>
       ) : null}
     </div>

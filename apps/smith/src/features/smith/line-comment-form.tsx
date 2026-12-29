@@ -2,6 +2,7 @@
  * The form for a comment on lines of code, in diffs and in the file viewer.
  * The comment goes into the composer; the next prompt sends it.
  */
+import { XIcon } from "lucide-react"
 import * as React from "react"
 
 import { Button } from "@/components/ui/button"
@@ -48,7 +49,7 @@ export function LineCommentForm({
           aria-label="Cancel line comment"
           onClick={onCancel}
         >
-          ×
+          <XIcon />
         </Button>
       </div>
       <Textarea

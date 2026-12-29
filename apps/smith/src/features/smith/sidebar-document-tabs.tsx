@@ -4,7 +4,7 @@
  * other props of a tab go to its root element (a context menu uses them).
  */
 import type * as React from "react"
-import { FileIcon, XIcon } from "lucide-react"
+import { FileIcon, PlusIcon, XIcon } from "lucide-react"
 
 import {
   DropdownMenu,
@@ -216,7 +216,7 @@ export function AddTabButton({
           className={className}
           onClick={onOpenFileDialog}
         >
-          +
+          <PlusIcon className="size-4" />
         </button>
       </TitleTooltip>
     )
@@ -232,7 +232,7 @@ export function AddTabButton({
             />
           }
         >
-          +
+          <PlusIcon className="size-4" />
         </DropdownMenuTrigger>
       </TitleTooltip>
       <DropdownMenuContent align="end" className="w-44">
