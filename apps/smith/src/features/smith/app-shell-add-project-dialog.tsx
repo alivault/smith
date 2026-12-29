@@ -1,7 +1,9 @@
 import * as React from "react"
 import { AsyncDebouncer } from "@tanstack/pacer"
+import { FolderPlusIcon } from "lucide-react"
 
 import type { CompletionItem } from "@/lib/smith/api"
+import { ProjectLabel } from "@/features/smith/project-icon"
 
 import {
   Command,
@@ -165,6 +167,8 @@ function pathCompletionCommandValue(item: CompletionItem, index: number) {
 function directorySearchCommandValue(item: CompletionItem, index: number) {
   return `directory-search:${index}:${item.value}`
 }
+
+const projectCommandValue = (project: string) => `project ${project}`
 
 function directoryInputLooksLikePath(value: string) {
   const input = value.trim()
@@ -338,13 +342,14 @@ type AppShellAddProjectDialogProps = {
   currentDirectory?: string
   recentProjects: Array<string>
   knownProjects: Array<string>
-  useForNewAgent?: boolean
   useForMoveAgent?: boolean
   onAddProjectPath: (path: string, options?: ProjectPathSelectOptions) => void
   onRequestPathCompletions?: (prefix: string) => Promise<Array<CompletionItem>>
   onSearchDirectories?: (query: string) => Promise<Array<CompletionItem>>
   onCheckPath?: DirectoryPathChecker
 }
+
+const DIALOG_DESCRIPTION = "Search projects and folders, or paste a path."
 
 function AppShellAddProjectDialog(props: AppShellAddProjectDialogProps) {
   return useAppShellAddProjectDialogView(props)
@@ -359,7 +364,6 @@ function useAppShellAddProjectDialogView({
   currentDirectory,
   recentProjects,
   knownProjects,
-  useForNewAgent = false,
   useForMoveAgent = false,
   onAddProjectPath,
   onRequestPathCompletions,
@@ -379,7 +383,7 @@ function useAppShellAddProjectDialogView({
     initialAddProjectDialogState
   )
   const {
-    pathCompletionItems,
+    pathCompletionItems: allPathCompletionItems,
     pathCompletionLoading,
     directorySearchItems,
     directorySearchLoading,
@@ -397,31 +401,17 @@ function useAppShellAddProjectDialogView({
   )
   const directoryQuery = directoryInput.trim()
   const normalizedDirectoryQuery = directoryQuery.toLowerCase()
+  // The projects in the sidebar are in the project picker already, so they
+  // show only when they match a search.
   const openedSet = new Set(openedProjects)
-  const recentSet = new Set(recentProjects)
-  const openedMatching = directoryQuery
-    ? openedProjects.filter((directoryPath) =>
-        directoryMatchesQuery(directoryPath, directoryQuery)
-      )
-    : []
-  const currentMatching =
-    currentDirectory &&
-    !openedSet.has(currentDirectory) &&
-    directoryMatchesQuery(currentDirectory, directoryQuery)
-      ? [currentDirectory]
-      : []
-  const recentMatching = recentProjects.filter(
-    (directoryPath) =>
-      !openedSet.has(directoryPath) &&
-      directoryMatchesQuery(directoryPath, directoryQuery)
-  )
-  const knownMatching = knownProjects.filter(
-    (directoryPath) =>
-      !openedSet.has(directoryPath) &&
-      directoryPath !== currentDirectory &&
-      !recentSet.has(directoryPath) &&
-      directoryMatchesQuery(directoryPath, directoryQuery)
-  )
+  const matchingProjects = [
+    ...new Set([
+      ...(directoryQuery ? openedProjects : []),
+      ...[currentDirectory ?? "", ...recentProjects, ...knownProjects].filter(
+        (project) => project && !openedSet.has(project)
+      ),
+    ]),
+  ].filter((project) => directoryMatchesQuery(project, directoryQuery))
   const manualPath =
     directoryQuery &&
     !directoryDialogHasExactMatch(
@@ -430,11 +420,13 @@ function useAppShellAddProjectDialogView({
     )
       ? directoryQuery
       : ""
-  const hasDirectoryMatches =
-    openedMatching.length > 0 ||
-    currentMatching.length > 0 ||
-    recentMatching.length > 0 ||
-    knownMatching.length > 0
+  const hasDirectoryMatches = matchingProjects.length > 0
+  // The server gives them as the user types them, with `~`.
+  const shownPaths = new Set(matchingProjects.map(formatDirectoryDisplayPath))
+  const pathCompletionItems = allPathCompletionItems.filter(
+    ({ value }) =>
+      !shownPaths.has(formatDirectoryDisplayPath(value).replace(/\/+$/, ""))
+  )
   const queryLooksLikePath = directoryInputLooksLikePath(directoryQuery)
   // A path shows its completions also when saved projects match it: a
   // match such as the current directory must not hide the folders in it.
@@ -471,45 +463,13 @@ function useAppShellAddProjectDialogView({
   const manualPathCreate =
     manualPathMissing && Boolean(manualPathCheck?.canCreate)
   const manualPathBlocked = manualPathMissing && !manualPathCreate
-  const addPathDescription = useForMoveAgent
-    ? "Resolve and move this agent to this project."
-    : useForNewAgent
-      ? "Add to sidebar and use for this new agent."
-      : "Resolve and add this path to the sidebar."
-  const openedDescription = useForMoveAgent
-    ? "Move this agent here."
-    : useForNewAgent
-      ? "Use for this new agent."
-      : "Expand and show it in the sidebar."
-  const currentDescription = useForMoveAgent
-    ? "Move this agent to the current Smith working directory."
-    : useForNewAgent
-      ? "Use the current Smith working directory for this new agent."
-      : "Use the current Smith working directory."
-  const addKnownDescription = useForMoveAgent
-    ? "Move this agent here."
-    : useForNewAgent
-      ? "Add to sidebar and use for this new agent."
-      : ""
-  const manualGroupHeading = useForMoveAgent ? "Move to path" : "Add path"
-  const manualPathPrefix = manualPathCreate
-    ? useForMoveAgent
-      ? "Create and move to"
-      : useForNewAgent
-        ? "Create and use"
-        : "Create and add"
-    : useForMoveAgent
-      ? "Move to"
-      : "Add"
-  const manualPathDescription = manualPathCreate
-    ? "This folder does not exist. Smith creates it."
-    : manualPathBlocked
-      ? manualPathCheck?.reason || "Smith cannot use this folder."
-      : addPathDescription
+  const manualPathPrefix = [
+    manualPathCreate ? "Create" : useForMoveAgent ? "Move to" : "Add",
+    manualPathCreate && useForMoveAgent ? "and move to" : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
   const dialogTitle = useForMoveAgent ? "Move agent" : "Add project"
-  const dialogDescription = useForMoveAgent
-    ? "Search recent and known projects, or paste a path to move this agent."
-    : "Search recent and known projects, or add a new path to the sidebar."
 
   React.useEffect(() => {
     if (!shouldShowPathCompletions) {
@@ -653,7 +613,7 @@ function useAppShellAddProjectDialogView({
   const pathCompletionsGroup =
     shouldShowPathCompletions &&
     (pathCompletionLoading || pathCompletionItems.length > 0) ? (
-      <CommandGroup heading="Path completions">
+      <CommandGroup heading="Folders">
         {pathCompletionLoading && pathCompletionItems.length === 0 ? (
           <CommandItem value="path-completion:loading" disabled>
             Loading directories…
@@ -665,12 +625,7 @@ function useAppShellAddProjectDialogView({
             value={pathCompletionCommandValue(completion, index)}
             onSelect={() => onAddProjectPath(completion.value)}
           >
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <DirectoryPathLabel path={completion.value} />
-              <span className="truncate text-xs text-muted-foreground">
-                Press Tab to complete this path instead.
-              </span>
-            </div>
+            <ProjectLabel project={completion.value} />
           </CommandItem>
         ))}
       </CommandGroup>
@@ -680,7 +635,7 @@ function useAppShellAddProjectDialogView({
   // found project, not a folder named after the words.
   const manualFirst = queryLooksLikePath
   const manualGroup = manualPath ? (
-    <CommandGroup heading={manualGroupHeading}>
+    <CommandGroup>
       <CommandItem
         value={`add ${manualPath}`}
         disabled={manualPathBlocked}
@@ -691,15 +646,16 @@ function useAppShellAddProjectDialogView({
           )
         }
       >
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <DirectoryPathLabel
-            path={manualPath}
-            prefix={<>{manualPathPrefix}&nbsp;</>}
-          />
-          <span className="truncate text-xs text-muted-foreground">
-            {manualPathDescription}
+        <FolderPlusIcon className="size-4 shrink-0 text-sidebar-foreground/50" />
+        <DirectoryPathLabel
+          path={manualPath}
+          prefix={<>{manualPathPrefix}&nbsp;</>}
+        />
+        {manualPathBlocked ? (
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {manualPathCheck?.reason || "Smith cannot use this folder."}
           </span>
-        </div>
+        ) : null}
       </CommandItem>
     </CommandGroup>
   ) : null
@@ -713,10 +669,7 @@ function useAppShellAddProjectDialogView({
       : pathCompletionItems.map(pathCompletionCommandValue)),
     ...directorySearchItems.map(directorySearchCommandValue),
     ...(manualCommandValue && manualFirst ? [manualCommandValue] : []),
-    ...openedMatching.map((directoryPath) => `opened ${directoryPath}`),
-    ...currentMatching.map((directoryPath) => `current ${directoryPath}`),
-    ...recentMatching.map((directoryPath) => `recent ${directoryPath}`),
-    ...knownMatching.map((directoryPath) => `known ${directoryPath}`),
+    ...matchingProjects.map(projectCommandValue),
     ...(hasDirectoryMatches
       ? pathCompletionItems.map(pathCompletionCommandValue)
       : []),
@@ -754,6 +707,17 @@ function useAppShellAddProjectDialogView({
   }
 
   const completeDirectoryInput = async () => {
+    const selectedProject = matchingProjects.find(
+      (project) => projectCommandValue(project) === selectedCommandValue
+    )
+    if (selectedProject) {
+      return applyDirectorySearchCompletion({
+        value: selectedProject,
+        label: selectedProject,
+        isDirectory: true,
+      })
+    }
+
     const visiblePathCompletion = selectedPathCompletionItem
     if (visiblePathCompletion) {
       return applyDirectoryCompletion(visiblePathCompletion)
@@ -855,7 +819,7 @@ function useAppShellAddProjectDialogView({
         {hasDirectoryMatches ? null : pathCompletionsGroup}
         {shouldShowDirectorySearch &&
         (directorySearchLoading || directorySearchItems.length > 0) ? (
-          <CommandGroup heading="Matching folders">
+          <CommandGroup heading="Folders">
             {directorySearchLoading && directorySearchItems.length === 0 ? (
               <CommandItem value="directory-search:loading" disabled>
                 Searching directories…
@@ -867,91 +831,24 @@ function useAppShellAddProjectDialogView({
                 value={directorySearchCommandValue(completion, index)}
                 onSelect={() => onAddProjectPath(completion.value)}
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={completion.value} />
-                  <span className="truncate text-xs text-muted-foreground">
-                    {completion.description || "Found on disk"}
-                  </span>
-                </div>
+                <ProjectLabel project={completion.value} />
               </CommandItem>
             ))}
           </CommandGroup>
         ) : null}
         {manualFirst ? manualGroup : null}
-        {openedMatching.length > 0 ? (
-          <CommandGroup heading="Already added">
-            {openedMatching.map((directoryPath) => (
-              <CommandItem
-                key={`opened:${directoryPath}`}
-                value={`opened ${directoryPath}`}
-                onSelect={() => onAddProjectPath(directoryPath)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={directoryPath} />
-                  <span className="truncate text-xs text-muted-foreground">
-                    {openedDescription}
-                  </span>
-                </div>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
-        {currentMatching.length > 0 ? (
-          <CommandGroup heading="Current directory">
-            {currentMatching.map((directoryPath) => (
-              <CommandItem
-                key={`current:${directoryPath}`}
-                value={`current ${directoryPath}`}
-                onSelect={() => onAddProjectPath(directoryPath)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={directoryPath} />
-                  <span className="truncate text-xs text-muted-foreground">
-                    {currentDescription}
-                  </span>
-                </div>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
-        {recentMatching.length > 0 ? (
-          <CommandGroup heading="Recent projects">
-            {recentMatching.map((directoryPath) => (
-              <CommandItem
-                key={`recent:${directoryPath}`}
-                value={`recent ${directoryPath}`}
-                onSelect={() => onAddProjectPath(directoryPath)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={directoryPath} />
-                  {addKnownDescription ? (
-                    <span className="truncate text-xs text-muted-foreground">
-                      {addKnownDescription}
-                    </span>
-                  ) : null}
-                </div>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
-        {knownMatching.length > 0 ? (
+        {hasDirectoryMatches ? (
           <CommandGroup
-            heading={directoryQuery ? "Matching projects" : "Known projects"}
+            // Only beside the folders that are not a project yet.
+            heading={hasPathCompletionResults ? "Projects" : undefined}
           >
-            {knownMatching.map((directoryPath) => (
+            {matchingProjects.map((project) => (
               <CommandItem
-                key={`known:${directoryPath}`}
-                value={`known ${directoryPath}`}
-                onSelect={() => onAddProjectPath(directoryPath)}
+                key={project}
+                value={projectCommandValue(project)}
+                onSelect={() => onAddProjectPath(project)}
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DirectoryPathLabel path={directoryPath} />
-                  {addKnownDescription ? (
-                    <span className="truncate text-xs text-muted-foreground">
-                      {addKnownDescription}
-                    </span>
-                  ) : null}
-                </div>
+                <ProjectLabel project={project} />
               </CommandItem>
             ))}
           </CommandGroup>
@@ -984,7 +881,9 @@ function useAppShellAddProjectDialogView({
         <DrawerContent className="max-h-[90svh] overflow-hidden">
           <DrawerHeader>
             <DrawerTitle>{dialogTitle}</DrawerTitle>
-            <DrawerDescription>{dialogDescription}</DrawerDescription>
+            <DrawerDescription className="sr-only">
+              {DIALOG_DESCRIPTION}
+            </DrawerDescription>
           </DrawerHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
             {directoryPicker}
@@ -999,7 +898,7 @@ function useAppShellAddProjectDialogView({
       open={open}
       onOpenChange={onOpenChange}
       title={dialogTitle}
-      description={dialogDescription}
+      description={DIALOG_DESCRIPTION}
       className="sm:max-w-2xl"
       initialFocus
     >
@@ -1014,7 +913,6 @@ type AppShellAddProjectDialogControllerProps = {
   currentDirectory?: string
   recentProjects: Array<string>
   knownProjects: Array<string>
-  useForNewAgent?: boolean
   useForMoveAgent?: boolean
   onAddProjectPath: (
     path: string,
@@ -1032,7 +930,6 @@ export function AppShellAddProjectDialogController({
   currentDirectory,
   recentProjects,
   knownProjects,
-  useForNewAgent,
   useForMoveAgent,
   onAddProjectPath,
   onRequestPathCompletions,
@@ -1087,7 +984,6 @@ export function AppShellAddProjectDialogController({
       currentDirectory={currentDirectory}
       recentProjects={recentProjects}
       knownProjects={knownProjects}
-      useForNewAgent={useForNewAgent}
       useForMoveAgent={useForMoveAgent}
       onAddProjectPath={(path, options) => {
         void addProjectPath(path, options)

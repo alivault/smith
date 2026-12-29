@@ -2,7 +2,10 @@ import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { FolderIcon } from "lucide-react"
 
-import { formatFolderName } from "@/features/smith/app-shell-common"
+import {
+  formatDisplayPath,
+  formatFolderName,
+} from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
 import { useThemeColorScheme } from "@/features/smith/use-smith-theme"
@@ -103,5 +106,20 @@ export function ProjectIcon({
       className={cn("size-4 shrink-0 rounded-[3px] object-contain", className)}
       onError={() => setFailedSrc(src)}
     />
+  )
+}
+
+/** A project in a list to choose from: its icon, name and parent folder. */
+export function ProjectLabel({ project }: { project: string }) {
+  return (
+    <>
+      <ProjectIcon project={project} />
+      <span className="max-w-[60%] shrink-0 truncate">
+        {formatFolderName(project)}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        {formatDisplayPath(project.replace(/[\\/][^\\/]+[\\/]?$/, ""))}
+      </span>
+    </>
   )
 }

@@ -264,7 +264,6 @@ const AppShellAddProjectDialogHost = React.memo(
     knownProjects,
     recentProjectsStore,
     agentCwd,
-    agentStore,
     viewerContextId,
   }: Pick<
     AppShellFloatingControllersProps,
@@ -276,15 +275,10 @@ const AppShellAddProjectDialogHost = React.memo(
     | "knownProjects"
     | "recentProjectsStore"
     | "agentCwd"
-    | "agentStore"
     | "viewerContextId"
   >) {
     const machineId = useMachineId()
     const recentProjects = useSelector(recentProjectsStore)
-    const useForNewAgent = useSelector(
-      agentStore,
-      (agentState) => agentState.draft && agentState.items.length === 0
-    )
     const requestPathCompletions = useStableEvent(async (prefix: string) => {
       if (!viewerContextId) return []
 
@@ -329,7 +323,6 @@ const AppShellAddProjectDialogHost = React.memo(
         currentDirectory={agentCwd}
         recentProjects={recentProjects}
         knownProjects={knownProjects}
-        useForNewAgent={useForNewAgent}
         onAddProjectPath={addProjectPath}
         onCheckPath={checkPath}
         onRequestPathCompletions={requestPathCompletions}
@@ -789,7 +782,6 @@ export const AppShellFloatingControllers = React.memo(
           knownProjects={knownProjects}
           recentProjectsStore={recentProjectsStore}
           agentCwd={agentCwd}
-          agentStore={agentStore}
           viewerContextId={viewerContextId}
         />
 

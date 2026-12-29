@@ -34,10 +34,9 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { projectsByLastUse } from "@/features/smith/agent-rows"
-import { ProjectIcon } from "@/features/smith/project-icon"
+import { ProjectLabel } from "@/features/smith/project-icon"
 import { useSidebarAgentSource } from "@/features/smith/sidebar"
 import {
-  formatDisplayPath,
   formatFolderName,
   useLatestRef,
   useStableEvent,
@@ -209,13 +208,7 @@ function ProjectPickerItems({
               remove(project)
             }}
           >
-            <ProjectIcon project={project} />
-            <span className="max-w-[60%] shrink-0 truncate">
-              {formatFolderName(project)}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {formatDisplayPath(project.replace(/[\\/][^\\/]+[\\/]?$/, ""))}
-            </span>
+            <ProjectLabel project={project} />
             {project === selected ? (
               <CheckIcon className="size-4 shrink-0" />
             ) : canRemove ? (
