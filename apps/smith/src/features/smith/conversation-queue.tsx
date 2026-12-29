@@ -18,6 +18,7 @@ import type {
 import type { ConversationItemsStore } from "@/features/smith/app-shell-conversation-store"
 import type { ComposerPanelHandle } from "@/features/smith/composer-panel"
 import { QueuedMessageEdit } from "@/features/smith/conversation-queue-edit"
+import { glideNewRow } from "@/features/smith/message-glide"
 import {
   createConversationQueue,
   type ConversationQueueState,
@@ -266,7 +267,9 @@ function AgentQueue({
       (row) => isOptimisticPendingId(row.pendingId) && !known.has(row.key)
     )
     const element = rowElement(queued?.key)
-    if (element) scroll.revealQueued(element)
+    if (!element) return
+    glideNewRow(element)
+    scroll.revealQueued(element)
   })
   const drag = useQueueDrag({
     listRef,

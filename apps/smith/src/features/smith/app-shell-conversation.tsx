@@ -105,7 +105,7 @@ import type { SearchHit } from "./conversation-search"
 import type { HistoryPage } from "./conversation-history-window"
 import {
   ConversationOpenedContext,
-  useStaysInPlace,
+  useNewTurn,
 } from "@/features/smith/sent-message-room"
 import { toast } from "@/lib/smith/toast"
 import { parseAgentNotice } from "@/lib/smith/agent-notice"
@@ -1191,7 +1191,8 @@ function AppShellConversationScroller({
         ) : null}
         <MessageScrollerContent
           aria-busy={agentState.streaming}
-          className="gap-4 pt-(--conversation-top,16px) pb-4"
+          // `overflow-y-clip`: see `glideNewRow`.
+          className="gap-4 overflow-y-clip pt-(--conversation-top,16px) pb-4"
         >
           {isAgentViewLoading ? null : children}
         </MessageScrollerContent>
@@ -1463,7 +1464,7 @@ function ConversationQuestionGroupRow({
   workingFooter?: React.ReactNode
 }) {
   const markerRef = React.useRef<HTMLDivElement>(null)
-  const stays = useStaysInPlace(markerRef)
+  const stays = useNewTurn(markerRef)
   return (
     <ConversationRow
       messageId={messageId}
@@ -1494,7 +1495,7 @@ function ConversationQuestionGroupRow({
 /**
  * A user message is a scroll anchor: when the user sends it, the view
  * scrolls it to the top, but not while there is room for the answer below it
- * (`useStaysInPlace`). A notice of an agent or a job is not, so it does
+ * (`useNewTurn`). A notice of an agent or a job is not, so it does
  * not move the view. A message from the queue is not either: the user sent it
  * before, and it is in view or not, as it was while it waited.
  */
@@ -1519,7 +1520,10 @@ function ConversationUserGroupRow({
   const deliveredKeys = React.useContext(DeliveredKeysContext)
   const [waited] = React.useState(() => deliveredKeys.has(itemKey))
   const markerRef = React.useRef<HTMLDivElement>(null)
-  const stays = useStaysInPlace(markerRef)
+  const stays = useNewTurn(markerRef, {
+    skip: notice || waited,
+    text: userItem?.text ?? "",
+  })
   return (
     <ConversationRow
       messageId={messageId}

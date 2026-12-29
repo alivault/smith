@@ -103,6 +103,7 @@ import {
   FileLineCommentsProvider,
   type FileLineCommentsValue,
 } from "@/features/smith/file-line-comments"
+import { noteSentMessage } from "@/features/smith/message-glide"
 import { SidebarStoreProvider } from "@/features/smith/sidebar-store-context"
 import { ConversationItemsProvider } from "@/features/smith/agent/running-waits"
 import {
@@ -1159,6 +1160,7 @@ function useAppShellAgentWorkspaceView({
     streamingBehavior?: StreamingBehavior
   }) => {
     const pendingId = createOptimisticPendingId()
+    noteSentMessage(options.message)
     const item = {
       kind: "user",
       itemKey: `pending:${pendingId}`,
