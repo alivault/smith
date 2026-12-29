@@ -65,6 +65,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // the toast that moves to its place. It still takes the pointer
           // where no other toast is, so the open stack does not fold.
           toast: "cn-toast data-[removed=true]:z-0!",
+          // Above an action that covers the whole toast (`absolute inset-0
+          // z-10` of the "Agent finished" toast), which would take the
+          // clicks on the part of the button that is over the toast.
+          closeButton: "z-20!",
           // The shape of our small Button. Sonner draws the action button in
           // the inverse of the toast text, so it is light in dark mode. A
           // tint of the toast's own color fits both themes and every toast
