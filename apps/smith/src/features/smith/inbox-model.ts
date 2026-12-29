@@ -71,7 +71,7 @@ export function inboxItemId(machineId: string, agentKey: string) {
 }
 
 /** The key of the shown agent of a machine, or "" when it shows none. */
-function shownAgentKey({ entriesByKey, activeAgent }: InboxSource) {
+export function shownAgentKey({ entriesByKey, activeAgent }: InboxSource) {
   const { agentId, agentKey } = activeAgent
   if (agentKey && entriesByKey.has(agentKey)) return agentKey
   if (!agentId) return agentKey

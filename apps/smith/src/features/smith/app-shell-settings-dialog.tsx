@@ -742,7 +742,7 @@ function getSettingsCommandGroups({
       ],
     },
     {
-      heading: "Turn completion notifications",
+      heading: "Notifications in this browser",
       commands: [
         {
           id: "desktop-notifications",
@@ -766,7 +766,7 @@ function getSettingsCommandGroups({
           id: "completion-sound",
           title: "Completion sound",
           description:
-            "Play a short confirmation sound when an agent finishes its turn.",
+            "Play a short sound when an agent finishes its turn or asks a question.",
           valueLabel: formatToggleValue(agentDoneSoundEnabled),
           toggled: agentDoneSoundEnabled,
           keywords: ["sound", "audio", "completion", "notifications"],

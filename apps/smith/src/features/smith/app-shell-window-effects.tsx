@@ -12,7 +12,6 @@ import {
   playAgentDoneSound,
   prepareAgentDoneSound,
   primeAgentDoneSound,
-  showAgentDoneDesktopNotification,
 } from "@/features/smith/agent-done-notifications"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import {
@@ -24,23 +23,34 @@ import type { AgentState } from "@/lib/smith"
 import type { AgentDoneEvent } from "@/lib/smith/api"
 import { whenIdle } from "@/lib/when-idle"
 import { findWindowPage, useWindowPage } from "@/features/smith/window-pages"
-import { hasPushSubscription } from "@/features/smith/agent/push"
+import { showDesktopNotice } from "@/features/smith/desktop-notice"
+import {
+  LOCAL_MACHINE_ID,
+  machinePageUrl,
+  openAgent,
+} from "@/lib/smith/machine"
+import { useMachineId } from "@/lib/smith/machine-context"
 
-/**
- * Shows the desktop notification for a finished agent. Web Push already
- * tells this browser about a finished agent turn, so skip those to show only
- * one notification.
- */
-function showDoneNotification(
+/** The desktop notification for a finished agent. */
+function showDoneNotice(
   event: AgentDoneEvent,
-  notification: { title: string; body: string; tag: string }
+  machineId: string,
+  { title, body }: { title: string; body: string }
 ) {
-  if (event.reason !== "agent") {
-    showAgentDoneDesktopNotification(notification)
-    return
-  }
-  void hasPushSubscription().then((subscribed) => {
-    if (!subscribed) showAgentDoneDesktopNotification(notification)
+  const { agentId } = event
+  const machine = machineId === LOCAL_MACHINE_ID ? "" : `${machineId}-`
+  void showDesktopNotice({
+    title,
+    body,
+    // The tag of the hub's push. It sends none for a compaction.
+    tag:
+      agentId && event.reason === "agent"
+        ? `done-${machine}${agentId}`
+        : event.id,
+    url: machinePageUrl(machineId, agentId),
+    onClick: () => {
+      if (agentId) openAgent({ machineId, agentId })
+    },
   })
 }
 
@@ -244,6 +254,7 @@ function AppShellWindowEffects({
   onConsumeAgentDoneEvents: (ids: Array<string>) => void
   onSelectAgent: (nextAgentId?: string) => void
 }) {
+  const machineId = useMachineId()
   const sidebarUnreadVersion = useSelector(sidebarStore, (snapshot) =>
     snapshot.derived.sidebarAgents
       .flatMap((agent) => {
@@ -353,7 +364,6 @@ function AppShellWindowEffects({
       )
       const label = doneEventLabel(event)
       const body = event.cwd || agentCwd || "Open Smith to continue"
-      const tag = event.agentPath || event.agentId || event.id
       const isPageForeground = isPageForegroundRef.current
 
       if (matchesCurrentAgent) {
@@ -363,7 +373,7 @@ function AppShellWindowEffects({
         }
 
         if (agentDoneDesktopNotificationsEnabled && !isPageForeground) {
-          showDoneNotification(event, { title: label, body, tag })
+          showDoneNotice(event, machineId, { title: label, body })
         }
 
         if (agentDoneSoundEnabled && !isPageForeground && !playedSound) {
@@ -397,7 +407,7 @@ function AppShellWindowEffects({
       }
 
       if (agentDoneDesktopNotificationsEnabled && !isPageForeground) {
-        showDoneNotification(event, { title: label, body, tag })
+        showDoneNotice(event, machineId, { title: label, body })
       }
 
       if (agentDoneSoundEnabled && !playedSound) {
@@ -416,6 +426,7 @@ function AppShellWindowEffects({
     agentDoneDesktopNotificationsEnabled,
     agentDoneEvents,
     agentDoneSoundEnabled,
+    machineId,
   ])
 
   return null

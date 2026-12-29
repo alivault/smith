@@ -1,6 +1,8 @@
 import * as React from "react"
 
 import { updateInbox } from "@/features/smith/inbox-state"
+import { answerWhenInFront } from "@/features/smith/desktop-notice"
+import { announceQuestions } from "@/features/smith/question-notices"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import { useOrderedAgentSources } from "@/features/smith/sidebar"
 
@@ -14,6 +16,7 @@ import { useOrderedAgentSources } from "@/features/smith/sidebar"
  */
 export function InboxFeed({ machines }: { machines: Array<MachineInfo> }) {
   const sources = useOrderedAgentSources(machines)
+  React.useEffect(answerWhenInFront, [])
   React.useEffect(() => {
     const offline = new Set(
       machines.flatMap((machine) =>
@@ -31,13 +34,13 @@ export function InboxFeed({ machines }: { machines: Array<MachineInfo> }) {
       queueMicrotask(() => {
         scheduled = false
         if (stopped) return
-        updateInbox(
-          online.map((source) => ({
-            machineId: source.machineId,
-            entriesByKey: source.store.state.allEntriesByKey,
-            activeAgent: source.activeAgentStore.state,
-          }))
-        )
+        const inboxSources = online.map((source) => ({
+          machineId: source.machineId,
+          entriesByKey: source.store.state.allEntriesByKey,
+          activeAgent: source.activeAgentStore.state,
+        }))
+        updateInbox(inboxSources)
+        announceQuestions(inboxSources)
       })
     }
     const subscriptions = online.flatMap((source) => [

@@ -2,7 +2,6 @@ export type DesktopNotificationPermission =
   | NotificationPermission
   | "unsupported"
 
-const AGENT_DONE_NOTIFICATION_DURATION_MS = 4_000
 const AGENT_DONE_SOUND_URL = "/sounds/agent-done.mp3"
 const AGENT_DONE_SOUND_GAIN = 0.85
 
@@ -208,38 +207,4 @@ export async function requestDesktopNotificationPermission() {
 
   const result = Notification.requestPermission()
   return typeof result === "string" ? result : await result
-}
-
-export function showAgentDoneDesktopNotification({
-  title,
-  body,
-  tag,
-}: {
-  title: string
-  body?: string
-  tag?: string
-}) {
-  if (typeof Notification === "undefined") {
-    return false
-  }
-
-  if (Notification.permission !== "granted") {
-    return false
-  }
-
-  try {
-    const notification = new Notification(title, {
-      body,
-      tag,
-      silent: true,
-    })
-
-    window.setTimeout(() => {
-      notification.close()
-    }, AGENT_DONE_NOTIFICATION_DURATION_MS)
-
-    return true
-  } catch {
-    return false
-  }
 }
