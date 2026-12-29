@@ -22,7 +22,11 @@ function Reasoning(props: React.ComponentProps<typeof TraceCollapsible>) {
 
 function ReasoningTrigger(props: React.ComponentProps<typeof ReasoningLine>) {
   return (
-    <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
+    <TraceCollapsibleTrigger
+      data-conversation-tool-collapsible-trigger="true"
+      // The time and the arrow are at the right, as in the row of the group.
+      className="w-full gap-2"
+    >
       <ReasoningLine {...props} />
     </TraceCollapsibleTrigger>
   )
@@ -40,7 +44,7 @@ function ReasoningLine({
   streaming?: boolean
 }) {
   return (
-    <TraceLine status={traceStatus(streaming, false)}>
+    <TraceLine className="w-full" status={traceStatus(streaming, false)}>
       <TraceTitle>{label}</TraceTitle>
       {children}
     </TraceLine>

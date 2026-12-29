@@ -36,7 +36,11 @@ function Tool({
 
 function ToolHeader(props: React.ComponentProps<typeof ToolLine>) {
   return (
-    <TraceCollapsibleTrigger data-conversation-tool-collapsible-trigger="true">
+    <TraceCollapsibleTrigger
+      data-conversation-tool-collapsible-trigger="true"
+      // The time and the arrow are at the right, as in the row of the group.
+      className="w-full gap-2"
+    >
       <ToolLine {...props} />
     </TraceCollapsibleTrigger>
   )
@@ -77,7 +81,7 @@ function ToolLine({
   const start = callStartedAt ?? startedAt
   const end = running ? undefined : endedAt
   return (
-    <TraceLine status={traceStatus(running, isError)}>
+    <TraceLine className="w-full" status={traceStatus(running, isError)}>
       <TraceTitle className="shrink-0 overflow-visible font-medium whitespace-nowrap">
         {label}
       </TraceTitle>
@@ -97,6 +101,7 @@ function ToolLine({
       {children ? <TraceDescription>{children}</TraceDescription> : null}
       {start !== undefined && (running || end !== undefined) ? (
         <Elapsed
+          className="ml-auto"
           data-tool-duration="true"
           endedAt={end}
           startedAt={start}

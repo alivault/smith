@@ -2466,6 +2466,7 @@ function CollapsedThinkingBlock({
         {/* It counts up while it streams: a start without an end. */}
         {startedAt !== undefined ? (
           <Elapsed
+            className="ml-auto"
             data-thinking-duration="true"
             endedAt={endedAt}
             startedAt={startedAt}

@@ -175,7 +175,12 @@ function TraceCollapsibleContent({
   return (
     <CollapsibleContent
       data-slot="trace-collapsible-content"
-      className="h-(--collapsible-panel-height) min-w-0 overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none"
+      className={cn(
+        "h-(--collapsible-panel-height) min-w-0 overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none",
+        // The `pr-1` below is room for a focus ring: the content itself ends
+        // where the line above it ends.
+        rail && "-mr-1"
+      )}
       {...props}
     >
       <div
