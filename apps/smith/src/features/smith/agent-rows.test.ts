@@ -6,7 +6,8 @@ import {
   agentRowStatus,
   agentsWithWorkingSubagents,
   buildAgentTree,
-  pinPlace,
+  pinDrop,
+  pinId,
   projectsByLastUse,
   withPinBefore,
 } from "@/features/smith/agent-rows"
@@ -211,30 +212,66 @@ test("projectsByLastUse puts the project that you used last first", () => {
 
 describe("a drop in Pinned", () => {
   const row = (machineId: string, key: string) => ({ machineId, key })
-  const pinned = [row("hub", "a"), row("hub", "b"), row("mac", "c")]
-  const machines = ["hub", "server", "mac"]
+  const pinned = [row("hub", "a"), row("mac", "b"), row("hub", "c")]
+  const order = pinned.map(pinId)
 
-  test("goes between the pins of the same machine", () => {
-    const at = (gap: number) => pinPlace(pinned, machines, row("hub", "x"), gap)
-    expect(at(0)).toEqual({ line: 0, before: "a" })
-    expect(at(1)).toEqual({ line: 1, before: "b" })
-    expect(at(2)).toEqual({ line: 2 })
-    // Not below the pins of another machine.
-    expect(at(3)).toEqual({ line: 2 })
+  test("puts an agent of each machine at each place", () => {
+    expect(pinDrop(pinned, order, row("mac", "x"), 0)).toEqual({
+      order: ["mac\nx", ...order],
+      before: "b",
+    })
+    expect(pinDrop(pinned, order, row("mac", "x"), 2)).toEqual({
+      order: ["hub\na", "mac\nb", "mac\nx", "hub\nc"],
+      before: undefined,
+    })
+    expect(pinDrop([], [], row("mac", "x"), 0).order).toEqual(["mac\nx"])
   })
 
-  test("takes the place of its machine when that has no pins", () => {
-    for (const gap of [0, 1, 3])
-      expect(pinPlace(pinned, machines, row("server", "x"), gap)).toEqual({
-        line: 2,
-      })
-    expect(pinPlace([], machines, row("mac", "x"), 0)).toEqual({ line: 0 })
+  test("moves a pin, and keeps it at its own place", () => {
+    const move = (gap: number) =>
+      pinDrop(pinned, order, row("hub", "a"), gap).order
+    expect(move(0)).toEqual(order)
+    expect(move(1)).toEqual(order)
+    expect(move(2)).toEqual(["mac\nb", "hub\na", "hub\nc"])
+    expect(move(3)).toEqual(["mac\nb", "hub\nc", "hub\na"])
+  })
+
+  test("gives new pins a place, and keeps the pins that do not show", () => {
+    // "a" is new (on top), and "off" is of a machine that is not there.
+    const stored = ["mac\nb", "gone\noff", "hub\nc"]
+    expect(pinDrop(pinned, stored, row("hub", "c"), 1).order).toEqual([
+      "hub\na",
+      "hub\nc",
+      "mac\nb",
+      "gone\noff",
+    ])
   })
 
   test("adds or moves the pin", () => {
     expect(withPinBefore(["a", "b"], "x", "b")).toEqual(["a", "x", "b"])
     expect(withPinBefore(["a", "b"], "x")).toEqual(["a", "b", "x"])
     expect(withPinBefore(["a", "b", "c"], "c", "a")).toEqual(["c", "a", "b"])
-    expect(withPinBefore(["a", "b"], "a", "a")).toEqual(["a", "b"])
   })
+})
+
+test("Pinned mixes the machines, with new pins on top", () => {
+  const sources = [
+    source("hub", [agent("a", 1), agent("b", 2)], ["a", "b"]),
+    source("mac", [agent("c", 3)], ["c"]),
+  ]
+  const pinned = (pinOrder: Array<string>) =>
+    names(agentLists(sources, { now: NOW, older: 0, pinOrder }).pinned)
+  const id = (machineId: string, key: string) =>
+    pinId({ machineId, key: keyOf(key) })
+  expect(pinned([])).toEqual(["hub/a", "hub/b", "mac/c"])
+  expect(pinned([id("hub", "b"), id("mac", "c"), id("hub", "a")])).toEqual([
+    "hub/b",
+    "mac/c",
+    "hub/a",
+  ])
+  expect(pinned([id("mac", "c"), id("hub", "a")])).toEqual([
+    "hub/b",
+    "mac/c",
+    "hub/a",
+  ])
 })

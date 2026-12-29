@@ -141,33 +141,42 @@ export function samePlace(left: AgentRow, right: AgentRow | null) {
   return left.machineId === right?.machineId && left.key === right.key
 }
 
-export type PinPlace = {
-  /** Before which row of Pinned the agent goes; the row count is the end. */
-  line: number
-  /** The pin of the same machine that comes after it. None: it is the last. */
-  before?: string
+/** A pin in the order of the pins of all machines. */
+export function pinId({ machineId, key }: AgentRow) {
+  return `${machineId}\n${key}`
+}
+
+/** Pins without a place are new: they are on top, in the order they have. */
+function orderPins(pins: Array<AgentRow>, order: ReadonlyArray<string>) {
+  const places = new Map(order.map((id, index) => [id, index]))
+  const place = (row: AgentRow) => places.get(pinId(row)) ?? -1
+  return pins.sort((left, right) => place(left) - place(right))
 }
 
 /**
- * Where in Pinned an agent goes that is dropped at `gap` (0 is above the
- * first row). Each machine has its own pins and they are in the order of the
- * machines, so the agent stays among the pins of its machine.
+ * What changes when an agent is dropped in Pinned at `gap` (0 is above the
+ * first row): the order of all pins, and the pin of its own machine that
+ * comes after it (none: it is the last). Pins that do not show now keep
+ * their places.
  */
-export function pinPlace(
+export function pinDrop(
   pinned: ReadonlyArray<AgentRow>,
-  machineIds: ReadonlyArray<string>,
+  order: ReadonlyArray<string>,
   row: AgentRow,
   gap: number
-): PinPlace {
-  const order = machineIds.indexOf(row.machineId)
-  const first = pinned.filter(
-    ({ machineId }) => machineIds.indexOf(machineId) < order
-  ).length
-  const count = pinned.filter(
-    ({ machineId }) => machineId === row.machineId
-  ).length
-  const line = Math.min(Math.max(gap, first), first + count)
-  return line < first + count ? { line, before: pinned[line]!.key } : { line }
+) {
+  const id = pinId(row)
+  const below = pinned.slice(gap).filter((other) => !samePlace(other, row))
+  const known = new Set(order)
+  const others = [
+    ...pinned.map(pinId).filter((other) => !known.has(other)),
+    ...order,
+  ].filter((other) => other !== id)
+  const at = below[0] ? others.indexOf(pinId(below[0])) : others.length
+  return {
+    order: [...others.slice(0, at), id, ...others.slice(at)],
+    before: below.find(({ machineId }) => machineId === row.machineId)?.key,
+  }
 }
 
 /** The pins of a machine with `key` before `before`, or as the last one. */
@@ -176,7 +185,6 @@ export function withPinBefore(
   key: string,
   before?: string
 ) {
-  if (key === before) return [...keys]
   const others = keys.filter((other) => other !== key)
   const index = before === undefined ? -1 : others.indexOf(before)
   return index < 0
@@ -192,14 +200,18 @@ const RECENT_MIN = 5
 /**
  * The rows of Pinned and Recent, for all machines.
  *
- * Pinned has the order of the machines and of their pins. Recent has the
+ * Pinned has the order that the user gave it (`pinOrder`). Recent has the
  * order of your last message, so an agent moves only when you write to it.
  * An agent that works, waits or is unread is always in Recent, also when only
  * its subagent works or waits; `older` adds that many of the others.
  */
 export function agentLists(
   sources: ReadonlyArray<AgentRowSource>,
-  { now, older }: { now: number; older: number }
+  {
+    now,
+    older,
+    pinOrder = [],
+  }: { now: number; older: number; pinOrder?: ReadonlyArray<string> }
 ) {
   const pinned: Array<AgentRow> = []
   const others: Array<AgentRow & { time: number; busy: boolean }> = []
@@ -227,7 +239,11 @@ export function agentLists(
     const isRecent = busy || index < RECENT_MIN || now - time < RECENT_MS
     if (isRecent || idleLeft-- > 0) recent.push({ machineId, key })
   })
-  return { pinned, recent, olderCount: others.length - recent.length }
+  return {
+    pinned: orderPins(pinned, pinOrder),
+    recent,
+    olderCount: others.length - recent.length,
+  }
 }
 
 /**

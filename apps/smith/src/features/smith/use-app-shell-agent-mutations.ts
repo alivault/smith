@@ -25,6 +25,8 @@ import {
 } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { sortSidebarAgents } from "@/features/smith/agent-order"
+import { pinId } from "@/features/smith/agent-rows"
+import { pinOrderStore } from "@/features/smith/sidebar-view-state"
 import {
   archivedAgentsMessage,
   restoredAgentsMessage,
@@ -933,6 +935,14 @@ export function useAppShellAgentMutations({
       )
       setSidebarAgentSelectionAnchor((current) =>
         current === previousKey ? nextKey : current
+      )
+      // Its pin keeps its place.
+      pinOrderStore().change((order) =>
+        replaceAgentKey(
+          order,
+          pinId({ machineId, key: previousKey }),
+          pinId({ machineId, key: nextKey })
+        )
       )
       setPinnedSidebarAgentKeys((current) => {
         const next = replaceAgentKey(current, previousKey, nextKey)

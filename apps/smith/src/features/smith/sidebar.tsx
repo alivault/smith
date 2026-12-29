@@ -142,7 +142,11 @@ import {
   usePinDrop,
 } from "@/features/smith/sidebar-pin-drag"
 import { agentPromptTime } from "@/features/smith/agent-order"
-import { collapsedSectionStore } from "@/features/smith/sidebar-view-state"
+import {
+  collapsedSectionStore,
+  forgetPinPlace,
+  pinOrderStore,
+} from "@/features/smith/sidebar-view-state"
 
 const SIDEBAR_TIME_MIN_DELAY_MS = 1000
 const SIDEBAR_TIME_SECOND_MS = 1000
@@ -994,6 +998,7 @@ export function useAgentLists(sources: Array<SidebarAgentSource>, older = 0) {
       const subscriptions = sources.map(({ store }) =>
         store.subscribe(listener)
       )
+      subscriptions.push(pinOrderStore().subscribe(listener))
       return () => {
         for (const subscription of subscriptions) subscription.unsubscribe()
       }
@@ -1007,7 +1012,11 @@ export function useAgentLists(sources: Array<SidebarAgentSource>, older = 0) {
             tree: store.state.agentTree,
             pinnedKeys: pinnedAgentKeys,
           })),
-          { now: Date.now(), older }
+          {
+            now: Date.now(),
+            older,
+            pinOrder: pinOrderStore().state,
+          }
         ),
         loading: sources.some(({ store }) => store.state.loading),
       }
@@ -1871,6 +1880,7 @@ function useOtherMachineSidebar(machine: MachineInfo) {
         },
         onTogglePinnedAgent: (entry: AgentListEntry) => {
           const key = agentListEntryKey(entry)
+          forgetPinPlace(machine.id, key)
           changePinnedKeys((current) =>
             current.includes(key)
               ? current.filter((other) => other !== key)

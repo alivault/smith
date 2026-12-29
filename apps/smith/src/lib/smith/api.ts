@@ -1443,6 +1443,8 @@ export type SidebarStateSnapshot = {
   projects: Array<string>
   pinnedAgentKeys: Array<string>
   collapsedProjects: Record<string, boolean>
+  /** An older server does not have it. */
+  pinOrder?: Array<string>
   revision: number
   initialized: boolean
 }

@@ -22,6 +22,7 @@ export const SIDEBAR_PROJECTS_STORAGE_KEY = "smith-sidebar-directories"
 export const COLLAPSED_PROJECTS_STORAGE_KEY = "smith-collapsed-directories"
 // Stored name: do not change.
 export const PINNED_AGENTS_STORAGE_KEY = "smith-pinned-sessions"
+export const PIN_ORDER_STORAGE_KEY = "smith-pin-order"
 // Stored name: do not change.
 export const RECENT_PROJECTS_STORAGE_KEY = "smith-recent-directories"
 export const RECENT_PROJECTS_LIMIT = 8
@@ -436,6 +437,19 @@ export function readStoredPinnedAgentKeys(machineId: string) {
     const raw = machineLocalStorageGetItem(machineId, PINNED_AGENTS_STORAGE_KEY)
     if (!raw) return []
     return normalizeAgentSelectionKeys(JSON.parse(raw))
+  } catch {
+    return []
+  }
+}
+
+/** The order of the pins of all machines; only the hub's machine has it. */
+export function readStoredPinOrder(machineId: string): Array<string> {
+  try {
+    const raw = machineLocalStorageGetItem(machineId, PIN_ORDER_STORAGE_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : []
   } catch {
     return []
   }

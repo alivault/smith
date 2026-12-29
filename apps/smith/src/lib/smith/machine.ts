@@ -178,6 +178,7 @@ const MACHINE_SCOPED_KEYS = new Set([
   "smith-draft-directory",
   "smith-sidebar-directories",
   "smith-collapsed-directories",
+  "smith-pin-order",
   "smith-pinned-sessions",
   "smith-recent-directories",
   "smith-recent-models",

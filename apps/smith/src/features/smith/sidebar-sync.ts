@@ -1,6 +1,6 @@
 /**
  * Sync the sidebar layout across devices: the added projects in order, the
- * pinned agents, and the collapsed projects. Each machine's server keeps
+ * pinned agents, the collapsed projects, and the order of the pins. Each machine's server keeps
  * the shared copy of that machine. Local storage stays the copy that the UI
  * reads, so the sidebar shows at once when the page opens.
  *
@@ -27,10 +27,12 @@ import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
   COLLAPSED_PROJECTS_STORAGE_KEY,
   PINNED_AGENTS_STORAGE_KEY,
+  PIN_ORDER_STORAGE_KEY,
   SIDEBAR_PROJECTS_STORAGE_KEY,
   machineLocalStorageGetItem,
   machineLocalStorageSetItem,
   readStoredCollapsedProjects,
+  readStoredPinOrder,
   readStoredPinnedAgentKeys,
   readStoredSidebarProjects,
 } from "@/lib/smith"
@@ -41,17 +43,20 @@ export type SidebarSyncField =
   | "projects"
   | "pinnedAgentKeys"
   | "collapsedProjects"
+  | "pinOrder"
 
 const FIELD_BY_KEY: Record<string, SidebarSyncField> = {
   [SIDEBAR_PROJECTS_STORAGE_KEY]: "projects",
   [PINNED_AGENTS_STORAGE_KEY]: "pinnedAgentKeys",
   [COLLAPSED_PROJECTS_STORAGE_KEY]: "collapsedProjects",
+  [PIN_ORDER_STORAGE_KEY]: "pinOrder",
 }
 
 const KEY_BY_FIELD: Record<SidebarSyncField, string> = {
   projects: SIDEBAR_PROJECTS_STORAGE_KEY,
   pinnedAgentKeys: PINNED_AGENTS_STORAGE_KEY,
   collapsedProjects: COLLAPSED_PROJECTS_STORAGE_KEY,
+  pinOrder: PIN_ORDER_STORAGE_KEY,
 }
 
 /** Set after this browser added its own lists to the shared state once. */
@@ -105,6 +110,7 @@ class MachineSidebarSync {
       return readStoredSidebarProjects(this.machineId).projects
     if (field === "pinnedAgentKeys")
       return readStoredPinnedAgentKeys(this.machineId)
+    if (field === "pinOrder") return readStoredPinOrder(this.machineId)
     return readStoredCollapsedProjects(this.machineId)
   }
 
@@ -113,6 +119,7 @@ class MachineSidebarSync {
       projects: this.#readLocal("projects"),
       pinnedAgentKeys: this.#readLocal("pinnedAgentKeys"),
       collapsedProjects: this.#readLocal("collapsedProjects"),
+      pinOrder: this.#readLocal("pinOrder"),
     }
   }
 
@@ -194,6 +201,8 @@ class MachineSidebarSync {
 
   /** Write a value from the server. Returns whether it changed. */
   #writeLocal(field: SidebarSyncField, value: unknown) {
+    // An older server does not know the field: keep the value of this browser.
+    if (value === undefined) return false
     const next = JSON.stringify(value)
     const key = KEY_BY_FIELD[field]
     if (machineLocalStorageGetItem(this.machineId, key) === next) return false
@@ -289,6 +298,7 @@ class MachineSidebarSync {
           projects: [],
           pinnedAgentKeys: [],
           collapsedProjects: {},
+          pinOrder: [],
         }
         for (const field of SYNC_FIELDS) this.#dirty.add(field)
         this.#scheduleFlush(0)

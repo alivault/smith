@@ -1,6 +1,7 @@
 /**
  * The sidebar layout that all devices share, in `~/.smith/sidebar.json`: the
- * added projects in order, the pinned agents, and the collapsed projects.
+ * added projects in order, the pinned agents, the collapsed projects, and the
+ * order of the pins of all machines (only on a hub).
  * Each change increases `revision`.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
@@ -10,6 +11,12 @@ export type SidebarStateData = {
   projects: string[]
   pinnedAgentKeys: string[]
   collapsedProjects: Record<string, true>
+  /**
+   * The order of the pins of all machines of a hub, as `<machine>\n<key>`.
+   * Which agents are pinned is in `pinnedAgentKeys` of each machine. A pin
+   * that is not here goes to the top.
+   */
+  pinOrder: string[]
 }
 
 /**
@@ -20,6 +27,7 @@ type StoredSidebarState = {
   directories?: unknown
   pinnedSessionKeys?: unknown
   collapsedDirectories?: unknown
+  pinOrder?: unknown
   revision?: unknown
 }
 
@@ -33,6 +41,7 @@ export type SidebarStateChange = Partial<{
   projects: unknown
   pinnedAgentKeys: unknown
   collapsedProjects: unknown
+  pinOrder: unknown
 }>
 
 /** Trimmed, unique, non-empty strings in their first order. */
@@ -154,6 +163,7 @@ export class SidebarState {
       projects: normalizeStringList(stored?.directories),
       pinnedAgentKeys: normalizeStringList(stored?.pinnedSessionKeys),
       collapsedProjects: normalizeCollapsed(stored?.collapsedDirectories),
+      pinOrder: normalizeStringList(stored?.pinOrder),
     }
   }
 
@@ -162,6 +172,7 @@ export class SidebarState {
       projects: [...this.#data.projects],
       pinnedAgentKeys: [...this.#data.pinnedAgentKeys],
       collapsedProjects: { ...this.#data.collapsedProjects },
+      pinOrder: [...this.#data.pinOrder],
       revision: this.#revision,
       initialized: this.#initialized,
     }
@@ -204,6 +215,13 @@ export class SidebarState {
               next.collapsedProjects
             )
     }
+    if (change.pinOrder !== undefined) {
+      const value = normalizeStringList(change.pinOrder)
+      next.pinOrder =
+        base.pinOrder === undefined
+          ? value
+          : rebaseList(normalizeStringList(base.pinOrder), value, next.pinOrder)
+    }
     return this.#save(next)
   }
 
@@ -225,6 +243,10 @@ export class SidebarState {
         ...normalizeCollapsed(change.collapsedProjects),
         ...this.#data.collapsedProjects,
       },
+      pinOrder: appendMissing(
+        this.#data.pinOrder,
+        normalizeStringList(change.pinOrder)
+      ),
     })
   }
 
@@ -239,6 +261,7 @@ export class SidebarState {
       projects: [...this.#data.projects],
       pinnedAgentKeys: [...this.#data.pinnedAgentKeys],
       collapsedProjects: { ...this.#data.collapsedProjects },
+      pinOrder: [...this.#data.pinOrder],
     })
     if (!next) return { state: this.snapshot(), changed: false }
     return {
@@ -246,6 +269,7 @@ export class SidebarState {
         projects: normalizeStringList(next.projects),
         pinnedAgentKeys: normalizeStringList(next.pinnedAgentKeys),
         collapsedProjects: normalizeCollapsed(next.collapsedProjects),
+        pinOrder: normalizeStringList(next.pinOrder),
       }),
       changed: true,
     }
@@ -261,6 +285,7 @@ export class SidebarState {
       directories: this.#data.projects,
       pinnedSessionKeys: this.#data.pinnedAgentKeys,
       collapsedDirectories: this.#data.collapsedProjects,
+      pinOrder: this.#data.pinOrder,
       revision: this.#revision,
     }
     writeFileSync(temporary, JSON.stringify(stored, null, 2))

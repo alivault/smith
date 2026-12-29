@@ -852,6 +852,7 @@ export function createApi(api: ApiContext) {
         projects?: unknown
         pinnedAgentKeys?: unknown
         collapsedProjects?: unknown
+        pinOrder?: unknown
         base?: unknown
       }>()
       const base =
@@ -866,6 +867,7 @@ export function createApi(api: ApiContext) {
         ...(body.collapsedProjects !== undefined
           ? { collapsedProjects: body.collapsedProjects }
           : {}),
+        ...(body.pinOrder !== undefined ? { pinOrder: body.pinOrder } : {}),
       }
       const state =
         mode === "merge"

@@ -1,22 +1,19 @@
 /**
  * Drag an agent of the sidebar into Pinned to pin it at that place, inside
  * Pinned to move it, or from Pinned to Recent to unpin it. While a drag runs,
- * Pinned is open and shows also without rows. `pinPlace` has the rules.
+ * Pinned is open and shows also without rows. `pinDrop` has the rules.
  */
 import * as React from "react"
 import { createPortal } from "react-dom"
 import { DndContext, useDraggable } from "@dnd-kit/core"
 
-import {
-  pinPlace,
-  samePlace,
-  type AgentRow,
-  type PinPlace,
-} from "@/features/smith/agent-rows"
+import { pinDrop, samePlace, type AgentRow } from "@/features/smith/agent-rows"
 import { useDragSensors } from "@/features/smith/drag-sensors"
 import type { SidebarAgentSource } from "@/features/smith/sidebar"
+import { pinOrderStore } from "@/features/smith/sidebar-view-state"
 
-type PinDrop = ({ type: "pin" } & PinPlace) | { type: "unpin" }
+/** `gap` is the row of Pinned above which the agent goes. */
+type PinDrop = { type: "pin"; gap: number } | { type: "unpin" }
 type Point = { x: number; y: number }
 
 type PinDragState = {
@@ -95,12 +92,7 @@ export function PinDragArea({
             : null
           : {
               type: "pin",
-              ...pinPlace(
-                pinned,
-                sources.map((source) => source.machineId),
-                row!,
-                place
-              ),
+              gap: place,
             }
     setDrop((current) =>
       JSON.stringify(current) === JSON.stringify(next) ? current : next
@@ -145,7 +137,10 @@ export function PinDragArea({
     if (drop.type === "unpin") source.agentActions.onTogglePinnedAgent?.(entry)
     else {
       onPin()
-      source.agentActions.onPinAgentBefore?.(entry, drop.before)
+      const places = pinOrderStore()
+      const { order, before } = pinDrop(pinned, places.state, row, drop.gap)
+      source.agentActions.onPinAgentBefore?.(entry, before)
+      places.change(() => order)
     }
   }
   const title =
@@ -207,7 +202,7 @@ export function usePinDragRow(row: AgentRow, enabled: boolean) {
 export function usePinDrop(rows: Array<AgentRow>) {
   const { row, drop } = React.useContext(PinDragContext)
   const from = rows.findIndex((item) => samePlace(item, row))
-  const line = drop?.type === "pin" ? drop.line : -1
+  const line = drop?.type === "pin" ? drop.gap : -1
   return {
     dragging: row !== null,
     over: drop?.type === "pin",

@@ -13,6 +13,7 @@ void test("sidebar state saves changes and reloads them", async () => {
     projects: [],
     pinnedAgentKeys: [],
     collapsedProjects: {},
+    pinOrder: [],
     revision: 0,
     initialized: false,
   })
@@ -34,6 +35,7 @@ void test("sidebar state saves changes and reloads them", async () => {
     projects: ["/a", "/b"],
     pinnedAgentKeys: ["s1"],
     collapsedProjects: { "/a": true },
+    pinOrder: [],
     revision: 2,
     initialized: true,
   })
@@ -134,4 +136,26 @@ void test("rebaseList keeps entries that the device did not see", () => {
     rebaseList(["/a", "/b", "/z"], ["/z", "/b", "/a"], current),
     ["/b", "/x", "/c", "/a"]
   )
+})
+
+void test("the order of the pins is saved, and two devices keep their moves", async () => {
+  const file = join(await tempDir("smith-pin-order-"), "sidebar.json")
+  const state = new SidebarState(file)
+  state.update({ pinOrder: ["local\na", "m1\nb", "local\nc"] })
+  const base = state.snapshot().pinOrder
+  // One device adds a pin, and another one moves one from the same start.
+  state.update({ pinOrder: ["m2\nd", ...base] }, { pinOrder: base })
+  state.update(
+    { pinOrder: ["local\nc", "local\na", "m1\nb"] },
+    { pinOrder: base }
+  )
+  assert.deepEqual(new SidebarState(file).snapshot().pinOrder, [
+    "m2\nd",
+    "local\nc",
+    "local\na",
+    "m1\nb",
+  ])
+  // A change of something else keeps it.
+  state.apply((current) => ({ ...current, projects: ["/x"] }))
+  assert.equal(state.snapshot().pinOrder.length, 4)
 })

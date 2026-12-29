@@ -1,4 +1,5 @@
 import { withPinBefore } from "@/features/smith/agent-rows"
+import { forgetPinPlace } from "@/features/smith/sidebar-view-state"
 import * as React from "react"
 import { toast } from "@/lib/smith/toast"
 
@@ -777,6 +778,7 @@ function useAppShellSidebarControllerView({
   const togglePinnedAgent = (entry: AgentListEntry) => {
     const key = agentListEntryKey(entry)
     if (!key) return
+    forgetPinPlace(machineId, key)
     changePinnedKeys((current) =>
       current.includes(key)
         ? current.filter((currentKey) => currentKey !== key)

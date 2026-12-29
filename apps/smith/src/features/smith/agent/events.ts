@@ -92,7 +92,9 @@ export type SmithEventMap = {
   /** Another device changed the shared sidebar layout in local storage. */
   "smith:sidebar-state": {
     machineId: string
-    changed: Array<"projects" | "pinnedAgentKeys" | "collapsedProjects">
+    changed: Array<
+      "projects" | "pinnedAgentKeys" | "collapsedProjects" | "pinOrder"
+    >
   }
   /**
    * An agent or `smith open` asked the open pages to show an agent or a
