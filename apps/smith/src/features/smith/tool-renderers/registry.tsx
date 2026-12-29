@@ -7,6 +7,9 @@ import type { ToolBlock } from "@/lib/smith"
  *
  * - `Card` replaces the whole tool card. It is always open, for tools whose
  *   result the user must see or act on (questions, diagrams, subagents).
+ * - `standsOut` tells for which calls the `Card` is such a result, when it
+ *   gives its `fallback` for the others. The other calls roll by in the one
+ *   line of the steps while the agent works.
  * - `Body` replaces only the body of the collapsible tool card.
  * - `summary` replaces the one-line summary in the card header.
  * - `Summary` draws the summary in the card header, in place of the text of
@@ -18,6 +21,7 @@ import type { ToolBlock } from "@/lib/smith"
  */
 export type ToolRenderer = {
   Card?: React.ComponentType<ToolRendererProps>
+  standsOut?: (block: ToolBlock) => boolean
   Body?: React.ComponentType<ToolRendererProps>
   summary?: (block: ToolBlock) => string | undefined
   Summary?: React.ComponentType<ToolRendererProps>
@@ -39,6 +43,12 @@ export function registerToolRenderer(name: string, renderer: ToolRenderer) {
 
 export function toolRenderer(name: string | undefined) {
   return name ? renderers.get(name) : undefined
+}
+
+/** Whether a call shows on its own, not as one of the agent's steps. */
+export function toolStandsOut(block: ToolBlock) {
+  const renderer = toolRenderer(block.name)
+  return Boolean(renderer?.Card && (renderer.standsOut?.(block) ?? true))
 }
 
 /** The agent that a conversation view shows, for tool renderers that call the server. */

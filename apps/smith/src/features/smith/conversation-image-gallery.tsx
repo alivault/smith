@@ -120,8 +120,8 @@ function findImageElement(root: ParentNode, id: string) {
 
 /**
  * Scroll the chat to an image and flash it. An image in a closed "Worked
- * for …" group or a closed tool card is not in the document: open the
- * group or card first.
+ * for …" group, a closed group of steps in it, or a closed tool card is not
+ * in the document: open them first.
  */
 async function revealConversationImage(
   root: ParentNode,
@@ -132,6 +132,7 @@ async function revealConversationImage(
     const callId = CSS.escape(entry.callId)
     for (const selector of [
       `[data-work-call-ids~="${callId}"]`,
+      `[data-work-call-ids~="${callId}"] [data-work-call-ids~="${callId}"]`,
       `[data-tool-call-id="${callId}"]`,
     ]) {
       const container = root.querySelector<HTMLElement>(selector)
