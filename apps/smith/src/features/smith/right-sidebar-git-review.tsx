@@ -6,6 +6,11 @@ import type {
 } from "@pierre/diffs"
 import { MultiFileDiff, PatchDiff } from "@pierre/diffs/react"
 import { LineCommentForm } from "@/features/smith/line-comment-form"
+import {
+  DiffStyleToggle,
+  useDiffStyle,
+  type DiffStyle,
+} from "@/features/smith/diff-style"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import {
   AlertTriangleIcon,
@@ -54,7 +59,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { useMachineReadOnly } from "@/features/smith/machine-store"
@@ -163,7 +167,6 @@ function GitFileDiff({ file }: { file: GitChangeFile }) {
   )
 }
 
-type ReviewDiffStyle = "unified" | "split"
 type ReviewBulkGitAction =
   | "discard-all"
   | "nuke-working-tree"
@@ -308,13 +311,11 @@ function ReviewDiffLineAnnotation({
 }
 
 type FileReviewState = {
-  diffStyle: ReviewDiffStyle
   openFiles: Array<string>
   stickyReviewFileValue: string
 }
 
 type FileReviewAction =
-  | { type: "diffStyleChanged"; diffStyle: ReviewDiffStyle }
   | { type: "openFilesChanged"; openFiles: Array<string> }
   | { type: "cwdChanged" }
   | {
@@ -323,7 +324,6 @@ type FileReviewAction =
     }
 
 const initialFileReviewState: FileReviewState = {
-  diffStyle: "unified",
   openFiles: [],
   stickyReviewFileValue: "",
 }
@@ -339,10 +339,6 @@ function fileReviewReducer(
   action: FileReviewAction
 ): FileReviewState {
   switch (action.type) {
-    case "diffStyleChanged":
-      return state.diffStyle === action.diffStyle
-        ? state
-        : { ...state, diffStyle: action.diffStyle }
     case "openFilesChanged":
       return state.openFiles === action.openFiles
         ? state
@@ -417,7 +413,8 @@ function useFileReviewContentView({
     fileReviewReducer,
     initialFileReviewState
   )
-  const { diffStyle, openFiles, stickyReviewFileValue } = state
+  const { openFiles, stickyReviewFileValue } = state
+  const diffStyle = useDiffStyle()
   const setStickyReviewFileValue: React.Dispatch<
     React.SetStateAction<string>
   > = (value) => {
@@ -639,23 +636,7 @@ function useFileReviewContentView({
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <ToggleGroup
-            variant="outline"
-            size={isMobile ? "default" : "sm"}
-            value={[diffStyle]}
-            onValueChange={(values) => {
-              const value = values[0]
-              if (value === "unified" || value === "split") {
-                dispatch({ type: "diffStyleChanged", diffStyle: value })
-              }
-            }}
-          >
-            {(["unified", "split"] as const).map((value) => (
-              <ToggleGroupItem key={value} value={value}>
-                {value === "unified" ? "Unified" : "Split"}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <DiffStyleToggle />
         </div>
       </div>
       <div
@@ -783,7 +764,7 @@ function ReviewFileAccordionItem({
   onOpenFile,
 }: GitScopedProps &
   ReviewCommentProps & {
-    diffStyle: ReviewDiffStyle
+    diffStyle: DiffStyle
     file: GitChangeFile
     open: boolean
     stuck: boolean

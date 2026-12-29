@@ -24,8 +24,12 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { Spinner } from "@/components/ui/spinner"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import {
+  DiffStyleToggle,
+  useDiffStyle,
+  type DiffStyle,
+} from "@/features/smith/diff-style"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { useSmithDiffThemeOptions } from "@/features/smith/smith-diff-theme"
 import {
@@ -42,7 +46,6 @@ import type {
   GitCommitDiffTab,
   GitCommitDiffTabRequest,
 } from "@/features/smith/right-sidebar-types"
-import { useIsMobile } from "@/hooks/use-mobile"
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
 import "@/features/smith/agent/register"
 import type { GitCommitDiffMode, GitCommitDiffResponse } from "@/lib/smith/api"
@@ -53,7 +56,6 @@ export { preloadProjectFileEditor } from "@/features/smith/right-sidebar-project
 const EMPTY_DIFF_LINE_COMMENTS: Array<ComposerDiffLineComment> = []
 
 type GitCommitDiffData = Extract<GitCommitDiffResponse, { ok: true }>
-type CommitDiffStyle = "unified" | "split"
 
 type CommitDiffCommentTarget = Omit<
   ComposerDiffLineComment,
@@ -307,7 +309,7 @@ function CommitDiffFileRenderer({
   pendingComment,
 }: {
   comments: Array<ComposerDiffLineComment>
-  diffStyle: CommitDiffStyle
+  diffStyle: DiffStyle
   disableFileHeader?: boolean
   fileDiff: FileDiffMetadata
   onStartComment: (target: {
@@ -404,7 +406,7 @@ function CommitFileDiffAccordionItem({
   stuck,
 }: {
   comments: Array<ComposerDiffLineComment>
-  diffStyle: CommitDiffStyle
+  diffStyle: DiffStyle
   fileDiff: FileDiffMetadata
   index: number
   onStartComment: (target: {
@@ -486,7 +488,7 @@ function CommitSingleFileDiff({
   pendingComment,
 }: {
   comments: Array<ComposerDiffLineComment>
-  diffStyle: CommitDiffStyle
+  diffStyle: DiffStyle
   onStartComment: (target: {
     lineNumber: number
     path: string
@@ -535,7 +537,7 @@ function CommitPatchDiffs({
   stuckFileValue,
 }: {
   comments: Array<ComposerDiffLineComment>
-  diffStyle: CommitDiffStyle
+  diffStyle: DiffStyle
   onStartComment: (target: {
     lineNumber: number
     path: string
@@ -669,9 +671,8 @@ export function CommitDiffContent({
   tab: GitCommitDiffTab | undefined
 }) {
   const machineId = useMachineId()
-  const [diffStyle, setDiffStyle] = React.useState<CommitDiffStyle>("unified")
+  const diffStyle = useDiffStyle()
   const [stickyCommitFileValue, setStickyCommitFileValue] = React.useState("")
-  const isMobile = useIsMobile()
   const [commentTarget, setCommentTarget] =
     React.useState<CommitDiffCommentTarget | null>(null)
   const diffScrollRef = React.useRef<HTMLDivElement>(null)
@@ -782,20 +783,7 @@ export function CommitDiffContent({
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background p-2">
         <CommitDiffHeaderTitle tab={tab} />
-        <ToggleGroup
-          variant="outline"
-          size={isMobile ? "default" : "sm"}
-          value={[diffStyle]}
-          onValueChange={(values) => {
-            const value = values[0]
-            if (value === "unified" || value === "split") {
-              setDiffStyle(value)
-            }
-          }}
-        >
-          <ToggleGroupItem value="unified">Unified</ToggleGroupItem>
-          <ToggleGroupItem value="split">Split</ToggleGroupItem>
-        </ToggleGroup>
+        <DiffStyleToggle />
       </div>
       <div className="relative min-h-0 flex-1">
         {/* Isolated, so the sticky file headers stay below the shadows. */}
