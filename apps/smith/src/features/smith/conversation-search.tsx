@@ -1,8 +1,17 @@
 import * as React from "react"
 import { SearchIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import { Kbd } from "@/components/ui/kbd"
+import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { buildRequestUrl, fetchJson } from "./app-shell-utils"
@@ -22,7 +31,15 @@ export type SearchHit = {
   /** The tool call to show, when it is known; else the text finds it. */
   callId?: string
 }
-type Results = { items: SearchHit[]; total: number }
+type Page = { items: SearchHit[]; total: number }
+/** With the text that they are for: the old ones stay while the next load. */
+type Results = Page & { query: string }
+
+const PAGE_SIZE = 50
+/** The item that loads more results. Not the ID of a hit. */
+const MORE = "more-results"
+
+const ROLE_LABELS = { user: "You", assistant: "Assistant", tool: "Tool" }
 
 function Snippet({ text, query }: { text: string; query: string }) {
   const match = new RegExp(
@@ -56,6 +73,10 @@ export function ConversationSearch({
   const query = input.trim()
   const [offset, setOffset] = React.useState(0)
   const [results, setResults] = React.useState<Results>()
+  /** The highlighted item. */
+  const [selected, setSelected] = React.useState("")
+  /** The hit that you opened: the search starts there when it opens again. */
+  const openedRef = React.useRef("")
   const [error, setError] = React.useState("")
   const [busy, setBusy] = React.useState(false)
   const trigger = React.useRef<HTMLButtonElement>(null)
@@ -107,32 +128,40 @@ export function ConversationSearch({
           machineId,
           contextId,
           agentId,
-          searchParams: { q: query, offset, limit: 50 },
+          searchParams: { q: query, offset, limit: PAGE_SIZE },
         })
-        void fetchJson<Results>(url, { signal: controller.signal })
+        void fetchJson<Page>(url, { signal: controller.signal })
           .then((page) => {
             if (controller.signal.aborted) return
-            setResults((previous) =>
-              offset && previous
-                ? {
-                    total: page.total,
-                    items: [
-                      ...new Map(
-                        [...previous.items, ...page.items].map((item) => [
-                          item.id,
-                          item,
-                        ])
-                      ).values(),
-                    ],
-                  }
-                : page
-            )
+            if (!offset) {
+              const opened = openedRef.current
+              if (page.items.some(({ id }) => id === opened))
+                setSelected(opened)
+              setResults({ ...page, query })
+              return
+            }
+            // Go on at the first new result.
+            if (page.items[0]) setSelected(page.items[0].id)
+            setResults((previous) => ({
+              query,
+              total: page.total,
+              items: [
+                ...new Map(
+                  [...(previous?.items ?? []), ...page.items].map((item) => [
+                    item.id,
+                    item,
+                  ])
+                ).values(),
+              ],
+            }))
           })
           .catch(() => {
-            if (!controller.signal.aborted)
-              setError(
-                "Could not search this conversation. Check the connection and server version."
-              )
+            if (controller.signal.aborted) return
+            setResults(undefined)
+            setOffset(0)
+            setError(
+              "Could not search this conversation. Check the connection and server version."
+            )
           })
       },
       offset ? 0 : 180
@@ -150,15 +179,42 @@ export function ConversationSearch({
     setResults(undefined)
     setOffset(0)
   }
+  const items = query ? (results?.items ?? []) : []
+  const current = results?.query === query
+  const more = current && results.items.length < results.total
+  const highlighted =
+    (more && selected === MORE) || items.some(({ id }) => id === selected)
+      ? selected
+      : (items[0]?.id ?? "")
+  // The highlighted hit can be new in the list, and cmdk scrolls too early.
+  const showHighlighted = React.useEffectEvent(() => {
+    if (!highlighted) return
+    field.current
+      ?.closest("[cmdk-root]")
+      ?.querySelector(`[cmdk-item][data-value="${CSS.escape(highlighted)}"]`)
+      ?.scrollIntoView({ block: "nearest" })
+  })
+  React.useEffect(() => showHighlighted(), [results])
+  const loadingMore = more && results.items.length <= offset
+  const status = busy
+    ? "Opening message…"
+    : !current
+      ? "Searching…"
+      : !results.total
+        ? "No matches"
+        : `${results.total.toLocaleString()} ${results.total === 1 ? "match" : "matches"} · Newest first`
   async function choose(hit: SearchHit) {
-    if (busy) return
+    // The results of the text before this one: wait for the new ones.
+    if (busy || !current) return
     const controller = new AbortController()
     navigation.current = controller
     setBusy(true)
     setError("")
     try {
       await onJump(hit, query, controller.signal)
-      if (!controller.signal.aborted) changeOpen(false)
+      if (controller.signal.aborted) return
+      openedRef.current = hit.id
+      changeOpen(false)
     } catch {
       if (!controller.signal.aborted) {
         setError(
@@ -168,7 +224,6 @@ export function ConversationSearch({
       }
     }
   }
-  const more = results && offset + 50 < results.total
   return (
     <>
       <TitleTooltip
@@ -187,90 +242,92 @@ export function ConversationSearch({
           <SearchIcon />
         </Button>
       </TitleTooltip>
-      <Dialog open={open} onOpenChange={changeOpen}>
-        <DialogContent
-          initialFocus={field}
-          className="flex max-h-[75dvh] flex-col gap-3 overflow-hidden sm:max-w-xl"
+      <CommandDialog
+        open={open}
+        onOpenChange={changeOpen}
+        title="Search conversation"
+        description="Search the messages and the tool output of this conversation."
+        // On a phone, at the top: the keyboard covers the bottom.
+        className="max-md:top-[calc(1rem+env(safe-area-inset-top))] max-md:translate-y-0 sm:max-w-2xl"
+        initialFocus={field}
+      >
+        <Command
+          shouldFilter={false}
+          loop
+          value={highlighted}
+          onValueChange={setSelected}
         >
-          <DialogTitle>Search conversation</DialogTitle>
-          <Input
+          <CommandInput
             ref={field}
-            type="search"
             aria-label="Search messages"
-            placeholder="Search messages and tool output…"
+            placeholder="Search messages and tool output"
+            className="text-base md:text-sm"
             value={input}
             readOnly={busy}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => {
-              const value = e.currentTarget.value
+            onFocus={(event) => event.currentTarget.select()}
+            onValueChange={(value) => {
               setInput(value)
-              if (value.trim() !== query) {
-                setResults(undefined)
-                setOffset(0)
-                setError("")
-              }
-            }}
-            onKeyDown={(event) => {
-              const first = results?.items[0]
-              if (
-                event.key === "Enter" &&
-                first &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault()
-                void choose(first)
-              }
+              if (value.trim() === query) return
+              setSelected("")
+              openedRef.current = ""
+              setOffset(0)
+              setError("")
             }}
           />
-          {query && (
-            <div role="status" className="text-xs text-muted-foreground">
-              {error ||
-                (busy
-                  ? "Opening message…"
-                  : results
-                    ? results.total
-                      ? `${results.total.toLocaleString()} ${results.total === 1 ? "match" : "matches"} · Newest first`
-                      : "No matches"
-                    : "Searching…")}
-            </div>
-          )}
-          {results?.items.length ? (
-            <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain">
-              {results.items.map((hit) => (
-                <button
-                  type="button"
-                  key={hit.id}
-                  disabled={busy}
-                  className="flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left hover:bg-accent focus-visible:bg-accent"
-                  onClick={() => void choose(hit)}
-                >
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {hit.role === "user"
-                      ? "You"
-                      : hit.role === "tool"
-                        ? "Tool"
-                        : "Assistant"}{" "}
-                    · #{(hit.index + 1).toLocaleString()}
-                  </span>
-                  <span className="text-sm wrap-anywhere">
-                    <Snippet text={hit.snippet} query={query} />
-                  </span>
-                </button>
-              ))}
-              {more && (
-                <Button
-                  variant="ghost"
-                  className="w-full"
-                  disabled={busy || results.items.length <= offset}
-                  onClick={() => setOffset(offset + 50)}
-                >
-                  Load more results
-                </Button>
-              )}
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+          <span role="status" className="sr-only">
+            {query ? error || status : ""}
+          </span>
+          <CommandList className="max-h-[45dvh] md:max-h-[min(70vh,32rem)]">
+            {query && (error || !items.length) ? (
+              <CommandEmpty className="px-3 text-muted-foreground">
+                {error || status}
+              </CommandEmpty>
+            ) : null}
+            {items.length ? (
+              <CommandGroup heading={error || status}>
+                {items.map((hit) => (
+                  <CommandItem
+                    key={hit.id}
+                    value={hit.id}
+                    onSelect={() => void choose(hit)}
+                    className="items-start py-2"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {ROLE_LABELS[hit.role]} · #
+                        {(hit.index + 1).toLocaleString()}
+                      </span>
+                      <span className="wrap-anywhere">
+                        <Snippet text={hit.snippet} query={results!.query} />
+                      </span>
+                    </div>
+                  </CommandItem>
+                ))}
+                {more ? (
+                  <CommandItem
+                    value={MORE}
+                    onSelect={() => {
+                      if (!busy && !loadingMore) setOffset(offset + PAGE_SIZE)
+                    }}
+                    className="justify-center py-2 text-muted-foreground"
+                  >
+                    {loadingMore ? <Spinner /> : null}
+                    Load more results
+                  </CommandItem>
+                ) : null}
+              </CommandGroup>
+            ) : null}
+          </CommandList>
+          <div className="hidden flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground md:flex">
+            <span className="inline-flex items-center gap-1">
+              <Kbd>Enter</Kbd> Open
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Kbd>Esc</Kbd> Close
+            </span>
+          </div>
+        </Command>
+      </CommandDialog>
     </>
   )
 }
