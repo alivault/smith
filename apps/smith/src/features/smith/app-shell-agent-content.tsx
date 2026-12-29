@@ -73,30 +73,28 @@ export type AppShellAgentContentProps = {
   workingStateStore: SmithStore<AppShellWorkingState | null>
 }
 
-/** 44 px with the chip, 16 px without it (`--conversation-top`). */
+/** 44 px with the chip, 16 px without it (`--conversation-bottom`). */
 const CHIP_SPACE_PX = 28
 
 /**
- * Leaves space at the top of the conversation for the chip. When the chip
- * comes or goes, the shown text stays in place: browsers do not correct the
- * scroll position for a change of padding.
+ * Leaves space at the end of the conversation for the chip, so it does not
+ * cover the last line. The end stays in view when the chip comes: the scroller
+ * does not follow a change of padding.
  */
 function useChipSpace(
   rootRef: React.RefObject<HTMLElement | null>,
-  agentId: string | undefined,
   hasChip: boolean
 ) {
-  const shownRef = React.useRef({ agentId, hasChip })
   React.useLayoutEffect(() => {
-    const before = shownRef.current
-    shownRef.current = { agentId, hasChip }
-    if (before.agentId !== agentId || before.hasChip === hasChip) return
+    if (!hasChip) return
     const viewport = rootRef.current?.querySelector<HTMLElement>(
       "[data-conversation-viewport]"
     )
-    if (viewport && viewport.scrollTop > 0)
-      viewport.scrollTop += hasChip ? CHIP_SPACE_PX : -CHIP_SPACE_PX
-  }, [rootRef, agentId, hasChip])
+    if (!viewport) return
+    const end = viewport.scrollHeight - viewport.clientHeight
+    // The view can be some pixels from the end while content still loads.
+    if (end - viewport.scrollTop <= CHIP_SPACE_PX + 8) viewport.scrollTop = end
+  }, [rootRef, hasChip])
 }
 
 export function AppShellAgentContent({
@@ -145,7 +143,7 @@ export function AppShellAgentContent({
   const { isMobile } = useSidebar()
   const hasChip = useHasSubagents(viewerContextId, shownAgentId) && isMobile
   const rootRef = React.useRef<HTMLDivElement | null>(null)
-  useChipSpace(rootRef, shownAgentId, hasChip)
+  useChipSpace(rootRef, hasChip)
   const editAgentId = toolRenderContext.agentId
   const userMessageActions: UserMessageActions = {
     editDisabled: agentState.streaming,
@@ -201,23 +199,12 @@ export function AppShellAgentContent({
       data-smith-agent-content="true"
       className={cn(
         "relative flex min-h-0 flex-1 flex-col",
-        // Keeps the start of a message clear of the chip.
-        hasChip && "[--conversation-top:44px]"
+        // Keeps the last line clear of the chip.
+        hasChip && "[--conversation-bottom:44px]"
       )}
       ref={rootRef}
     >
       <ToolRenderContext.Provider value={toolRenderContext}>
-        {hasChip && toolRenderContext.agentId ? (
-          <div className="pointer-events-none absolute inset-x-16 top-2 z-10 flex justify-center *:pointer-events-auto">
-            <SubagentsButton
-              variant="chip"
-              // An open popup closes when another agent shows.
-              key={toolRenderContext.agentId}
-              agentId={toolRenderContext.agentId}
-              viewerContextId={viewerContextId}
-            />
-          </div>
-        ) : null}
         <UserMessageActionsContext.Provider value={userMessageActions}>
           <AppShellAgentConversation
             actionsRef={actionsRef}
@@ -241,10 +228,27 @@ export function AppShellAgentContent({
         </UserMessageActionsContext.Provider>
 
         {toolRenderContext.agentId ? (
-          // It floats over the end of the messages and takes no space, left of
+          // They float over the end of the messages and take no space, left of
           // the jump buttons.
           <div className="pointer-events-none relative z-10 h-0 shrink-0">
-            <div className="absolute inset-x-16 bottom-2 flex justify-center *:pointer-events-auto">
+            <div
+              className={cn(
+                "absolute bottom-2 flex gap-2 *:pointer-events-auto",
+                // Without space for both, the waiting card is above.
+                hasChip
+                  ? "right-16 left-4 flex-wrap-reverse"
+                  : "inset-x-16 justify-center"
+              )}
+            >
+              {hasChip ? (
+                <SubagentsButton
+                  variant="chip"
+                  // An open popup closes when another agent shows.
+                  key={toolRenderContext.agentId}
+                  agentId={toolRenderContext.agentId}
+                  viewerContextId={viewerContextId}
+                />
+              ) : null}
               <WaitingCardChip
                 agentId={toolRenderContext.agentId}
                 viewerContextId={viewerContextId}

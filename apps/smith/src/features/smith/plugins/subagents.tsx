@@ -310,8 +310,8 @@ function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
 
 /**
  * What each subagent does, behind a button that shows while the agent has
- * subagents: in the header on the desktop, and a chip that floats at the top of
- * the conversation on the phone.
+ * subagents: in the header on the desktop, and a chip that floats above the
+ * composer on the phone.
  */
 export function SubagentsButton({
   agentId,
@@ -367,7 +367,8 @@ export function SubagentsButton({
         </PopoverTrigger>
       )}
       <PopoverContent
-        align={variant === "header" ? "end" : "center"}
+        align={variant === "header" ? "end" : "start"}
+        side={variant === "header" ? "bottom" : "top"}
         aria-label="Subagents"
         className="w-88 max-w-[calc(100vw-1.5rem)] gap-1 p-1.5"
       >

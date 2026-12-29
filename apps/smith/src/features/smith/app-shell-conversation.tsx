@@ -789,7 +789,7 @@ function SearchHistoryRows({
     }
   }
   const button = (earlier: boolean, count: number) => (
-    <div className="flex justify-center pt-(--conversation-top,16px)">
+    <div className="flex justify-center pt-4">
       <Button
         size="sm"
         variant="ghost"
@@ -1176,7 +1176,7 @@ function AppShellConversationScroller({
         <MessageScrollerContent
           aria-busy={agentState.streaming}
           // `overflow-y-clip`: see `glideNewRow`.
-          className="gap-4 overflow-y-clip pt-(--conversation-top,16px) pb-4"
+          className="gap-4 overflow-y-clip pt-4 pb-(--conversation-bottom,16px)"
         >
           {isAgentViewLoading ? null : children}
         </MessageScrollerContent>
@@ -1701,7 +1701,7 @@ function ConversationHistoryHead({
     <ConversationPlainRowsContext value>
       <div
         data-conversation-history-head="true"
-        className="flex flex-col gap-4 pt-(--conversation-top,16px)"
+        className="flex flex-col gap-4 pt-4"
       >
         {groups.map((group) => (
           <ConversationGroupView

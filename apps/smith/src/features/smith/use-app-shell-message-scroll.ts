@@ -19,15 +19,6 @@ export type MessageJumpStateStore = {
 /** The space above a message after a jump. */
 const JUMP_OFFSET_PX = 8
 
-/** The same space, and the space of what floats at the top. */
-function jumpOffset(viewport: HTMLElement) {
-  const content = viewport.querySelector<HTMLElement>(
-    "[data-slot='message-scroller-content']"
-  )
-  const padding = content ? parseFloat(getComputedStyle(content).paddingTop) : 0
-  return Math.max(JUMP_OFFSET_PX, padding - JUMP_OFFSET_PX)
-}
-
 function createMessageJumpStateStore() {
   let snapshot: MessageJumpStateSnapshot = {
     hasPreviousMessageJumpTarget: false,
@@ -86,7 +77,7 @@ function messageAnchorTops(viewport: HTMLElement) {
 }
 
 function previousMessageJumpTop(viewport: HTMLElement) {
-  const viewportTop = viewport.scrollTop + jumpOffset(viewport) - 1
+  const viewportTop = viewport.scrollTop + JUMP_OFFSET_PX - 1
   let target: number | null = null
   for (const top of messageAnchorTops(viewport)) {
     if (top >= viewportTop) break
@@ -96,7 +87,7 @@ function previousMessageJumpTop(viewport: HTMLElement) {
 }
 
 function nextMessageJumpTop(viewport: HTMLElement) {
-  const viewportTop = viewport.scrollTop + jumpOffset(viewport) + 1
+  const viewportTop = viewport.scrollTop + JUMP_OFFSET_PX + 1
   const maxScrollTop = viewport.scrollHeight - viewport.clientHeight
   if (viewport.scrollTop >= maxScrollTop - 1) return null
   for (const top of messageAnchorTops(viewport)) {
@@ -310,7 +301,7 @@ export function useAppShellMessageScroll() {
     releaseFollowOutput(viewport)
     stopMomentum(viewport)
     viewport.scrollTo({
-      top: Math.max(0, top - jumpOffset(viewport)),
+      top: Math.max(0, top - JUMP_OFFSET_PX),
       behavior: "auto",
     })
   }
