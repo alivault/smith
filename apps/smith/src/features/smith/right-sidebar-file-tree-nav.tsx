@@ -8,7 +8,6 @@ import { useQueries } from "@tanstack/react-query"
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  ArrowUpIcon,
   ChevronDownIcon,
   FolderIcon,
   HouseIcon,
@@ -44,7 +43,6 @@ import {
   canGoBack,
   canGoForward,
   collapseBreadcrumbs,
-  parentFolder,
   treeBreadcrumbs,
   type FileTreeHistory,
 } from "@/lib/smith/file-tree-nav"
@@ -172,12 +170,15 @@ export function useBrowseTree({
 function PathBarButton({
   label,
   kbd,
+  compact,
   disabled,
   onClick,
   children,
 }: {
   label: string
   kbd?: string
+  /** On a phone, the button is larger. */
+  compact: boolean
   disabled?: boolean
   onClick: () => void
   children: React.ReactNode
@@ -187,8 +188,9 @@ function PathBarButton({
       <Button
         type="button"
         variant="ghost"
-        size="icon-xs"
+        size={compact ? "icon" : "icon-sm"}
         aria-label={label}
+        className="shrink-0"
         disabled={disabled}
         onClick={onClick}
       >
@@ -199,9 +201,10 @@ function PathBarButton({
 }
 
 /**
- * The bar above the tree: Back and Forward through the folders that the
- * tree showed, the parts of the folder's path (each opens its folder), Up,
- * and Home (the agent's folder). On a phone, Back and Forward are in a menu.
+ * The one row above the tree: Back and Forward through the folders that the
+ * tree showed, the parts of the folder's path (each opens its folder), and
+ * Home while the tree shows another folder than the agent's. On a phone, Back
+ * and Forward are in a menu. "Open File…" is in the menu of the "+" button.
  */
 export function FileTreePathBar({
   root,
@@ -223,13 +226,12 @@ export function FileTreePathBar({
 }) {
   const crumbs = treeBreadcrumbs(root)
   const { head, hidden, tail } = collapseBreadcrumbs(crumbs, compact ? 3 : 4)
-  const parent = parentFolder(root)
   const back = canGoBack(history)
   const forward = canGoForward(history)
   const shown = [...head, ...(hidden.length > 0 ? [null] : []), ...tail]
 
   return (
-    <div className="@container/pathbar flex h-9 shrink-0 items-center gap-0.5 border-b border-border/70 px-1.5">
+    <div className="@container/pathbar flex shrink-0 items-center gap-0.5 border-b border-border/70 p-2">
       {compact ? (
         <DropdownMenu>
           <TitleTooltip title="Back and Forward">
@@ -238,7 +240,7 @@ export function FileTreePathBar({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon"
                   aria-label="Back and Forward"
                   disabled={!back && !forward}
                 />
@@ -262,6 +264,7 @@ export function FileTreePathBar({
         <>
           <PathBarButton
             label="Back"
+            compact={compact}
             kbd={BACK_LABEL}
             disabled={!back}
             onClick={onBack}
@@ -270,6 +273,7 @@ export function FileTreePathBar({
           </PathBarButton>
           <PathBarButton
             label="Forward"
+            compact={compact}
             kbd={FORWARD_LABEL}
             disabled={!forward}
             onClick={onForward}
@@ -357,22 +361,15 @@ export function FileTreePathBar({
           })}
         </BreadcrumbList>
       </Breadcrumb>
-      <PathBarButton
-        label="Up"
-        disabled={!parent}
-        onClick={() => {
-          if (parent) onNavigate(parent)
-        }}
-      >
-        <ArrowUpIcon />
-      </PathBarButton>
-      <PathBarButton
-        label="Agent's folder"
-        disabled={!cwd || root === cwd}
-        onClick={() => onNavigate(cwd)}
-      >
-        <HouseIcon />
-      </PathBarButton>
+      {cwd && root !== cwd ? (
+        <PathBarButton
+          label="Agent's folder"
+          compact={compact}
+          onClick={() => onNavigate(cwd)}
+        >
+          <HouseIcon />
+        </PathBarButton>
+      ) : null}
     </div>
   )
 }

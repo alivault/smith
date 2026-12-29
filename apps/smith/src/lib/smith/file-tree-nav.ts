@@ -63,15 +63,6 @@ export function goForward(history: FileTreeHistory | null) {
   return { ...history, index: history.index + 1 }
 }
 
-/** The parent of a folder, or null for "/". */
-export function parentFolder(folder: string) {
-  const trimmed = trimFolder(folder)
-  if (!trimmed || trimmed === "/") return null
-  const slash = trimmed.lastIndexOf("/")
-  if (slash < 0) return null
-  return slash === 0 ? "/" : trimmed.slice(0, slash)
-}
-
 /** Whether `path` is inside `folder` (not the folder itself). */
 export function isInsideFolder(path: string, folder: string) {
   const parent = trimFolder(folder)

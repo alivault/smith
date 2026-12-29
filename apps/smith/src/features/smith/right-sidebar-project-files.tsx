@@ -117,7 +117,6 @@ import {
   FILE_TREE_BACK_SHORTCUT,
   FILE_TREE_FORWARD_SHORTCUT,
   FileTreePathBar,
-  folderListQueryOptions,
   joinTreeFolder,
   useBrowseTree,
 } from "@/features/smith/right-sidebar-file-tree-nav"
@@ -756,7 +755,6 @@ export function ProjectFilesWorkspace({
   const machineId = useMachineId()
   const isMobile = useIsMobile()
   const normalizedCwd = normalizeCwd(cwd)
-  const [openFileDialogOpen, setOpenFileDialogOpen] = React.useState(false)
   const inlinePreview = previewMode === "inline"
   const showInlinePreview = inlinePreview && Boolean(activeFilePath)
   const cwdFolder = trimFolder(normalizedCwd)
@@ -787,11 +785,6 @@ export function ProjectFilesWorkspace({
       gitAvailable && active && viewerContextId && normalizedCwd && !browsing
     ),
     select: (data) => data.files ?? [],
-    notifyOnChangeProps: ["data"],
-  })
-  const rootListQuery = useQuery({
-    ...folderListQueryOptions({ machineId, viewerContextId, dir: root }),
-    enabled: Boolean(active && viewerContextId && browsing),
     notifyOnChangeProps: ["data"],
   })
   const projectPaths = fileTreeQuery.data ?? EMPTY_PROJECT_FILE_PATHS
@@ -844,12 +837,6 @@ export function ProjectFilesWorkspace({
     if (canGoForward(treeHistory)) onTreeHistoryChange?.(goForward(treeHistory))
   }
 
-  const headerCount = browsing
-    ? typeof rootListQuery.data?.total === "number"
-      ? `${rootListQuery.data.total.toLocaleString()} items`
-      : ""
-    : `${treePaths.length.toLocaleString()} files`
-
   return (
     <div
       className={cn(
@@ -872,22 +859,6 @@ export function ProjectFilesWorkspace({
       }}
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 p-2">
-          <div className="text-xs font-bold tracking-[0.04em] text-muted-foreground uppercase">
-            {headerCount}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setOpenFileDialogOpen(true)
-              }}
-            >
-              Open File
-            </Button>
-          </div>
-        </div>
         {onTreeHistoryChange && cwdFolder ? (
           <FileTreePathBar
             root={root}
@@ -983,12 +954,6 @@ export function ProjectFilesWorkspace({
           </div>
         </div>
       ) : null}
-      <ProjectOpenFileDialog
-        open={openFileDialogOpen}
-        onOpenChange={setOpenFileDialogOpen}
-        paths={paths}
-        onOpenFile={onOpenFile}
-      />
     </div>
   )
 }
