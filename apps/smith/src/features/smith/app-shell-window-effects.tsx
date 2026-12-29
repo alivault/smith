@@ -28,7 +28,13 @@ import {
 import { useMachineId } from "@/lib/smith/machine-context"
 
 function playSoundOf(event: AgentDoneEvent) {
-  void playSound(event.outcome === "error" ? "error" : "done")
+  void playSound(
+    event.outcome === "error"
+      ? "error"
+      : event.parent
+        ? "subagent-done"
+        : "done"
+  )
 }
 
 /** The desktop notification for a finished agent. */

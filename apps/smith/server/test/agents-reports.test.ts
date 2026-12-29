@@ -111,12 +111,12 @@ void test("only outstanding local and remote reports keep nested agents waiting 
   const done = new Promise((resolve) => {
     first.hub.subscribe(({ agentId, payload }) => {
       if (agentId === b && payload.type === "agent_done")
-        resolve(payload.waiting)
+        resolve({ waiting: payload.waiting, parent: payload.parent })
     })
   })
   await child.submit({ type: "input", content: "delegate" }, ctx)
   await child.waitForIdle(ctx)
-  assert.equal(await done, "subagents")
+  assert.deepEqual(await done, { waiting: "subagents", parent: a })
   assert.equal(first.viewers.isUnread(b), false)
   await first.agents.flushMeta()
   await first.harness.close(ctx)

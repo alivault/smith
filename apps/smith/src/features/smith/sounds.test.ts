@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test"
 
+import type { SmithSound } from "./sounds"
+
 let played: Array<string>
 let missing: Set<string>
 
@@ -50,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function play(...sounds: Array<"done" | "error" | "needs-input">) {
+async function play(...sounds: Array<SmithSound>) {
   const { playSound } = await import("./sounds")
   const results = sounds.map(playSound)
   await vi.advanceTimersByTimeAsync(200)
@@ -59,10 +61,12 @@ async function play(...sounds: Array<"done" | "error" | "needs-input">) {
 
 test("each sound plays its own file", async () => {
   await play("done")
+  await play("subagent-done")
   await play("needs-input")
   await play("error")
   expect(played).toEqual([
     "/sounds/done.mp3",
+    "/sounds/subagent-done.mp3",
     "/sounds/needs-input.mp3",
     "/sounds/error.mp3",
   ])

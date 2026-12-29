@@ -1028,6 +1028,8 @@ export type AgentDoneEvent = {
   reason: "agent" | "manual_compaction"
   outcome?: "success" | "error"
   completedAt: string
+  /** The agent that spawned this one. Older servers do not send it. */
+  parent?: string
   /** The turn ended, but the agent waits on a timer, a watch, or a job. */
   waiting?: string
 }

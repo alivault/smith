@@ -1,10 +1,11 @@
 /**
  * The sounds that tell the user about agents that they do not look at: a turn
- * ended, an agent or a job waits for the user, a turn stopped on an error.
+ * ended (a subagent has its own, quieter sound), an agent or a job waits for
+ * the user, a turn stopped on an error.
  * The most important one is first: of sounds at the same time, only that one
  * plays.
  */
-const SOUNDS = ["error", "needs-input", "done"] as const
+const SOUNDS = ["error", "needs-input", "done", "subagent-done"] as const
 export type SmithSound = (typeof SOUNDS)[number]
 
 const soundUrl = (sound: SmithSound) => `/sounds/${sound}.mp3`

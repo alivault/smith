@@ -1821,6 +1821,7 @@ export class Agents implements HostAgents {
         reason,
         outcome: stopReason === "error" ? "error" : "success",
         completedAt: new Date().toISOString(),
+        ...(meta?.parent ? { parent: meta.parent } : {}),
         // This turn ended, but the agent will continue when a wait ends.
         ...(this.#waiting.has(id) ? { waiting: this.#waiting.get(id) } : {}),
       },
