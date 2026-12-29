@@ -1,6 +1,7 @@
 import * as React from "react"
 
 import type { HistoryLoadKind } from "@/features/smith/conversation-history-window"
+import { NewAgentGreeting } from "@/features/smith/new-agent-greeting"
 import {
   AppShellComposerController,
   NewAgentComposerSelectors,
@@ -162,8 +163,11 @@ export function AppShellAgentContent({
       <div
         {...fileDrop.handlers}
         // The composer is where it stays after the first message.
-        className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-end justify-items-center overflow-auto px-4 pt-4 pb-[max(0.375rem,var(--safe-bottom))]"
+        className="relative grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] justify-items-center overflow-auto px-4 pt-4 pb-[max(0.375rem,var(--safe-bottom))]"
       >
+        <NewAgentGreeting
+          project={agentState.cwd?.trim() || defaultNewAgentProject.trim()}
+        />
         <AppShellComposerController
           actionsRef={actionsRef}
           composerPanelRef={composerPanelRef}
@@ -228,12 +232,10 @@ export function AppShellAgentContent({
             isAgentViewLoading={isAgentViewLoading}
             isSubmitting={isSubmitting}
             onCancelCompaction={onCancelCompaction}
-            onCreateAgent={onCreateAgent}
             onLoadHistory={onLoadHistory}
             onUnloadHistory={onUnloadHistory}
             onPrefetchHistoryHead={onPrefetchHistoryHead}
             agentStore={agentStore}
-            viewerContextId={viewerContextId}
             workingStateStore={workingStateStore}
           />
         </UserMessageActionsContext.Provider>

@@ -9,25 +9,12 @@ import {
   ArrowUpToLineIcon,
 } from "lucide-react"
 
-import { SmithMark } from "@/components/smith-mark"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import { TitleTooltip } from "@/components/ui/tooltip"
-import {
-  formatDisplayPath,
-  shallowRecordEqual,
-} from "@/features/smith/app-shell-common"
+import { shallowRecordEqual } from "@/features/smith/app-shell-common"
 import type {
   AppShellComposerActions,
   AppShellComposerSnapshot,
@@ -42,7 +29,7 @@ import {
   COMPACT_WORKING_LABEL,
   type AppShellWorkingState,
 } from "@/features/smith/app-shell-working-state"
-import { DraftGitStatusBadge } from "@/features/smith/right-sidebar-git-header-actions"
+import { NewAgentGreeting } from "@/features/smith/new-agent-greeting"
 import {
   conversationNavShortcut,
   formatShortcutLabel,
@@ -1751,9 +1738,7 @@ function AppShellConversationEmptyState({
   cwd,
   isAgentViewLoading,
   isSubmitting,
-  onCreateAgent,
   streaming,
-  viewerContextId,
   workingStateStore,
 }: {
   awaitingFirstTurn: boolean
@@ -1762,9 +1747,7 @@ function AppShellConversationEmptyState({
   cwd?: string
   isAgentViewLoading: boolean
   isSubmitting: boolean
-  onCreateAgent: () => void
   streaming: boolean
-  viewerContextId: string
   workingStateStore: SmithStore<AppShellWorkingState | null>
 }) {
   const hasMessages = useConversationHasMessages(conversationItemsStore)
@@ -1809,33 +1792,9 @@ function AppShellConversationEmptyState({
   if (hasMessages) return null
 
   return (
-    <Empty className="absolute inset-0">
-      <EmptyHeader>
-        <EmptyMedia className="text-muted-foreground">
-          <SmithMark className="h-6 w-auto" />
-        </EmptyMedia>
-        <EmptyTitle>
-          {draft ? "New agent" : "Start a new conversation"}
-        </EmptyTitle>
-        <EmptyDescription>
-          {draft
-            ? undefined
-            : "This is the native Smith agent view backed by the new TypeScript runtime."}
-        </EmptyDescription>
-      </EmptyHeader>
-      {draft ? (
-        <EmptyContent className="flex flex-col items-center gap-3">
-          {cwd ? (
-            <Badge variant="outline">{formatDisplayPath(cwd)}</Badge>
-          ) : null}
-          <DraftGitStatusBadge viewerContextId={viewerContextId} cwd={cwd} />
-        </EmptyContent>
-      ) : (
-        <EmptyContent>
-          <Button onClick={onCreateAgent}>New agent</Button>
-        </EmptyContent>
-      )}
-    </Empty>
+    <div className="absolute inset-0">
+      <NewAgentGreeting project={cwd?.trim() ?? ""} />
+    </div>
   )
 }
 
@@ -1935,13 +1894,11 @@ export const AppShellAgentConversation = React.memo(
     isAgentViewLoading,
     isSubmitting,
     onCancelCompaction,
-    onCreateAgent,
     onLoadHistory,
     onUnloadHistory,
     onPrefetchHistoryHead,
     agentStore,
     queueRef,
-    viewerContextId,
     workingStateStore,
   }: {
     actionsRef: React.RefObject<AppShellComposerActions>
@@ -1955,13 +1912,11 @@ export const AppShellAgentConversation = React.memo(
     isAgentViewLoading: boolean
     isSubmitting: boolean
     onCancelCompaction: () => void
-    onCreateAgent: () => void
     onLoadHistory: (kind: HistoryLoadKind) => Promise<boolean>
     onUnloadHistory: (start: ConversationItem) => void
     onPrefetchHistoryHead: () => void
     agentStore: SmithStore<AgentState>
     queueRef: React.RefObject<ConversationQueueHandle | null>
-    viewerContextId: string
     workingStateStore: SmithStore<AppShellWorkingState | null>
   }) {
     const agentState = useAppShellConversationAgentState(agentStore)
@@ -2032,9 +1987,7 @@ export const AppShellAgentConversation = React.memo(
               draft={agentState.draft}
               isAgentViewLoading={isAgentViewLoading}
               isSubmitting={isSubmitting}
-              onCreateAgent={onCreateAgent}
               streaming={agentState.streaming}
-              viewerContextId={viewerContextId}
               workingStateStore={workingStateStore}
             />
           }

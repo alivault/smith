@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { Badge } from "@/components/ui/badge"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
   formatHeaderGitStatusText,
@@ -155,29 +154,4 @@ export function HeaderGitStatusText({
       ) : null}
     </span>
   )
-}
-
-export function DraftGitStatusBadge({
-  viewerContextId,
-  cwd,
-}: {
-  viewerContextId: string
-  cwd?: string
-}) {
-  const machineId = useMachineId()
-  const normalizedCwd = normalizeCwd(cwd)
-  const statusQuery = useQuery({
-    ...gitStatusQueryOptions({
-      machineId,
-      viewerContextId,
-      cwd: normalizedCwd,
-    }),
-    enabled: Boolean(viewerContextId && normalizedCwd),
-    select: selectGitStatusSummary,
-    notifyOnChangeProps: ["data"],
-  })
-
-  if (!statusQuery.data?.label) return null
-
-  return <Badge variant="outline">{statusQuery.data.label}</Badge>
 }
