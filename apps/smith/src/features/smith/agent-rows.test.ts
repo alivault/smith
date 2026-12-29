@@ -3,6 +3,8 @@ import { describe, expect, test } from "vite-plus/test"
 import {
   agentLists,
   agentRowKey,
+  agentRowStatus,
+  agentsWithWorkingSubagents,
   buildAgentTree,
   projectsByLastUse,
 } from "@/features/smith/agent-rows"
@@ -63,13 +65,39 @@ describe("buildAgentTree", () => {
     ])
     expect(tree.subagentsByKey.get(keyOf("a"))).toEqual({
       count: 3,
+      working: 0,
       asks: true,
     })
     expect(tree.subagentsByKey.get(keyOf("b"))).toEqual({
       count: 1,
+      working: 0,
       asks: true,
     })
     expect(tree.subagentsByKey.get(keyOf("d"))).toBeUndefined()
+  })
+
+  test("a row works while a subagent at any level works", () => {
+    const entries = [
+      agent("a", 1, { waiting: "subagents" }),
+      agent("b", 1, { parent: "a", waiting: "subagents" }),
+      agent("c", 1, { parent: "b", streaming: true }),
+      // A question is not work, although its turn runs.
+      agent("d", 1, { waiting: "subagents" }),
+      agent("e", 1, { parent: "d", streaming: true, needsInput: true }),
+    ]
+    const working = agentsWithWorkingSubagents(
+      new Map(entries.map((entry) => [keyOf(entry.id!), entry]))
+    )
+    expect([...working]).toEqual(["a", "b"])
+
+    const one = { working: 1 }
+    expect(agentRowStatus({ waiting: "subagents" }, one)).toBe("working")
+    expect(agentRowStatus({ waiting: "subagents" }, { working: 0 })).toBe(
+      "pending"
+    )
+    expect(agentRowStatus({}, one)).toBe("working")
+    expect(agentRowStatus({ unread: true }, one)).toBe("done")
+    expect(agentRowStatus({ needsInput: true }, one)).toBe("waiting")
   })
 
   test("the row of a subagent is that of its parent, or the pinned one", () => {

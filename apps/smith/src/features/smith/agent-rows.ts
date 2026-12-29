@@ -13,6 +13,8 @@ import { agentListEntryKey } from "@/lib/smith/storage"
 /** The subagents below an agent, at all levels. */
 export type SubagentCount = {
   count: number
+  /** How many of them work now. */
+  working: number
   /** One of them waits for an answer of the user. */
   asks: boolean
 }
@@ -49,17 +51,57 @@ export function buildAgentTree(entries: Iterable<AgentListEntry>): AgentTree {
     const key = agentListEntryKey(entry)
     if (!key || counted.has(key)) continue
     counted.add(key)
+    const works = agentStatusGroup(entry) === "working"
     let above = parentByKey.get(key)
     while (above) {
       const current = subagentsByKey.get(above)
       subagentsByKey.set(above, {
         count: (current?.count ?? 0) + 1,
+        working: (current?.working ?? 0) + (works ? 1 : 0),
         asks: Boolean(current?.asks || entry.needsInput),
       })
       above = parentByKey.get(above)
     }
   }
   return { keyById, parentByKey, subagentsByKey }
+}
+
+/**
+ * The state that the row of an agent shows. The row stands for its subagents
+ * too: it works while one of them works. An agent that is done and unread
+ * stays "done", and a question stays a question.
+ */
+export function agentRowStatus(
+  entry: Parameters<typeof agentStatusGroup>[0],
+  subagents: Pick<SubagentCount, "working"> | undefined
+) {
+  const status = agentStatusGroup(entry)
+  return subagents?.working && (status === "pending" || status === "idle")
+    ? "working"
+    : status
+}
+
+export function subagentsWorkingLabel(count: number) {
+  return count === 1 ? "1 subagent working" : `${count} subagents working`
+}
+
+const workingParents = new WeakMap<object, ReadonlySet<string>>()
+
+/** The IDs of the agents with a subagent that works, at any level. */
+export function agentsWithWorkingSubagents(
+  entries: ReadonlyMap<string, AgentListEntry>
+) {
+  let ids = workingParents.get(entries)
+  if (!ids) {
+    const { keyById, subagentsByKey } = buildAgentTree(entries.values())
+    ids = new Set(
+      [...keyById]
+        .filter(([, key]) => subagentsByKey.get(key)?.working)
+        .map(([id]) => id)
+    )
+    workingParents.set(entries, ids)
+  }
+  return ids
 }
 
 const NO_PINS: ReadonlySet<string> = new Set()

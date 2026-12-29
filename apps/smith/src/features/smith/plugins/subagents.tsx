@@ -34,7 +34,14 @@ import {
   TraceTitle,
 } from "@/components/ui/trace"
 import { AgentContextMenu } from "@/features/smith/agent-context-menu"
-import { useSidebarAgent } from "@/features/smith/sidebar-store-context"
+import {
+  agentRowStatus,
+  subagentsWorkingLabel,
+} from "@/features/smith/agent-rows"
+import {
+  useSidebarAgent,
+  useWorkingParents,
+} from "@/features/smith/sidebar-store-context"
 import { agentWaitingLabel } from "@/features/smith/agent-waiting"
 import {
   emitSmithEvent,
@@ -100,37 +107,61 @@ function stopAgent(
   ).catch((error: unknown) => toast.error(errorText(error)))
 }
 
-function SubagentStatus({ subagent }: { subagent: Subagent }) {
-  if (subagent.needsInput)
-    return (
-      <MessageCircleQuestionIcon
-        className="size-4 shrink-0 text-amber-500"
-        aria-label="Waiting for you"
-      />
-    )
-  if (subagent.busy) return <Spinner size="xs" aria-label="Working" />
-  // The same clock as the agent's row in the left sidebar.
-  if (subagent.waiting)
-    return (
-      <ClockIcon
-        className="size-3.5 shrink-0 text-muted-foreground"
-        aria-label={agentWaitingLabel(subagent.waiting)}
-      />
-    )
-  // As in the left sidebar: a blue dot until the user opens it, then nothing.
-  return subagent.unread ? (
-    <span
-      role="img"
-      className="size-2 shrink-0 rounded-full bg-primary"
-      aria-label="Done, unread"
-    />
-  ) : null
+/** The same rule as for the row of an agent in the sidebar. */
+function subagentState(
+  subagent: Subagent,
+  workingParents: ReadonlySet<string>
+) {
+  return agentRowStatus(
+    { ...subagent, streaming: subagent.busy },
+    { working: workingParents.has(subagent.id) ? 1 : 0 }
+  )
 }
 
-function subagentStatusText(subagent: Subagent, now: number) {
-  if (subagent.needsInput) return "Waiting for your answer"
-  if (subagent.busy) return "Working"
-  if (subagent.waiting) return agentWaitingLabel(subagent.waiting)
+function SubagentStatus({ subagent }: { subagent: Subagent }) {
+  const workingParents = useWorkingParents()
+  switch (subagentState(subagent, workingParents)) {
+    case "waiting":
+      return (
+        <MessageCircleQuestionIcon
+          className="size-4 shrink-0 text-amber-500"
+          aria-label="Waiting for you"
+        />
+      )
+    case "working":
+      return <Spinner size="xs" aria-label="Working" />
+    case "pending":
+      // The same clock as the agent's row in the left sidebar.
+      return (
+        <ClockIcon
+          className="size-3.5 shrink-0 text-muted-foreground"
+          aria-label={agentWaitingLabel(subagent.waiting ?? "")}
+        />
+      )
+    case "done":
+      // As in the left sidebar: a blue dot until the user opens it.
+      return (
+        <span
+          role="img"
+          className="size-2 shrink-0 rounded-full bg-primary"
+          aria-label="Done, unread"
+        />
+      )
+    default:
+      return null
+  }
+}
+
+function subagentStatusText(
+  subagent: Subagent,
+  now: number,
+  workingParents: ReadonlySet<string>
+) {
+  const state = subagentState(subagent, workingParents)
+  if (state === "waiting") return "Waiting for your answer"
+  if (state === "working")
+    return subagent.busy ? "Working" : "Its subagents work"
+  if (state === "pending") return agentWaitingLabel(subagent.waiting ?? "")
   return subagent.lastMessageAt
     ? `Done ${relativeTime(subagent.lastMessageAt, now)}`
     : "Idle"
@@ -198,6 +229,7 @@ function SubagentRow({
   now: number
   viewerContextId: string
 }) {
+  const workingParents = useWorkingParents()
   const machineId = useMachineId()
   return (
     <SubagentMenu subagent={subagent} viewerContextId={viewerContextId}>
@@ -228,7 +260,10 @@ function SubagentRow({
               {subagent.title}
             </ItemTitle>
             <ItemDescription className="line-clamp-1 break-all">
-              {[subagentStatusText(subagent, now), previewText(subagent)]
+              {[
+                subagentStatusText(subagent, now, workingParents),
+                previewText(subagent),
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </ItemDescription>
@@ -272,26 +307,27 @@ type SubagentsListProps = {
   viewerContextId: string
 }
 
-function subagentsSummary(state: AgentExtensionState) {
-  const subagents = subagentsFrom(state)
-  // One state for each subagent, as in its row.
-  const asking = subagents.filter((subagent) => subagent.needsInput)
-  const rest = subagents.filter((subagent) => !subagent.needsInput)
-  const working = rest.filter((subagent) => subagent.busy)
-  const idle = rest.filter((subagent) => !subagent.busy)
-  const waiting = idle.filter((subagent) => subagent.waiting)
-  // Only what the user has not seen: the others can be old.
-  const done = idle.filter((subagent) => !subagent.waiting && subagent.unread)
-  return (
-    [
-      asking.length && `${asking.length} waiting for you`,
-      working.length && `${working.length} working`,
-      waiting.length && `${waiting.length} waiting`,
-      done.length && `${done.length} done`,
-    ]
-      .filter(Boolean)
-      .join(", ") || undefined
-  )
+/** How many subagents are in each state, as in their rows. */
+function subagentCounts(
+  subagents: Array<Subagent>,
+  workingParents: ReadonlySet<string>
+) {
+  const counts = { waiting: 0, working: 0, pending: 0, done: 0, idle: 0 }
+  for (const subagent of subagents)
+    counts[subagentState(subagent, workingParents)] += 1
+  return counts
+}
+
+function subagentsSummary(counts: ReturnType<typeof subagentCounts>) {
+  return [
+    counts.waiting && `${counts.waiting} waiting for you`,
+    counts.working && `${counts.working} working`,
+    counts.pending && `${counts.pending} waiting`,
+    // Only what the user has not seen: the others can be old.
+    counts.done && `${counts.done} done`,
+  ]
+    .filter(Boolean)
+    .join(", ")
 }
 
 function subagentsBusy(state: AgentExtensionState) {
@@ -347,11 +383,11 @@ export function useHasSubagents(viewerContextId: string, agentId?: string) {
 
 /** The most important state of the subagents, as the icon of the button. */
 function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
-  const live =
-    subagents.find((subagent) => subagent.needsInput) ??
-    subagents.find((subagent) => subagent.busy) ??
-    subagents.find((subagent) => subagent.waiting) ??
-    subagents.find((subagent) => subagent.unread)
+  const workingParents = useWorkingParents()
+  const states = subagents.map((item) => subagentState(item, workingParents))
+  const live = (["waiting", "working", "pending", "done"] as const)
+    .map((state) => subagents[states.indexOf(state)])
+    .find(Boolean)
   return live ? (
     <SubagentStatus subagent={live} />
   ) : (
@@ -377,12 +413,17 @@ export function SubagentsButton({
   viewerContextId: string
 }) {
   const [open, setOpen] = React.useState(false)
+  const workingParents = useWorkingParents()
   const state = useAgentExtensions(viewerContextId, agentId).data ?? {}
   const subagents = subagentsFrom(state)
   if (subagents.length === 0) return null
-  const summary = subagentsSummary(state)
-  const count =
+  const counts = subagentCounts(subagents, workingParents)
+  const summary = subagentsSummary(counts)
+  const all =
     subagents.length === 1 ? "1 subagent" : `${subagents.length} subagents`
+  // A question comes first: its amber icon is not about those that work.
+  const working = counts.waiting ? 0 : counts.working
+  const label = working ? subagentsWorkingLabel(working) : all
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {variant === "header" ? (
@@ -391,17 +432,17 @@ export function SubagentsButton({
             <Button
               type="button"
               variant="ghost"
-              aria-label={summary ? `${count}: ${summary}` : count}
+              aria-label={summary ? `${all}: ${summary}` : all}
               data-subagents-button="true"
               className="gap-1.5 px-2 font-normal tabular-nums"
             />
           }
         >
           <SubagentsIcon subagents={subagents} />
-          {subagents.length}
+          {working || subagents.length}
           {/* In a narrow pane, the title needs the space. */}
           <span className="-ml-0.5 @max-lg:hidden">
-            {subagents.length === 1 ? "subagent" : "subagents"}
+            {label.slice(label.indexOf(" ") + 1)}
           </span>
         </PopoverTrigger>
       ) : (
@@ -417,7 +458,7 @@ export function SubagentsButton({
           }
         >
           <SubagentsIcon subagents={subagents} />
-          <span className="truncate tabular-nums">{count}</span>
+          <span className="truncate tabular-nums">{label}</span>
         </PopoverTrigger>
       )}
       <PopoverContent

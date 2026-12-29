@@ -36,9 +36,15 @@ export function useAgentExtensions<T = AgentExtensionState>(
   useSmithEvent("smith:agent-extensions", (detail) => {
     if (!agentId || (detail.agentId !== agentId && detail.agentId !== "*"))
       return
-    void queryClient.invalidateQueries({
-      queryKey: agentExtensionsQueryKey(viewerContextId, agentId),
-    })
+    const queryKey = agentExtensionsQueryKey(viewerContextId, agentId)
+    void (async () => {
+      // An invalidation does not start the first load again, so its answer
+      // could be from before this change.
+      const query = queryClient.getQueryState(queryKey)
+      if (query?.fetchStatus === "fetching" && query.data === undefined)
+        await queryClient.cancelQueries({ queryKey })
+      await queryClient.invalidateQueries({ queryKey })
+    })()
   })
   return useQuery({
     queryKey: agentExtensionsQueryKey(viewerContextId, agentId ?? ""),

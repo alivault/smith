@@ -5,6 +5,7 @@
  */
 import * as React from "react"
 
+import { agentsWithWorkingSubagents } from "@/features/smith/agent-rows"
 import { agentStatusGroup } from "@/features/smith/agent-status"
 import type {
   AppShellSidebarStore,
@@ -38,10 +39,27 @@ export function useTurnStartedAt(agentId: string | undefined) {
   })
 }
 
+const NO_IDS: ReadonlySet<string> = new Set()
+
+function workingParentsOf(snapshot: Partial<AppShellSidebarStoreSnapshot>) {
+  const entries = snapshot.derived?.sidebarAgentEntriesByKey
+  return entries ? agentsWithWorkingSubagents(entries) : NO_IDS
+}
+
+/** The IDs of the agents with a subagent that works, at any level. */
+export function useWorkingParents() {
+  const store = React.useContext(SidebarStoreContext)
+  const source: typeof EMPTY_STORE = store ?? EMPTY_STORE
+  return useSelector(source, workingParentsOf, {
+    compare: (left, right) =>
+      left.size === right.size && [...left].every((id) => right.has(id)),
+  })
+}
+
 /**
  * What an agent waits on (a job, a timer, a watch or subagents), or "" while
- * it works, needs the user or waits on nothing. The same rule as for the clock
- * in its sidebar row.
+ * it or one of its subagents works, it needs the user, or it waits on nothing.
+ * The same rule as for the clock in its sidebar row.
  */
 export function useAgentWaiting(agentId: string | undefined) {
   const store = React.useContext(SidebarStoreContext)
@@ -50,7 +68,9 @@ export function useAgentWaiting(agentId: string | undefined) {
     const agent = agentId
       ? snapshot.derived?.sidebarAgents.find((entry) => entry.id === agentId)
       : undefined
-    return agent?.waiting && agentStatusGroup(agent) === "pending"
+    return agent?.waiting &&
+      agentStatusGroup(agent) === "pending" &&
+      !workingParentsOf(snapshot).has(agent.id ?? "")
       ? agent.waiting
       : ""
   })

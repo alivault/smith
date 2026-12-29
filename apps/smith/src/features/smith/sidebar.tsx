@@ -127,9 +127,12 @@ import { sidebarSlotRef, useSidebarSlot } from "@/features/smith/sidebar-slots"
 import {
   agentLists,
   agentRowKey,
+  agentRowStatus,
   buildAgentTree,
+  subagentsWorkingLabel,
   type AgentRow,
   type AgentTree,
+  type SubagentCount as SubagentCountState,
 } from "@/features/smith/agent-rows"
 import { agentPromptTime } from "@/features/smith/agent-order"
 import { collapsedSectionStore } from "@/features/smith/sidebar-view-state"
@@ -493,44 +496,74 @@ type SidebarAgentActions = AgentMenuActions & {
   onAgentClick?: (entry: AgentListEntry, modifiers: AgentClickModifiers) => void
 }
 
-/** The state of an agent, in the status slot of its row (`agentTreeStyle`). */
+/**
+ * The state of an agent, in the status slot of its row (`agentTreeStyle`).
+ * With `subagents`, the row also stands for them (`agentRowStatus`).
+ */
 export function AgentStatusIcon({
   entry,
+  subagents,
 }: {
   entry: Pick<AgentListEntry, "needsInput" | "streaming" | "waiting" | "unread">
+  subagents?: Pick<SubagentCountState, "working">
 }) {
-  return entry.needsInput ? (
-    <TitleTooltip title="The agent waits for your answer" side="right">
-      <span className={AGENT_STATUS_ICON_CLASS}>
-        <MessageCircleQuestionIcon
-          className="size-3.5 text-amber-500"
-          aria-label="The agent waits for your answer"
-        />
-      </span>
-    </TitleTooltip>
-  ) : entry.streaming ? (
-    <span className={AGENT_STATUS_ICON_CLASS}>
-      <Spinner size="sm" aria-label="Agent working" />
-    </span>
-  ) : entry.waiting ? (
-    <TitleTooltip title={agentWaitingLabel(entry.waiting)} side="right">
-      <span className={AGENT_STATUS_ICON_CLASS}>
-        {/* A clock: the agent is not done. It goes on when the job
-            ends. The job's green dot is on this icon. */}
-        <ClockIcon
-          className="size-3.5 text-sidebar-foreground/70"
-          aria-label={agentWaitingLabel(entry.waiting)}
-        />
-      </span>
-    </TitleTooltip>
-  ) : entry.unread ? (
-    <span className={AGENT_STATUS_ICON_CLASS}>
-      <span
-        className="size-2 rounded-full bg-primary"
-        aria-label="Agent done"
-      />
-    </span>
-  ) : null
+  switch (agentRowStatus(entry, subagents)) {
+    case "waiting":
+      return (
+        <TitleTooltip title="The agent waits for your answer" side="right">
+          <span className={AGENT_STATUS_ICON_CLASS}>
+            <MessageCircleQuestionIcon
+              className="size-3.5 text-amber-500"
+              aria-label="The agent waits for your answer"
+            />
+          </span>
+        </TitleTooltip>
+      )
+    case "working": {
+      const label =
+        subagents?.working && !entry.streaming
+          ? subagentsWorkingLabel(subagents.working)
+          : ""
+      const icon = (
+        <span className={AGENT_STATUS_ICON_CLASS}>
+          <Spinner size="sm" aria-label={label || "Agent working"} />
+        </span>
+      )
+      return label ? (
+        <TitleTooltip title={label} side="right">
+          {icon}
+        </TitleTooltip>
+      ) : (
+        icon
+      )
+    }
+    case "pending": {
+      const label = agentWaitingLabel(entry.waiting ?? "")
+      return (
+        <TitleTooltip title={label} side="right">
+          <span className={AGENT_STATUS_ICON_CLASS}>
+            {/* A clock: the agent is not done. It goes on when the job
+                ends. The job's green dot is on this icon. */}
+            <ClockIcon
+              className="size-3.5 text-sidebar-foreground/70"
+              aria-label={label}
+            />
+          </span>
+        </TitleTooltip>
+      )
+    }
+    case "done":
+      return (
+        <span className={AGENT_STATUS_ICON_CLASS}>
+          <span
+            className="size-2 rounded-full bg-primary"
+            aria-label="Agent done"
+          />
+        </span>
+      )
+    default:
+      return null
+  }
 }
 
 function SidebarAgentItem({
@@ -581,6 +614,7 @@ function SidebarAgentItem({
   const subagentsLabel = subagents
     ? [
         subagents.count === 1 ? "1 subagent" : `${subagents.count} subagents`,
+        subagents.working && `${subagents.working} working`,
         subagents.asks && "one waits for your answer",
       ]
         .filter(Boolean)
@@ -615,7 +649,7 @@ function SidebarAgentItem({
         }
       }}
     >
-      <AgentStatusIcon entry={entry} />
+      <AgentStatusIcon entry={entry} subagents={subagents} />
       <span className="flex min-w-0 flex-1 items-start gap-2">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
@@ -909,7 +943,9 @@ export function useSubagentCount(store: ProjectAgentsStore, entryKey: string) {
     (state) => state.agentTree.subagentsByKey.get(entryKey),
     {
       compare: (left, right) =>
-        left?.count === right?.count && left?.asks === right?.asks,
+        left?.count === right?.count &&
+        left?.working === right?.working &&
+        left?.asks === right?.asks,
     }
   )
 }

@@ -4,8 +4,7 @@ import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { GroupTooltip, TitleTooltip } from "@/components/ui/tooltip"
-import type { AgentRow } from "@/features/smith/agent-rows"
-import { agentStatusGroup } from "@/features/smith/agent-status"
+import { agentRowStatus, type AgentRow } from "@/features/smith/agent-rows"
 import { formatFolderName } from "@/features/smith/app-shell-common"
 import type { MachineInfo } from "@/features/smith/machine-store"
 import { useSidebarMachines } from "@/features/smith/machines"
@@ -113,7 +112,7 @@ function StripAgent({
     .filter(Boolean)
     .join(" · ")
   // The question of a subagent also needs the user.
-  const status = subagents?.asks ? "waiting" : agentStatusGroup(entry)
+  const status = subagents?.asks ? "waiting" : agentRowStatus(entry, subagents)
   const statusText = STRIP_STATUS_TEXT[status]
   const title = entry.title || "Agent"
   return (
