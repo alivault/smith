@@ -1,4 +1,4 @@
-/** Tool blocks carry when their call started and when its result arrived. */
+/** Tool blocks and user messages carry their times. */
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
@@ -223,4 +223,19 @@ void test("a call of the last assistant message that has not started still waits
   }
   const [, b] = tools(applyLiveTools(items, live as never, true))
   assert.equal(b?.running, true)
+})
+
+void test("a user message has the time when the agent got it", () => {
+  const user = (id: number, timestamp?: number) => ({
+    id,
+    kind: "pi.user",
+    model: [
+      { role: "user", content: "hi", ...(timestamp ? { timestamp } : {}) },
+    ],
+  })
+  const items = itemsFromEntries([user(1, 7_000), user(2)] as never, "abc")
+  assert.deepEqual(
+    items.map((item) => (item.kind === "user" ? item.receivedAt : "none")),
+    [7_000, undefined]
+  )
 })

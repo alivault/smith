@@ -125,6 +125,8 @@ export type UserItem = {
   forkEntryId?: string
   text: string
   images: ConversationImage[]
+  /** Wall-clock milliseconds when the agent got the message. */
+  receivedAt?: number
 }
 
 export type AssistantItem = {
@@ -514,12 +516,14 @@ export class ItemsBuilder {
       imagePath(this.#agentId, entryId, index)
     if (isUserEntry(entry)) {
       const message = entry.model?.[0] as MessageLike | undefined
+      const receivedAt = validTime(message?.timestamp)
       this.#items.push({
         kind: "user",
         itemKey: key,
         forkEntryId: entryId,
         text: messageText(message),
         images: messageImageUrls(message, imageUrl),
+        ...(receivedAt !== undefined ? { receivedAt } : {}),
       })
       return
     }

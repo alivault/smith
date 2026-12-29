@@ -746,7 +746,7 @@ function assistantMessagesShellSnapshotFromBlocks(
 }
 
 /** "3:42 PM" today, "Mon 3:42 PM" this week, else "Nov 28, 3:42 PM". */
-function formatTurnEnd(at: number, now = Date.now()) {
+function formatMessageTime(at: number, now = Date.now()) {
   const date = new Date(at)
   const time = date.toLocaleTimeString([], {
     hour: "numeric",
@@ -2056,7 +2056,11 @@ function PromptMessageCard({
           <BubbleTail />
         </Bubble>
         {actions ?? (
-          <UserMessageFooter copyText={item.text} entryId={item.forkEntryId} />
+          <UserMessageFooter
+            copyText={item.text}
+            entryId={item.forkEntryId}
+            receivedAt={item.receivedAt}
+          />
         )}
       </MessageContent>
     </Message>
@@ -2190,22 +2194,25 @@ export const UserMessageActionsContext =
 function UserMessageFooter({
   copyText,
   entryId,
+  receivedAt,
 }: {
   copyText: string
   entryId?: string
+  receivedAt?: number
 }) {
   const { editUserMessage, editDisabled } = React.useContext(
     UserMessageActionsContext
   )
   const canEdit = Boolean(entryId && editUserMessage)
-  if (!copyText.trim() && !canEdit) return null
+  if (!copyText.trim() && !canEdit && !receivedAt) return null
 
   return (
     // Left of the bubble's tail and close under the bubble, in the corner
-    // that the tail leaves free. With a mouse, the buttons show only while
-    // the pointer is on the message or a button has focus; they keep their
-    // space, so nothing moves.
+    // that the tail leaves free. With a mouse, the time and the buttons show
+    // only while the pointer is on the message or a button has focus; they
+    // keep their space, so nothing moves.
     <MessageFooter className="-mt-0.5 mr-7 gap-1 px-0 transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-hover/user-message:opacity-100 pointer-fine:focus-within:opacity-100">
+      {receivedAt ? <MessageTime at={receivedAt} className="mr-1" /> : null}
       {canEdit && entryId && editUserMessage ? (
         <TitleTooltip
           title={
@@ -2647,6 +2654,21 @@ function MessageFooterCopyButton({
   )
 }
 
+/** The time of a message; its tooltip has the full date. */
+function MessageTime({ at, className }: { at: number; className?: string }) {
+  const date = new Date(at)
+  return (
+    <TitleTooltip title={date.toLocaleString()}>
+      <time
+        dateTime={date.toISOString()}
+        className={cn("shrink-0 tabular-nums", className)}
+      >
+        {formatMessageTime(at)}
+      </time>
+    </TitleTooltip>
+  )
+}
+
 function AssistantMessageFooter({
   copyText,
   endedAt,
@@ -2678,14 +2700,7 @@ function AssistantMessageFooter({
       {endedAt ? (
         <>
           {modelLabel ? <span aria-hidden="true">·</span> : null}
-          <TitleTooltip title={new Date(endedAt).toLocaleString()}>
-            <time
-              dateTime={new Date(endedAt).toISOString()}
-              className="shrink-0 tabular-nums"
-            >
-              {formatTurnEnd(endedAt)}
-            </time>
-          </TitleTooltip>
+          <MessageTime at={endedAt} />
         </>
       ) : null}
     </MessageFooter>

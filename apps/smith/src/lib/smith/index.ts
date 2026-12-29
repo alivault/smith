@@ -264,6 +264,11 @@ type UserItem = {
   images: Array<ConversationImage>
   queued?: boolean
   streamingBehavior?: StreamingBehavior
+  /**
+   * Wall-clock milliseconds when the agent got the message. Older servers do
+   * not send it.
+   */
+  receivedAt?: number
 }
 
 export type AssistantItem = {

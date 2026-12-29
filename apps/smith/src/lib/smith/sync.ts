@@ -141,6 +141,7 @@ function sameUserMessageBody(
     sameConversationImages(left.images, right.images) &&
     Boolean(left.queued) === Boolean(right.queued) &&
     left.streamingBehavior === right.streamingBehavior &&
+    left.receivedAt === right.receivedAt &&
     (left.forkEntryId || "") === (right.forkEntryId || "")
   )
 }
