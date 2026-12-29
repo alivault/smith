@@ -1,3 +1,5 @@
+import { MessageCircleQuestionIcon } from "lucide-react"
+
 import { playAgentDoneSound } from "@/features/smith/agent-done-notifications"
 import {
   isPageInFront,
@@ -31,6 +33,13 @@ import { toast } from "@/lib/smith/toast"
 let asking = NO_ASKING_AGENTS
 
 const QUESTION_TOAST_MS = 10_000
+
+/**
+ * The amber of the question marks in the sidebar, in each theme: the
+ * `--warning` color of some code themes is white, blue or brown.
+ */
+const QUESTION_TOAST_CLASS =
+  "[--info-bg:color-mix(in_oklab,var(--color-amber-500)_14%,var(--popover))] [--info-border:color-mix(in_oklab,var(--color-amber-500)_35%,var(--border))] [--info-text:var(--color-amber-700)] dark:[--info-text:var(--color-amber-300)]"
 
 export function announceQuestions(sources: ReadonlyArray<InboxSource>) {
   const { next, started, seen } = nextAskingAgents(asking, sources)
@@ -84,6 +93,8 @@ function showQuestionToast(agent: AskingAgent) {
   const id = toastId(agent.id)
   toast.info(noticeTitle(agent), {
     id,
+    className: QUESTION_TOAST_CLASS,
+    icon: <MessageCircleQuestionIcon className="size-4" />,
     description: agent.text || undefined,
     duration: QUESTION_TOAST_MS,
     action: { label: "Open", onClick: () => open(agent) },
