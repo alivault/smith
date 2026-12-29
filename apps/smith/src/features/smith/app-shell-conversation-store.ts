@@ -38,7 +38,7 @@ export type RenderConversationGroupDescriptor =
       hidden: boolean
     }
   | {
-      // A compaction summary is a turn boundary, so it gets its own row that
+      // A compaction between turns is a turn boundary: it gets its own row that
       // the scroller treats as a new turn. A pending row stands in for the
       // summary while compaction runs.
       kind: "compaction"

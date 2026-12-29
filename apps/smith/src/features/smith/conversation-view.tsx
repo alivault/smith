@@ -36,6 +36,7 @@ import {
   userImageId,
   userItemImageKey,
 } from "@/features/smith/conversation-images"
+import { isCompactionItem } from "@/features/smith/conversation-segments"
 import {
   ToolResultImages,
   useConversationImageSrc,
@@ -633,13 +634,15 @@ function visibleAssistantBlocksFromSnapshot(
 function assistantCopyTextFromItems(
   items: Array<Extract<ConversationItem, { kind: "assistant" }>>
 ) {
+  // The summary of a compaction in the middle of a turn is not the answer.
+  const onlyCompaction = items.every(isCompactionItem)
   return items
     .flatMap((item) =>
       item.blocks.flatMap((block) => {
         const text =
           block.type === "text"
             ? block.text
-            : block.type === "compaction"
+            : block.type === "compaction" && onlyCompaction
               ? block.summary
               : ""
         return text.trim() ? [text] : []

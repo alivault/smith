@@ -240,6 +240,43 @@ describe("groupConversationItemsForRender", () => {
   })
 })
 
+describe("a compaction", () => {
+  const compaction = assistant("c1", [
+    { type: "compaction", summary: "So far", tokensBefore: 1000 },
+  ])
+  const rows = (items: Array<ConversationItem>) =>
+    segmentConversationItems(items).map((segment) =>
+      segment.kind === "user"
+        ? segment.key
+        : `${segment.kind}:${segment.parts.map((part) => part.itemKey).join("+")}`
+    )
+  const work = assistant("a1", [text("I look"), bash("b1")])
+  const answer = assistant("a2", [text("Done")])
+
+  test("in the middle of the work is a step of it", () => {
+    const start = [user("u1"), work, compaction]
+    expect(rows(start)).toEqual(["u1", "assistant:a1+c1"])
+    expect(rows([...start, answer])).toEqual(["u1", "assistant:a1+c1+a2"])
+  })
+
+  test("after the answer has its own row", () => {
+    const items = [user("u1"), work, answer, compaction]
+    expect(rows(items)).toEqual(["u1", "assistant:a1+a2", "compaction:c1"])
+    expect(rows([...items, user("u2")]).slice(2)).toEqual([
+      "compaction:c1",
+      "u2",
+    ])
+  })
+
+  test("before the work of a turn has its own row", () => {
+    expect(rows([user("u1"), compaction, work, answer])).toEqual([
+      "u1",
+      "compaction:c1",
+      "assistant:a1+a2",
+    ])
+  })
+})
+
 describe("sliceAssistantItem", () => {
   test("a part before a question is done and has no end time", () => {
     const item = assistant(

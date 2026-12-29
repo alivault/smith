@@ -12,6 +12,10 @@ import type {
  * blocks before it stay in the assistant row above, and the blocks after it
  * start a new assistant row. An open or a closed question stays in its
  * assistant row.
+ *
+ * A compaction in the middle of a turn is a step of the work and stays in the
+ * assistant row, so the turn has one "Worked for" and one footer. Any other
+ * compaction gets its own row.
  */
 
 /** The blocks `[start, end)` of an item. `end: null` is to the last block. */
@@ -45,6 +49,19 @@ export function isCompactionItem(item: ConversationItem) {
   return (
     item.kind === "assistant" &&
     item.blocks.some((block) => block.type === "compaction")
+  )
+}
+
+/**
+ * Whether the turn goes on after the compaction at `index`: the agent had not
+ * answered yet, or its next message follows without one of the user.
+ */
+function isCompactionInWork(items: Array<ConversationItem>, index: number) {
+  const previous = items[index - 1]
+  const last = previous?.kind === "assistant" && previous.blocks.at(-1)
+  return (
+    Boolean(last && last.type !== "text") ||
+    items[index + 1]?.kind === "assistant"
   )
 }
 
@@ -130,7 +147,10 @@ export function segmentConversationItems(
       return
     }
 
-    if (isCompactionItem(item)) {
+    if (
+      isCompactionItem(item) &&
+      !(pending && isCompactionInWork(items, index))
+    ) {
       flush()
       segments.push({
         kind: "compaction",
