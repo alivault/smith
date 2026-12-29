@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils"
 /**
  * The buttons of the pages of the window: rows below New agent in the open
  * sidebar, or icons in the strip. The window draws them, because a page is
- * not of one machine. Pages with `inMoreMenu` are in `SidebarMoreMenu`.
+ * not of one machine. Pages with `inFooter` are in the footer (`sidebar.tsx`).
  */
 export function WindowPageButtons({
   iconOnly = false,
@@ -28,7 +28,7 @@ export function WindowPageButtons({
   /** The buttons of the icon strip. */
   iconOnly?: boolean
 }) {
-  return WINDOW_PAGES.filter((page) => !page.inMoreMenu).map((page) => (
+  return WINDOW_PAGES.filter((page) => !page.inFooter).map((page) => (
     <WindowPageButton key={page.id} page={page} iconOnly={iconOnly} />
   ))
 }

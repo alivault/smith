@@ -150,7 +150,7 @@ import {
   startSidebarSync,
 } from "@/features/smith/sidebar-sync"
 import {
-  SmithVersionMenuItems,
+  SmithMenuItems,
   useServerUpdateReady,
 } from "@/features/smith/server-restart"
 import { ProjectIcon } from "@/features/smith/project-icon"
@@ -2493,23 +2493,39 @@ function SearchAgentsButton({
   )
 }
 
-/** Archived agents, some pages, Commands, Settings, and the version. */
+/** The mark of a button for what is wrong, or for news. */
+function SidebarButtonMark({ urgent }: { urgent: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-sidebar-button-mark
+      className={cn(
+        "absolute top-1.5 right-1.5 size-1.5 rounded-full",
+        urgent ? "bg-destructive" : "bg-primary"
+      )}
+    />
+  )
+}
+
+/**
+ * About Smith: updates, what is new, and GitHub. In the icon strip and on a
+ * phone, the buttons of the footer have no room, so they come first here.
+ */
 function SidebarMoreMenu({
   onOpenArchivedAgents,
-  hasSettings = true,
+  inFooter = false,
   side,
 }: Pick<AppSidebarHeaderProps, "onOpenArchivedAgents"> & {
-  /** False when Settings has its own button beside this menu. */
-  hasSettings?: boolean
+  /** The other items have their own buttons beside this menu. */
+  inFooter?: boolean
   /** The side of the tooltip and the menu. */
   side?: "right" | "top"
 }) {
-  const { isMobile, setOpenMobile } = useSidebar()
   const machineId = useMachineId()
   const updateReady = useServerUpdateReady(machineId)
-  const pages = useWindowPages()
-  // Machines is in this menu, so its button has the mark for them.
-  const attention = useMachinesAttention()
+  const machinesAttention = useMachinesAttention()
+  // Machines is then in this menu, so its button has the mark for them.
+  const attention = inFooter ? undefined : machinesAttention
   const opensPageRef = React.useRef(false)
   return (
     <DropdownMenu>
@@ -2532,14 +2548,7 @@ function SidebarMoreMenu({
         >
           <EllipsisIcon />
           {attention || updateReady ? (
-            <span
-              aria-hidden="true"
-              data-more-mark
-              className={cn(
-                "absolute top-1.5 right-1.5 size-1.5 rounded-full",
-                attention ? "bg-destructive" : "bg-primary"
-              )}
-            />
+            <SidebarButtonMark urgent={Boolean(attention)} />
           ) : null}
         </DropdownMenuTrigger>
       </TitleTooltip>
@@ -2554,66 +2563,90 @@ function SidebarMoreMenu({
           return !opensPage
         }}
       >
-        {onOpenArchivedAgents ? (
-          <>
-            <DropdownMenuItem
-              onClick={() => {
-                if (isMobile) setOpenMobile(false)
-                onOpenArchivedAgents()
-              }}
-            >
-              <ArchiveIcon />
-              Archived agents
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        ) : null}
-        {WINDOW_PAGES.filter((page) => page.inMoreMenu).map((page) => (
-          <WindowPageMenuItem
-            key={page.id}
-            page={page}
-            onOpen={(byKeyboard) => {
+        {inFooter ? null : (
+          <SidebarFooterMenuItems
+            onOpenArchivedAgents={onOpenArchivedAgents}
+            onOpenPage={() => {
               opensPageRef.current = true
-              pages.open(page.id, { byKeyboard })
-              if (isMobile) setOpenMobile(false)
             }}
           />
-        ))}
-        <DropdownMenuItem
-          onClick={() => {
-            if (isMobile) setOpenMobile(false)
-            queueMachineAction(machineId, { type: "open-commands" })
-          }}
-        >
-          <CommandIcon />
-          Commands
-          <DropdownMenuShortcut>
-            {formatShortcutLabel(commandPaletteShortcut)}
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
-        {hasSettings ? (
-          <DropdownMenuItem
-            onClick={() => {
-              if (isMobile) setOpenMobile(false)
-              queueMachineAction(machineId, { type: "open-settings" })
-            }}
-          >
-            <SettingsIcon />
-            Settings
-            <DropdownMenuShortcut>
-              {formatShortcutLabel(appShortcut(","))}
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
-        ) : null}
-        <SmithVersionMenuItems />
+        )}
+        <SmithMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
+/** The buttons of the footer as items of the More menu. */
+function SidebarFooterMenuItems({
+  onOpenArchivedAgents,
+  onOpenPage,
+}: Pick<AppSidebarHeaderProps, "onOpenArchivedAgents"> & {
+  onOpenPage: () => void
+}) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const machineId = useMachineId()
+  const pages = useWindowPages()
+  const closeSheet = () => {
+    if (isMobile) setOpenMobile(false)
+  }
+  return (
+    <>
+      {onOpenArchivedAgents ? (
+        <DropdownMenuItem
+          onClick={() => {
+            closeSheet()
+            onOpenArchivedAgents()
+          }}
+        >
+          <ArchiveIcon />
+          Archived agents
+        </DropdownMenuItem>
+      ) : null}
+      {FOOTER_PAGES.map((page) => (
+        <WindowPageMenuItem
+          key={page.id}
+          page={page}
+          onOpen={(byKeyboard) => {
+            onOpenPage()
+            pages.open(page.id, { byKeyboard })
+            closeSheet()
+          }}
+        />
+      ))}
+      <DropdownMenuItem
+        onClick={() => {
+          closeSheet()
+          queueMachineAction(machineId, { type: "open-commands" })
+        }}
+      >
+        <CommandIcon />
+        Commands
+        <DropdownMenuShortcut>
+          {formatShortcutLabel(commandPaletteShortcut)}
+        </DropdownMenuShortcut>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onClick={() => {
+          closeSheet()
+          queueMachineAction(machineId, { type: "open-settings" })
+        }}
+      >
+        <SettingsIcon />
+        Settings
+        <DropdownMenuShortcut>
+          {formatShortcutLabel(appShortcut(","))}
+        </DropdownMenuShortcut>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  )
+}
+
+const FOOTER_PAGES = WINDOW_PAGES.filter((page) => page.inFooter)
 const noAttention = () => undefined
 
-/** A page of the window that has no row of its own in the sidebar. */
+/** A page of the footer in the More menu. */
 function WindowPageMenuItem({
   page,
   onOpen,
@@ -2651,9 +2684,8 @@ function WindowPageMenuItem({
 }
 
 /**
- * The bottom of the open sidebar on the desktop: the items of More that have
- * room for a button, then More. In the icon strip and on a phone, these items
- * are in More.
+ * The bottom of the open sidebar on the desktop: buttons, then More. In the
+ * icon strip and on a phone, the buttons are items of More, in this order.
  */
 function SidebarFooterButtons({
   onOpenArchivedAgents,
@@ -2662,37 +2694,80 @@ function SidebarFooterButtons({
   return (
     <span className="flex items-center gap-1">
       {onOpenArchivedAgents ? (
-        <TitleTooltip title="Archived agents" side="top">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-            aria-label="Archived agents"
-            onClick={onOpenArchivedAgents}
-          >
-            <ArchiveIcon />
-          </Button>
-        </TitleTooltip>
-      ) : null}
-      <TitleTooltip
-        title="Settings"
-        side="top"
-        kbd={formatShortcutLabel(appShortcut(","))}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          className="hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-          aria-label="Settings"
-          onClick={() =>
-            queueMachineAction(machineId, { type: "open-settings" })
-          }
+        <SidebarFooterButton
+          title="Archived agents"
+          onClick={onOpenArchivedAgents}
         >
-          <SettingsIcon />
-        </Button>
-      </TitleTooltip>
-      <SidebarMoreMenu hasSettings={false} side="top" />
+          <ArchiveIcon />
+        </SidebarFooterButton>
+      ) : null}
+      {FOOTER_PAGES.map((page) => (
+        <WindowPageFooterButton key={page.id} page={page} />
+      ))}
+      <SidebarFooterButton
+        title="Commands"
+        kbd={formatShortcutLabel(commandPaletteShortcut)}
+        onClick={() => queueMachineAction(machineId, { type: "open-commands" })}
+      >
+        <CommandIcon />
+      </SidebarFooterButton>
+      <SidebarFooterButton
+        title="Settings"
+        kbd={formatShortcutLabel(appShortcut(","))}
+        onClick={() => queueMachineAction(machineId, { type: "open-settings" })}
+      >
+        <SettingsIcon />
+      </SidebarFooterButton>
+      <SidebarMoreMenu inFooter side="top" />
     </span>
+  )
+}
+
+function SidebarFooterButton({
+  title,
+  tooltip = title,
+  kbd,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "title"> & {
+  title: string
+  tooltip?: string
+  kbd?: string
+}) {
+  return (
+    <TitleTooltip title={tooltip} side="top" kbd={kbd}>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground aria-[current]:bg-sidebar-accent aria-[current]:text-sidebar-accent-foreground"
+        aria-label={title}
+        {...props}
+      />
+    </TitleTooltip>
+  )
+}
+
+function WindowPageFooterButton({ page }: { page: WindowPage }) {
+  const pages = useWindowPages()
+  const isCurrent = useWindowPage() === page.id
+  const usePageAttention = page.useAttention ?? noAttention
+  const attention = usePageAttention()
+  const Icon = page.icon
+  return (
+    <SidebarFooterButton
+      title={[page.title, attention].filter(Boolean).join(", ")}
+      tooltip={attention ? `${page.title}: ${attention}` : page.title}
+      kbd={formatShortcutLabel(appShortcut(page.shortcutKey))}
+      aria-current={isCurrent ? "page" : undefined}
+      data-window-page-button={page.id}
+      // A click without a pointer is a key.
+      onClick={(event) =>
+        pages.open(page.id, { byKeyboard: event.detail === 0 })
+      }
+      onPointerEnter={() => void page.preload()}
+    >
+      <Icon />
+      {attention ? <SidebarButtonMark urgent /> : null}
+    </SidebarFooterButton>
   )
 }
 
