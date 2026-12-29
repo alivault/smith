@@ -4,6 +4,7 @@ import {
   DiagramFlowVerticalIcon,
   GitForkIcon,
   MessageCircleQuestionIcon,
+  Maximize2Icon,
   SquareIcon,
 } from "lucide-react"
 import { toast } from "@/lib/smith/toast"
@@ -379,7 +380,19 @@ export function SubagentsButton({
               {summary}
             </span>
           ) : null}
-          <SubagentsActions state={state} viewerContextId={viewerContextId} />
+          <span className="ml-auto flex shrink-0 items-center gap-0.5">
+            <SubagentsActions state={state} viewerContextId={viewerContextId} />
+            <IconAction
+              label="Open Subagents as a tab"
+              icon={<Maximize2Icon />}
+              onClick={() => {
+                setOpen(false)
+                emitSmithEvent("smith:open-sidebar-tab", {
+                  tab: "plugin:subagents",
+                })
+              }}
+            />
+          </span>
         </div>
         <div className="max-h-[min(24rem,60dvh)] overflow-y-auto overscroll-contain">
           <SubagentsSection state={state} viewerContextId={viewerContextId} />
