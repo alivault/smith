@@ -1,7 +1,6 @@
 import * as React from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { flushSync } from "react-dom"
-import { DnaLoader } from "@/components/ui/dna-loader-view"
 import {
   ArrowDownIcon,
   ArrowDownToLineIcon,
@@ -27,6 +26,7 @@ import {
 import type { AppShellDisplaySettingsState } from "@/features/smith/app-shell-types"
 import {
   COMPACT_WORKING_LABEL,
+  WORKING_LABEL,
   type AppShellWorkingState,
 } from "@/features/smith/app-shell-working-state"
 import { NewAgentGreeting } from "@/features/smith/new-agent-greeting"
@@ -65,7 +65,7 @@ import { useMachineId } from "@/lib/smith/machine-context"
 import { openConversationDevLink } from "./conversation-dev-link"
 import { openConversationGitHubLink } from "./conversation-github-link"
 import { openGitHubItem } from "./right-sidebar-prs-data"
-import { useTurnStartedAt } from "./sidebar-store-context"
+import { LiveStepsScope, useHasLiveSteps } from "./live-steps"
 import { useToolRenderContext } from "./tool-renderers/registry"
 import type { GhRepo } from "@/lib/smith/api"
 import { normalizeCwd } from "./right-sidebar-shared"
@@ -1292,13 +1292,24 @@ function AppShellMessagesWorkingIndicator({
   onCancel?: () => void
   state: AppShellWorkingState
 }) {
+  const liveSteps = useHasLiveSteps()
+  const working = state.label.trim() === "" || state.label === WORKING_LABEL
+  const compacting = Boolean(state.cancelable)
+  // The spinner of the row of steps shows the work.
+  if (working && liveSteps) return null
+  // It waits for the user: the card of the question says so.
+  if (!working && !compacting && !state.done && !state.error) return null
+
   return (
     <div
       role="status"
       aria-live="polite"
-      className="flex w-full items-start gap-2 text-sm text-muted-foreground"
+      className={cn(
+        "flex w-full items-start gap-2 text-sm text-muted-foreground",
+        // In the place of the row of steps that can come next.
+        working && "-mt-2 pl-4"
+      )}
     >
-      {/* No icon: it lines up with the lines of the agent's work. */}
       <div className="min-w-0 flex-1">
         <div className="flex min-h-5 min-w-0 items-center justify-start gap-2">
           <div className="min-w-0 shrink-0">
@@ -1306,29 +1317,30 @@ function AppShellMessagesWorkingIndicator({
               <div className="font-medium text-foreground">Done</div>
             ) : state.error ? (
               <div className="font-medium text-destructive">{state.label}</div>
+            ) : working ? (
+              <span className="flex size-4 items-center justify-center">
+                <Spinner
+                  size="xs"
+                  aria-label="Working"
+                  data-working-spinner="true"
+                />
+              </span>
             ) : (
               <span className="flex items-center gap-2">
-                {/* The DNA strand of the old Pi web client shows the work. */}
-                <DnaLoader className="h-5 w-[86px] text-primary" />
-                {state.label.trim() && state.label !== "Working…" ? (
-                  <span className="leading-5">{state.label}</span>
-                ) : (
-                  <span className="sr-only">Working…</span>
-                )}
-                {/* The time of the whole turn, or of a compaction. */}
+                <Spinner size="xs" />
+                <span className="leading-5">{state.label}</span>
                 {state.startedAt !== undefined ? (
                   <Elapsed
                     // A screen reader must not read each second.
                     aria-live="off"
                     className="leading-5 tabular-nums"
-                    data-working-duration="true"
                     startedAt={state.startedAt}
                   />
                 ) : null}
               </span>
             )}
           </div>
-          {state.cancelable && !state.done && !state.error && onCancel ? (
+          {compacting && !state.done && !state.error && onCancel ? (
             <Button
               type="button"
               variant="outline"
@@ -1476,16 +1488,18 @@ function ConversationGroupView({
         group.hidden && !workingFooter && "hidden"
       )}
     >
-      <ConversationAssistantGroupView
-        className={className}
-        groupKey={group.key}
-        hideFooter={hideFooter}
-        hideThinking={hideThinking}
-        hideToolBlocks={hideToolBlocks}
-        store={store}
-        turnRunning={turnRunning}
-      />
-      {workingFooter}
+      <LiveStepsScope>
+        <ConversationAssistantGroupView
+          className={className}
+          groupKey={group.key}
+          hideFooter={hideFooter}
+          hideThinking={hideThinking}
+          hideToolBlocks={hideToolBlocks}
+          store={store}
+          turnRunning={turnRunning}
+        />
+        {workingFooter}
+      </LiveStepsScope>
     </ConversationRow>
   )
 }
@@ -1871,25 +1885,17 @@ function AppShellConversationWorkingFooter({
   const conversationMessageColumnClassName = centerMessages
     ? CONVERSATION_COLUMN_CLASS
     : "w-full"
-  // "Working…" shows for the whole turn, also while a step runs, so the
+  // The spinner stays for the whole turn, here or in the row of steps, so the
   // long gaps between steps never look idle.
   const workingState = useSelector(workingStateStore)
-  const { agentId } = useToolRenderContext()
-  const turnStartedAt = useTurnStartedAt(agentId)
 
   if (!hasMessages || !workingState) return null
-
-  // Not while the agent waits for an answer: that is not work.
-  const state =
-    workingState.label === "Working…" && turnStartedAt
-      ? { ...workingState, startedAt: turnStartedAt }
-      : workingState
 
   return (
     <div className={conversationMessageColumnClassName}>
       <AppShellMessagesWorkingIndicator
         onCancel={onCancelCompaction}
-        state={state}
+        state={workingState}
       />
     </div>
   )

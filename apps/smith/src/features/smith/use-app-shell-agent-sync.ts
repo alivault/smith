@@ -1,4 +1,8 @@
 import * as React from "react"
+import {
+  COMPACT_WORKING_LABEL,
+  WORKING_LABEL,
+} from "@/features/smith/app-shell-working-state"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import { showPreview } from "@/features/smith/agent/browser-preview"
 import { AGENT_BROWSER_LABEL } from "@/features/smith/agent/preview-servers"
@@ -72,7 +76,6 @@ const RESUME_RECONNECT_AFTER_MS = 30_000
 const EVENTS_RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10_000]
 const SELECT_RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000]
 const COVER_RETRY_MS = 5000
-const COMPACT_WORKING_LABEL = "Compacting context..."
 const EVENT_SOURCE_LAST_ID_STORAGE_PREFIX = "smith-events-last-id:"
 
 type PendingComposerMessage = {
@@ -907,7 +910,7 @@ export function useAppShellAgentSync({
         setConversationItems(items)
         if (!previousState.streaming) {
           setComposerStreaming(true)
-          setWorkingState({ label: "Working…", cancelable: false })
+          setWorkingState({ label: WORKING_LABEL, cancelable: false })
         }
         setAgentState(nextState)
       })
@@ -1047,7 +1050,7 @@ export function useAppShellAgentSync({
                     : {}),
                 }
               : nextState.streaming
-                ? { label: nextState.uiState.workingMessage || "Working…" }
+                ? { label: nextState.uiState.workingMessage || WORKING_LABEL }
                 : null
           )
         }

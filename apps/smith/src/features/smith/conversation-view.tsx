@@ -76,6 +76,7 @@ import {
   ToolHeader,
   ToolLine,
 } from "@/components/ai-elements/tool"
+import { useReportLiveSteps } from "@/features/smith/live-steps"
 import { RollingLine } from "@/features/smith/rolling-line"
 import { stepsSummary, withoutLeadingCd } from "@/features/smith/steps-summary"
 import { Badge } from "@/components/ui/badge"
@@ -2715,6 +2716,7 @@ function AssistantStepsGroup({
     store,
     steps
   )
+  useReportLiveSteps(live)
   const doneKey = steps.length === 1 ? firstKey : STEPS_SUMMARY
   const renderLine = (key: string) =>
     key === STEPS_SUMMARY ? (
