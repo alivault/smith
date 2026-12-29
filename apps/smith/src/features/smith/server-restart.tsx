@@ -34,6 +34,7 @@ import {
   SettingsListPage,
   type SettingsItem,
 } from "@/features/smith/settings-pages"
+import { REPOSITORY_URL, whatsNewUrl } from "@/features/smith/release-links"
 import { useMachineFeatureCheck } from "@/features/smith/machine-store"
 import { isRemoteMachine, machineApiUrl } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -167,11 +168,15 @@ export async function restartServer({
       after.webBuild !== before.webBuild
     ) {
       // Tell the reloaded page to show what is new.
-      if (updated) sessionStorage.setItem(UPDATED_KEY, after.version)
+      if (updated)
+        sessionStorage.setItem(
+          UPDATED_KEY,
+          `${before.version} ${after.version}`
+        )
       window.location.reload()
       return
     }
-    showRunning(after.version, updated, toastId)
+    showRunning(after.version, updated ? before.version : undefined, toastId)
   } catch (error) {
     toast.error("Could not restart Smith", {
       id: toastId,
@@ -182,23 +187,22 @@ export async function restartServer({
 
 const UPDATED_KEY = "smith:updated-to"
 
-function releaseNotesUrl(version: string) {
-  return `https://github.com/alivault/smith/releases/tag/v${version}`
-}
-
-/** The toast after a restart; after an update, it links the release notes. */
-function showRunning(version: string, updated: boolean, id?: string) {
+/**
+ * The toast after a restart. After an update, `from` is the version from
+ * before, and the toast links what changed since then.
+ */
+function showRunning(version: string, from?: string, id?: string) {
   toast.success(
-    updated ? `Smith is updated to ${version}` : `Smith ${version} is running`,
+    from ? `Smith is updated to ${version}` : `Smith ${version} is running`,
     {
       ...(id ? { id } : {}),
       description: undefined,
-      ...(updated
+      ...(from
         ? {
             action: {
               label: "What’s new",
               onClick: () =>
-                window.open(releaseNotesUrl(version), "_blank", "noopener"),
+                window.open(whatsNewUrl(version, from), "_blank", "noopener"),
             },
           }
         : {}),
@@ -208,10 +212,10 @@ function showRunning(version: string, updated: boolean, id?: string) {
 
 // A page that an update reloaded shows the toast that the old page could not.
 if (typeof window !== "undefined") {
-  const version = sessionStorage.getItem(UPDATED_KEY)
+  const [from, version] = (sessionStorage.getItem(UPDATED_KEY) ?? "").split(" ")
   if (version) {
     sessionStorage.removeItem(UPDATED_KEY)
-    setTimeout(() => showRunning(version, true), 500)
+    setTimeout(() => showRunning(version, from), 500)
   }
 }
 
@@ -345,8 +349,6 @@ export function useServerUpdateReady(machineId: string) {
   )
 }
 
-const REPOSITORY_URL = "https://github.com/alivault/smith"
-
 function openPage(url: string) {
   window.open(url, "_blank", "noopener,noreferrer")
 }
@@ -435,9 +437,7 @@ export function SmithMenuItems() {
         </DropdownMenuItem>
       ) : null}
       {health ? (
-        <DropdownMenuItem
-          onClick={() => openPage(releaseNotesUrl(health.version))}
-        >
+        <DropdownMenuItem onClick={() => openPage(whatsNewUrl(health.version))}>
           <SparklesIcon />
           What’s new
         </DropdownMenuItem>

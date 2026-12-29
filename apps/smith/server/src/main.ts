@@ -686,9 +686,10 @@ async function updateCommand(
     onOutput: (chunk) => process.stdout.write(chunk),
   })
   console.log(`Smith ${target} is installed.`)
-  console.log(
-    `Release notes: https://github.com/alivault/smith/releases/tag/v${target}`
-  )
+  if (newer)
+    console.log(
+      `What's new: https://github.com/alivault/smith/compare/v${installed}...v${target}`
+    )
   const paths = serverPaths(dataDir)
   const state = readState(paths)
   if (!state || !alive(state.pid)) {
