@@ -408,7 +408,8 @@ export function SmithMenuItems() {
           <RotateCwIcon />
           {health.update.version
             ? `Restart to run ${health.update.version}`
-            : "Restart to run the new build"}
+            : "Restart to update"}
+          <UpdateMark />
         </DropdownMenuItem>
       ) : canInstall && release?.latest ? (
         release.installing ? (
@@ -422,6 +423,7 @@ export function SmithMenuItems() {
           >
             <ArrowUpCircleIcon />
             {`Update to Smith ${release.latest}`}
+            <UpdateMark />
           </DropdownMenuItem>
         )
       ) : null}
@@ -462,6 +464,17 @@ export function SmithMenuItems() {
         </>
       ) : null}
     </>
+  )
+}
+
+/** The dot of the More button, at the item that it is about. */
+function UpdateMark() {
+  return (
+    <span
+      aria-hidden="true"
+      data-update-mark
+      className="ml-auto size-1.5 shrink-0 rounded-full bg-primary"
+    />
   )
 }
 

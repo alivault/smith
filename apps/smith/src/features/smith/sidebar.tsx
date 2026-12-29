@@ -2526,11 +2526,14 @@ function SidebarMoreMenu({
   const machinesAttention = useMachinesAttention()
   // Machines is then in this menu, so its button has the mark for them.
   const attention = inFooter ? undefined : machinesAttention
+  const news = [attention, updateReady && "update ready"]
+    .filter(Boolean)
+    .join(", ")
   const opensPageRef = React.useRef(false)
   return (
     <DropdownMenu>
       <TitleTooltip
-        title={attention ? `More: ${attention}` : "More"}
+        title={news ? `More: ${news}` : "More"}
         side={side}
         group={side === "right" ? stripTooltips : undefined}
       >
@@ -2539,17 +2542,13 @@ function SidebarMoreMenu({
             <Button
               variant="ghost"
               size="icon"
-              aria-label={["More", attention, updateReady && "update ready"]
-                .filter(Boolean)
-                .join(", ")}
+              aria-label={news ? `More, ${news}` : "More"}
               className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
             />
           }
         >
           <EllipsisIcon />
-          {attention || updateReady ? (
-            <SidebarButtonMark urgent={Boolean(attention)} />
-          ) : null}
+          {news ? <SidebarButtonMark urgent={Boolean(attention)} /> : null}
         </DropdownMenuTrigger>
       </TitleTooltip>
       <DropdownMenuContent
