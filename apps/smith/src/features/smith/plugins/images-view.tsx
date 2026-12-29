@@ -995,16 +995,17 @@ function LightboxAction({
   onClick: () => void
 }) {
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label={label}
-      title={label}
-      className="border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white"
-      onClick={onClick}
-    >
-      {icon}
-    </Button>
+    <TitleTooltip title={label} side="bottom">
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        className="border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white"
+        onClick={onClick}
+      >
+        {icon}
+      </Button>
+    </TitleTooltip>
   )
 }
 

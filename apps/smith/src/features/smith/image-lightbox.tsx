@@ -20,6 +20,11 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import {
+  createTooltipGroup,
+  GroupTooltip,
+  TitleTooltip,
+} from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 /** An image of the set, next to the one that shows. */
@@ -124,7 +129,9 @@ const settleStartSpeed = 1 / 0.22
 const maxScale = 5
 const zoomStep = 1.25
 const controlClass =
-  "inline-flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-white/15 focus-visible:outline-2 disabled:opacity-40 sm:size-9 [&_svg]:size-4"
+  "inline-flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-white/15 focus-visible:outline-2 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent sm:size-9 [&_svg]:size-4"
+/** One tooltip that moves along the image controls. */
+const controlTooltips = createTooltipGroup()
 /** A mouse that moves less than this between press and release clicks. */
 const clickMaxDistance = 5
 /** How far a line of the wheel (`deltaMode` 1) scrolls, in px. */
@@ -345,6 +352,7 @@ export function ImageLightbox({
     }
   }
 
+  const popupRef = React.useRef<HTMLDivElement | null>(null)
   const containerRef = React.useRef<HTMLDivElement | null>(null)
   const imageRef = React.useRef<HTMLImageElement | null>(null)
   const activePointersRef = React.useRef(new Map<number, Point>())
@@ -865,7 +873,10 @@ export function ImageLightbox({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={popupRef}
         showCloseButton={false}
+        // Not the first button: its tooltip would show at once.
+        initialFocus={popupRef}
         onKeyDown={(event) => {
           if (!handleScrollKey(event)) handleKeyDown(event)
         }}
@@ -901,43 +912,49 @@ export function ImageLightbox({
 
         {canNavigate ? (
           <>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute top-1/2 left-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
-              aria-disabled={!hasPrevious}
-              onClick={showPrevious}
-            >
-              <ChevronLeftIcon />
-              <span className="sr-only">Previous image</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute top-1/2 right-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
-              aria-disabled={!hasNext}
-              onClick={showNext}
-            >
-              <ChevronRightIcon />
-              <span className="sr-only">Next image</span>
-            </Button>
+            <TitleTooltip title="Previous image" kbd="←" side="right">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Previous image"
+                className="absolute top-1/2 left-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
+                aria-disabled={!hasPrevious}
+                onClick={showPrevious}
+              >
+                <ChevronLeftIcon />
+              </Button>
+            </TitleTooltip>
+            <TitleTooltip title="Next image" kbd="→" side="left">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Next image"
+                className="absolute top-1/2 right-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
+                aria-disabled={!hasNext}
+                onClick={showNext}
+              >
+                <ChevronRightIcon />
+              </Button>
+            </TitleTooltip>
           </>
         ) : null}
 
         <div className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 z-10 flex items-center gap-2">
           {actions}
-          <DialogClose
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded-full text-white hover:bg-white/15 hover:text-white"
-              />
-            }
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </DialogClose>
+          <TitleTooltip title="Close" kbd="Esc" side="bottom">
+            <DialogClose
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-full text-white hover:bg-white/15 hover:text-white"
+                />
+              }
+            >
+              <XIcon />
+              <span className="sr-only">Close</span>
+            </DialogClose>
+          </TitleTooltip>
         </div>
 
         {base && downloadSrc ? (
@@ -946,64 +963,71 @@ export function ImageLightbox({
             aria-label="Image controls"
             className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-1/2 z-10 flex -translate-x-1/2 items-center rounded-full border border-white/15 bg-black/75 p-1 text-sm text-white shadow-lg backdrop-blur-md"
           >
-            <button
-              type="button"
-              className={controlClass}
-              title="Zoom out (-)"
-              aria-label="Zoom out"
-              disabled={transform.scale <= minScale}
-              onClick={() =>
-                zoomAtCenter(transformRef.current.scale / zoomStep)
-              }
-            >
-              <MinusIcon />
-            </button>
+            <TitleTooltip group={controlTooltips} title="Zoom out" kbd="-">
+              <button
+                type="button"
+                className={controlClass}
+                aria-label="Zoom out"
+                // Not `disabled`: the button keeps its tooltip and the focus.
+                aria-disabled={transform.scale <= minScale}
+                onClick={() =>
+                  zoomAtCenter(transformRef.current.scale / zoomStep)
+                }
+              >
+                <MinusIcon />
+              </button>
+            </TitleTooltip>
             <span
               className="min-w-14 text-center tabular-nums"
               aria-label="Zoom level"
             >
               {Math.round((100 * transform.scale) / actualScale)}%
             </span>
-            <button
-              type="button"
-              className={controlClass}
-              title="Zoom in (+)"
-              aria-label="Zoom in"
-              disabled={transform.scale >= scaleLimit()}
-              onClick={() =>
-                zoomAtCenter(transformRef.current.scale * zoomStep)
-              }
-            >
-              <PlusIcon />
-            </button>
-            <button
-              type="button"
-              className={cn(controlClass, "w-12 text-xs font-medium sm:w-12")}
-              title="Actual size (1)"
-              aria-label="Actual size"
-              onClick={() => zoomAtCenter(actualScale)}
-            >
-              1:1
-            </button>
-            <button
-              type="button"
-              className={controlClass}
-              title="Fit to window (0)"
-              aria-label="Fit to window"
-              onClick={() => updateTransform(initialTransform)}
-            >
-              <MaximizeIcon />
-            </button>
+            <TitleTooltip group={controlTooltips} title="Zoom in" kbd="+">
+              <button
+                type="button"
+                className={controlClass}
+                aria-label="Zoom in"
+                aria-disabled={transform.scale >= scaleLimit()}
+                onClick={() =>
+                  zoomAtCenter(transformRef.current.scale * zoomStep)
+                }
+              >
+                <PlusIcon />
+              </button>
+            </TitleTooltip>
+            <TitleTooltip group={controlTooltips} title="Actual size" kbd="1">
+              <button
+                type="button"
+                className={cn(controlClass, "w-12 text-xs font-medium sm:w-12")}
+                aria-label="Actual size"
+                onClick={() => zoomAtCenter(actualScale)}
+              >
+                1:1
+              </button>
+            </TitleTooltip>
+            <TitleTooltip group={controlTooltips} title="Fit to window" kbd="0">
+              <button
+                type="button"
+                className={controlClass}
+                aria-label="Fit to window"
+                onClick={() => updateTransform(initialTransform)}
+              >
+                <MaximizeIcon />
+              </button>
+            </TitleTooltip>
             <span className="mx-1 h-5 w-px bg-white/25" />
-            <a
-              href={downloadSrc}
-              download={downloadName ?? `smith-image-${index + 1}`}
-              className={controlClass}
-              title="Download image"
-              aria-label="Download image"
-            >
-              <DownloadIcon />
-            </a>
+            <TitleTooltip group={controlTooltips} title="Download image">
+              <a
+                href={downloadSrc}
+                download={downloadName ?? `smith-image-${index + 1}`}
+                className={controlClass}
+                aria-label="Download image"
+              >
+                <DownloadIcon />
+              </a>
+            </TitleTooltip>
+            <GroupTooltip group={controlTooltips} side="top" />
           </div>
         ) : null}
         <div
