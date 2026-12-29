@@ -1,7 +1,7 @@
 import * as React from "react"
 
 import type { LetterKey } from "@tanstack/react-hotkeys"
-import { FolderKanbanIcon, InboxIcon, ServerIcon } from "lucide-react"
+import { FoldersIcon, InboxIcon, ServerIcon } from "lucide-react"
 
 import { inboxLabel } from "@/features/smith/inbox-model"
 import { useInboxCount } from "@/features/smith/inbox-state"
@@ -83,7 +83,7 @@ export const WINDOW_PAGES: ReadonlyArray<WindowPage> = [
   {
     id: "projects",
     title: "Projects",
-    icon: FolderKanbanIcon,
+    icon: FoldersIcon,
     shortcutKey: "W",
     description: "Show what goes on in each project",
     keywords: ["project", "folder", "overview", "git", "branch", "changes"],
