@@ -1462,16 +1462,21 @@ function ConversationQuestionGroupRow({
   store: ConversationItemsStore
   workingFooter?: React.ReactNode
 }) {
+  const markerRef = React.useRef<HTMLDivElement>(null)
+  const stays = useStaysInPlace(markerRef)
   return (
     <ConversationRow
       messageId={messageId}
-      scrollAnchor={!hidden}
+      scrollAnchor={!hidden && !stays}
       className={cn(
         conversationItemClassName,
         hidden && !workingFooter && "hidden"
       )}
     >
-      <div data-user-message-anchor={hidden ? undefined : "true"}>
+      <div
+        ref={markerRef}
+        data-user-message-anchor={hidden ? undefined : "true"}
+      >
         <ConversationAssistantGroupView
           className={className}
           groupKey={groupKey}

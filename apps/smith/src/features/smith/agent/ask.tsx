@@ -34,6 +34,7 @@ import {
   readFileAsPromptImage,
 } from "@/features/smith/app-shell-utils"
 import { ToolResultImages } from "@/features/smith/tool-result-images"
+import { useChatAnswer } from "@/features/smith/agent/chat-answer"
 import {
   useTrackWaitingCard,
   waitingCardKey,
@@ -671,9 +672,22 @@ export function QuestionCardView({
   const details = toolDetails<AskDetails>(block)
   const questionId = question.id
   const { sending, answer } = useAnswer(viewerContextId, agentId)
-  const waiting = block.running && details.status !== "answered"
+  const open = block.running && details.status !== "answered"
+  const openKey =
+    open && questionId
+      ? waitingCardKey(viewerContextId, agentId, questionId)
+      : undefined
+  // The answer that the user typed in the composer and that is on its way.
+  const chatAnswer = useChatAnswer(openKey)
+  const waiting = open && chatAnswer === undefined
   const answered =
-    details.status === "answered" || (!block.running && !block.isError)
+    chatAnswer !== undefined ||
+    details.status === "answered" ||
+    (!block.running && !block.isError)
+  const given: AskDetails["answer"] =
+    chatAnswer === undefined
+      ? details.answer
+      : { text: chatAnswer, via: "chat" }
   // An answered question keeps its choices (yes and no for a confirm). The
   // chosen ones are checked when the answer came from the card.
   const answeredOptions: Array<QuestionOption> =
@@ -683,9 +697,7 @@ export function QuestionCardView({
         ? (question.options ?? [])
         : []
   const rawValue =
-    details.answer?.via === "chat" || details.answer?.via === "agent"
-      ? undefined
-      : details.answer?.value
+    given?.via === "chat" || given?.via === "agent" ? undefined : given?.value
   const answeredValue =
     question.kind === "confirm" && typeof rawValue === "string"
       ? rawValue === "yes"
@@ -697,10 +709,7 @@ export function QuestionCardView({
   // A yes or no question that waits shows as a Confirmation.
   const confirming =
     waiting && Boolean(questionId) && question.kind === "confirm"
-  const cardKey =
-    waiting && questionId
-      ? waitingCardKey(viewerContextId, agentId, questionId)
-      : undefined
+  const cardKey = waiting ? openKey : undefined
   const trackRef = useTrackWaitingCard(cardKey, "question")
   const [card, setCard] = React.useState<HTMLDivElement | null>(null)
   const setCardRef = React.useCallback(
@@ -824,7 +833,7 @@ export function QuestionCardView({
       >
         {icon ?? <MessageCircleQuestionIcon className="size-4" />}
         {title ?? (waiting ? "The agent waits for your answer" : "Question")}
-        {sending ? <Spinner size="xs" /> : null}
+        {sending || chatAnswer !== undefined ? <Spinner size="xs" /> : null}
       </div>
       {confirming ? (
         <Confirmation
@@ -862,14 +871,14 @@ export function QuestionCardView({
           {answeredValue === undefined || answeredOptions.length === 0 ? (
             <div className="rounded-lg bg-muted/60 px-3 py-2">
               <span className="block text-xs text-muted-foreground">
-                {details.answer?.via === "chat"
+                {given?.via === "chat"
                   ? "You answered in chat"
-                  : details.answer?.via === "agent"
+                  : given?.via === "agent"
                     ? "Another agent answered"
                     : "Your answer"}
               </span>
               <span className="whitespace-pre-wrap">
-                {details.answer?.text ??
+                {given?.text ??
                   block.output.replace(
                     /^(?:The user answered[^:]*|Another agent answered[^:]*): /,
                     ""

@@ -43,6 +43,11 @@ function waitingCardPrefix(viewerContextId: string, agentId?: string) {
   return `${viewerContextId}\n${agentId ?? ""}\n`
 }
 
+/** Whether the card is in the conversation and waits for the user. */
+export function hasWaitingCard(key: string) {
+  return waitingCards.has(key)
+}
+
 /** Track a card while it waits for the user; give `undefined` when it does not. */
 export function useTrackWaitingCard(
   key: string | undefined,

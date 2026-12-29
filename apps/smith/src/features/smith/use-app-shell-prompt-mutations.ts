@@ -14,6 +14,19 @@ import type {
 import { resolveNewAgentCwd } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
+  agentExtensionsQueryKey,
+  type AgentExtensionState,
+} from "@/features/smith/agent/agent-extensions"
+import {
+  dropChatAnswer,
+  showChatAnswer,
+} from "@/features/smith/agent/chat-answer"
+import { openQuestionOf } from "@/features/smith/agent/subagent-question"
+import {
+  hasWaitingCard,
+  waitingCardKey,
+} from "@/features/smith/agent/waiting-cards"
+import {
   enqueueOfflinePrompt,
   readOfflinePrompts,
   removeOfflinePrompt,
@@ -1007,7 +1020,37 @@ export function useAppShellPromptMutations({
       })
     }
 
-    if (queuedPendingId && normalizedStreamingBehavior) {
+    // A message for now answers the oldest open question of the agent, as on
+    // the server: it shows in the card of the question and not in the queue.
+    const openQuestion =
+      normalizedStreamingBehavior === "steer" &&
+      message &&
+      currentAgentState.agentId &&
+      !targetAgentKey
+        ? openQuestionOf(
+            queryClient.getQueryData<AgentExtensionState>(
+              agentExtensionsQueryKey(
+                viewerContextId,
+                currentAgentState.agentId
+              )
+            )
+          )
+        : undefined
+    const questionCardKey = openQuestion
+      ? waitingCardKey(
+          viewerContextId,
+          currentAgentState.agentId,
+          openQuestion.id
+        )
+      : undefined
+    const answeredCardKey =
+      questionCardKey && hasWaitingCard(questionCardKey)
+        ? questionCardKey
+        : undefined
+
+    if (answeredCardKey) {
+      showChatAnswer(answeredCardKey, message)
+    } else if (queuedPendingId && normalizedStreamingBehavior) {
       addOptimisticPendingMessage({
         pendingId: queuedPendingId,
         text: message,
@@ -1039,6 +1082,13 @@ export function useAppShellPromptMutations({
       })
     )
     setIsSubmitting(false)
+    if (
+      answeredCardKey &&
+      (!result.ok ||
+        ("queued" in result.value &&
+          (result.value.queued || result.value.canceled)))
+    )
+      dropChatAnswer(answeredCardKey)
     if (result.ok) {
       const response = result.value
       if (
