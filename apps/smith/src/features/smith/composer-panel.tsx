@@ -435,7 +435,7 @@ export function ComposerPanel({
             card and the window edge: 8px above and below (column gap 6px
             + 2px row padding; 2px row padding + 6px panel padding). */}
         <div
-          className={`@container/composer-controls flex min-w-0 items-center gap-0.5 px-2 ${
+          className={`@container/composer-controls flex min-h-7 min-w-0 items-center gap-0.5 px-2 ${
             centerMessages ? "" : "-mt-2"
           }`}
         >
