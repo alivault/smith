@@ -5,6 +5,7 @@ import { machineApiUrl } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { useConversationImageOpener } from "@/features/smith/conversation-image-gallery"
 import {
+  imageBoxStyle,
   toolImageId,
   toolImageLabel,
 } from "@/features/smith/conversation-images"
@@ -54,6 +55,7 @@ export const ToolResultImages = React.memo(function ToolResultImages({
             loading="lazy"
             decoding="async"
             className="block max-h-64 max-w-full object-contain"
+            style={imageBoxStyle(image, 16)}
           />
           <span className="sr-only">Open image</span>
         </button>

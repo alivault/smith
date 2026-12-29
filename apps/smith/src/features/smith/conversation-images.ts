@@ -257,3 +257,19 @@ export function reconcileConversationImageGallery(
     index: Math.min(previous.index, nextEntries.length - 1),
   }
 }
+
+/**
+ * The box of an image before it loads, so nothing below it moves when it
+ * does: its own size, but at most `maxHeightRem` high and as wide as its
+ * parent. Undefined when an older server does not send the size.
+ */
+export function imageBoxStyle(
+  { width, height }: { width?: number; height?: number },
+  maxHeightRem: number
+) {
+  if (!width || !height) return undefined
+  return {
+    aspectRatio: `auto ${width} / ${height}`,
+    width: `min(${width}px, ${(maxHeightRem * width) / height}rem)`,
+  }
+}

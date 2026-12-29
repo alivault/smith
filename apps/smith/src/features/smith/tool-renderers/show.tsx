@@ -6,6 +6,7 @@ import { ExternalLinkIcon } from "lucide-react"
 import { Spinner } from "@/components/ui/spinner"
 import { useConversationImageOpener } from "@/features/smith/conversation-image-gallery"
 import {
+  imageBoxStyle,
   detailsImageId,
   toolImageLabel,
 } from "@/features/smith/conversation-images"
@@ -32,6 +33,9 @@ type ShowDetails = {
   kind: "mermaid" | "chart" | "table" | "html" | "markdown" | "image" | "diff"
   title?: string
   data: unknown
+  /** The size of an image in pixels. */
+  width?: number
+  height?: number
 }
 
 type Table = {
@@ -185,11 +189,13 @@ export function DiffView({ patch }: { patch: string }) {
 function ImageView({
   callId,
   src: data,
+  size,
   title,
   toolName,
 }: {
   callId?: string
   src: string
+  size: { width?: number; height?: number }
   title?: string
   toolName?: string
 }) {
@@ -220,6 +226,7 @@ function ImageView({
         loading="lazy"
         decoding="async"
         className="max-h-96 max-w-full rounded-md border object-contain"
+        style={imageBoxStyle(size, 24)}
       />
     </button>
   )
@@ -264,6 +271,7 @@ export function ShowContent({
       return (
         <ImageView
           callId={callId}
+          size={details}
           src={String(data)}
           title={title}
           toolName={toolName}

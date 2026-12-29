@@ -10,6 +10,7 @@ import type { EntryRecord, LiveState } from "@earendil-works/pi-durable"
 
 import { isNarrationPart, visiblePartText } from "./narration.ts"
 import type { EntryTimes, Span } from "./part-times.ts"
+import { imageSize } from "../services/image-size.ts"
 
 export type PromptImage = {
   type: "image"
@@ -21,7 +22,13 @@ export type PromptImage = {
  * An image of a saved message. `url` is a server path that answers with the
  * image bytes (see `imagePath`), so the items carry no base64 data.
  */
-export type ConversationImage = { mimeType: string; url: string }
+export type ConversationImage = {
+  mimeType: string
+  url: string
+  /** Its size in pixels, so its space is there before it loads. */
+  width?: number
+  height?: number
+}
 
 /**
  * The server path of image `index` of history entry `entryId`. Index
@@ -422,9 +429,10 @@ function messageImageUrls(
   message: MessageLike | undefined,
   imageUrl: (index: number) => string
 ): ConversationImage[] {
-  return messageImages(message).map(({ mimeType }, index) => ({
+  return messageImages(message).map(({ mimeType, data }, index) => ({
     mimeType,
     url: imageUrl(index),
+    ...imageSize(data),
   }))
 }
 
@@ -554,8 +562,13 @@ export class ItemsBuilder {
       const location = this.#own(found)
       location.block.output = messageText(message)
       // The details image goes as a URL too, not as a second base64 copy.
-      location.block.details = detailsImage(message.details)
-        ? { ...(message.details as ImageDetails), data: imageUrl("details") }
+      const shown = detailsImage(message.details)
+      location.block.details = shown
+        ? {
+            ...(message.details as ImageDetails),
+            data: imageUrl("details"),
+            ...imageSize(shown.data),
+          }
         : message.details
       const images = messageImageUrls(message, imageUrl)
       if (images.length > 0) location.block.images = images

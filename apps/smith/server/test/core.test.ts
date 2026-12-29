@@ -120,6 +120,9 @@ void test("local requests reject foreign hosts and origins", () => {
   )
 })
 
+const PNG_3_BY_2 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAAAAAC4HznGAAAAC0lEQVR4nGNggAAAAAgAAbdYc5UAAAAASUVORK5CYII="
+
 void test("tool results keep their images as URLs", () => {
   const items = itemsFromEntries(
     [
@@ -149,12 +152,12 @@ void test("tool results keep their images as URLs", () => {
             toolCallId: "call",
             content: [
               { type: "text", text: "Read image file [image/png]" },
-              { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+              { type: "image", data: PNG_3_BY_2, mimeType: "image/png" },
             ],
             details: {
               kind: "image",
               title: "a.png",
-              data: "data:image/png;base64,aGVsbG8=",
+              data: `data:image/png;base64,${PNG_3_BY_2}`,
             },
           },
         ],
@@ -167,12 +170,19 @@ void test("tool results keep their images as URLs", () => {
   const block = item?.kind === "assistant" ? item.blocks[0] : undefined
   assert.equal(block?.type, "tool")
   assert.deepEqual(block?.type === "tool" ? block.images : undefined, [
-    { mimeType: "image/png", url: "/api/agent-image/abc/2/0" },
+    {
+      mimeType: "image/png",
+      url: "/api/agent-image/abc/2/0",
+      width: 3,
+      height: 2,
+    },
   ])
   assert.deepEqual(block?.type === "tool" ? block.details : undefined, {
     kind: "image",
     title: "a.png",
     data: "/api/agent-image/abc/2/details",
+    width: 3,
+    height: 2,
   })
   assert.deepEqual(
     detailsImage({ kind: "image", data: "data:image/png;base64,aGVsbG8=" }),

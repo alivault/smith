@@ -227,7 +227,13 @@ export type ToolBlock = {
  * agent (give it to `machineApiUrl`), or a `data:` URL for a prompt that the
  * server has not saved yet.
  */
-export type ConversationImage = { mimeType: string; url: string }
+export type ConversationImage = {
+  mimeType: string
+  url: string
+  /** Its size in pixels, so its space is there before it loads. */
+  width?: number
+  height?: number
+}
 
 type CompactionBlock = {
   type: "compaction"

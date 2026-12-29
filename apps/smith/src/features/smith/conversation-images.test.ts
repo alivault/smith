@@ -5,6 +5,7 @@ import {
   collectConversationImages,
   findConversationImageIndex,
   fullImageUrl,
+  imageBoxStyle,
   reconcileConversationImageGallery,
   type ConversationImageGalleryState,
 } from "./conversation-images"
@@ -181,5 +182,18 @@ describe("fullImageUrl", () => {
   test("has none for other images", () => {
     expect(fullImageUrl("data:image/png;base64,AAAA")).toBeUndefined()
     expect(fullImageUrl("/api/files/raw?path=a.png")).toBeUndefined()
+  })
+})
+
+describe("imageBoxStyle", () => {
+  test("keeps the space of an image, at most as high as the limit", () => {
+    expect(imageBoxStyle({ width: 1600, height: 800 }, 16)).toEqual({
+      aspectRatio: "auto 1600 / 800",
+      width: "min(1600px, 32rem)",
+    })
+  })
+
+  test("leaves an image without a size alone", () => {
+    expect(imageBoxStyle({}, 16)).toBeUndefined()
   })
 })
