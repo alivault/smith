@@ -1,3 +1,4 @@
+import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -7,14 +8,24 @@ import {
   gitStatusQueryOptions,
   selectGitStatusSummary,
 } from "@/features/smith/right-sidebar-git-data"
-import { useGitAvailable } from "@/features/smith/machine-store"
+import {
+  useGitAvailable,
+  useMachineReadOnly,
+} from "@/features/smith/machine-store"
 import {
   GIT_CHANGES_TAB,
   GIT_HISTORY_TAB,
 } from "@/features/smith/plugins/git-tabs"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
 import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
+import { preloadableLazy } from "@/lib/preloadable-lazy"
 import { useMachineId } from "@/lib/smith/machine-context"
+
+const branchDialog = preloadableLazy(async () => {
+  const module =
+    await import("@/features/smith/right-sidebar-git-branch-dialog")
+  return module.GitBranchDialog
+})
 
 function useGitChangedFileCount(viewerContextId: string, cwd?: string) {
   const machineId = useMachineId()
@@ -74,8 +85,8 @@ function plural(count: number, word: string) {
 
 /**
  * The branch and the git state of the header, for example
- * "main · 4 changes · ↑2 ↓1". The changes open the Changes tab, and the
- * commits ahead and behind open the History tab. Without the Git plugin, it
+ * "main · 4 changes · ↑2 ↓1". The branch opens the branch switcher of the
+ * Changes tab, the changes open that tab, and the commits ahead and behind open the History tab. Without the Git plugin, it
  * is only the branch.
  */
 export function HeaderGitStatusText({
@@ -91,6 +102,8 @@ export function HeaderGitStatusText({
 }) {
   const machineId = useMachineId()
   const gitAvailable = useGitAvailable()
+  const readOnly = useMachineReadOnly()
+  const [switcher, setSwitcher] = React.useState({ used: false, open: false })
   const normalizedCwd = normalizeCwd(cwd)
   const statusQuery = useQuery({
     ...gitStatusQueryOptions({
@@ -119,7 +132,42 @@ export function HeaderGitStatusText({
     <span
       className={`inline-flex min-w-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground ${className ?? ""}`}
     >
-      <span className="min-w-0 truncate">{label}</span>
+      {gitAvailable && !readOnly ? (
+        <TitleTooltip title="Switch branch">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            data-header-branch
+            className={`min-w-0 truncate ${headerGitLinkClassName}`}
+            onPointerEnter={() => void branchDialog.preload()}
+            onClick={() => setSwitcher({ used: true, open: true })}
+          >
+            {label}
+          </button>
+        </TitleTooltip>
+      ) : (
+        <span className="min-w-0 truncate">{label}</span>
+      )}
+      {switcher.used ? (
+        // The header is a drag handle of the conversation, and React sends it
+        // the events of the dialog too.
+        <span
+          className="contents"
+          onPointerDown={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()}
+        >
+          <React.Suspense>
+            <branchDialog.Component
+              viewerContextId={viewerContextId}
+              cwd={normalizedCwd}
+              active
+              gitStatus={gitStatus}
+              open={switcher.open}
+              onOpenChange={(open) => setSwitcher({ used: true, open })}
+            />
+          </React.Suspense>
+        </span>
+      ) : null}
       {changed > 0 ? (
         <>
           <span aria-hidden="true">·</span>
