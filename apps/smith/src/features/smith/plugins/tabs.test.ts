@@ -58,9 +58,11 @@ test("Jobs and Subagents keep their live-work indicators", () => {
     jobs?.indicator?.({ jobs: [job("running"), job("exited"), job("running")] })
   ).toEqual({ label: "2 jobs run", count: 2, dot: "green" })
   expect(jobs?.indicator?.({ jobs: [{ status: "exited" }] })).toBeUndefined()
-  expect(subagents?.indicator?.({ subagents: [{ busy: true }] })).toEqual({
-    label: "The agent has live work",
-  })
+  expect(
+    subagents?.indicator?.({
+      subagents: [{ busy: true }, { busy: false }, { needsInput: true }],
+    })
+  ).toEqual({ label: "2 active", count: 2 })
   expect(subagents?.indicator?.({ subagents: [{ busy: false }] })).toBe(
     undefined
   )

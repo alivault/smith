@@ -1,3 +1,4 @@
+import type { TabIndicator } from "@/features/smith/pane-tab"
 import * as React from "react"
 import {
   ClockIcon,
@@ -330,11 +331,12 @@ function subagentsSummary(counts: ReturnType<typeof subagentCounts>) {
     .join(", ")
 }
 
-function subagentsBusy(state: AgentExtensionState) {
-  return subagentsFrom(state).some(
-    (subagent) =>
-      subagent.busy || subagent.needsInput || Boolean(subagent.waiting)
-  )
+/** The subagents that work, ask or wait. The others are done. */
+function activeSubagents(state: AgentExtensionState): TabIndicator | undefined {
+  const count = subagentsFrom(state).filter(
+    (subagent) => subagent.busy || subagent.needsInput || subagent.waiting
+  ).length
+  return count ? { label: `${count} active`, count } : undefined
 }
 
 function SubagentsSection({ state, viewerContextId }: SubagentsListProps) {
@@ -650,8 +652,7 @@ export const subagentsWebPlugin: SmithWebPlugin = {
       icon: <DiagramFlowVerticalIcon />,
       feature: "subagents",
       requiresAgent: true,
-      indicator: (state) =>
-        subagentsBusy(state) ? { label: "The agent has live work" } : undefined,
+      indicator: activeSubagents,
       Component: SubagentsPanel,
     })
   },
