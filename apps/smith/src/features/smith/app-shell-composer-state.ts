@@ -234,7 +234,9 @@ export type AppShellComposerActions = {
     name: string,
     args: string
   ) => void | Promise<unknown>
-  openModelDialog: () => void
+  onModelPickerOpenChange: (open: boolean) => void
+  refreshModels: (force: boolean) => Promise<void>
+  setModel: (key: string) => void | Promise<unknown>
   /** Restore the shown agent when it is archived. */
   restoreCurrentAgent: () => void
   setThinkingLevel: (level: string) => void | Promise<unknown>

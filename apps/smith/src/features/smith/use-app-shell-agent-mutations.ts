@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
 import { thinkingLabel } from "@/features/smith/model-label"
 
-import type { AgentState } from "@/lib/smith"
+import type { AgentState, ModelOption } from "@/lib/smith"
 import type {
   CloneAgentResponse,
   DeleteAgentsResponse,
@@ -17,7 +17,16 @@ import type {
   ThinkingResponse,
 } from "@/lib/smith/api"
 
-import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import {
+  buildRequestUrl,
+  fetchJson,
+  sameModelArray,
+} from "@/features/smith/app-shell-utils"
+import {
+  modelKey,
+  providerLabel,
+  splitModelKey,
+} from "@/features/smith/model-picker"
 import {
   PINNED_AGENTS_STORAGE_KEY,
   machineLocalStorageSetItem,
@@ -398,10 +407,16 @@ export function useAppShellAgentMutations({
 
   const setModel = async (value: string) => {
     if (!viewerContextId) return
-    const [provider, modelId] = value.split("/")
-    if (!provider || !modelId) return
+    const choice = splitModelKey(value)
+    if (!choice) return
     const requestId = ++modelRequestIdRef.current
     const targetAgent = agentStateRef.current
+    // The picker stays open, so show the choice at once.
+    const previousModel = targetAgent.model
+    const nextModel = targetAgent.availableModels.find(
+      (model) => modelKey(model) === value
+    )
+    if (nextModel) setAgentState({ ...targetAgent, model: nextModel })
     const settled = await settle(
       fetchJson<ModelResponseData>(
         buildRequestUrl("/api/model", {
@@ -413,12 +428,21 @@ export function useAppShellAgentMutations({
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ provider, modelId }),
+          body: JSON.stringify(choice),
         }
       )
     )
     if (!settled.ok) {
       const error = settled.error
+      const currentState = agentStateRef.current
+      if (
+        nextModel &&
+        modelRequestIdRef.current === requestId &&
+        currentState.model === nextModel &&
+        sameAgentMutationTarget(targetAgent, currentState)
+      ) {
+        setAgentState({ ...currentState, model: previousModel })
+      }
       toast.error(
         error instanceof Error ? error.message : "Failed to update model"
       )
@@ -439,6 +463,47 @@ export function useAppShellAgentMutations({
         response.availableThinkingLevels ??
         currentState.availableThinkingLevels,
     })
+  }
+
+  /** Reads the models again; `force` also asks the providers. */
+  const refreshModels = async (force: boolean) => {
+    const { availableModels } = agentStateRef.current
+    const settled = await settle(
+      fetchJson<{ availableModels: ModelOption[]; errors: string[] }>(
+        buildRequestUrl("/api/models/refresh", {
+          machineId,
+          contextId: viewerContextId,
+        }),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ force }),
+        }
+      )
+    )
+    if (!settled.ok) {
+      // Older machines can still use the last synced catalog.
+      if (force) toast.error("Could not refresh models")
+      return
+    }
+    const result = settled.value
+    // A live sync may already have supplied a newer list during the request.
+    const currentState = agentStateRef.current
+    if (
+      currentState.availableModels === availableModels &&
+      !sameModelArray(availableModels, result.availableModels)
+    ) {
+      setAgentState({
+        ...currentState,
+        availableModels: result.availableModels,
+      })
+    }
+    if (!force) return
+    if (result.errors.length)
+      toast.error(
+        `Could not refresh ${result.errors.map(providerLabel).join(", ")}`
+      )
+    else toast.success("Models refreshed")
   }
 
   const setThinkingLevel = async (level: string) => {
@@ -545,7 +610,7 @@ export function useAppShellAgentMutations({
       levels[(safeIndex + direction + levels.length) % levels.length] ||
       levels[0]
     // The level is not on the screen, so say what it is now.
-    toast(`Reasoning: ${thinkingLabel(nextLevel)}`, {
+    toast(`Effort: ${thinkingLabel(nextLevel)}`, {
       id: "reasoning-level",
       duration: 1500,
     })
@@ -1205,6 +1270,7 @@ export function useAppShellAgentMutations({
     cycleThinkingLevel,
     deleteAgents,
     moveAgentPath,
+    refreshModels,
     renameAgentPath,
     restoreAgents,
     runClone,

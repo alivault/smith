@@ -660,9 +660,16 @@ export const AppShellComposerController = React.memo(
         void actionsRef.current.runBuiltinSlashCommand(name, args)
       }
     )
-    const onOpenModelDialog = useStableEvent(() => {
+    const onModelPickerOpenChange = useStableEvent((open: boolean) => {
+      actionsRef.current.onModelPickerOpenChange(open)
+    })
+    const onRefreshModels = useStableEvent(async (force: boolean) => {
       if (disabledRef.current) return
-      actionsRef.current.openModelDialog()
+      await actionsRef.current.refreshModels(force)
+    })
+    const onSelectModel = useStableEvent((key: string) => {
+      if (disabledRef.current) return
+      void actionsRef.current.setModel(key)
     })
     const onSelectThinkingLevel = useStableEvent((level: string) => {
       if (disabledRef.current) return
@@ -746,7 +753,9 @@ export const AppShellComposerController = React.memo(
         onSubmitPrompt={onSubmitPrompt}
         onAbort={onAbort}
         onRunBuiltinSlashCommand={onRunBuiltinSlashCommand}
-        onOpenModelDialog={onOpenModelDialog}
+        onModelPickerOpenChange={onModelPickerOpenChange}
+        onRefreshModels={onRefreshModels}
+        onSelectModel={onSelectModel}
         onSelectThinkingLevel={onSelectThinkingLevel}
         requestPathCompletions={requestPathCompletions}
         requestFileCompletions={requestFileCompletions}

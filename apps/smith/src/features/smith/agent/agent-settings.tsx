@@ -629,7 +629,7 @@ function DefaultModelPage({ viewerContextId }: SettingsPageProps) {
               ? [
                   {
                     id: "reasoning",
-                    title: "Reasoning",
+                    title: "Effort",
                     value: thinkingLabel(settings.defaultThinkingLevel),
                     submenu: true,
                     onSelect: () => open({ key: "agent-default-reasoning" }),
@@ -681,7 +681,7 @@ function DefaultReasoningPage({ viewerContextId }: SettingsPageProps) {
   const { settings, save } = useAgentSettings(viewerContextId)
   return (
     <SettingsListPage
-      title="Reasoning"
+      title="Effort"
       subtitle="How long new agents think."
       loading={!settings}
       groups={[
@@ -798,7 +798,14 @@ registerSettingsPage({
     group: "Agent",
     title: "Default model",
     description: "The model and reasoning of new agents.",
-    keywords: ["model", "default", "reasoning", "thinking", "new agent"],
+    keywords: [
+      "model",
+      "default",
+      "effort",
+      "reasoning",
+      "thinking",
+      "new agent",
+    ],
     order: 5,
     feature: "default-model",
   },

@@ -3,12 +3,6 @@ import { useQueryClient } from "@tanstack/react-query"
 
 import type { AgentState } from "@/lib/smith"
 
-import {
-  ModelSelector,
-  ModelSelectorButton,
-  ModelSelectorContent,
-  ModelSelectorTrigger,
-} from "@/components/ai-elements/model-selector"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -18,12 +12,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
-  appShortcut,
-  formatShortcutLabel,
-} from "@/features/smith/keyboard-shortcuts"
-import { shortModelLabel, thinkingLabel } from "@/features/smith/model-label"
-import {
-  shallow,
   useSelector,
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
@@ -39,74 +27,6 @@ import {
 import { useMachineReadOnly } from "@/features/smith/machine-store"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { cn } from "@/lib/utils"
-
-/** The model and reasoning buttons of the composer. */
-export const ComposerModelControls = React.memo(function ComposerModelControls({
-  agentStore,
-  disabled,
-  onOpenModelDialog,
-  onSelectThinkingLevel,
-}: {
-  agentStore: SmithStore<AgentState>
-  disabled: boolean
-  onOpenModelDialog: () => void
-  onSelectThinkingLevel: (level: string) => void
-}) {
-  const { label, thinkingLevel, availableThinkingLevels } = useSelector(
-    agentStore,
-    (state) => ({
-      label: shortModelLabel(state.model, state.availableModels),
-      thinkingLevel: state.thinkingLevel,
-      availableThinkingLevels: state.availableThinkingLevels,
-    }),
-    { compare: shallow }
-  )
-
-  return (
-    <div className="flex min-w-0 items-center gap-0.5">
-      <TitleTooltip title="Model" kbd={formatShortcutLabel(appShortcut("M"))}>
-        <ModelSelectorButton
-          className="max-w-40"
-          aria-label={`Model: ${label}`}
-          disabled={disabled}
-          onClick={onOpenModelDialog}
-        >
-          {label}
-        </ModelSelectorButton>
-      </TitleTooltip>
-
-      {availableThinkingLevels.length > 0 ? (
-        <ModelSelector>
-          <TitleTooltip
-            title="Reasoning"
-            kbd={`${formatShortcutLabel(appShortcut("R"))} / ${formatShortcutLabel(appShortcut("Shift+R"))}`}
-          >
-            <ModelSelectorTrigger
-              className="shrink-0"
-              aria-label={`Reasoning: ${thinkingLabel(thinkingLevel)}`}
-              disabled={disabled}
-            >
-              {thinkingLabel(thinkingLevel)}
-            </ModelSelectorTrigger>
-          </TitleTooltip>
-          <ModelSelectorContent
-            className="w-48"
-            label="Reasoning"
-            value={thinkingLevel}
-            options={availableThinkingLevels.map((level) => ({
-              value: level,
-              label: thinkingLabel(level),
-            }))}
-            onValueChange={(level) => {
-              if (disabled) return
-              onSelectThinkingLevel(level)
-            }}
-          />
-        </ModelSelector>
-      ) : null}
-    </div>
-  )
-})
 
 /**
  * The context ring of the composer, with the 5h and weekly usage rings when

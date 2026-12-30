@@ -102,3 +102,49 @@ export function recentModels(
     .filter((row): row is ModelRow => !!row)
     .slice(0, 5)
 }
+
+/** A catalog of at most this many models needs no "All models" step. */
+const SHORT_CATALOG = 7
+
+/**
+ * The models that the picker shows first. `opened` is what was current and
+ * recent when it opened, so a choice does not move the rows below the
+ * pointer; only a current model that is not in them comes on top.
+ */
+export function firstModels(
+  rows: ModelRow[],
+  current: string,
+  opened: { current: string; saved: string | null }
+): { rows: ModelRow[]; hasMore: boolean } {
+  if (rows.length <= SHORT_CATALOG) return { rows, hasMore: false }
+  const recent = recentModels(rows, opened.current, opened.saved)
+  const row = rows.find((candidate) => candidate.key === current)
+  return {
+    rows: row && !recent.includes(row) ? [row, ...recent].slice(0, 5) : recent,
+    hasMore: true,
+  }
+}
+
+/** The recent models to save after a choice, newest first. */
+export function savedModels(
+  rows: ModelRow[],
+  current: string,
+  saved: string | null
+) {
+  return JSON.stringify(
+    recentModels(rows, current, saved).map((row) => row.key)
+  )
+}
+
+/** The provider and the ID of a key; the ID of a model can have slashes. */
+export function splitModelKey(key: string) {
+  const slash = key.indexOf("/")
+  if (slash < 1 || slash === key.length - 1) return null
+  return { provider: key.slice(0, slash), modelId: key.slice(slash + 1) }
+}
+
+/** The next level in a direction, or null at the end of the scale. */
+export function stepLevel(levels: string[], level: string, step: -1 | 1) {
+  const next = Math.max(0, levels.indexOf(level)) + step
+  return levels[next] ?? null
+}

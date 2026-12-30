@@ -32,10 +32,12 @@ import { ImageAttachment } from "@/components/ai-elements/image-attachment"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { ComposerAssistMenu } from "@/features/smith/composer-assist-menu"
+import { ComposerContextUsage } from "@/features/smith/composer-context-usage"
 import {
-  ComposerContextUsage,
-  ComposerModelControls,
-} from "@/features/smith/composer-model-controls"
+  ComposerModelPicker,
+  type ModelPickerActions,
+  type ModelPickerHandle,
+} from "@/features/smith/composer-model-picker"
 import type { ComposerContextUsageStore } from "@/features/smith/context-usage"
 import type { ConversationQueueHandle } from "@/features/smith/conversation-queue"
 import {
@@ -67,6 +69,7 @@ import {
 
 export type ComposerPanelHandle = {
   focusPrompt: (options?: FocusOptions) => void
+  openModelPicker: () => void
   /** Alt+Up: edit the message queued last. False when there is none. */
   editQueue: () => boolean
   /** Attach dropped files. False when the composer is disabled. */
@@ -83,7 +86,7 @@ type ComposerDisplaySettingsStore = SmithStore<{
   hideToolBlocks: boolean
 }>
 
-type ComposerPanelProps = {
+type ComposerPanelProps = ModelPickerActions & {
   activeAgentId?: string
   composerLineComments: Array<ComposerLineComment>
   composerImages: Array<PromptImage>
@@ -114,8 +117,6 @@ type ComposerPanelProps = {
   onSubmitPrompt: (streamingBehavior?: StreamingBehavior) => void
   onAbort: () => void
   onRunBuiltinSlashCommand: (name: string, args: string) => void
-  onOpenModelDialog: () => void
-  onSelectThinkingLevel: (level: string) => void
   requestPathCompletions: (prefix: string) => Promise<Array<CompletionItem>>
   requestFileCompletions: (
     query: string,
@@ -317,7 +318,9 @@ export function ComposerPanel({
   onSubmitPrompt,
   onAbort,
   onRunBuiltinSlashCommand,
-  onOpenModelDialog,
+  onModelPickerOpenChange,
+  onRefreshModels,
+  onSelectModel,
   onSelectThinkingLevel,
   requestPathCompletions,
   requestFileCompletions,
@@ -326,6 +329,7 @@ export function ComposerPanel({
   ref?: React.Ref<ComposerPanelHandle>
 }) {
   const promptRef = React.useRef<HTMLTextAreaElement | null>(null)
+  const modelPickerRef = React.useRef<ModelPickerHandle | null>(null)
   const disabledRef = useLatestRef(disabled)
   const onPickImagesRef = useLatestRef(onPickImages)
   const latestQueueRef = useLatestRef(queueRef)
@@ -335,6 +339,7 @@ export function ComposerPanel({
       focusPrompt: (options) => {
         promptRef.current?.focus(options)
       },
+      openModelPicker: () => modelPickerRef.current?.open(),
       editQueue: () => latestQueueRef.current?.current?.beginEditing() ?? false,
       attachFiles: (files) => {
         if (disabledRef.current || files.length === 0) return false
@@ -439,10 +444,15 @@ export function ComposerPanel({
             centerMessages ? "" : "-mt-2"
           }`}
         >
-          <ComposerModelControls
+          <ComposerModelPicker
+            ref={modelPickerRef}
             agentStore={agentStore}
             disabled={disabled}
-            onOpenModelDialog={onOpenModelDialog}
+            promptRef={promptRef}
+            viewerContextId={viewerContextId}
+            onModelPickerOpenChange={onModelPickerOpenChange}
+            onRefreshModels={onRefreshModels}
+            onSelectModel={onSelectModel}
             onSelectThinkingLevel={onSelectThinkingLevel}
           />
           <ComposerContextUsage

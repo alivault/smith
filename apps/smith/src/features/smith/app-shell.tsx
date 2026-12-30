@@ -45,10 +45,6 @@ import { formatFileReference } from "@/lib/smith/file-references"
 import { fileTabPath } from "@/lib/smith/file-paths"
 import type { AppShellAddProjectDialogHandle } from "@/features/smith/app-shell-add-project-dialog"
 import type { AppShellAuthDialogHandle } from "@/features/smith/app-shell-auth-dialog"
-import {
-  AppShellModelDialog,
-  type AppShellModelDialogHandle,
-} from "@/features/smith/app-shell-model-dialog"
 import type {
   AppCommand,
   AppShellCommandPaletteHandle,
@@ -766,7 +762,6 @@ function useAppShellAgentWorkspaceView({
   const settingsOpenRef = React.useRef(false)
   const authDialogRef = React.useRef<AppShellAuthDialogHandle | null>(null)
   const authOpenRef = React.useRef(false)
-  const modelDialogRef = React.useRef<AppShellModelDialogHandle | null>(null)
   const modelOpenRef = React.useRef(false)
   const uiRequestDialogRef = React.useRef<AppShellUiRequestDialogHandle | null>(
     null
@@ -2100,7 +2095,8 @@ function useAppShellAgentWorkspaceView({
   }
 
   const focusModelSelector = () => {
-    modelDialogRef.current?.open()
+    showConversation()
+    composerPanelRef.current?.openModelPicker()
   }
   const focusPromptRef = useLatestRef(() => focusPrompt({ byUser: false }))
   useCoverChange(() => {
@@ -3149,6 +3145,7 @@ function useAppShellAgentWorkspaceView({
     cycleThinkingLevel,
     deleteAgents,
     moveAgentPath,
+    refreshModels,
     renameAgentPath,
     restoreAgents,
     runClone,
@@ -3582,7 +3579,11 @@ function useAppShellAgentWorkspaceView({
     savePendingQueue,
     startPendingQueue,
     runBuiltinSlashCommand,
-    openModelDialog: focusModelSelector,
+    onModelPickerOpenChange: (open) => {
+      modelOpenRef.current = open
+    },
+    refreshModels,
+    setModel,
     restoreCurrentAgent,
     setThinkingLevel,
     submitPrompt,
@@ -3802,7 +3803,7 @@ function useAppShellAgentWorkspaceView({
       {
         id: "set-model",
         group: "Assistant",
-        title: "Set model",
+        title: "Set model and effort",
         description: "Open the model picker",
         shortcut: formatShortcutLabel(appShortcut("M")),
         keywords: ["model", "provider", "picker", "choose"],
@@ -3871,7 +3872,7 @@ function useAppShellAgentWorkspaceView({
       {
         id: "cycle-reasoning",
         group: "Assistant",
-        title: "Next reasoning level",
+        title: "Next effort level",
         description: `Current level: ${currentThinkingLevel}`,
         shortcut: formatShortcutLabel(appShortcut("R")),
         keywords: ["thinking", "reasoning", "level", "cycle", "next"],
@@ -3882,7 +3883,7 @@ function useAppShellAgentWorkspaceView({
       {
         id: "previous-reasoning",
         group: "Assistant",
-        title: "Previous reasoning level",
+        title: "Previous effort level",
         description: `Current level: ${currentThinkingLevel}`,
         shortcut: formatShortcutLabel(appShortcut("Shift+R")),
         keywords: [
@@ -4417,17 +4418,6 @@ function useAppShellAgentWorkspaceView({
         uiRequestDialogRef={uiRequestDialogRef}
         uiRequestOpenRef={uiRequestOpenRef}
         viewerContextId={viewerContextId}
-      />
-
-      <AppShellModelDialog
-        ref={modelDialogRef}
-        agentStore={agentStore}
-        setAgentState={setAgentState}
-        viewerContextId={viewerContextId}
-        openRef={modelOpenRef}
-        onSelectModel={(value) => {
-          void setModel(value)
-        }}
       />
     </ShellContextProviders>
   )
