@@ -118,9 +118,7 @@ function draftModelOf(agentState: AgentState) {
 
 /**
  * The Conversation tab of the phone. Its icon stays at the left edge while the
- * row scrolls, and its label slides below it with the other tabs. A tap on it
- * scrolls the row back only while a part of the label shows, so the user can
- * switch between the conversation and a tab far to the right.
+ * row scrolls, and its label slides below it with the other tabs.
  */
 function PhoneConversationTab({
   active,
@@ -136,7 +134,10 @@ function PhoneConversationTab({
     onSelect()
     const label = labelRef.current
     const row = label?.parentElement
-    if (label && row && row.scrollLeft < label.offsetWidth)
+    // The first tap keeps the place in the row, so the tab that the user came
+    // from stays near, but does not leave a part of the label. The next tap
+    // goes to the start.
+    if (label && row && (active || row.scrollLeft < label.offsetWidth))
       row.scrollTo({ left: 0, behavior: "smooth" })
   }
   return (
