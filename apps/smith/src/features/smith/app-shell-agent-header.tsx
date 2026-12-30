@@ -29,7 +29,11 @@ import {
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import { TitleTooltip } from "@/components/ui/tooltip"
-import { agentWaitingLabel } from "@/features/smith/agent-waiting"
+import { emitSmithEvent } from "@/features/smith/agent/events"
+import {
+  agentWaitingLabel,
+  agentWaitingTab,
+} from "@/features/smith/agent-waiting"
 import { useAgentWaiting } from "@/features/smith/sidebar-store-context"
 import { SubagentsButton } from "@/features/smith/plugins/subagents"
 import {
@@ -438,14 +442,19 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
               />
               {waiting && !isAgentViewLoading ? (
                 <TitleTooltip title={agentWaitingLabel(waiting)}>
-                  <span
-                    role="img"
+                  <button
+                    type="button"
                     aria-label={agentWaitingLabel(waiting)}
                     data-agent-waiting=""
-                    className="text-muted-foreground"
+                    className="-m-1 rounded-md p-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                    onClick={() =>
+                      emitSmithEvent("smith:open-sidebar-tab", {
+                        tab: agentWaitingTab(waiting),
+                      })
+                    }
                   >
                     <ClockIcon className="size-3" />
-                  </span>
+                  </button>
                 </TitleTooltip>
               ) : null}
             </span>
