@@ -3994,6 +3994,7 @@ function useAppShellAgentWorkspaceView({
               )}`,
               shortcut: formatShortcutLabel(appShortcut("X")),
               keywords: ["archive", "delete", "remove", "agent"],
+              notInRecent: true,
               onSelect: () => {
                 archiveCurrentAgent()
               },
@@ -4016,6 +4017,7 @@ function useAppShellAgentWorkspaceView({
           commandState.selectedSidebarAgents.length === 1 ? "agent" : "agents"
         }`,
         keywords: ["archive", "delete", "selected", "sidebar", "agents"],
+        notInRecent: true,
         onSelect: () => {
           archiveAgents(commandPaletteStateRef.current.selectedSidebarAgents)
         },
