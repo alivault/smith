@@ -42,6 +42,7 @@ import {
   showTerminal,
   shrinkPane,
   splitWithTab,
+  tabToClose,
   visibleLayout,
   type LayoutNode,
   type LayoutPane,
@@ -1165,7 +1166,7 @@ describe("room for a file or the Browser", () => {
   })
 })
 
-describe("adjacentTab", () => {
+describe("the tab that a shortcut takes", () => {
   const pane = (tabs: Array<TabRowItem>, shown: TabRowItem): LayoutPane => ({
     type: "pane",
     id: tabs.join(),
@@ -1184,5 +1185,14 @@ describe("adjacentTab", () => {
   test("skips a pane with one tab", () => {
     expect(adjacentTab([talk, tools(CHANGES)], 1)).toBe("files")
     expect(adjacentTab([talk], 1)).toBeUndefined()
+  })
+  test("the tab to close is in the same pane, and never the conversation", () => {
+    expect(tabToClose([talk, tools("files")])).toBe("files")
+    expect(tabToClose([talk, pane(["files"], "files")])).toBe("files")
+    expect(tabToClose([pane([TALK, CHANGES], CHANGES), talk])).toBe(CHANGES)
+    expect(
+      tabToClose([pane([TALK, CHANGES], TALK), tools("files")])
+    ).toBeUndefined()
+    expect(tabToClose([talk])).toBeUndefined()
   })
 })

@@ -120,6 +120,7 @@ export const expandPaneShortcut = appShortcut("Shift+\\")
 /** Go through the tabs of a pane; Alt on all platforms. */
 export const previousTabShortcut = "Alt+["
 export const nextTabShortcut = "Alt+]"
+export const closeTabShortcut = appShortcut("W")
 
 export function formatShortcutLabel(hotkey: string) {
   return formatForDisplay(hotkey, { useSymbols: true })

@@ -211,6 +211,7 @@ import {
   appShortcut,
   expandPaneShortcut,
   formatShortcutLabel,
+  closeTabShortcut,
   nextTabShortcut,
   previousTabShortcut,
   sidePanesShortcut,
@@ -1901,6 +1902,14 @@ function useAppShellAgentWorkspaceView({
     // The composer lost the focus while another tab was in front of it.
     if (item === "conversation") focusPrompt({ byUser: false })
     return item !== undefined
+  }
+
+  const closeShownTab = () => {
+    const item = paneAreaRef.current?.tabToClose()
+    if (!item || !closeSidebarTabs([item])) return
+    // The tab can have had the focus.
+    const [pane] = panesByFocus(desktopSidebarStore.state.layout)
+    if (pane.shown === "conversation") focusPrompt({ byUser: false })
   }
 
   const terminalsAvailable = useMachineFeature("native-pty")
@@ -3751,6 +3760,16 @@ function useAppShellAgentWorkspaceView({
               keywords: ["pane", "switch", "cycle", "back"],
               onSelect: () => void showAdjacentTab(-1),
             } satisfies AppCommand,
+            {
+              id: "close-tab",
+              group: "Workspace",
+              title: "Close tab",
+              description: "Close the shown tab of the pane that you used last",
+              shortcut: formatShortcutLabel(closeTabShortcut),
+              keywords: ["pane", "remove", "hide"],
+              notInRecent: true,
+              onSelect: closeShownTab,
+            } satisfies AppCommand,
           ]),
       {
         id: "open-preview",
@@ -4077,6 +4096,7 @@ function useAppShellAgentWorkspaceView({
     },
     toggleFocusedPane: () => paneAreaRef.current?.toggleFocusedPane(),
     showAdjacentTab,
+    closeShownTab,
     toggleGitPanel,
     toggleRightSidebarPane,
     toggleTerminal,

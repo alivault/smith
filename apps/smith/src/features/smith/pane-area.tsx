@@ -53,6 +53,7 @@ import {
   shownPanes,
   shrinkPane,
   splitWithTab,
+  tabToClose,
   visibleLayout,
   WHOLE_AREA,
   type DropTarget,
@@ -116,6 +117,8 @@ export type PaneAreaHandle = {
    * last. Gives the tab, or undefined when no pane has another one.
    */
   showAdjacentTab: (offset: -1 | 1) => TabRowItem | undefined
+  /** The shown tab of that pane, when it can close. */
+  tabToClose: () => SidebarTabItem | undefined
 }
 
 /** Whether a tab of the layout can show now. */
@@ -307,6 +310,8 @@ export function PaneArea({
     else if (view === "maximize")
       showPanes(store, (current) => expandPane(current, paneId))
   }
+  const usedPanes = () =>
+    panesByFocus(visible).filter((pane) => onScreen.includes(pane.id))
   React.useImperativeHandle(ref, () => ({
     toggleSidePanes: () => {
       const [pane] = shownPanes(visible, fits)
@@ -318,13 +323,11 @@ export function PaneArea({
       setView(viewOf(pane), pane.id)
     },
     showAdjacentTab: (offset) => {
-      const item = adjacentTab(
-        panesByFocus(visible).filter((pane) => onScreen.includes(pane.id)),
-        offset
-      )
+      const item = adjacentTab(usedPanes(), offset)
       if (item) change((current) => selectTab(current, item))
       return item
     },
+    tabToClose: () => tabToClose(usedPanes()),
   }))
 
   const panes: Array<PlacedPane> = placed.panes.map(({ pane, rect }) => {

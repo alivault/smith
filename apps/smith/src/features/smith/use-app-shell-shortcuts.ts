@@ -54,6 +54,7 @@ type ShortcutActions = {
   toggleFocusedPane: () => void
   /** Whether a pane has another tab to show. */
   showAdjacentTab: (offset: -1 | 1) => boolean
+  closeShownTab: () => void
   toggleGitPanel: () => void
   toggleRightSidebarPane: (pane: RightSidebarShortcutPane) => void
   toggleTerminal: () => void
@@ -500,6 +501,14 @@ export function useAppShellShortcuts({
       return
     }
 
+    // Not in a terminal (above): there it deletes a word.
+    if (key === "w") {
+      event.preventDefault()
+      if (event.repeat || context.commandPaletteOpen) return
+      shortcutActionsRef.current.closeShownTab()
+      return
+    }
+
     if (key === "k") {
       event.preventDefault()
       shortcutActionsRef.current.openCommandPalette()
@@ -814,6 +823,7 @@ export function useAppShellShortcuts({
         { key: "C" },
         { key: "X" },
         { key: "J" },
+        { key: "W" },
       ] as const
     ).map((hotkey) => ({
       hotkey: { ...hotkey, ...appModifierFlag },

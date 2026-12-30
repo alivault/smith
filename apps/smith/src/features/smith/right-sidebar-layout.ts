@@ -637,6 +637,20 @@ export function adjacentTab(
   return tabs[(tabs.indexOf(shown) + offset + tabs.length) % tabs.length]
 }
 
+/**
+ * The tab that the shortcut closes: the shown one in the first of `panes`,
+ * by focus. A conversation that is alone in its pane does not count, as for
+ * `adjacentTab`; beside other tabs it does, and then nothing closes.
+ */
+export function tabToClose(
+  panes: ReadonlyArray<LayoutPane>
+): SidebarTabItem | undefined {
+  const pane = panes.find(
+    ({ tabs, shown }) => tabs.length > 1 || shown !== "conversation"
+  )
+  return pane && pane.shown !== "conversation" ? pane.shown : undefined
+}
+
 /** Keep the preview tab of a file. */
 export function pinTab(layout: SidebarLayout, item: TabRowItem): SidebarLayout {
   const pane = paneOfItem(layout, item)
