@@ -214,6 +214,55 @@ export function summarizeCheckCounts(
   return checkSummary(counts)
 }
 
+/** The fields of check runs that tell which one is the newest of its check. */
+export const CHECK_RUN_FIELDS =
+  "name status conclusion startedAt checkSuite { workflowRun { event workflow { name } } }"
+
+export type RollupNode = RawRollupItem & {
+  name?: string
+  startedAt?: string | null
+  checkSuite?: {
+    workflowRun?: { event?: string; workflow?: { name?: string } } | null
+  } | null
+}
+
+/**
+ * Only the newest run of each check, as GitHub shows them. A commit keeps the
+ * older runs too: an edit of the description runs a workflow again and cancels
+ * the one before, which is not a failure.
+ */
+export function latestChecks<T extends RollupNode>(
+  nodes: ReadonlyArray<T>
+): Array<T> {
+  const latest = new Map<string | T, T>()
+  for (const node of nodes) {
+    const run = node.checkSuite?.workflowRun
+    const key = node.name
+      ? JSON.stringify([node.name, run?.workflow?.name, run?.event])
+      : node
+    const other = latest.get(key)
+    // A run that has not started is newer than all that have.
+    if (
+      !other ||
+      (other.startedAt && (node.startedAt || "9") >= other.startedAt)
+    )
+      latest.set(key, node)
+  }
+  return [...latest.values()]
+}
+
+/** The state of the checks that `gh pr checks` lists, newest runs only. */
+function summarizeCheckRuns(checks: Array<GhPrCheck>): GhCheckSummary {
+  const counts = { passed: 0, failed: 0, pending: 0, skipped: 0 }
+  for (const { bucket } of checks) {
+    if (bucket === "pass") counts.passed++
+    else if (bucket === "fail" || bucket === "cancel") counts.failed++
+    else if (bucket === "skipping") counts.skipped++
+    else counts.pending++
+  }
+  return checkSummary(counts)
+}
+
 const ACTIONS_JOB = /\/actions\/runs\/(\d+)\/job\/(\d+)/
 
 type RawCheck = {
@@ -366,8 +415,19 @@ function summary(raw: RawPr): GhPrSummary {
 const LIST_FIELDS =
   "number,title,state,isDraft,author,headRefName,baseRefName,updatedAt,url,reviewDecision,mergeable,statusCheckRollup,comments,labels"
 
-// The list asks GraphQL for the check counts: `gh pr list --json
-// statusCheckRollup` loads each check and takes about 3 times as long.
+// The list asks GraphQL: `gh pr list --json statusCheckRollup` takes about 3
+// times as long. The counts are for a commit with more checks than one page.
+const CHECK_CONTEXTS = `contexts(first: 100) {
+            totalCount
+            checkRunCountsByState { state count }
+            statusContextCountsByState { state count }
+            nodes {
+              __typename
+              ... on CheckRun { ${CHECK_RUN_FIELDS} }
+              ... on StatusContext { state }
+            }
+          }`
+
 const LIST_NODE_FIELDS = `
   number title state isDraft url headRefName baseRefName updatedAt reviewDecision mergeable
   author { login }
@@ -377,10 +437,7 @@ const LIST_NODE_FIELDS = `
     nodes {
       commit {
         statusCheckRollup {
-          contexts {
-            checkRunCountsByState { state count }
-            statusContextCountsByState { state count }
-          }
+          ${CHECK_CONTEXTS}
         }
       }
     }
@@ -407,6 +464,8 @@ type RawListPr = {
           contexts?: {
             checkRunCountsByState?: RawCounts
             statusContextCountsByState?: RawCounts
+            totalCount?: number
+            nodes?: Array<RollupNode>
           }
         } | null
       }
@@ -416,6 +475,9 @@ type RawListPr = {
 
 function rollupCounts(raw: Pick<RawListPr, "commits">) {
   const contexts = raw.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts
+  const nodes = contexts?.nodes ?? []
+  if (nodes.length > 0 && nodes.length >= (contexts?.totalCount ?? 0))
+    return summarizeChecks(latestChecks(nodes))
   return summarizeCheckCounts(
     contexts?.checkRunCountsByState,
     contexts?.statusContextCountsByState
@@ -614,6 +676,7 @@ export async function viewPr(cwd: string, number: number): Promise<GhPr> {
   ])
   return {
     ...summary(raw),
+    checks: summarizeCheckRuns(checkRuns),
     body: raw.body ?? "",
     createdAt: raw.createdAt ?? "",
     mergeStateStatus: raw.mergeStateStatus ?? "UNKNOWN",
@@ -790,10 +853,7 @@ const BRANCH_PR_FIELDS = `
     nodes {
       commit {
         statusCheckRollup {
-          contexts {
-            checkRunCountsByState { state count }
-            statusContextCountsByState { state count }
-          }
+          ${CHECK_CONTEXTS}
         }
       }
     }

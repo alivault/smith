@@ -7,6 +7,7 @@ import * as React from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import {
   ArrowUpIcon,
+  ArrowUpRightIcon,
   BotIcon,
   ChevronDownIcon,
   CircleCheckIcon,
@@ -30,6 +31,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
   Field,
   FieldContent,
   FieldDescription,
@@ -45,8 +55,9 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { TitleTooltip } from "@/components/ui/tooltip"
+import { emitSmithEvent } from "@/features/smith/agent/events"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
-import { WakeMenu } from "@/features/smith/github-live"
+import { WakeSubMenu } from "@/features/smith/github-live"
 import {
   useHandOff,
   usePrPost,
@@ -76,36 +87,22 @@ type Scope = { viewerContextId: string; cwd: string }
 // ---------------------------------------------------------------------------
 // Hand to an agent
 
-const ALL_HAND_OFFS: ReadonlyArray<HandOffKind> = [
-  "fix-ci",
-  "address",
-  "review",
-  "ask",
-]
-
 /**
- * The hand-off buttons of a pull request. Fix CI shows only with failed
- * checks, and Address comments only with unresolved threads.
+ * The agent of a pull request: what it can do for it, and what wakes it.
+ * Without an agent on the branch, the work starts one in a new worktree.
  */
-export function HandOffBar({
+export function AgentMenu({
   viewerContextId,
   cwd,
   pr,
   agent,
-  kinds = ALL_HAND_OFFS,
-  compact = false,
-  buttonSize = "xs",
-  children,
+  canHandOff,
+  buttonClassName,
 }: Scope & {
   pr: ShownPr
   agent?: BranchAgent
-  /** The buttons to show; all by default. */
-  kinds?: ReadonlyArray<HandOffKind>
-  /** Without the line that names the agent and its wake bell. */
-  compact?: boolean
-  buttonSize?: "xs" | "sm"
-  /** More buttons at the end of the row. */
-  children?: React.ReactNode
+  canHandOff: boolean
+  buttonClassName?: string
 }) {
   const handOff = useHandOff(viewerContextId, cwd)
   const [askOpen, setAskOpen] = React.useState(false)
@@ -124,80 +121,90 @@ export function HandOffBar({
       ...extra,
       ...(agent ? { agentId: agent.id } : {}),
     })
-  const pending = handOff.isPending ? handOff.variables?.kind : undefined
-  const button = (
-    kind: HandOffKind,
-    label: string,
-    icon: React.ReactNode,
-    title: string
-  ) => (
-    <TitleTooltip title={`${title} ${target}`}>
-      <Button
-        type="button"
-        size={buttonSize}
-        variant="outline"
-        disabled={handOff.isPending}
-        onClick={() => (kind === "ask" ? setAskOpen(true) : send(kind))}
-      >
-        {pending === kind ? <Spinner size="xs" /> : icon}
-        {label}
-      </Button>
-    </TitleTooltip>
-  )
-  if (pr.state !== "OPEN") return null
-  const shows = (kind: HandOffKind) => kinds.includes(kind)
+  const works = canHandOff && pr.state === "OPEN"
+  if (!works && !agent) return null
   return (
-    <div className="grid gap-1">
-      <div className="flex flex-wrap items-center gap-1 empty:hidden">
-        {failed > 0 && shows("fix-ci")
-          ? button(
-              "fix-ci",
-              "Fix CI",
-              <WrenchIcon />,
-              `Send the ${failed} failed check${failed === 1 ? "" : "s"} with their logs.`
-            )
-          : null}
-        {unresolved > 0 && shows("address")
-          ? button(
-              "address",
-              `Address comments (${unresolved})`,
-              <MessageSquareIcon />,
-              "Send the unresolved threads."
-            )
-          : null}
-        {shows("review")
-          ? button(
-              "review",
-              "Review",
-              <SearchCheckIcon />,
-              "Ask for a review with proposed line comments."
-            )
-          : null}
-        {shows("ask")
-          ? button(
-              "ask",
-              "Ask…",
-              <MessageCircleQuestionIcon />,
-              "Ask about this pull request."
-            )
-          : null}
-        {children}
-      </div>
-      {compact ? null : (
-        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-          <BotIcon className="size-3" />
-          {agent ? `To ${agent.title}` : "To a new agent in a new worktree"}
-          {agent ? (
-            <WakeMenu
-              viewerContextId={viewerContextId}
-              agentId={agent.id}
-              number={pr.number}
-              label
-              className="ml-1 text-[11px] before:mr-1 before:content-['·']"
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label="Agent"
+              disabled={handOff.isPending}
+              className={buttonClassName}
             />
+          }
+        >
+          {handOff.isPending ? (
+            <Spinner size="xs" data-icon="inline-start" />
+          ) : (
+            <BotIcon data-icon="inline-start" />
+          )}
+          <span className="hidden @min-[340px]/pr:inline">Agent</span>
+          <ChevronDownIcon
+            data-icon="inline-end"
+            className="text-muted-foreground"
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="truncate">
+              {agent ? `Send to ${agent.title}` : "Start a new agent to"}
+            </DropdownMenuLabel>
+            {works ? (
+              <>
+                {failed > 0 ? (
+                  <DropdownMenuItem onClick={() => send("fix-ci")}>
+                    <WrenchIcon />
+                    {failed === 1
+                      ? "Fix the failed check"
+                      : `Fix ${failed} failed checks`}
+                  </DropdownMenuItem>
+                ) : null}
+                {unresolved > 0 ? (
+                  <DropdownMenuItem onClick={() => send("address")}>
+                    <MessageSquareIcon />
+                    {unresolved === 1
+                      ? "Address the comment"
+                      : `Address ${unresolved} comments`}
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem onClick={() => send("review")}>
+                  <SearchCheckIcon />
+                  Review
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setAskOpen(true)}>
+                  <MessageCircleQuestionIcon />
+                  Ask…
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuGroup>
+          {agent ? (
+            <>
+              {works ? <DropdownMenuSeparator /> : null}
+              {pr.state === "OPEN" ? (
+                <WakeSubMenu
+                  viewerContextId={viewerContextId}
+                  agentId={agent.id}
+                  number={pr.number}
+                />
+              ) : null}
+              <DropdownMenuItem
+                onClick={() =>
+                  emitSmithEvent("smith:open-agent", { agentId: agent.id })
+                }
+              >
+                <ArrowUpRightIcon />
+                Open the agent
+              </DropdownMenuItem>
+            </>
           ) : null}
-        </span>
-      )}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Dialog
         open={askOpen}
         focusPromptOnClose={false}
@@ -246,7 +253,7 @@ export function HandOffBar({
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }
 
@@ -358,7 +365,7 @@ type ReviewEvent = (typeof REVIEW_EVENTS)[number]["event"]
 /**
  * The bottom of a pull request: a comment field over the full width, or,
  * while a review draft exists, a one-line review bar. A review starts from
- * Files changed (a line comment or "Start review"), not from here.
+ * the Files tab (a line comment or "Start review"), not from here.
  */
 export function PrFooter({
   viewerContextId,

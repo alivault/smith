@@ -6,7 +6,7 @@
  *   `github_changed` when its pull requests change. A hidden page does not
  *   tell it, so the server stops after a few minutes.
  * - `WakeMenu`: a bell that turns on the wake of an agent for the pull
- *   request of its branch.
+ *   request of its branch; `WakeSubMenu` is the same in another menu.
  */
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -18,6 +18,9 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuLabel,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -128,28 +131,21 @@ export function wakeTitle(events: GhWakeEvents | undefined) {
 }
 
 /** A bell with the wake events of an agent for pull request `number`. */
-export function WakeMenu({
+/** What wakes an agent for one pull request, and a way to change it. */
+function useWakeEvents({
   viewerContextId,
   agentId,
   number,
-  className,
-  label,
 }: {
   viewerContextId: string
   agentId: string
   number: number
-  className?: string
-  /** Text after the bell, for example in the GitHub tab. */
-  label?: boolean
 }) {
   const machineId = useMachineId()
   const queryClient = useQueryClient()
   const available = useMachineFeature("github-live")
-  const wake = useWake({ viewerContextId, agentId, enabled: true })
+  const wake = useWake({ viewerContextId, agentId, enabled: Boolean(agentId) })
   const current = wake.data?.number === number ? wake.data.events : undefined
-  const on = Boolean(
-    current && (current.ci || current.comments || current.state)
-  )
   const change = useMutation({
     mutationFn: async (events: GhWakeEvents) =>
       (
@@ -170,46 +166,102 @@ export function WakeMenu({
     onError: (error) =>
       toast.error(getErrorMessage(error, "Could not change the wake")),
   })
-  if (!available) return null
+  return {
+    available,
+    current,
+    on: Boolean(current && (current.ci || current.comments || current.state)),
+    pending: change.isPending,
+    change: change.mutate,
+  }
+}
+
+function WakeItems({
+  current,
+  pending,
+  change,
+}: Pick<ReturnType<typeof useWakeEvents>, "current" | "pending" | "change">) {
   const events: GhWakeEvents = current ?? {
     ci: false,
     comments: false,
     state: false,
   }
-  const Icon = on ? BellRingIcon : BellIcon
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>Wake this agent when</DropdownMenuLabel>
+      {EVENT_LABELS.map(([key, text]) => (
+        <DropdownMenuCheckboxItem
+          key={key}
+          checked={events[key]}
+          disabled={pending}
+          closeOnClick={false}
+          onCheckedChange={(checked) => change({ ...events, [key]: checked })}
+        >
+          {text}
+        </DropdownMenuCheckboxItem>
+      ))}
+    </DropdownMenuGroup>
+  )
+}
+
+/** The bell of an agent for the pull request of its branch. */
+export function WakeMenu({
+  viewerContextId,
+  agentId,
+  number,
+  className,
+}: {
+  viewerContextId: string
+  agentId: string
+  number: number
+  className?: string
+}) {
+  const wake = useWakeEvents({ viewerContextId, agentId, number })
+  if (!wake.available) return null
+  const Icon = wake.on ? BellRingIcon : BellIcon
   return (
     <DropdownMenu>
-      <TitleTooltip title={wakeTitle(current)}>
+      <TitleTooltip title={wakeTitle(wake.current)}>
         <DropdownMenuTrigger
           aria-label="Wake this agent"
           className={cn(
             "inline-flex shrink-0 items-center gap-1 rounded-sm text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-            on ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
+            wake.on
+              ? "text-amber-600 dark:text-amber-400"
+              : "text-muted-foreground",
             className
           )}
         >
           <Icon className="size-3" />
-          {label ? <span>{on ? "Wake on" : "Wake"}</span> : null}
         </DropdownMenuTrigger>
       </TitleTooltip>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Wake this agent when</DropdownMenuLabel>
-          {EVENT_LABELS.map(([key, text]) => (
-            <DropdownMenuCheckboxItem
-              key={key}
-              checked={events[key]}
-              disabled={change.isPending}
-              closeOnClick={false}
-              onCheckedChange={(checked) =>
-                change.mutate({ ...events, [key]: checked })
-              }
-            >
-              {text}
-            </DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuGroup>
+        <WakeItems {...wake} />
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** The same as a submenu, in the menu of the agent in the GitHub tab. */
+export function WakeSubMenu(props: {
+  viewerContextId: string
+  agentId: string
+  number: number
+}) {
+  const wake = useWakeEvents(props)
+  if (!wake.available) return null
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        {wake.on ? (
+          <BellRingIcon className="text-amber-600 dark:text-amber-400" />
+        ) : (
+          <BellIcon />
+        )}
+        {wake.on ? "Wakes on changes" : "Wake on changes"}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="w-64">
+        <WakeItems {...wake} />
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   )
 }

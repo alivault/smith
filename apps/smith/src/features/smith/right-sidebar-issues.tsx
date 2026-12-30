@@ -11,7 +11,6 @@ import {
   ArrowUpIcon,
   BotIcon,
   CheckIcon,
-  ChevronLeftIcon,
   CircleCheckIcon,
   CircleDotIcon,
   CircleSlashIcon,
@@ -66,12 +65,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -88,6 +81,11 @@ import {
   type IssueActions,
   type IssueState,
 } from "@/features/smith/right-sidebar-issues-data"
+import {
+  GitHubBackButton,
+  GitHubListHeader,
+  type ListSearch,
+} from "@/features/smith/right-sidebar-github-header"
 import { GitSectionNote } from "@/features/smith/right-sidebar-section-note"
 import { getErrorMessage } from "@/features/smith/right-sidebar-shared"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -772,7 +770,7 @@ function FilterMenu({
 }
 
 /** A removable token for a filter that is not the default. */
-function FilterToken({
+export function FilterToken({
   children,
   onRemove,
   label,
@@ -1022,9 +1020,8 @@ function IssueList({
   state,
   label,
   search,
-  searchInput,
+  searchField,
   selectedNumber,
-  onSearchInputChange,
   onStateChange,
   onLabelChange,
   onRefresh,
@@ -1042,9 +1039,8 @@ function IssueList({
   state: IssueState
   label: string
   search: string
-  searchInput: string
+  searchField: ListSearch
   selectedNumber: number | null
-  onSearchInputChange: (value: string) => void
   onStateChange: (state: IssueState) => void
   onLabelChange: (label: string) => void
   onRefresh: () => void
@@ -1135,43 +1131,11 @@ function IssueList({
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1.5">
-        <InputGroup className={cn("h-8 flex-1", isMobile && "h-11")}>
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            autoComplete="off"
-            // The field has its own clear button; hide the one of the browser.
-            className="[&::-webkit-search-cancel-button]:appearance-none"
-            aria-label="Search issues"
-            placeholder="Search"
-            value={searchInput}
-            onChange={(event) => onSearchInputChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && searchInput) {
-                event.stopPropagation()
-                onSearchInputChange("")
-              }
-            }}
-          />
-          {searchInput ? (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                size="icon-xs"
-                aria-label="Clear the search"
-                onClick={() => onSearchInputChange("")}
-              >
-                <XIcon />
-              </InputGroupButton>
-            </InputGroupAddon>
-          ) : loading ? (
-            <InputGroupAddon align="inline-end">
-              <Spinner size="xs" />
-            </InputGroupAddon>
-          ) : null}
-        </InputGroup>
+      <GitHubListHeader
+        search={searchField}
+        loading={loading && Boolean(issues)}
+        filtered={filtered}
+      >
         <FilterMenu
           repo={repo}
           labels={labels}
@@ -1194,9 +1158,9 @@ function IssueList({
             <SquarePenIcon />
           </Button>
         </TitleTooltip>
-      </div>
+      </GitHubListHeader>
       {filtered ? (
-        <div className="flex shrink-0 flex-wrap gap-1 px-2 pb-1.5">
+        <div className="flex shrink-0 flex-wrap gap-1 px-2 pt-2">
           {state !== "open" ? (
             <FilterToken
               label={STATE_TITLES[state]}
@@ -1301,16 +1265,7 @@ function IssueDetail({
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-1.5">
         {onBack ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={cn("gap-0.5 px-1.5 text-primary", buttonSize && "h-11")}
-            onClick={onBack}
-          >
-            <ChevronLeftIcon className="size-5" />
-            Issues
-          </Button>
+          <GitHubBackButton title="Back to the issues" onClick={onBack} />
         ) : null}
         <span
           className={cn(
@@ -1326,7 +1281,7 @@ function IssueDetail({
             <Button
               type="button"
               size="sm"
-              className={cn(buttonSize && "h-11")}
+              className={cn(buttonSize && "h-8")}
               disabled={loadingRest}
               onClick={() => void actions.startAgent(issue)}
             >
@@ -1526,6 +1481,7 @@ export function IssuesPanel({
   const [state, setState] = React.useState<IssueState>("open")
   const [label, setLabel] = React.useState("")
   const [searchInput, setSearchInput] = React.useState("")
+  const [searchOpen, setSearchOpen] = React.useState(false)
   const [search, setSearch] = React.useState("")
   const [openNumber, setOpenNumber] = React.useState<number | null>(null)
   const [newIssueOpen, setNewIssueOpen] = React.useState(false)
@@ -1567,6 +1523,7 @@ export function IssuesPanel({
     setOpenNumber(null)
     setLabel("")
     setSearchInput("")
+    setSearchOpen(false)
     setSearch("")
   }, [cwd])
 
@@ -1591,6 +1548,7 @@ export function IssuesPanel({
   }
 
   let content: React.ReactNode
+  let ready = false
   if (!cwd) {
     content = (
       <GitSectionNote className="px-3 py-2.5">
@@ -1637,6 +1595,7 @@ export function IssuesPanel({
       />
     )
   } else {
+    ready = true
     const list = (
       <IssueList
         repo={repo}
@@ -1649,9 +1608,14 @@ export function IssuesPanel({
         state={state}
         label={label}
         search={search}
-        searchInput={searchInput}
+        searchField={{
+          what: "issues",
+          value: searchInput,
+          open: searchOpen,
+          onChange: setSearchInput,
+          onOpenChange: setSearchOpen,
+        }}
         selectedNumber={split ? openNumber : null}
-        onSearchInputChange={setSearchInput}
         onStateChange={setState}
         onLabelChange={setLabel}
         onRefresh={() => {
@@ -1703,7 +1667,14 @@ export function IssuesPanel({
 
   return (
     <div ref={panelRef} className="h-full min-h-0">
-      {content}
+      {ready ? (
+        content
+      ) : (
+        <div className="flex h-full min-h-0 flex-col">
+          <GitHubListHeader />
+          <div className="min-h-0 flex-1">{content}</div>
+        </div>
+      )}
       <NewIssueDialog
         open={newIssueOpen}
         onOpenChange={setNewIssueOpen}

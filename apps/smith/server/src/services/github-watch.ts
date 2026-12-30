@@ -22,7 +22,14 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
 import { run } from "./github.ts"
-import { clearBranchPrCache, graphql, logTail } from "./github-prs.ts"
+import {
+  CHECK_RUN_FIELDS,
+  clearBranchPrCache,
+  graphql,
+  latestChecks,
+  logTail,
+  type RollupNode,
+} from "./github-prs.ts"
 import { repoRoot } from "./worktree.ts"
 
 export const POLL_INTERVAL_MS = 60_000
@@ -79,15 +86,10 @@ type RepoState = {
 // ---------------------------------------------------------------------------
 // The query
 
-type RawCheck = {
-  __typename?: string
+type RawCheck = RollupNode & {
   databaseId?: number
-  name?: string
-  conclusion?: string | null
-  status?: string
   detailsUrl?: string
   context?: string
-  state?: string
   targetUrl?: string
 }
 
@@ -148,7 +150,7 @@ const SUB_FIELDS = `
   number title url state headRefOid
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
     __typename
-    ... on CheckRun { databaseId name conclusion status detailsUrl }
+    ... on CheckRun { databaseId detailsUrl ${CHECK_RUN_FIELDS} }
     ... on StatusContext { context state targetUrl }
   } } } } } }
   reviewThreads(last: 50) { nodes { path line originalLine comments(last: 20) { nodes { databaseId author { login } body url } } } }
@@ -188,7 +190,7 @@ export function failedChecks(pr: RawSubPr): Array<FailedCheck> {
   const nodes =
     pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? []
   const result: Array<FailedCheck> = []
-  for (const node of nodes) {
+  for (const node of latestChecks(nodes)) {
     if (node.__typename === "StatusContext") {
       if (FAILED.has(node.state ?? ""))
         result.push({

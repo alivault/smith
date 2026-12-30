@@ -123,6 +123,53 @@ async function withFakeGh(
   }
 }
 
+void test("github prs: an older run of a check does not count", () => {
+  const run = (
+    conclusion: string,
+    startedAt: string | null,
+    { name = "test", event = "pull_request", workflow = "CI" } = {}
+  ) => ({
+    __typename: "CheckRun",
+    name,
+    status: startedAt ? "COMPLETED" : "QUEUED",
+    conclusion: startedAt ? conclusion : undefined,
+    startedAt,
+    checkSuite: { workflowRun: { event, workflow: { name: workflow } } },
+  })
+  const of = (...runs: Array<ReturnType<typeof run>>) =>
+    prs.summarizeChecks(prs.latestChecks(runs))
+  // Cancelled by the run after it, in both orders of the answer.
+  const old = run("CANCELLED", "2026-01-01T00:00:00Z")
+  const next = run("SUCCESS", "2026-01-01T00:00:03Z")
+  assert.deepEqual(of(old, next), of(next, old))
+  assert.equal(of(old, next).state, "success")
+  assert.equal(of(old, next).passed, 1)
+  // The newest run counts, also when it failed or waits to start.
+  assert.equal(
+    of(next, run("CANCELLED", "2026-01-01T00:00:09Z")).state,
+    "failure"
+  )
+  assert.equal(of(next, run("", null)).state, "pending")
+  assert.equal(of(run("", null), next).state, "pending")
+  // The same name in another workflow, or for another event, is another check.
+  assert.equal(
+    of(old, run("SUCCESS", "2026-01-02T00:00:00Z", { workflow: "B" })).failed,
+    1
+  )
+  assert.equal(
+    of(old, run("SUCCESS", "2026-01-02T00:00:00Z", { event: "push" })).failed,
+    1
+  )
+  // Commit statuses have one state for each context.
+  assert.equal(
+    prs.latestChecks([
+      { __typename: "StatusContext", state: "SUCCESS" },
+      { __typename: "StatusContext", state: "ERROR" },
+    ]).length,
+    2
+  )
+})
+
 void test("github prs: summarize checks", () => {
   assert.deepEqual(prs.summarizeChecks([]), {
     state: "none",
