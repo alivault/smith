@@ -415,7 +415,7 @@ export function PaneTabStrip({
           a gradient at its left. */}
         <div
           data-fade={hidesEnd ? "" : undefined}
-          className="sticky right-0 flex shrink-0 items-center self-stretch bg-background px-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
+          className="sticky right-0 z-10 flex shrink-0 items-center self-stretch bg-background px-1 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:from-background before:to-transparent before:opacity-0 before:transition-opacity data-[fade]:before:opacity-100"
         >
           <AddTabButton
             onAdd={actions.onAdd}

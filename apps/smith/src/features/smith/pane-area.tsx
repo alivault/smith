@@ -13,6 +13,7 @@
  * The code of the tools loads when one first shows (right-sidebar.tsx).
  */
 import * as React from "react"
+import { flushSync } from "react-dom"
 import {
   closestCenter,
   DndContext,
@@ -29,7 +30,7 @@ import {
   ConversationRowProvider,
   type PaneRow,
 } from "@/features/smith/pane-row"
-import { revealTabInStrip } from "@/features/smith/pane-tab"
+import { slideTabs } from "@/features/smith/tab-motion"
 import type { DesktopSidebarProps } from "@/features/smith/right-sidebar"
 import {
   adjacentTab,
@@ -120,8 +121,8 @@ export type PaneAreaHandle = {
    */
   showAdjacentTab: (offset: -1 | 1) => TabRowItem | undefined
   /**
-   * Move that tab one place in its pane. False when there is no pane with
-   * more than one tab, or no place.
+   * Move that tab one place in its pane. False when no pane has more than
+   * one tab.
    */
   moveShownTab: (offset: -1 | 1) => boolean
   /** The shown tab of that pane, when it can close. */
@@ -336,15 +337,17 @@ export function PaneArea({
     },
     moveShownTab: (offset) => {
       const step = stepOfShownTab(usedPanes(), offset)
-      if (!step) return false
+      if (!step) return usedPanes().some(({ tabs }) => tabs.length > 1)
       const { item, paneId, before } = step
-      change((current) => moveTab(current, item, paneId, area, before))
-      requestAnimationFrame(() => {
-        const strip = areaRef.current?.querySelector<HTMLElement>(
-          `[data-pane-strip="${paneId}"] [data-pane-tabs]`
+      const move = () =>
+        flushSync(() =>
+          change((current) => moveTab(current, item, paneId, area, before))
         )
-        if (strip) revealTabInStrip(strip, item)
-      })
+      const strip = areaRef.current?.querySelector<HTMLElement>(
+        `[data-pane-strip="${paneId}"] [data-pane-tabs]`
+      )
+      if (strip) slideTabs(strip, item, move)
+      else move()
       return true
     },
     tabToClose: () => tabToClose(usedPanes()),

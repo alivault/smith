@@ -54,7 +54,7 @@ type ShortcutActions = {
   toggleFocusedPane: () => void
   /** Whether a pane has another tab to show. */
   showAdjacentTab: (offset: -1 | 1) => boolean
-  /** False at the end of the row. */
+  /** False when there is no tab to move. */
   moveShownTab: (offset: -1 | 1) => boolean
   closeShownTab: () => void
   toggleGitPanel: () => void
@@ -758,8 +758,9 @@ export function useAppShellShortcuts({
         { key: "]", offset: 1 },
       ] as const
     ).map(({ key, offset }) => ({
-      // On Windows and Linux, Alt without Shift goes through the tabs.
-      hotkey: { key, shift: !isMacPlatform, ...appModifierFlag },
+      // Control on all platforms, because Alt is for the tabs. On Windows and
+      // Linux with Shift: Control+[ is for the file tree.
+      hotkey: { key, ctrl: true, shift: !isMacPlatform },
       callback: (event: KeyboardEvent) => {
         handleSidebarAgentSwitch(event, () => {
           openAdjacentSidebarGroup(offset)
@@ -778,8 +779,8 @@ export function useAppShellShortcuts({
         [previousTabShortcut, "showAdjacentTab", -1],
         [nextTabShortcut, "showAdjacentTab", 1],
         // `moveTabLeftShortcut` and `moveTabRightShortcut`.
-        [{ key: "[", ctrl: true, shift: true }, "moveShownTab", -1],
-        [{ key: "]", ctrl: true, shift: true }, "moveShownTab", 1],
+        [{ key: "[", alt: true, shift: true }, "moveShownTab", -1],
+        [{ key: "]", alt: true, shift: true }, "moveShownTab", 1],
       ] as const
     ).map(([hotkey, action, offset]) => ({
       hotkey,
