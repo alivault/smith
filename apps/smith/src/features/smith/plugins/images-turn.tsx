@@ -17,7 +17,6 @@ import {
 } from "@/features/smith/plugins/images-parts"
 import {
   isTall,
-  requestTime,
   turnImages,
   type Catalog,
   type CatalogImage,
@@ -170,11 +169,26 @@ function UserMessage({
   return (
     <section
       aria-label="Your message"
-      className="ml-auto flex max-w-[88%] flex-col items-end"
+      className="flex items-end justify-end gap-1"
     >
+      {request ? (
+        <IconAction
+          label="Go to message"
+          icon={<MessageSquareIcon />}
+          // In the middle of the last line of the text.
+          className="mb-1.5 shrink-0 text-muted-foreground"
+          onClick={() =>
+            emitSmithEvent("smith:show-message", {
+              machineId,
+              agentId,
+              entryId: request.id,
+            })
+          }
+        />
+      ) : null}
       <div
         className={cn(
-          "max-w-full rounded-[20px] bg-primary p-2.5 text-sm text-primary-foreground corner-round",
+          "max-w-[88%] min-w-0 rounded-[20px] bg-primary p-2.5 text-sm text-primary-foreground corner-round",
           images.length > 0 && (tall ? "w-56" : "w-md")
         )}
       >
@@ -208,27 +222,6 @@ function UserMessage({
           </p>
         ) : null}
       </div>
-      {request ? (
-        <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-          {request.at ? (
-            <time dateTime={new Date(request.at).toISOString()}>
-              {requestTime(request.at)}
-            </time>
-          ) : null}
-          <IconAction
-            label="Go to message"
-            icon={<MessageSquareIcon />}
-            size="icon-xs"
-            onClick={() =>
-              emitSmithEvent("smith:show-message", {
-                machineId,
-                agentId,
-                entryId: request.id,
-              })
-            }
-          />
-        </div>
-      ) : null}
     </section>
   )
 }

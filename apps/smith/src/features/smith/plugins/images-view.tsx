@@ -52,13 +52,19 @@ import {
   LoadFailed,
   LoadingImages,
 } from "@/features/smith/plugins/images-results"
-import { turnsWith, type Turn } from "@/features/smith/plugins/images-state"
+import {
+  requestTime,
+  turnsWith,
+  type Turn,
+} from "@/features/smith/plugins/images-state"
 import { TurnView } from "@/features/smith/plugins/images-turn"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 
 /** The search starts when the user stops typing for this long. */
 const SEARCH_MS = 200
+/** The list of turns draws this many more at a time. */
+const TURN_ROWS = 50
 /** All images of a turn come at once: the server's limit. */
 const TURN_LIMIT = "2000"
 
@@ -308,6 +314,12 @@ function SearchField({
   )
 }
 
+/** The day and time of the turn: its message is right below. */
+function turnTitle(turns: Array<Turn>, index: number) {
+  const at = turns.at(index)?.at
+  return at ? requestTime(at) : `Turn ${turns.length - index}`
+}
+
 /** Goes to the turn before or after, or to one of the list. */
 function TurnPager({
   index,
@@ -343,9 +355,7 @@ function TurnPager({
           }
         >
           <span className="truncate">
-            {turns.length > 0
-              ? `Turn ${turns.length - index} of ${turns.length}`
-              : "Images"}
+            {turns.length > 0 ? turnTitle(turns, index) : "Images"}
           </span>
           <ChevronDownIcon
             data-icon="inline-end"
@@ -385,6 +395,10 @@ function TurnList({
   const [text, setText] = React.useState("")
   const [value, setValue] = React.useState(current ?? "")
   const found = turnsWith(turns, text)
+  // More come as the user scrolls: a thousand rows take half a second.
+  const [limit, setLimit] = React.useState(
+    () => turns.findIndex(({ id }) => id === current) + TURN_ROWS
+  )
   const listRef = React.useRef<HTMLDivElement>(null)
   // Opens at the shown turn.
   React.useEffect(() => {
@@ -399,12 +413,23 @@ function TurnList({
     <Command shouldFilter={false} loop value={value} onValueChange={setValue}>
       <CommandInput
         value={text}
-        onValueChange={setText}
+        onValueChange={(next) => {
+          setText(next)
+          listRef.current?.scrollTo({ top: 0 })
+        }}
         placeholder="Search your messages"
       />
-      <CommandList className="max-h-80" ref={listRef}>
+      <CommandList
+        ref={listRef}
+        className="max-h-80"
+        onScroll={({ currentTarget: list }) => {
+          const below = list.scrollHeight - list.scrollTop - list.clientHeight
+          if (below < 2 * list.clientHeight && limit < found.length)
+            setLimit(limit + TURN_ROWS)
+        }}
+      >
         <CommandEmpty>No message has this text.</CommandEmpty>
-        {found.map((turn) => (
+        {found.slice(0, limit).map((turn) => (
           <CommandItem
             key={turn.id}
             value={turn.id}
@@ -412,15 +437,18 @@ function TurnList({
             className={cn(turn.id === current && "font-semibold")}
             onSelect={() => onChoose(turn.id)}
           >
-            <span className="min-w-0 flex-1 truncate">
-              {turn.text.replace(/\s+/g, " ").trim() || "Image"}
-            </span>
-            <span
-              // Takes the place of the check mark.
-              data-slot="command-shortcut"
-              className="ml-auto text-xs font-normal text-muted-foreground tabular-nums"
-            >
-              {turn.count}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate">
+                {turn.text.replace(/\s+/g, " ").trim() || "Image"}
+              </span>
+              <span
+                // Takes the place of the check mark.
+                data-slot="command-shortcut"
+                className="truncate text-xs font-normal text-muted-foreground tabular-nums"
+              >
+                {turn.at ? `${requestTime(turn.at)} · ` : ""}
+                {turn.count === 1 ? "1 image" : `${turn.count} images`}
+              </span>
             </span>
           </CommandItem>
         ))}

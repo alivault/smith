@@ -97,13 +97,15 @@ test("a star changes only its image", () => {
   expect(withStar(undefined, "1:0", true)).toBeUndefined()
 })
 
-test("a time has its day when it was not today", () => {
-  const at = new Date(2026, 3, 9, 14, 5).getTime()
-  const today = requestTime(at, new Date(2026, 3, 9, 20).getTime())
-  const later = requestTime(at, new Date(2026, 3, 10, 1).getTime())
-  expect(today).toMatch(/05/)
-  expect(later).toContain(today)
-  expect(later.length).toBeGreaterThan(today.length)
+test("the time of a message has its day", () => {
+  const at = new Date(2026, 2, 1, 14, 5).getTime()
+  const on = (year: number, month: number, day: number) =>
+    requestTime(at, new Date(year, month, day, 1).getTime())
+  expect(on(2026, 2, 1)).toMatch(/^Today, .*05/)
+  expect(on(2026, 2, 2)).toMatch(/^Yesterday, .*05/)
+  expect(on(2026, 2, 3)).toMatch(/Mar.*05/)
+  expect(on(2026, 2, 3)).not.toContain("2026")
+  expect(on(2027, 0, 1)).toContain("2026")
 })
 
 test("names: the file, the title, or where the image comes from", () => {
