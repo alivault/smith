@@ -471,6 +471,7 @@ export function ArchivedAgentsDialog({
   return (
     <CommandDialog
       open={open}
+      loading={archivedQuery.isPending}
       onOpenChange={onOpenChange}
       title="Archived agents"
       description={description}

@@ -696,7 +696,8 @@ function CheckoutDialog({
       focusPromptOnClose={false}
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent className="sm:max-w-md">
+      {/* GitHub answers slowly, so the title stays where it is meanwhile. */}
+      <DialogContent className="sm:top-[30vh] sm:max-w-md sm:translate-y-0">
         <DialogHeader>
           <DialogTitle>Check Out #{pr.number}</DialogTitle>
           <DialogDescription>

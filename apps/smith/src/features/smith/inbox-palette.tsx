@@ -99,7 +99,7 @@ export function InboxPalette({
       description={description}
       // It hangs from its top, so the first row stays in place when the list
       // gets shorter.
-      className="top-[12vh] translate-y-0 sm:max-w-xl"
+      className="max-md:top-[12vh] max-md:translate-y-0 sm:max-w-xl"
       initialFocus={inputRef}
     >
       {panel}

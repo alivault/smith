@@ -554,7 +554,7 @@ function CookieImportDialog({
   })
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
+    <Dialog open loading={profiles.isPending} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         {sites ? (
           <ChooseSitesStep

@@ -903,7 +903,8 @@ export function MergeDialog({
   const needsAdmin = info?.mergeStateStatus === "BLOCKED" && info.canAdmin
   return (
     <Dialog open={open} focusPromptOnClose={false} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      {/* GitHub answers slowly, so the title stays where it is meanwhile. */}
+      <DialogContent className="sm:top-[30vh] sm:max-w-lg sm:translate-y-0">
         <DialogHeader>
           <DialogTitle>
             {stage === "merge"

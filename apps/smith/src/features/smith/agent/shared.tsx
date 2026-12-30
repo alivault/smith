@@ -201,7 +201,7 @@ export function TextDialog({
     return () => window.clearTimeout(timer)
   }, [copied])
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} loading={query.isPending} onOpenChange={onOpenChange}>
       {/* The text takes the focus, so the arrow keys scroll it. */}
       <DialogContent className="sm:max-w-3xl" initialFocus={textRef}>
         <DialogHeader>

@@ -65,7 +65,12 @@ function CommandDialog({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogContent
-        className={cn("overflow-hidden rounded-xl! p-0", className)}
+        // It hangs from where the top of a full list is, so the search stays in
+        // place when the list gets shorter or longer.
+        className={cn(
+          "overflow-hidden rounded-xl! p-0 md:top-[calc(50vh-min(35vh,16rem)-2.5rem)] md:translate-y-0",
+          className
+        )}
         showCloseButton={showCloseButton}
         initialFocus={initialFocus}
       >

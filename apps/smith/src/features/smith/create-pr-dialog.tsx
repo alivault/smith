@@ -141,7 +141,12 @@ function CreatePrDialog({
   })
 
   return (
-    <Dialog open={open} focusPromptOnClose={false} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      loading={infoQuery.isPending}
+      focusPromptOnClose={false}
+      onOpenChange={onOpenChange}
+    >
       <DialogContent className="sm:max-w-lg">
         <form
           className="grid gap-4"

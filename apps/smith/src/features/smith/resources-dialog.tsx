@@ -240,7 +240,7 @@ function ResourcesDialog({
 }) {
   const query = useMachineResources(viewerContextId, true)
   return (
-    <Dialog open onOpenChange={onOpenChange}>
+    <Dialog open loading={query.isPending} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Resources</DialogTitle>

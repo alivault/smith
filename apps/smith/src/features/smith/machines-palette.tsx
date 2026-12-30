@@ -169,7 +169,7 @@ export function MachinesPalette({
       description={description}
       // It hangs from its top, so the search stays in place when a machine,
       // which has more rows, opens.
-      className="top-[12vh] translate-y-0 sm:max-w-lg"
+      className="max-md:top-[12vh] max-md:translate-y-0 sm:max-w-lg"
       initialFocus={inputRef}
     >
       {panel}

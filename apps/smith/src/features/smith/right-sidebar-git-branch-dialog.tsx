@@ -668,6 +668,7 @@ export function GitBranchDialog({
   return (
     <CommandDialog
       open={open}
+      loading={branchesQuery.isPending}
       onOpenChange={onOpenChange}
       title="Branches"
       description="Switch branches or create a new branch."

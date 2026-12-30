@@ -72,6 +72,7 @@ function providerDescription(provider: AuthProviderOption) {
 }
 
 function AuthSurface({
+  loading,
   open,
   isMobile,
   title,
@@ -79,6 +80,7 @@ function AuthSurface({
   children,
   onOpenChange,
 }: {
+  loading?: boolean
   open: boolean
   isMobile: boolean
   title: string
@@ -105,6 +107,7 @@ function AuthSurface({
   return (
     <CommandDialog
       open={open}
+      loading={loading}
       onOpenChange={onOpenChange}
       title={title}
       description={description}
@@ -617,6 +620,7 @@ function useAppShellAuthDialogControllerView({
     <>
       <AuthSurface
         open={loginOpen}
+        loading={providersQuery.isLoading}
         isMobile={isMobile}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) closeAndReturnToOrigin()
@@ -629,6 +633,7 @@ function useAppShellAuthDialogControllerView({
       </AuthSurface>
       <AuthSurface
         open={logoutOpen}
+        loading={providersQuery.isLoading}
         isMobile={isMobile}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) closeAndReturnToOrigin()
