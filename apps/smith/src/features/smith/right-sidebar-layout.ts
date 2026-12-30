@@ -52,6 +52,9 @@ import {
 } from "@/lib/smith/file-tree-nav"
 import { SHELL_CENTER_MIN_WIDTH } from "@/hooks/use-shell-layout"
 
+/** In the place of a pane ID: all panes together. */
+export const ALL_PANES = "all"
+
 /** The size of a new pane beside the conversation, and in bad storage. */
 const DEFAULT_SIZE: Size = { width: 320, height: 240 }
 const MAX_PIXELS = 8000
@@ -1040,7 +1043,9 @@ function moveConversation(
   const tools = mapPanes(toFractions(layout.root), (pane) =>
     withoutTabs(pane, (item) => item === "conversation")
   )
-  const root = toPixels(put(collapse({ ...layout, root: tools })), area)
+  const base = collapse({ ...layout, root: tools })
+  if (splitId === ALL_PANES) splitId = base.root.id
+  const root = toPixels(put(base), area)
   const round = (node: LayoutNode): LayoutNode =>
     node.type === "pane" || !hasConversation(node)
       ? node
@@ -1102,7 +1107,8 @@ export function moveTab(
 }
 
 /**
- * Split a pane and move a tab to the new pane. It gets half of the space.
+ * Split a pane, or `ALL_PANES`, and move a tab to the new pane. It gets half
+ * of the space.
  * Beside the conversation it gets less when it was smaller as a pane of its
  * own, or when the conversation needs the space.
  */
@@ -1114,13 +1120,18 @@ export function splitWithTab(
   area: Size
 ): SidebarLayout {
   const from = paneOfItem(layout, item)
-  const target = findPane(layout, paneId)
-  if (!from || !target || (from.id === paneId && from.tabs.length < 2))
-    return layout
+  const all = paneId === ALL_PANES
+  // With one pane, all panes are that pane.
+  const own = from?.id === paneId || (all && layout.root.type === "pane")
+  if (!from || (!all && !findPane(layout, paneId))) return layout
+  if (own && from.tabs.length < 2) return layout
   const extent = extentOf(directionOf(side))
   const added = newPane(newId("p", layout.root), [item])
   const put = (base: SidebarLayout, pixels: number) =>
-    insertBeside(base.root, paneId, added, side, { share: 0.5, pixels })
+    insertBeside(base.root, all ? base.root.id : paneId, added, side, {
+      share: 0.5,
+      pixels,
+    })
   let root: LayoutNode
   if (item === "conversation")
     root = moveConversation(layout, area, (tools) => put(tools, 0), paneId)
@@ -1133,7 +1144,7 @@ export function splitWithTab(
     })
     const sizeOf = (of: SidebarLayout, id: string) =>
       shownNodeSizes(of.root, area).get(id)?.[extent] ?? 0
-    const space = sizeOf(base, paneId)
+    const space = sizeOf(base, all ? base.root.id : paneId)
     root = put(
       base,
       Math.max(
@@ -1603,7 +1614,12 @@ function splitRect(
     ({ pane, rect }) => ({ pane, rect: pixelsOf(rect, area) })
   )
   const fits = rects.every(({ pane, rect }) => {
-    if (pane.id !== added && pane.id !== paneId && !isConversation(pane))
+    if (
+      paneId !== ALL_PANES &&
+      pane.id !== added &&
+      pane.id !== paneId &&
+      !isConversation(pane)
+    )
       return true
     const least = isConversation(pane) ? MIN_CONVERSATION : MIN_PANE
     // Half a pixel for the rounding of the fractions.

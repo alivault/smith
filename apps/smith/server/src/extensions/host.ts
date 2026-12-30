@@ -21,6 +21,7 @@ import type { OriginalImages } from "../services/original-images.ts"
 import type { SidebarService } from "../services/sidebar.ts"
 import type { Terminals } from "../services/terminal.ts"
 import type { UserTabs } from "../services/user-tab.ts"
+import type { WindowTabs } from "../services/window-tabs.ts"
 import type { AgentJob } from "../core/agent-features.ts"
 
 /** Agent operations that extensions use. `Agents` implements it. */
@@ -203,6 +204,8 @@ export type HostServices = {
   search?: Pick<AgentSearch, "search" | "around">
   /** The sidebar operations of the `sidebar` tool. */
   sidebar?: Pick<SidebarService, "run">
+  /** The tabs of the user's Smith window, for the `tabs` tool. */
+  tabs?: Pick<WindowTabs, "run">
 }
 
 export class HostBridge {

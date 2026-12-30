@@ -1,3 +1,4 @@
+import type { TabsChange } from "@/features/smith/tabs-request"
 import type {
   ConversationItem,
   ConversationDeltaEvent,
@@ -1438,6 +1439,17 @@ export type OpenFileEvent = {
   callId: string
 }
 
+/**
+ * An agent called `tabs` (server services/window-tabs.ts). Without `changes`,
+ * the server asks which pages show the agent.
+ */
+export type TabsRequestEvent = {
+  type: "tabs_request"
+  id: string
+  agentId: string
+  changes?: Array<TabsChange>
+}
+
 /** The sidebar layout that all devices share. */
 export type SidebarStateSnapshot = {
   projects: Array<string>
@@ -1475,6 +1487,7 @@ export type SmithServerEvent =
   | SidebarStateEvent
   | PreviewAvailableEvent
   | OpenFileEvent
+  | TabsRequestEvent
   | ServerRestartingEvent
 
 export function isApiErrorResponse(value: unknown): value is ApiErrorResponse {

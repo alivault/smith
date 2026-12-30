@@ -1198,6 +1198,16 @@ export function useAppShellAgentSync({
       return
     }
 
+    if (payload.type === "tabs_request") {
+      emitSmithEvent("smith:tabs-request", {
+        machineId,
+        id: payload.id,
+        agentId: payload.agentId,
+        changes: payload.changes,
+      })
+      return
+    }
+
     if (payload.type === "agent_extensions") {
       if (typeof payload.agentId === "string") {
         emitSmithEvent("smith:agent-extensions", {

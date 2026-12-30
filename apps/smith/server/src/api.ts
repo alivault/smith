@@ -54,6 +54,11 @@ import * as githubPrs from "./services/github-prs.ts"
 import * as prWrites from "./services/github-pr-writes.ts"
 import * as prActions from "./services/github-pr-actions.ts"
 import * as githubActions from "./services/github-actions.ts"
+import {
+  TABS_REQUEST_EVENT,
+  type TabsReply,
+  type WindowTabs,
+} from "./services/window-tabs.ts"
 import type { GitHubWatcher, WakeEvents } from "./services/github-watch.ts"
 import type { Notifier } from "./services/notify.ts"
 import {
@@ -93,6 +98,7 @@ export type ApiContext = {
   ui: UiRequests
   gitWatcher: git.GitWatcher
   githubWatcher: GitHubWatcher
+  windowTabs: WindowTabs
   terminals: Terminals
   highlight: HighlightService
   startedAt: number
@@ -250,6 +256,7 @@ export function createApi(api: ApiContext) {
         "agent_extensions",
         "preview_available",
         "open_file",
+        "tabs_request",
       ],
       endpoints: [],
       features: serverFeatures(runtime.plugins),
@@ -2125,6 +2132,11 @@ export function createApi(api: ApiContext) {
     return searchHistory(committed, query, offset, limit)
   })
 
+  // A page answers a `tabs_request` (services/window-tabs.ts).
+  router.post("/api/agent/tabs/reply", async (request) => ({
+    ok: api.windowTabs.reply(await request.body<TabsReply>()),
+  }))
+
   router.post("/api/agent/answer", async (request) => {
     const id = requireAgent(request)
     const body = await request.body<{
@@ -3211,7 +3223,9 @@ function streamEvents(
         for (const event of missed) {
           if (
             event.payload.type === "state_sync" ||
-            event.payload.type === "conversation_delta"
+            event.payload.type === "conversation_delta" ||
+            // Its tool call does not wait for an answer any more.
+            event.payload.type === TABS_REQUEST_EVENT
           )
             continue
           if (

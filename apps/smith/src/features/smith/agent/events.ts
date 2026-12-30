@@ -2,6 +2,7 @@ import * as React from "react"
 
 import type { AgentListEntry } from "@/lib/smith/api"
 import type { RightSidebarTabValue } from "@/features/smith/right-sidebar-types"
+import type { TabsChange } from "@/features/smith/tabs-request"
 
 /**
  * Small window events that connect parts of the client that do not share
@@ -61,6 +62,16 @@ export type SmithEventMap = {
     endLine?: number
     note?: string
     callId: string
+  }
+  /**
+   * An agent called `tabs` (server event `tabs_request`): the shell that shows
+   * the agent answers.
+   */
+  "smith:tabs-request": {
+    machineId: string
+    id: string
+    agentId: string
+    changes?: Array<TabsChange>
   }
   /**
    * Show the message of a history entry in the conversation, also when it is

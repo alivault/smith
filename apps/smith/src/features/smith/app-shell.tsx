@@ -131,6 +131,8 @@ import {
 } from "@/features/smith/phone-sidebar-state"
 import {
   closeTabs,
+  createLayout,
+  layoutFilePaths,
   layoutPanes,
   openTabWithRoom,
   panesByFocus,
@@ -157,6 +159,12 @@ import {
   useDirtyProjectFilePaths,
 } from "@/features/smith/project-file-edits"
 import { normalizeCwd } from "@/features/smith/right-sidebar-shared"
+import { msSincePageUse } from "@/features/smith/page-use"
+import {
+  findTab,
+  tabNameOf,
+  type TabsChange,
+} from "@/features/smith/tabs-request"
 import {
   filePathOfTabRowItem,
   fileTabRowItem,
@@ -1351,6 +1359,83 @@ function useAppShellAgentWorkspaceView({
 
   useSmithEvent("smith:open-sidebar-tab", (detail) => {
     openRightSidebarTab(detail.tab)
+  })
+
+  // The agent called `tabs`. The page that the user used last gets the
+  // changes; the answer goes to the agent.
+  const arrangeTabsOnPhone = (
+    changes: ReadonlyArray<TabsChange>,
+    openable: ReturnType<typeof openableTabs>
+  ) => {
+    const layout = createLayout()
+    const nameOf = (item: TabRowItem) => tabNameOf(item, openable, layout)
+    const opens = changes.map(
+      ({ action, before, file, side, tab, with: beside }) => {
+        if (action !== "open" || side || beside || before)
+          throw new Error(
+            "The user has Smith open on a phone, which shows one tab at a time: only open works, without a place. Nothing changed."
+          )
+        const item =
+          findTab(tab ?? "", { openable }, layout) ??
+          (file ? fileTabRowItem(file) : undefined)
+        if (!item) throw new Error(`There is no tab "${tab}". Nothing changed.`)
+        return item
+      }
+    )
+    for (const item of opens) {
+      const path = filePathOfTabRowItem(item)
+      if (path) openFileViewTab(path)
+      else if (item === "conversation") showConversation()
+      else selectTabRowItem(item, mobileTabRowActions)
+    }
+    const shown = opens.at(-1)
+    return [
+      shown ? `The phone shows ${nameOf(shown)} now.` : "",
+      `The user has Smith open on a phone, which shows one tab at a time. Can open: conversation, ${openable.map(({ item }) => nameOf(item)).join(", ")}, and files by path.`,
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
+  const arrangeTabs = (changes: ReadonlyArray<TabsChange>) => {
+    const openable = openableTabs()
+    if (isMobile) return arrangeTabsOnPhone(changes, openable)
+    const pathsBefore = layoutFilePaths(desktopSidebarStore.state.layout)
+    const text = paneAreaRef.current?.arrangeTabs(changes, {
+      openable,
+      hasUnsavedEdits: (path) =>
+        getDirtyProjectFilePaths(machineId, fileEditCwd).includes(path),
+    })
+    if (!text) throw new Error("The panes are not on the screen now.")
+    const paths = layoutFilePaths(desktopSidebarStore.state.layout)
+    const closed = pathsBefore.filter((path) => !paths.includes(path))
+    if (closed.length > 0) endProjectFileEdits(machineId, fileEditCwd, closed)
+    return text
+  }
+  useSmithEvent("smith:tabs-request", ({ agentId, changes, id, ...detail }) => {
+    if (detail.machineId !== machineId || agentId !== activeAgentId) return
+    const reply = (body: { idleMs?: number; text?: string; error?: string }) =>
+      void fetchJson(
+        buildRequestUrl("/api/agent/tabs/reply", {
+          machineId,
+          contextId: viewerContextId,
+        }),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id, contextId: viewerContextId, ...body }),
+        }
+      ).catch(() => {
+        // The tool call ends by itself without an answer.
+      })
+    if (!changes) {
+      reply({ idleMs: msSincePageUse() })
+      return
+    }
+    try {
+      reply({ text: arrangeTabs(changes) })
+    } catch (error) {
+      reply({ error: error instanceof Error ? error.message : String(error) })
+    }
   })
 
   // Show a tab. When the tool that the user used last is this one, hide the
@@ -3607,12 +3692,12 @@ function useAppShellAgentWorkspaceView({
     )
   }
   /** Each tab that can show now, as in the "+" menu, also when it is open. */
-  const tabCommands = (): Array<AppCommand> => {
+  const openableTabs = () => {
     const { agentId: shownAgentId, cwd = "", draft } = agentStateRef.current
     const repo = queryClient.getQueryData<GhRepo>(
       smithQueryKeys.ghRepo(viewerContextId, normalizeCwd(cwd))
     )
-    const tabs = addableSidebarTabs(
+    return addableSidebarTabs(
       availableSidebarTabs({
         agentId: draft ? undefined : shownAgentId,
         cwd,
@@ -3622,6 +3707,9 @@ function useAppShellAgentWorkspaceView({
       }),
       () => false
     )
+  }
+  const tabCommands = (): Array<AppCommand> => {
+    const tabs = openableTabs()
     const shortcuts: Partial<Record<TabRowItem, string>> = {
       terminal: appShortcut("J"),
       files: rightSidebarPaneShortcut("files"),

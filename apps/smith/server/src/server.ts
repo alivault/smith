@@ -48,6 +48,7 @@ import {
 } from "./services/browser-extension.ts"
 import { ApiError, sendError, sendJson, serveStatic } from "./http.ts"
 import { GitHubWatcher } from "./services/github-watch.ts"
+import { WindowTabs } from "./services/window-tabs.ts"
 import { GitWatcher } from "./services/git.ts"
 import { HighlightService } from "./services/highlight.ts"
 import { remoteTabsHandler } from "./services/remote-tabs.ts"
@@ -279,6 +280,12 @@ export async function startServer(options: {
       busy: agent.busy,
       needsInput: agent.needsInput,
     }))
+  const windowTabs = new WindowTabs({
+    events: hub,
+    pages: (agentId) =>
+      viewers.shownAgents().filter((id) => agents.current(id) === agentId)
+        .length,
+  })
   const sidebar = new SidebarService({
     state: runtime.sidebar,
     events: hub,
@@ -294,6 +301,7 @@ export async function startServer(options: {
   })
   host.bind({
     sidebar,
+    tabs: windowTabs,
     search,
     agents,
     events: hub,
@@ -367,6 +375,7 @@ export async function startServer(options: {
     ui,
     gitWatcher,
     githubWatcher,
+    windowTabs,
     terminals,
     highlight,
     startedAt: Date.now(),

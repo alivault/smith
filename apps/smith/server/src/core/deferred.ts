@@ -46,6 +46,7 @@ export const DEFERRED_TOOLS: readonly string[] = [
   "fetch_content",
   "schedule",
   "sidebar",
+  "tabs",
   "watch",
   "web_search",
 ]
@@ -60,6 +61,7 @@ const SUMMARIES: Record<string, string> = {
   schedule: "a timer that sends you a message later (in, at, every, cron)",
   sidebar:
     "the user's sidebar projects: list, add, remove, move, collapse, pin, show",
+  tabs: "the tabs and panes of the user's Smith window: open, close, move, split, resize",
   watch: "wait in the background for a command, URL, file, or PR checks",
   web_search: "search the web",
 }

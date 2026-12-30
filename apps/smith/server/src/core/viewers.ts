@@ -184,6 +184,13 @@ export class Viewers {
     }
   }
 
+  /** The agents that the connected pages show, one entry for each page. */
+  shownAgents() {
+    return [...this.#attached.keys()].flatMap(
+      (id) => this.#contexts.get(id)?.selectedAgent ?? []
+    )
+  }
+
   selectAgent(id: string, agentId: string) {
     const context = this.#ensure(id)
     this.#setUnread(agentId, false)

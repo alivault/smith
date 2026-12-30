@@ -31,6 +31,12 @@ import {
   type PaneRow,
 } from "@/features/smith/pane-row"
 import { slideTabs } from "@/features/smith/tab-motion"
+import {
+  applyTabsChanges,
+  describeTabs,
+  type TabsChange,
+  type TabsWindow,
+} from "@/features/smith/tabs-request"
 import type { DesktopSidebarProps } from "@/features/smith/right-sidebar"
 import {
   adjacentTab,
@@ -127,6 +133,14 @@ export type PaneAreaHandle = {
   moveShownTab: (offset: -1 | 1) => boolean
   /** The shown tab of that pane, when it can close. */
   tabToClose: () => SidebarTabItem | undefined
+  /**
+   * Change the tabs for an agent, and give the new layout as text. Throws,
+   * and changes nothing, when one of the changes is not possible.
+   */
+  arrangeTabs: (
+    changes: ReadonlyArray<TabsChange>,
+    options: Pick<TabsWindow, "hasUnsavedEdits" | "openable">
+  ) => string
 }
 
 /** Whether a tab of the layout can show now. */
@@ -289,17 +303,17 @@ export function PaneArea({
     if (!getShellLayout().rightShown && next)
       change((current) => focusPane(current, next.id))
   }
+  // One plugin tab, or the tool that is always there.
+  const sideDefaults = (): Array<SidebarTabItem> => [
+    leadingPluginTabIds().find((id) => isTabVisible(support, id, false)) ??
+      "files",
+  ]
   const openSide = () =>
     showPanes(store, (current) =>
       openSidePane(
         current,
         (item) => isTabVisible(support, item, false),
-        // One plugin tab, or the tool that is always there.
-        [
-          leadingPluginTabIds().find((id) =>
-            isTabVisible(support, id, false)
-          ) ?? "files",
-        ],
+        sideDefaults(),
         getShellLayout().panesWidth
       )
     )
@@ -351,6 +365,29 @@ export function PaneArea({
       return true
     },
     tabToClose: () => tabToClose(usedPanes()),
+    arrangeTabs: (changes, { hasUnsavedEdits, openable }) => {
+      const target: TabsWindow = {
+        area,
+        defaults: sideDefaults(),
+        hasUnsavedEdits,
+        // The tools have not asked yet what they can show while they are
+        // hidden (`support`).
+        isVisible: (item, shown) =>
+          openable.some((tab) => tab.item === item) ||
+          isTabVisible(support, item, shown),
+        openable,
+      }
+      const before = store.state.layout
+      const next = applyTabsChanges(before, changes, target)
+      if (next !== before) flushSync(() => showPanes(store, () => next))
+      const { panesWidth, rightShown } = getShellLayout()
+      const after = store.state.layout
+      return describeTabs(
+        after,
+        { ...target, area: { ...area, width: panesWidth } },
+        shownPanes(visibleLayout(after, target.isVisible), rightShown)
+      )
+    },
   }))
 
   const panes: Array<PlacedPane> = placed.panes.map(({ pane, rect }) => {

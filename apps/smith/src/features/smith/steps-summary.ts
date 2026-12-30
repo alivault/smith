@@ -87,6 +87,10 @@ function deedOf(call: ToolCall, displayName: (name: string) => string): Deed {
       return { verb: "ran", one: "web search", many: "web searches" }
     case "fetch_content":
       return { verb: "fetched", one: "page" }
+    case "tabs":
+      return Array.isArray(args.changes) && args.changes.length > 0
+        ? { verb: "arranged the tabs", one: "" }
+        : { verb: "looked at the tabs", one: "" }
     case "todo":
       return { verb: "updated the todo list", one: "" }
     case "agents":
