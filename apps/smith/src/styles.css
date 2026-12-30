@@ -35,6 +35,18 @@
   }
 }
 
+/* A tooltip is dark on a light page. On a dark page, it is as a popover, but
+   brighter, so it also shows on top of one. */
+:root {
+  --tooltip: var(--foreground);
+  --tooltip-foreground: var(--background);
+}
+
+:root:is(.dark, [class*="-dark"], [data-smith-theme-mode="dark"]) {
+  --tooltip: color-mix(in oklab, var(--popover), var(--foreground) 14%);
+  --tooltip-foreground: var(--popover-foreground);
+}
+
 @theme inline {
   /* `text-primary`: the accent as text, lighter than its fill in dark themes. */
   --text-color-primary: var(--primary-text);
@@ -73,6 +85,8 @@
   --color-primary: var(--primary);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
+  --color-tooltip-foreground: var(--tooltip-foreground);
+  --color-tooltip: var(--tooltip);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --color-foreground: var(--foreground);
