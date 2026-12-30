@@ -9,21 +9,10 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { SmithAppShell } from "@/features/smith/app-shell"
 import { BrowserColorSchemeSync } from "@/features/smith/browser-color-scheme-sync"
 import { DeskPresenceReporter } from "@/features/smith/desk-presence-reporter"
+import { InboxController } from "@/features/smith/inbox"
 import { MachineDialogs } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
 import { UiShowFollower } from "@/features/smith/ui-show-follower"
-import {
-  stepsToAgent,
-  stepsToPage,
-  type WindowPlace,
-  type WindowStep,
-} from "@/features/smith/window-navigation"
-import {
-  findWindowPage,
-  WINDOW_PAGES,
-  WindowPagesProvider,
-  type WindowPageId,
-} from "@/features/smith/window-pages"
 import { WindowSidebar } from "@/features/smith/window-sidebar"
 import type { SelectAgentNavigationOptions } from "@/features/smith/app-shell-types"
 import {
@@ -33,15 +22,11 @@ import {
 } from "@/lib/smith/machine"
 import { MachineProvider } from "@/lib/smith/machine-context"
 import { queryClientForMachine } from "@/lib/smith/query-client"
-import { cn } from "@/lib/utils"
-import { whenIdle } from "@/lib/when-idle"
 
 const indexSearchSchema = z.object({
   agent: z.string().optional(),
   /** A remote machine of the hub; see `lib/smith/machine.ts`. */
   machine: z.string().optional(),
-  /** A page of the window in front of the agent; see `window-pages.tsx`. */
-  view: z.string().optional(),
 })
 
 type IndexSearch = z.infer<typeof indexSearchSchema>
@@ -54,81 +39,49 @@ export const Route = createFileRoute("/")({
 /** The agent that the app shell of each opened machine shows. */
 type MachineWorkspaces = Record<string, { agentId?: string }>
 
-function placeOfSearch({ agent, machine, view }: IndexSearch): WindowPlace {
-  return {
-    machineId: normalizeMachineId(machine),
-    agentId: agent,
-    page: findWindowPage(view)?.id,
-  }
+/** Where the window is. The URL holds it. */
+type WindowPlace = {
+  machineId: string
+  /** The agent of the machine's shell; undefined for a new agent. */
+  agentId?: string
 }
 
-function searchOfPlace({ machineId, agentId, page }: WindowPlace): IndexSearch {
-  return {
-    ...(machineId === LOCAL_MACHINE_ID ? {} : { machine: machineId }),
-    ...(agentId ? { agent: agentId } : {}),
-    ...(page ? { view: page } : {}),
-  }
+function placeOfSearch({ agent, machine }: IndexSearch): WindowPlace {
+  return { machineId: normalizeMachineId(machine), agentId: agent }
 }
 
 /**
- * How everything goes to another agent, machine or page. It reads the place
- * from the URL at each call, because one click can call it more than one
- * time before React renders the first change. The object stays the same.
+ * How everything goes to another agent or machine. It reads the place from
+ * the URL at each call, because one click can call it more than one time
+ * before React renders the first change. The object stays the same.
  */
 function useWindowNavigation() {
   const navigate = Route.useNavigate()
   const router = useRouter()
   const [navigation] = React.useState(() => {
-    let byKeyboard = false
-    let shown: WindowPageId | undefined
-    const listeners = new Set<() => void>()
     const place = () =>
       placeOfSearch(
         indexSearchSchema.parse(
           router.options.parseSearch(router.history.location.search)
         )
       )
-    const take = (steps: Array<WindowStep>) => {
-      for (const { place: next, replace } of steps) {
-        void navigate({ search: searchOfPlace(next), replace })
-        // The history joins two changes of one task; each step is an entry.
-        router.history.flush()
-      }
-    }
+    /** `replace`: in place of this entry of the history (a draft became an agent). */
     const showAgent = (
       machineId: string,
       agentId: string | undefined,
-      options?: { replace?: boolean }
-    ) => take(stepsToAgent(place(), { machineId, agentId }, options))
-    const pages: React.ComponentProps<typeof WindowPagesProvider>["pages"] = {
-      current: () => place().page,
-      open: (id: WindowPageId, options) => {
-        byKeyboard = options?.byKeyboard ?? false
-        take(stepsToPage(place(), id))
-      },
-      close: () => {
-        const { machineId, agentId, page } = place()
-        if (page) showAgent(machineId, agentId)
-      },
-      isCovered: () => shown !== undefined,
-      subscribe: (listener) => {
-        listeners.add(listener)
-        return () => {
-          listeners.delete(listener)
-        }
-      },
-      setShown: (page) => {
-        const changed = (shown === undefined) !== (page === undefined)
-        shown = page
-        if (changed) for (const listener of listeners) listener()
-      },
-      takeKeyboardOpen: () => {
-        const value = byKeyboard
-        byKeyboard = false
-        return value
-      },
+      { replace = false }: { replace?: boolean } = {}
+    ) => {
+      const current = place()
+      if (current.machineId === machineId && current.agentId === agentId) return
+      void navigate({
+        search: {
+          ...(machineId === LOCAL_MACHINE_ID ? {} : { machine: machineId }),
+          ...(agentId ? { agent: agentId } : {}),
+        },
+        replace,
+      })
     }
-    return { pages, place, showAgent }
+    return { place, showAgent }
   })
   return navigation
 }
@@ -139,21 +92,17 @@ function useWindowNavigation() {
  * machine and the agent that show. The shells of the other machines stay
  * mounted in a hidden `Activity`: they keep their state (the composer text,
  * the right sidebar, open files), and their effects (the event stream,
- * window listeners) stop until they show again. A page of the window (the
- * inbox) can be in front of the shown shell.
+ * window listeners) stop until they show again.
  *
  * The window owns its window UI one time for all shells: the left sidebar
- * (`WindowSidebar`; the shown shell fills its slots), its open state, and
- * the dialogs about machines. Each shell owns only its machine's state.
+ * (`WindowSidebar`; the shown shell fills its slots), its open state, the
+ * inbox, and the dialogs about machines. Each shell owns only its machine's state.
  */
 function App() {
-  const {
-    machineId: shownMachine,
-    agentId: agent,
-    page: pageId,
-  } = placeOfSearch(Route.useSearch())
-  const { pages, place, showAgent } = useWindowNavigation()
-  const page = findWindowPage(pageId)
+  const { machineId: shownMachine, agentId: agent } = placeOfSearch(
+    Route.useSearch()
+  )
+  const { place, showAgent } = useWindowNavigation()
 
   const [workspaces, setWorkspaces] = React.useState<MachineWorkspaces>(() => ({
     [shownMachine]: { agentId: agent },
@@ -200,16 +149,6 @@ function App() {
       navigator.serviceWorker.removeEventListener("message", onMessage)
   }, [showAgent])
 
-  // The code of the pages comes before the user opens one.
-  React.useEffect(
-    () =>
-      whenIdle(() => {
-        for (const { preload } of WINDOW_PAGES)
-          void preload().catch(() => undefined)
-      }),
-    []
-  )
-
   const [selectAgent] = React.useState(
     () =>
       (
@@ -234,59 +173,33 @@ function App() {
 
   return (
     <SidebarProvider className="h-full flex-col overflow-hidden bg-background [--header-height:calc(3rem+env(safe-area-inset-top))]">
-      <WindowPagesProvider pages={pages} page={pageId}>
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <WindowSidebar shownMachineId={shownMachine} />
-          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {/* A page of the window covers the shell. The shell keeps its
-                size, so its conversation keeps its place and follows its
-                end, and it is there at once when the page closes. The
-                sidebar and the dialogs of the shell are not in this element,
-                so they work as before. */}
-            <div
-              inert={page !== undefined}
-              data-shells=""
-              className={cn(
-                "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-                page && "invisible"
-              )}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <WindowSidebar shownMachineId={shownMachine} />
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {Object.entries(workspaces).map(([machineId, workspace]) => (
+            <React.Activity
+              key={machineId}
+              mode={machineId === shownMachine ? "visible" : "hidden"}
             >
-              {Object.entries(workspaces).map(([machineId, workspace]) => (
-                <React.Activity
-                  key={machineId}
-                  mode={machineId === shownMachine ? "visible" : "hidden"}
-                >
-                  <MachineShell
-                    machineId={machineId}
-                    agentId={
-                      machineId === shownMachine ? agent : workspace.agentId
-                    }
-                    onSelectAgent={selectAgent}
-                  />
-                </React.Activity>
-              ))}
-            </div>
-            {/* Always here: in WebKit, a new sibling of a conversation makes
-                the browser lay out the whole conversation again. */}
-            <div className="pointer-events-none absolute inset-0 isolate flex *:pointer-events-auto">
-              {page ? (
-                <React.Suspense>
-                  <page.Component key={page.id} shownMachineId={shownMachine} />
-                </React.Suspense>
-              ) : null}
-            </div>
-          </div>
+              <MachineShell
+                machineId={machineId}
+                agentId={machineId === shownMachine ? agent : workspace.agentId}
+                onSelectAgent={selectAgent}
+              />
+            </React.Activity>
+          ))}
         </div>
-        <MachineDialogs shownMachineId={shownMachine} />
-        <UiShowFollower
-          shownMachineId={shownMachine}
-          shownAgentId={page ? undefined : agent}
-          onNavigate={showAgent}
-        />
-        <BrowserColorSchemeSync />
-        <DeskPresenceReporter />
-        <ServerConnectionPill />
-      </WindowPagesProvider>
+      </div>
+      <InboxController shownMachineId={shownMachine} />
+      <MachineDialogs shownMachineId={shownMachine} />
+      <UiShowFollower
+        shownMachineId={shownMachine}
+        shownAgentId={agent}
+        onNavigate={showAgent}
+      />
+      <BrowserColorSchemeSync />
+      <DeskPresenceReporter />
+      <ServerConnectionPill />
     </SidebarProvider>
   )
 }
@@ -304,7 +217,6 @@ function MachineShell({
 }: {
   machineId: string
   agentId: string | undefined
-  /** Stays the same, so a page of the window does not render the shell. */
   onSelectAgent: (
     machineId: string,
     agentId: string | undefined,

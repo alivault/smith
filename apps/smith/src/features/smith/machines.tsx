@@ -596,7 +596,7 @@ export function openMachinesPalette() {
 
 /**
  * Mounted once in the route: the dialogs about machines, which show above
- * each page and shell, and the machines palette (`smith:open-machines`).
+ * each shell, and the machines palette (`smith:open-machines`).
  */
 export function MachineDialogs({ shownMachineId }: { shownMachineId: string }) {
   const [palette, setPalette] = React.useState<{

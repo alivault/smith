@@ -108,6 +108,8 @@ export type SmithEventMap = {
   }
   /** Open a page of agent settings in the settings dialog. */
   "smith:open-agent-settings": { page?: string }
+  /** Open the inbox palette. */
+  "smith:open-inbox": Record<string, never>
   /** Open the machines palette. */
   "smith:open-machines": Record<string, never>
   /** Ask to remove a machine from the hub. */

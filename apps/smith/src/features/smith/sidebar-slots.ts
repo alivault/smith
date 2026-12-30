@@ -6,8 +6,8 @@ import * as React from "react"
  * that shows puts its own parts into the sidebar through portals: the
  * header ("top") and, on the desktop, the bottom row ("bottom"), and the buttons at the top and at the bottom of the icon
  * strip ("strip-top", "strip-bottom"). The other way round, the shell keeps
- * a place for the buttons of the window's pages in the header ("pages") and
- * in the strip ("strip-pages").
+ * a place for the inbox button of the window in the header ("inbox") and in
+ * the strip ("strip-inbox").
  *
  * The window draws the slots of the shown machine only. The shell of a
  * hidden machine finds no slot and draws nothing, so the sidebar never has
@@ -20,11 +20,11 @@ import * as React from "react"
  */
 export type SidebarSlotKind =
   | "top"
-  | "pages"
+  | "inbox"
   | "bottom"
   | "portals"
   | "strip-top"
-  | "strip-pages"
+  | "strip-inbox"
   | "strip-bottom"
 
 function slotKey(kind: SidebarSlotKind, machineId: string) {

@@ -86,7 +86,6 @@ import {
   updateServer,
   useServerHealth,
 } from "@/features/smith/server-restart"
-import { useWindowPages } from "@/features/smith/window-pages"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
   hubUrl,
@@ -780,12 +779,10 @@ function useMachineActions(
   onRename: () => void
 ): Array<Array<Action>> {
   const queryClient = useQueryClient()
-  const pages = useWindowPages()
   const { hidden } = useMachineSidebarPrefs()
   const { id } = machine
   const local = id === LOCAL_MACHINE_ID
   const online = machine.state === "online"
-  // The dialogs of the shown machine come above a page of the window.
   const inShell = (action: MachineAction) => () =>
     shown ? queueMachineAction(id, action) : openMachine(id, { action })
   const has = (action: string) => task.actions.some((one) => one.id === action)
@@ -796,15 +793,14 @@ function useMachineActions(
   return [
     [
       ...task.actions,
-      // The shown machine is on the screen, or behind a page of the window.
-      ...(shown && !pages.current()
+      ...(shown
         ? []
         : [
             {
               id: "open",
               label: online ? "Open" : "Open, read-only",
               closes: true,
-              run: () => (shown ? pages.close() : openMachine(id)),
+              run: () => openMachine(id),
             },
           ]),
       ...(online

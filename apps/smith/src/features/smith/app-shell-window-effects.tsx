@@ -18,7 +18,6 @@ import {
 import type { AgentState } from "@/lib/smith"
 import type { AgentDoneEvent } from "@/lib/smith/api"
 import { whenIdle } from "@/lib/when-idle"
-import { findWindowPage, useWindowPage } from "@/features/smith/window-pages"
 import { showDesktopNotice } from "@/features/smith/desktop-notice"
 import {
   LOCAL_MACHINE_ID,
@@ -176,9 +175,6 @@ export function AppShellWindowEffectsHost({
     { compare: shallowRecordEqual }
   )
   const notificationState = useSelector(notificationStore)
-  // The agent behind a page of the window is not a shown agent: when it is
-  // done, the user hears of it as of each other agent.
-  const page = findWindowPage(useWindowPage())
   React.useEffect(() => {
     if (!notificationState.agentDoneSoundEnabled) return
 
@@ -198,12 +194,10 @@ export function AppShellWindowEffectsHost({
   }, [notificationState.agentDoneSoundEnabled])
 
   const currentAgentTitle = getCurrentAgentTitleFromState(agentWindowState)
-  const currentPageTitle = page
-    ? page.title
-    : isAgentViewLoading
-      ? loadingDisplayAgentTitle
-      : agentWindowState.uiTitle ||
-        (currentAgentTitle !== "New agent" ? currentAgentTitle : "Smith")
+  const currentPageTitle = isAgentViewLoading
+    ? loadingDisplayAgentTitle
+    : agentWindowState.uiTitle ||
+      (currentAgentTitle !== "New agent" ? currentAgentTitle : "Smith")
   const onConsumeAgentDoneEvents = (ids: Array<string>) => {
     const consumedIds = new Set(ids)
     setStoreField(notificationStore, "agentDoneEvents", (current) =>
@@ -213,10 +207,8 @@ export function AppShellWindowEffectsHost({
 
   return (
     <AppShellWindowEffects
-      activeAgentKey={page ? undefined : agentWindowState.activeAgentKey}
-      activeAgentNotificationKey={
-        page ? "" : agentWindowState.activeAgentNotificationKey
-      }
+      activeAgentKey={agentWindowState.activeAgentKey}
+      activeAgentNotificationKey={agentWindowState.activeAgentNotificationKey}
       currentPageTitle={currentPageTitle}
       agentCwd={agentWindowState.agentCwd}
       agentDoneDesktopNotificationsEnabled={

@@ -91,8 +91,6 @@ export function ConversationSearch({
         return
       const header = place.current
       if (!header?.closest('[data-conversation-visible="true"]')) return
-      // A page of the window is in front of the conversation.
-      if (header.closest("[inert]")) return
       if (open) {
         event.preventDefault()
         field.current?.focus()

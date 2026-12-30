@@ -256,13 +256,8 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import { openAddMachine } from "@/features/smith/machine-setup-dialog"
+import { openInboxPalette } from "@/features/smith/inbox"
 import { openMachinesPalette } from "@/features/smith/machines"
-import {
-  useCoverChange,
-  useWindowPages,
-  WINDOW_PAGES,
-  type WindowPageId,
-} from "@/features/smith/window-pages"
 import {
   AUTO_SCROLL_ENABLED_STORAGE_KEY,
   CENTER_MESSAGES_STORAGE_KEY,
@@ -332,22 +327,6 @@ import { getShellLayout } from "@/hooks/use-shell-layout"
 import { useUserMessageEdit } from "@/features/smith/use-user-message-edit"
 
 const INITIAL_SIDEBAR_BOOTSTRAP_PROJECT_COUNT = 6
-/**
- * The commands that are not for the shown agent. The palette has only these
- * while a page of the window covers the agent.
- */
-const WINDOW_COMMAND_IDS = new Set([
-  "new-agent",
-  "open-agents",
-  ...WINDOW_PAGES.map((page) => page.id),
-  "add-project",
-  "add-machine",
-  "machines",
-  "login-provider",
-  "logout-provider",
-  "open-settings",
-  "delete-selected-agents",
-])
 /** Run `task` after the next frame paints. */
 function afterNextPaint(task: () => void) {
   window.requestAnimationFrame(() => window.setTimeout(task, 0))
@@ -634,9 +613,6 @@ function useAppShellAgentWorkspaceView({
   }
   const { isMobile, openMobile, openMobileSettled, setOpenMobile } =
     useSidebar()
-  // A page of the window, such as the inbox, can be in front of the shell.
-  const windowPages = useWindowPages()
-  const focusPromptWhenShownRef = React.useRef(false)
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
   const composerPanelRef = React.useRef<ComposerPanelHandle | null>(null)
   const [composerStore] = React.useState<SmithStore<AppShellComposerSnapshot>>(
@@ -1245,12 +1221,10 @@ function useAppShellAgentWorkspaceView({
     { compare: shallowRecordEqual }
   )
   /**
-   * Show the conversation: without a page of the window in front of it, and
-   * on the desktop its tab, also when another pane shows alone. What the user
-   * sends to the conversation calls this first.
+   * Show the conversation: on the desktop its tab, also when another pane
+   * shows alone. What the user sends to the conversation calls this first.
    */
   const showConversation = () => {
-    windowPages.close()
     if (isMobile) setCurrentTab("conversation")
     else showTab(desktopSidebarStore, "conversation")
   }
@@ -1497,7 +1471,6 @@ function useAppShellAgentWorkspaceView({
       if (shownPreviewsRef.current.has(key)) return
     }
     shownPreviewsRef.current.add(key)
-    if (detail.open) windowPages.close()
     setBrowserMode(machineId, "preview")
     openRightSidebarTab("browser")
   })
@@ -1564,7 +1537,6 @@ function useAppShellAgentWorkspaceView({
             emitSmithEvent("smith:open-agent", { agentId: detail.agentId })
             return
           }
-          windowPages.close()
           showAgentFile(detail)
         },
       },
@@ -1738,15 +1710,9 @@ function useAppShellAgentWorkspaceView({
     openMachinesPalette()
   }
 
-  const openWindowPage = (id: WindowPageId) => {
+  const openInbox = () => {
     if (isMobile) setOpenMobile(false)
-    windowPages.open(id, { byKeyboard: true })
-  }
-
-  // The panes stay as they are, also when one of them hides the conversation.
-  const closeWindowPage = () => {
-    focusPromptWhenShownRef.current = true
-    windowPages.close()
+    openInboxPalette()
   }
 
   const openAgentsDialog = () => {
@@ -1931,7 +1897,6 @@ function useAppShellAgentWorkspaceView({
   const terminalsAvailable = useMachineFeature("native-pty")
 
   const showTerminal = () => {
-    windowPages.close()
     if (isMobile) {
       setCurrentTab("terminal")
       return
@@ -2081,17 +2046,10 @@ function useAppShellAgentWorkspaceView({
 
   /**
    * Focus the composer. When this is not a request of the user (a dialog
-   * closed, an agent loaded), a tool or a page of the window that covers the
-   * conversation stays.
+   * closed, an agent loaded), a tool that covers the conversation stays.
    */
   const focusPrompt = ({ byUser = true } = {}) => {
-    if (!byUser && windowPages.current()) return
     if (byUser || isMobile) showConversation()
-    // Until the page is gone, nothing behind it can have the focus.
-    if (windowPages.isCovered()) {
-      focusPromptWhenShownRef.current = true
-      return
-    }
 
     if (isMobile && (openMobile || openMobileSettled)) {
       pendingMobileSidebarPromptFocusRef.current = true
@@ -2111,11 +2069,6 @@ function useAppShellAgentWorkspaceView({
     composerPanelRef.current?.openModelPicker()
   }
   const focusPromptRef = useLatestRef(() => focusPrompt({ byUser: false }))
-  useCoverChange(() => {
-    if (windowPages.isCovered() || !focusPromptWhenShownRef.current) return
-    focusPromptWhenShownRef.current = false
-    focusPromptRef.current()
-  })
   const promptFocusAfterDialogCloseTimeoutRef = React.useRef<number | null>(
     null
   )
@@ -2329,13 +2282,9 @@ function useAppShellAgentWorkspaceView({
     // (use-agent-sidebar-layout.ts).
     if (!isMobile && nextAgentId === agentId && !options?.replace)
       showConversation()
-    if (windowPages.isCovered() && !options?.replace)
-      focusPromptWhenShownRef.current = true
     // The shown draft or agent goes on as this agent: it keeps its sidebar.
     continuedAgentRef.current = options?.replace ? nextAgentId : undefined
-    // A page of the window stays in front of an agent that comes by itself.
-    if (!options?.replace || !windowPages.current())
-      syncSidebarSelectionForAgent(nextAgentId, options)
+    syncSidebarSelectionForAgent(nextAgentId, options)
     publishSidebarActiveAgent({
       draft: !nextAgentId,
       agentId: nextAgentId,
@@ -3729,15 +3678,15 @@ function useAppShellAgentWorkspaceView({
         keywords: ["agent", "search", "switch", "jump"],
         onSelect: openAgentsDialog,
       },
-      ...WINDOW_PAGES.map((page) => ({
-        id: page.id,
+      {
+        id: "inbox",
         group: "Agents",
-        title: page.title,
-        description: page.description,
-        shortcut: formatShortcutLabel(appShortcut(page.shortcutKey)),
-        keywords: page.keywords,
-        onSelect: () => openWindowPage(page.id),
-      })),
+        title: "Inbox",
+        description: "Show the agents that need you",
+        shortcut: formatShortcutLabel(appShortcut("I")),
+        keywords: ["agent", "waiting", "question", "done", "unread"],
+        onSelect: openInbox,
+      },
       ...tabCommands(),
       {
         id: "open-git-view",
@@ -4027,11 +3976,7 @@ function useAppShellAgentWorkspaceView({
       )
     }
 
-    // One selected agent is the agent of the shell, which a page can cover.
-    if (
-      commandState.selectedSidebarAgents.length >
-      (windowPages.isCovered() ? 1 : 0)
-    ) {
+    if (commandState.selectedSidebarAgents.length > 0) {
       commands.push({
         id: "delete-selected-agents",
         group: "Sidebar",
@@ -4049,14 +3994,9 @@ function useAppShellAgentWorkspaceView({
       })
     }
 
-    // The other commands are for the agent, which the user does not see now.
-    const shownCommands = windowPages.current()
-      ? commands.filter(({ id }) => WINDOW_COMMAND_IDS.has(id))
-      : commands
-
     // Settings come last, from the same list as the settings dialog.
     return [
-      ...shownCommands,
+      ...commands,
       ...(settingsDialogRef.current?.getPaletteCommands() ?? []),
     ]
   }
@@ -4099,12 +4039,7 @@ function useAppShellAgentWorkspaceView({
     openRenameDialog,
     openAgentsDialog,
     openMachines,
-    isCovered: () => windowPages.current() !== undefined,
-    toggleWindowPage: (id: WindowPageId) => {
-      if (windowPages.current() === id) closeWindowPage()
-      else openWindowPage(id)
-    },
-    closeWindowPage,
+    openInbox,
     openSettingsDialog,
     openTreeDialog,
     pullGitChanges,

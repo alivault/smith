@@ -43,7 +43,6 @@ import {
   type ArchivedAgentsView,
 } from "@/features/smith/archived-agents-dialog"
 import { useSmithEvent } from "@/features/smith/agent/events"
-import { useWindowPage } from "@/features/smith/window-pages"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { onServerReconnect } from "@/lib/smith/server-connection"
 
@@ -229,19 +228,8 @@ function useAppShellSidebarControllerView({
     sidebarStore,
     (snapshot) => snapshot.state.agentsEvent
   )
-  // The agent behind a page of the window is not on the screen: its row is
-  // not the current one, and its finished turn is unread. When the page
-  // closes, the agent is active again, and so read (the effects below).
-  const covered = useWindowPage() !== undefined
-  const activeSidebarAgentId = covered
-    ? ""
-    : sidebarAgentsEventSnapshot.activeAgentId
-  const activeSidebarAgentKey = covered
-    ? ""
-    : sidebarAgentsEventSnapshot.activeAgentKey
-  const activeSidebarAgentPath = covered
-    ? ""
-    : sidebarAgentsEventSnapshot.activeAgentPath
+  const { activeAgentId, activeAgentKey, activeAgentPath } =
+    sidebarAgentsEventSnapshot
   const activeSidebarAgentStreaming = sidebarAgentsEventSnapshot.activeStreaming
   const sidebarDeferredProjectLoadingReady = useAppShellSidebarValue(
     sidebarStore,
@@ -387,8 +375,8 @@ function useAppShellSidebarControllerView({
       const nextProjectIndexDataByPath = clearUnreadForActiveSidebarAgent(
         merged,
         {
-          agentId: activeSidebarAgentId,
-          agentPath: activeSidebarAgentPath,
+          agentId: activeAgentId,
+          agentPath: activeAgentPath,
         }
       )
       const nextProjectIndexLoading = payloadProjects.length
@@ -469,9 +457,9 @@ function useAppShellSidebarControllerView({
     }
 
     sidebarProjectAgentsSnapshotRef.current = {
-      activeAgentId: activeSidebarAgentId,
-      activeAgentKey: activeSidebarAgentKey,
-      activeAgentPath: activeSidebarAgentPath,
+      activeAgentId,
+      activeAgentKey,
+      activeAgentPath,
       revisions: nextRevisions,
       counts: nextCounts,
     }
@@ -550,9 +538,9 @@ function useAppShellSidebarControllerView({
     baseSidebarProjects,
     projectIndexDataByPath,
     projectIndexLoading,
-    activeSidebarAgentId,
-    activeSidebarAgentKey,
-    activeSidebarAgentPath,
+    activeAgentId,
+    activeAgentKey,
+    activeAgentPath,
     activeSidebarAgentStreaming,
     projectStateByPath,
     agentsEvent,
@@ -561,34 +549,21 @@ function useAppShellSidebarControllerView({
   ])
 
   React.useEffect(() => {
-    if (
-      !activeSidebarAgentId &&
-      !activeSidebarAgentKey &&
-      !activeSidebarAgentPath
-    ) {
+    if (!activeAgentId && !activeAgentKey && !activeAgentPath) {
       return
     }
 
     sidebarStore.setSidebarAgentStatusByKey((current) =>
       mergeSidebarAgentStatusMap(current, {
         type: "agent_status",
-        agentKey: activeSidebarAgentKey,
-        agentId: activeSidebarAgentId,
-        agentPath: activeSidebarAgentPath,
+        agentKey: activeAgentKey,
+        agentId: activeAgentId,
+        agentPath: activeAgentPath,
         unread: false,
       })
     )
-  }, [
-    activeSidebarAgentId,
-    activeSidebarAgentKey,
-    activeSidebarAgentPath,
-    sidebarStore,
-  ])
+  }, [activeAgentId, activeAgentKey, activeAgentPath, sidebarStore])
 
-  // The selection follows the agent of the shell, also behind a page: the
-  // shell reads the selection, and a change of it renders the conversation.
-  const { activeAgentId, activeAgentKey, activeAgentPath } =
-    sidebarAgentsEventSnapshot
   React.useEffect(() => {
     const activeSignature = [
       activeAgentId,
@@ -892,8 +867,8 @@ function useAppShellSidebarControllerView({
         projects={baseSidebarProjects}
         projectAgentsStore={projectAgentsStore}
         selectedAgentKeys={selectedSidebarAgentKeys}
-        activeAgentId={activeSidebarAgentId || undefined}
-        activeAgentKey={activeSidebarAgentKey || undefined}
+        activeAgentId={activeAgentId || undefined}
+        activeAgentKey={activeAgentKey || undefined}
         pinnedAgentKeys={pinnedSidebarAgentKeys}
         onAgentClick={handleSidebarAgentClick}
         onRenameAgent={(entry) => {

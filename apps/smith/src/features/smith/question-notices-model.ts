@@ -19,7 +19,7 @@ export type AskingAgent = {
   title: string
   /** The question. An older server does not send it. */
   text: string
-  /** The agent is on the screen, not behind a page of the window. */
+  /** The agent is on the screen. */
   shown: boolean
 }
 
@@ -53,14 +53,13 @@ export function nextAskingAgents(
   const ids = new Set(previous.ids)
   const started: Array<AskingAgent> = []
   const seen: Array<string> = []
-  const covered = sources.some((source) => source.activeAgent.covered)
   for (const source of sources) {
     const { machineId, entriesByKey } = source
     // The list has not loaded yet.
     if (entriesByKey.size === 0) continue
     const known = machineIds.has(machineId)
     machineIds.add(machineId)
-    const shownKey = covered ? "" : shownAgentKey(source)
+    const shownKey = shownAgentKey(source)
     for (const [agentKey, entry] of entriesByKey) {
       const id = inboxItemId(machineId, agentKey)
       const shown = agentKey === shownKey

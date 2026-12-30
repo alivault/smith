@@ -232,66 +232,6 @@ void test("read state is global and an open tab keeps its agent read", async () 
   assert.equal(stored.contexts["tab-b"]?.selectedSession, "s2")
 })
 
-void test("an agent behind a page of the window is not on the screen", async () => {
-  const viewers = new Viewers(
-    join(await tempDir("smith-viewers-"), "viewers.json")
-  )
-  const page = (covered: boolean, at: number, pageId = "one") => ({
-    pageId,
-    covered,
-    at,
-  })
-  const finish = () => {
-    viewers.setRead("s1", true)
-    viewers.markDone("s1")
-    return viewers.isUnread("s1")
-  }
-  viewers.selectAgent("browser", "s1")
-  const detach = viewers.attach("browser", page(false, 1))
-  assert.equal(finish(), false)
-  viewers.setCovered("browser", page(true, 3))
-  assert.equal(finish(), true)
-  // A request that the page sent before comes late. Another page, and a
-  // page of another browser, say nothing about this one.
-  viewers.setCovered("browser", page(false, 2))
-  viewers.setCovered("browser", page(false, 9, "two"))
-  viewers.setCovered("phone", page(false, 9))
-  assert.equal(finish(), true)
-
-  // A new stream of the page, while the server still has the old one.
-  const again = viewers.attach("browser", page(true, 4))
-  viewers.setRead("s1", false)
-  viewers.connect("browser", "s1", [], { covered: true })
-  assert.equal(viewers.isUnread("s1"), true)
-  viewers.setCovered("browser", page(false, 5))
-  detach()
-  assert.equal(finish(), false)
-
-  // A second tab shows the agent, then closes.
-  viewers.setCovered("browser", page(true, 6))
-  const second = viewers.attach("browser", page(false, 1, "two"))
-  assert.equal(finish(), false)
-  second()
-  assert.equal(finish(), true)
-
-  // The covered page goes to another agent: it stays covered, then opens it.
-  viewers.setRead("s2", false)
-  viewers.selectAgent("browser", "s2", page(true, 7))
-  assert.equal(viewers.isUnread("s2"), true)
-  viewers.selectAgent("browser", "s2", page(false, 8))
-  assert.equal(viewers.isUnread("s2"), false)
-  viewers.markDone("s2")
-  assert.equal(viewers.isUnread("s2"), false)
-
-  // The page crashed while it was covered. It comes back without the page.
-  viewers.setCovered("browser", page(true, 9))
-  again()
-  const reloaded = viewers.attach("browser", page(false, 10, "three"))
-  viewers.markDone("s2")
-  assert.equal(viewers.isUnread("s2"), false)
-  reloaded()
-})
-
 void test("viewer contexts from before global read state keep the newest unread list", async () => {
   const dir = await tempDir("smith-viewers-")
   const file = join(dir, "viewers.json")

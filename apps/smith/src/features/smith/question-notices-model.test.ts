@@ -89,12 +89,12 @@ describe("nextAskingAgents", () => {
     expect(again!.started).toHaveLength(1)
   })
 
-  test("knows the agent on the screen, but not behind a page", () => {
-    const asks = (covered: boolean) =>
-      source("local", [agent("a", true)], { agentId: "a", covered })
+  test("knows the agent on the screen", () => {
+    const asks = (agentId: string) =>
+      source("local", [agent("a", true)], { agentId })
     const start = [source("local", [agent("a")])]
-    const [, open] = run(start, [asks(false)])
-    const [, behind] = run(start, [asks(true)])
+    const [, open] = run(start, [asks("a")])
+    const [, behind] = run(start, [asks("")])
     expect(open!.started[0]!.shown).toBe(true)
     expect(open!.seen).toHaveLength(1)
     expect(behind!.started[0]!.shown).toBe(false)

@@ -24,7 +24,6 @@ import {
   SquarePenIcon,
 } from "lucide-react"
 
-import { useWindowPage } from "@/features/smith/window-pages"
 import type { AgentJob, AgentListEntry } from "@/lib/smith/api"
 import { Button } from "@/components/ui/button"
 import {
@@ -370,16 +369,10 @@ type SelectedAgentKeyStore = SmithStore<ReadonlySet<string>> & {
 type ActiveSidebarAgentState = {
   agentId: string
   agentKey: string
-  /** A page of the window is in front of the agent; the rest is empty. */
-  covered: boolean
 }
 
 type ActiveSidebarAgentStore = SmithStore<ActiveSidebarAgentState> & {
-  setActive: (active: {
-    agentId?: string
-    agentKey?: string
-    covered?: boolean
-  }) => void
+  setActive: (active: { agentId?: string; agentKey?: string }) => void
 }
 
 function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>) {
@@ -424,24 +417,18 @@ function createActiveSidebarAgentStore(): ActiveSidebarAgentStore {
   const store = createSmithStore<ActiveSidebarAgentState>({
     agentId: "",
     agentKey: "",
-    covered: false,
   }) as ActiveSidebarAgentStore
 
   Object.assign(store, {
     setActive(active) {
       const agentId = active.agentId || ""
       const agentKey = normalizeActiveSidebarAgentKey(active.agentKey)
-      const covered = active.covered ?? false
       setStoreState(store, (current) => {
-        if (
-          current.agentId === agentId &&
-          current.agentKey === agentKey &&
-          current.covered === covered
-        ) {
+        if (current.agentId === agentId && current.agentKey === agentKey) {
           return current
         }
 
-        return { agentId, agentKey, covered }
+        return { agentId, agentKey }
       })
     },
   } satisfies Omit<
@@ -767,7 +754,7 @@ function SidebarAgentItem({
             rowProps?.ref(element)
           }}
           className={cn("group/agent relative", rowProps?.className)}
-          style={AGENT_ROW_STYLE.flat as React.CSSProperties}
+          style={AGENT_ROW_STYLE as React.CSSProperties}
         >
           {agentButton}
           <SidebarAgentJobBadge
@@ -876,23 +863,15 @@ const AGENT_STATUS_ICON_CLASS =
   "absolute top-(--sidebar-row-icon-top) left-(--agent-slot-left) flex size-(--sidebar-icon) items-center justify-center"
 
 /**
- * CSS variables for an agent row: `flat` is a row of the sidebar, in the
- * columns of New agent, and `page` a line of a window page.
+ * CSS variables for an agent row, in the columns of New agent:
  *
  *   --agent-slot-left  x of the status slot
  *   --agent-text-left  x of the title
  */
-export const AGENT_ROW_STYLE = {
-  flat: {
-    "--agent-slot-left": "var(--sidebar-item-pad)",
-    "--agent-text-left":
-      "calc(var(--agent-slot-left) + var(--sidebar-icon) + var(--sidebar-gap))",
-  },
-  page: {
-    "--agent-slot-left": "var(--sidebar-agent-gap)",
-    "--agent-text-left":
-      "calc(var(--agent-slot-left) + var(--sidebar-icon) + var(--sidebar-agent-gap))",
-  },
+const AGENT_ROW_STYLE = {
+  "--agent-slot-left": "var(--sidebar-item-pad)",
+  "--agent-text-left":
+    "calc(var(--agent-slot-left) + var(--sidebar-icon) + var(--sidebar-gap))",
 }
 
 function buildProjectAgentsState(
@@ -1233,7 +1212,7 @@ type AppSidebarHeaderProps = {
 
 /**
  * The top of the sidebar: a row with the app's mark, its name and Search
- * agents, then New agent and the pages of the window, each as wide as the
+ * agents, then New agent and the inbox, each as wide as the
  * sidebar. On a phone, the first row also has More, which is at the bottom on
  * the desktop. They cover all machines, so they are here, above the machines.
  * The first row has the height of the conversation header, so their bottom
@@ -1271,10 +1250,10 @@ function AppSidebarHeader({
             New agent
           </SidebarRowButton>
         </TitleTooltip>
-        {/* The window draws the buttons of its pages here. */}
+        {/* The window draws the inbox button here: it covers all machines. */}
         <div
-          key={`pages:${machineId}`}
-          ref={sidebarSlotRef("pages", machineId)}
+          key={`inbox:${machineId}`}
+          ref={sidebarSlotRef("inbox", machineId)}
           className="flex flex-col gap-1"
         />
       </div>
@@ -1302,7 +1281,7 @@ export function SidebarRowButton({
   )
 }
 
-/** The top of the icon strip: New agent, the pages, and Search agents. */
+/** The top of the icon strip: New agent, the inbox, and Search agents. */
 function SidebarStripButtons({
   onCreateAgent,
   onOpenAgentsDialog,
@@ -1326,8 +1305,8 @@ function SidebarStripButtons({
         </Button>
       </TitleTooltip>
       <div
-        key={`strip-pages:${machineId}`}
-        ref={sidebarSlotRef("strip-pages", machineId)}
+        key={`strip-inbox:${machineId}`}
+        ref={sidebarSlotRef("strip-inbox", machineId)}
         className="flex flex-col gap-1"
       />
       <SearchAgentsButton
@@ -2150,23 +2129,17 @@ function useAppSidebarView({
   }
   const [selectedAgentKeyStore] = React.useState(createSelectedAgentKeyStore)
   const [activeAgentStore] = React.useState(createActiveSidebarAgentStore)
-  const covered = useWindowPage() !== undefined
 
   React.useLayoutEffect(() => {
-    // One selected agent is the agent of the shell. Behind a page, its row
-    // is not the current one.
-    selectedAgentKeyStore.setKeys(
-      covered && selectedAgentKeys.length === 1 ? [] : selectedAgentKeys
-    )
-  }, [covered, selectedAgentKeyStore, selectedAgentKeys])
+    selectedAgentKeyStore.setKeys(selectedAgentKeys)
+  }, [selectedAgentKeyStore, selectedAgentKeys])
 
   React.useLayoutEffect(() => {
     activeAgentStore.setActive({
       agentId: activeAgentId,
       agentKey: activeAgentKey,
-      covered,
     })
-  }, [activeAgentId, activeAgentKey, activeAgentStore, covered])
+  }, [activeAgentId, activeAgentKey, activeAgentStore])
 
   // The window draws the sidebar (`window-sidebar.tsx`). This shell fills the
   // slots of its machine while its machine shows.

@@ -31,9 +31,7 @@ function agent(
 function source(
   machineId: string,
   agents: Array<AgentListEntry>,
-  activeId = "",
-  /** The inbox is in front of the agent of this machine. */
-  covered = false
+  activeId = ""
 ): InboxSource {
   return {
     machineId,
@@ -41,7 +39,6 @@ function source(
     activeAgent: {
       agentId: activeId,
       agentKey: activeId ? `path:smith:${activeId}` : "",
-      covered,
     },
   }
 }
@@ -54,10 +51,7 @@ const after = (states: Array<Array<InboxSource>>, start: Inbox = EMPTY_INBOX) =>
   states.reduce(nextInbox, start)
 
 const shown = (inbox: Inbox) =>
-  inbox.items.map(
-    (item) =>
-      `${item.group}:${item.machineId}/${item.title}${item.group === "done" && !item.unread ? " read" : ""}`
-  )
+  inbox.items.map((item) => `${item.group}:${item.machineId}/${item.title}`)
 
 const done = { unread: true }
 const asks = { needsInput: true, streaming: true }
@@ -68,7 +62,10 @@ describe("which agents are in the inbox", () => {
       [
         source("local", [
           agent("asks", 1, { ...asks, question: "Which one?" }),
-          agent("done", 2, { ...done, lastMessagePreview: "It works." }),
+          agent("done", 2, {
+            ...done,
+            lastMessagePreview: "**It** works in `a.ts`.",
+          }),
           agent("works", 3, { streaming: true, unread: true }),
           agent("job", 4, { waiting: "a job", unread: true }),
           agent("read", 5),
@@ -78,9 +75,8 @@ describe("which agents are in the inbox", () => {
     expect(shown(inbox)).toEqual(["waiting:local/asks", "done:local/done"])
     expect(inbox.items.map((item) => item.text)).toEqual([
       "Which one?",
-      "It works.",
+      "It works in a.ts.",
     ])
-    expect(inbox.count).toBe(2)
   })
   test("no text for the question of an older server", () => {
     const inbox = after([
@@ -121,105 +117,38 @@ describe("which agents are in the inbox", () => {
   })
 })
 
-describe("the agent that the user opens", () => {
-  const before = [source("local", [agent("a", 1, done), agent("b", 2)], "b")]
-  const opened = [source("local", [agent("a", 1), agent("b", 2)], "a")]
+describe("the agent on the screen is not in the inbox", () => {
+  const list = (activeId: string, fields: Partial<AgentListEntry>) => [
+    source("local", [agent("a", 1, fields), agent("b", 2)], activeId),
+  ]
 
-  test("stays, read, and does not count", () => {
-    const inbox = after([before, opened])
-    expect(shown(inbox)).toEqual(["done:local/a read"])
-    expect(inbox.count).toBe(0)
-  })
-  test("leaves when the user goes to another agent, or to a new one", () => {
-    const list = [agent("a", 1), agent("b", 2)]
+  test("a finished agent leaves when the user opens it, for good", () => {
+    expect(shown(after([list("b", done)]))).toEqual(["done:local/a"])
+    // The page shows it before the server says that it is read.
+    expect(after([list("b", done), list("a", done)]).items).toHaveLength(0)
     expect(
-      after([before, opened, [source("local", list, "b")]]).items
+      after([list("b", done), list("a", {}), list("b", {})]).items
     ).toHaveLength(0)
-    expect(after([before, opened, [source("local", list)]]).items).toHaveLength(
-      0
-    )
   })
-  test("does not come back when the user returns to it", () => {
-    const elsewhere = [source("local", [agent("a", 1), agent("b", 2)], "b")]
-    expect(after([before, opened, elsewhere, opened]).items).toHaveLength(0)
-  })
-  test("leaves when it works again, also after the new turn", () => {
-    const works = [source("local", [agent("a", 1, { streaming: true })], "a")]
-    expect(after([before, opened, works]).items).toHaveLength(0)
-    expect(after([before, opened, works, opened]).items).toHaveLength(0)
-  })
-  test("leaves with Done, and stays away while it is open", () => {
-    const inbox = dismissInboxItems(
-      after([before, opened]),
-      new Set([idOf("a")])
-    )
-    expect(inbox.items).toHaveLength(0)
-    expect(after([opened], inbox).items).toHaveLength(0)
-  })
-  test("is not in the inbox when it was read before", () => {
-    const read = [source("local", [agent("a", 1), agent("b", 2)], "b")]
-    expect(after([read, opened]).items).toHaveLength(0)
-  })
-  test("on another machine: its list can be away while it opens", () => {
-    const local = source("local", [agent("b", 2)], "b")
-    const inbox = after([
-      [local, source("m_1", [agent("a", 1, done)])],
-      [source("local", [agent("b", 2)])],
-      [source("local", [agent("b", 2)]), source("m_1", [], "a")],
-      [source("local", [agent("b", 2)]), source("m_1", [agent("a", 1)], "a")],
+  test("a question comes back when the user leaves it open", () => {
+    expect(after([list("a", asks)]).items).toHaveLength(0)
+    expect(shown(after([list("a", asks), list("b", asks)]))).toEqual([
+      "waiting:local/a",
     ])
-    expect(shown(inbox)).toEqual(["done:m_1/a read"])
   })
-  test("a question of the open agent shows, but does not count", () => {
-    const inbox = after([[source("local", [agent("a", 1, asks)], "a")]])
-    expect(shown(inbox)).toEqual(["waiting:local/a"])
-    expect(inbox.count).toBe(0)
-  })
-  test("Mark as unread puts it back, and it counts after the user leaves", () => {
-    const unread = [agent("a", 1, done), agent("b", 2)]
-    expect(shown(after([[source("local", unread, "a")]]))).toEqual([
+  test("Mark as unread puts it back after the user leaves", () => {
+    expect(shown(after([list("a", done), list("", done)]))).toEqual([
       "done:local/a",
     ])
-    expect(after([[source("local", unread, "b")]]).count).toBe(1)
   })
-})
-
-describe("with the inbox in front of the agent", () => {
-  const list = [agent("a", 1), agent("b", 2)]
-  const unread = [source("local", [agent("a", 1, done), agent("b", 2)], "b")]
-  const opened = [source("local", list, "a")]
-  const back = [source("local", list, "", true)]
-
-  test("the agent opened last is still in the list, read, and not counted", () => {
-    const inbox = after([unread, opened, back])
-    expect(shown(inbox)).toEqual(["done:local/a read"])
-    expect(inbox.count).toBe(0)
-    // To that agent and back again, as often as the user wants.
-    expect(shown(after([opened, back, opened, back], inbox))).toHaveLength(1)
-  })
-  test("it leaves when the user opens another agent, or a new one", () => {
-    const inbox = after([unread, opened, back])
-    expect(after([[source("local", list, "b")]], inbox).items).toHaveLength(0)
-    expect(after([[source("local", list)]], inbox).items).toHaveLength(0)
-  })
-  test("it leaves when it works again, and with Done", () => {
-    const inbox = after([unread, opened, back])
-    const works = [
-      source("local", [agent("a", 1, { streaming: true })], "", true),
-    ]
-    expect(after([works, back], inbox).items).toHaveLength(0)
-    const finished = dismissInboxItems(inbox, new Set([idOf("a")]))
-    expect(after([back], finished).items).toHaveLength(0)
-  })
-  test("the agent behind it counts: it finishes or asks", () => {
-    const ends = [
-      source("local", [agent("a", 1, done), agent("b", 2, asks)], "", true),
-    ]
-    const inbox = after([opened, back, ends])
-    expect(shown(inbox)).toEqual(["waiting:local/b", "done:local/a"])
-    expect(inbox.count).toBe(2)
-    // The page closes: the agent shows, but the user did not deal with it.
-    expect(shown(after([opened], inbox))).toEqual(["done:local/a read"])
+  test("an agent of another machine with the same key stays", () => {
+    const inbox = after([
+      [
+        source("local", [agent("a", 1, done)], "a"),
+        source("m_1", [agent("a", 2, done)]),
+      ],
+    ])
+    expect(shown(inbox)).toEqual(["done:m_1/a"])
   })
 })
 
@@ -236,7 +165,6 @@ describe("Done", () => {
   test("takes the finished agents away, not a question", () => {
     const inbox = dismissInboxItems(after([states]), all)
     expect(shown(inbox)).toEqual(["waiting:local/c"])
-    expect(inbox.count).toBe(1)
   })
   test("holds until the list says that they are read", () => {
     const inbox = dismissInboxItems(after([states]), all)
@@ -247,7 +175,9 @@ describe("Done", () => {
   })
   test("comes back when the server did not take it", () => {
     const inbox = dismissInboxItems(after([states]), all)
-    expect(after([states], undismissInboxItems(inbox, all)).count).toBe(3)
+    expect(after([states], undismissInboxItems(inbox, all)).items).toHaveLength(
+      3
+    )
   })
 })
 
