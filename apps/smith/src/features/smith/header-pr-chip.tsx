@@ -85,7 +85,7 @@ export function HeaderPrChip({
   return (
     <span
       className={cn(
-        "group/pr-chip inline-flex shrink-0 items-center gap-1 text-muted-foreground",
+        "group/pr-chip inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground",
         className
       )}
     >
@@ -127,8 +127,6 @@ export function HeaderPrChip({
           number={pr.number}
           // Off: only on hover or focus, so the header stays calm.
           className={cn(
-            // Taller than the text: it must not move the title up.
-            "-my-1",
             !wakeOn &&
               "opacity-0 group-hover/pr-chip:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
           )}

@@ -167,7 +167,7 @@ export function HeaderLinearChip({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 text-muted-foreground",
+        "inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground",
         className
       )}
     >
