@@ -1941,7 +1941,15 @@ function AgentNoticeCard({
           <TraceIcon>
             <Icon className={iconClassName} />
           </TraceIcon>
-          <span className="font-medium whitespace-nowrap">{notice.label}</span>
+          <span
+            className={cn(
+              "font-medium whitespace-nowrap",
+              // On the phone, the room is for the title: the ID says it.
+              agentId && "max-sm:sr-only"
+            )}
+          >
+            {notice.label}
+          </span>
         </TraceCollapsibleTrigger>
         {agentId && isLocalAgentId(agentId) ? (
           <TitleTooltip title={`Open agent ${agentId}`}>
@@ -1964,7 +1972,13 @@ function AgentNoticeCard({
           className="flex min-w-0 flex-1 items-center gap-1"
         >
           {state ? (
-            <>
+            // On the phone, the green icon alone says that it went well.
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1",
+                notice.tone === "default" && "max-sm:sr-only"
+              )}
+            >
               <span className="shrink-0">·</span>
               <span
                 className={cn(
@@ -1974,7 +1988,7 @@ function AgentNoticeCard({
               >
                 {state}
               </span>
-            </>
+            </span>
           ) : null}
           {notice.summary ? (
             <span className="ml-1 min-w-0 truncate text-foreground">
