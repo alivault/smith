@@ -8,6 +8,10 @@ import {
 } from "@/features/smith/app-shell-common"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { viewerContextIdForSummaries } from "@/features/smith/machine-store"
+import {
+  followsColorScheme,
+  svgForColorScheme,
+} from "@/features/smith/svg-color-scheme"
 import { useThemeColorScheme } from "@/features/smith/use-smith-theme"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
@@ -50,7 +54,7 @@ export function ProjectIcon({
   const machineId = useMachineId()
   const contextId = viewerContextIdForSummaries()
   const [failedSrc, setFailedSrc] = React.useState("")
-  const { data, isLoading } = useQuery({
+  const { data, isLoading: findsFile } = useQuery({
     queryKey: ["smith", "project-favicon", machineId, project] as const,
     queryFn: () =>
       fetchJson<ProjectFaviconResponse>(
@@ -66,7 +70,7 @@ export function ProjectIcon({
   })
   const isDark = useThemeColorScheme() === "dark"
   const favicon = (isDark && data?.favicon?.dark) || data?.favicon
-  const src = favicon
+  const fileSrc = favicon
     ? buildRequestUrl("/api/files/raw", {
         machineId,
         contextId,
@@ -77,6 +81,27 @@ export function ProjectIcon({
         },
       })
     : ""
+  // An SVG with its own dark mode must follow the theme of Smith.
+  const { data: svg, isLoading: readsFile } = useQuery({
+    queryKey: ["smith", "project-favicon-svg", fileSrc] as const,
+    queryFn: async () => {
+      const response = await fetch(fileSrc)
+      const text = response.ok ? await response.text() : ""
+      return followsColorScheme(text) ? text : ""
+    },
+    enabled: /\.svg$/i.test(favicon?.path ?? ""),
+    // The URL has the version of the file.
+    staleTime: Infinity,
+    retry: false,
+  })
+  const isLoading = findsFile || readsFile
+  const src = readsFile
+    ? ""
+    : svg
+      ? `data:image/svg+xml,${encodeURIComponent(
+          svgForColorScheme(svg, isDark ? "dark" : "light")
+        )}`
+      : fileSrc
 
   if (letterHue !== undefined && (!src || src === failedSrc))
     return (
