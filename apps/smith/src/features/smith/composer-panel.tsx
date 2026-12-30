@@ -46,6 +46,7 @@ import {
   parseComposerSkillMessage,
   serializeComposerDraft,
 } from "@/features/smith/composer-utils"
+import { keepOutPastedPaths } from "@/features/smith/pasted-paths"
 import {
   getDataTransferFiles,
   hasDraggedFiles,
@@ -818,6 +819,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     const pastedFiles = getDataTransferFiles(event.clipboardData)
     if (pastedFiles.length === 0) return
 
+    keepOutPastedPaths(event.currentTarget, pastedFiles)
     onPickImages(pastedFiles)
   }
 
