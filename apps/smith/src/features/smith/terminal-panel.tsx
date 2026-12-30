@@ -76,6 +76,7 @@ import {
   appliedThemeClassColorMode,
   type ResolvedThemeMode,
 } from "@/lib/smith/themes"
+import { closeOnMiddleClick } from "@/features/smith/pane-tab"
 import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 
@@ -1295,6 +1296,7 @@ function TerminalTabButton({
       )}
       {...attributes}
       {...listeners}
+      {...closeOnMiddleClick(onClose)}
       // The tab holds its own buttons: it is not one button itself.
       role="presentation"
       tabIndex={-1}

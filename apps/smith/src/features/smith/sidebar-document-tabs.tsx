@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import {
+  closeOnMiddleClick,
   TAB_CLOSE_BUTTON_CLASS,
   tabStateClass,
   TAB_TOUCH_CLOSE_CLASS,
@@ -56,6 +57,7 @@ export function FileTab({
   return (
     <div
       {...rootProps}
+      {...closeOnMiddleClick(onClose, rootProps)}
       ref={revealRef as React.Ref<HTMLDivElement>}
       className={cn(
         "group/file-tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium transition-colors",
@@ -134,6 +136,7 @@ export function DocumentTab({
   return (
     <div
       {...rootProps}
+      {...closeOnMiddleClick(onClose, rootProps)}
       ref={revealRef as React.Ref<HTMLDivElement>}
       className={cn(
         "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium transition-colors select-none",

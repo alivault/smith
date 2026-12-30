@@ -8,6 +8,37 @@ import { cn } from "@/lib/utils"
  * the mobile layout share.
  */
 
+type TabMouseHandlers = Pick<
+  React.DOMAttributes<HTMLDivElement>,
+  "onAuxClick" | "onMouseDown"
+>
+
+/**
+ * The handlers of a tab that a click with the middle button closes, as in a
+ * browser. `others` are the handlers that the tab has already.
+ */
+export function closeOnMiddleClick(
+  onClose: (() => void) | undefined,
+  others: TabMouseHandlers = {}
+): TabMouseHandlers {
+  // The events of the tab's open menu also bubble to it in React.
+  const closes = (event: React.MouseEvent<HTMLDivElement>) =>
+    event.button === 1 && event.currentTarget.contains(event.target as Node)
+  return {
+    onMouseDown: (event) => {
+      others.onMouseDown?.(event)
+      // Else the strip starts to scroll with the pointer on Windows.
+      if (closes(event)) event.preventDefault()
+    },
+    onAuxClick: (event) => {
+      others.onAuxClick?.(event)
+      if (!closes(event)) return
+      event.preventDefault()
+      onClose?.()
+    },
+  }
+}
+
 // The close button of a tab shows on hover (and keyboard focus) only. Its
 // space stays, so the tab does not change width.
 export const TAB_CLOSE_BUTTON_CLASS =
@@ -191,6 +222,7 @@ export function PaneTab({
   return (
     <div
       {...rootProps}
+      {...closeOnMiddleClick(onClose, rootProps)}
       ref={ref}
       className={cn(
         "group/tab inline-flex h-8 shrink-0 items-center rounded-md border border-transparent text-sm font-medium transition-colors",
