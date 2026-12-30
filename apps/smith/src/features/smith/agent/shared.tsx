@@ -35,16 +35,16 @@ export const REVEAL_ON_HOVER =
   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
 
 /**
- * Fades the right end of a row's text where hover actions overlay it. Set the
- * width of the actions in the `--actions-width` CSS variable.
- */
-/**
  * The buttons that float over the messages, above the composer: secondary and
  * default size. The color of the pointer is solid, so no text shows through.
  */
 export const FLOATING_BUTTON_CLASS =
   "max-w-full shadow-md hover:bg-[color-mix(in_oklab,var(--secondary),var(--foreground)_7%)]"
 
+/**
+ * Fades the right end of a row's text where hover actions overlay it. Set the
+ * width of the actions in the `--actions-width` CSS variable.
+ */
 export const FADE_UNDER_ACTIONS =
   "group-focus-within/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] group-hover/row:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))] [@media(hover:none)]:mask-[linear-gradient(to_left,transparent_var(--actions-width),black_calc(var(--actions-width)+1.75rem))]"
 
