@@ -251,6 +251,7 @@ import {
   type SmithStore,
 } from "@/features/smith/tanstack-store-utils"
 import { openAddMachine } from "@/features/smith/machine-setup-dialog"
+import { openMachinesPalette } from "@/features/smith/machines"
 import {
   useCoverChange,
   useWindowPages,
@@ -336,6 +337,7 @@ const WINDOW_COMMAND_IDS = new Set([
   ...WINDOW_PAGES.map((page) => page.id),
   "add-project",
   "add-machine",
+  "machines",
   "login-provider",
   "logout-provider",
   "open-settings",
@@ -1724,6 +1726,11 @@ function useAppShellAgentWorkspaceView({
 
   const closeCommandPalette = () => {
     commandPaletteRef.current?.close()
+  }
+
+  const openMachines = () => {
+    if (isMobile) setOpenMobile(false)
+    openMachinesPalette()
   }
 
   const openWindowPage = (id: WindowPageId) => {
@@ -3826,6 +3833,23 @@ function useAppShellAgentWorkspaceView({
       },
       ...projectCommands,
       {
+        id: "machines",
+        group: "Sidebar",
+        title: "Machines",
+        description: "See how your computers do, update and repair them",
+        shortcut: formatShortcutLabel(appShortcut("U")),
+        keywords: [
+          "computer",
+          "ssh",
+          "remote",
+          "hub",
+          "host",
+          "update",
+          "ports",
+        ],
+        onSelect: openMachines,
+      },
+      {
         id: "add-machine",
         group: "Sidebar",
         title: "Add Machine",
@@ -4074,6 +4098,7 @@ function useAppShellAgentWorkspaceView({
     openForkDialog,
     openRenameDialog,
     openAgentsDialog,
+    openMachines,
     isCovered: () => windowPages.current() !== undefined,
     toggleWindowPage: (id: WindowPageId) => {
       if (windowPages.current() === id) closeWindowPage()

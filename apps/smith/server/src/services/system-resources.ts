@@ -1,5 +1,5 @@
 /**
- * How a machine does, in a few numbers for the Machines page of a hub
+ * How a machine does, in a few numbers for the machines palette of a hub
  * (`GET /api/system/resources`): the CPU load, the memory, the free disk of
  * the data folder, and the uptime. `/api/resources` has what Smith uses.
  *

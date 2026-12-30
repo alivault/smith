@@ -1,11 +1,10 @@
 import * as React from "react"
 
 import type { LetterKey } from "@tanstack/react-hotkeys"
-import { InboxIcon, ServerIcon } from "lucide-react"
+import { InboxIcon } from "lucide-react"
 
 import { inboxLabel } from "@/features/smith/inbox-model"
 import { useInboxCount } from "@/features/smith/inbox-state"
-import { useMachinesAttention } from "@/features/smith/machines-page-state"
 import { preloadableLazy } from "@/lib/preloadable-lazy"
 
 /**
@@ -21,18 +20,13 @@ import { preloadableLazy } from "@/lib/preloadable-lazy"
  *
  * To add a page, add it to `WINDOW_PAGES`, and make its component from
  * `WindowPageFrame`. This list makes its row in the sidebar and its icon in the
- * strip (or its footer button), its shortcut and its command.
+ * strip, its shortcut and its command.
  */
 export type WindowPage = {
   /** The value of `?view=`. */
   id: WindowPageId
   title: string
   icon: React.ComponentType<{ className?: string }>
-  /**
-   * A button in the footer of the open sidebar, and not a row at its top. In
-   * the strip and on a phone, it is in the More menu.
-   */
-  inFooter?: boolean
   /** The letter of its shortcut (`appShortcut`). It opens and closes it. */
   shortcutKey: LetterKey
   /** For the command palette. */
@@ -40,8 +34,6 @@ export type WindowPage = {
   keywords: Array<string>
   /** The number on its button and beside its title. A hook. */
   useCount?: () => number
-  /** What is wrong, in words; its button then has a small mark. A hook. */
-  useAttention?: () => string | undefined
   /** The button in words, for its label. */
   label?: (count: number) => string
   /** The page: a `WindowPageFrame` with the content. Its code loads later. */
@@ -49,7 +41,7 @@ export type WindowPage = {
   preload: () => Promise<unknown>
 }
 
-export type WindowPageId = "inbox" | "machines"
+export type WindowPageId = "inbox"
 
 export type WindowPageProps = {
   /** The machine of the shell behind the page. */
@@ -59,11 +51,6 @@ export type WindowPageProps = {
 const inboxPage = preloadableLazy(async () => {
   const module = await import("@/features/smith/inbox-page")
   return module.InboxPage
-})
-
-const machinesPage = preloadableLazy(async () => {
-  const module = await import("@/features/smith/machines-page")
-  return module.MachinesPage
 })
 
 /** In the order of the sidebar. */
@@ -79,18 +66,6 @@ export const WINDOW_PAGES: ReadonlyArray<WindowPage> = [
     label: inboxLabel,
     Component: inboxPage.Component,
     preload: inboxPage.preload,
-  },
-  {
-    id: "machines",
-    title: "Machines",
-    icon: ServerIcon,
-    inFooter: true,
-    shortcutKey: "U",
-    description: "Show how your computers do, update and repair them",
-    keywords: ["computer", "ssh", "remote", "hub", "host", "update", "ports"],
-    useAttention: useMachinesAttention,
-    Component: machinesPage.Component,
-    preload: machinesPage.preload,
   },
 ]
 

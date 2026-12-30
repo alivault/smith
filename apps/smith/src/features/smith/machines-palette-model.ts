@@ -1,6 +1,6 @@
 /**
- * The pure part of the Machines page (`machines-page.tsx`): the order of the
- * machines, when one needs the user, and the words of a row.
+ * The pure part of the machines palette (`machines-palette.tsx`): the order of the
+ * machines, when one needs the user, and the words of a line.
  */
 import type { ForwardsList } from "@/features/smith/forwarded-ports"
 import type { MachineInfo } from "@/features/smith/machine-store"
@@ -24,26 +24,12 @@ export type SystemResources = {
 /** A server without this feature gives no numbers. */
 export const SYSTEM_RESOURCES_FEATURE = "system-resources"
 
-/** The hub first, then the others in the order of the sidebar. */
-export function pageMachines<T extends { id: string }>(
-  machines: ReadonlyArray<T>
-) {
+/** The hub first, then the others in their order. */
+export function hubFirst<T extends { id: string }>(machines: ReadonlyArray<T>) {
   return [
     ...machines.filter((machine) => machine.id === LOCAL_MACHINE_ID),
     ...machines.filter((machine) => machine.id !== LOCAL_MACHINE_ID),
   ]
-}
-
-/**
- * The order after two machines change places. The others, such as the hub
- * between them in the sidebar, keep their places.
- */
-export function swapInOrder(
-  order: ReadonlyArray<string>,
-  left: string,
-  right: string
-) {
-  return order.map((id) => (id === left ? right : id === right ? left : id))
 }
 
 /** The last update failed, and nothing updated the machine since then. */
@@ -126,7 +112,7 @@ export function machineReason(
   return { text, ...(lines.length ? { raw: lines.join("\n") } : {}) }
 }
 
-/** What is wrong, in a few words for the line; the open row says it all. */
+/** What is wrong, in a few words for the line; the machine itself says it all. */
 export function machineProblemText(
   machine: Pick<
     MachineInfo,

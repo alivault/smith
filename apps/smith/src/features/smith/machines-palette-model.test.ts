@@ -6,27 +6,17 @@ import {
   machineNeedsAttention,
   machineProblemText,
   machineReason,
-  pageMachines,
+  hubFirst,
   resourceValues,
-  swapInOrder,
   type SystemResources,
-} from "@/features/smith/machines-page-model"
+} from "@/features/smith/machines-palette-model"
 
 const GB = 1024 ** 3
 
 describe("order", () => {
   test("the hub is first, the others keep the order of the sidebar", () => {
-    const ids = pageMachines([{ id: "m_b" }, { id: "local" }, { id: "m_a" }])
+    const ids = hubFirst([{ id: "m_b" }, { id: "local" }, { id: "m_a" }])
     expect(ids.map((machine) => machine.id)).toEqual(["local", "m_b", "m_a"])
-  })
-
-  test("two machines change places, and the rest stays", () => {
-    expect(swapInOrder(["m_b", "local", "m_a", "m_c"], "m_b", "m_a")).toEqual([
-      "m_a",
-      "local",
-      "m_b",
-      "m_c",
-    ])
   })
 })
 

@@ -1,5 +1,6 @@
 import * as React from "react"
 import { emitSmithEvent } from "@/features/smith/agent/events"
+import { openMachinesPalette } from "@/features/smith/machines"
 import { useMachineFeatureCheck } from "@/features/smith/machine-store"
 import {
   SERVER_RESTART_FEATURE,
@@ -354,6 +355,7 @@ type SettingsDialogCommandsHandle = {
 const PALETTE_EXCLUDED_SETTING_IDS = new Set([
   "login-providers",
   "logout-providers",
+  "machines",
 ])
 
 function settingsPaletteCommands(
@@ -683,7 +685,7 @@ function getSettingsCommandGroups({
           ],
           onSelect: () => {
             onClose()
-            emitSmithEvent("smith:open-machines", {})
+            openMachinesPalette()
           },
         },
         ...(hasFeature(SERVER_RESTART_FEATURE)

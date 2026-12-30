@@ -108,8 +108,8 @@ export type SmithEventMap = {
   }
   /** Open a page of agent settings in the settings dialog. */
   "smith:open-agent-settings": { page?: string }
-  /** Open the Machines page, at a machine when there is one. */
-  "smith:open-machines": { machineId?: string }
+  /** Open the machines palette. */
+  "smith:open-machines": Record<string, never>
   /** Ask to remove a machine from the hub. */
   "smith:remove-machine": { machineId: string }
   /** Open the dialog that adds a machine (`machine-setup-dialog.tsx`). */

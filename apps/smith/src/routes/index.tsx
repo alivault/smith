@@ -277,7 +277,7 @@ function App() {
             </div>
           </div>
         </div>
-        <MachineDialogs />
+        <MachineDialogs shownMachineId={shownMachine} />
         <UiShowFollower
           shownMachineId={shownMachine}
           shownAgentId={page ? undefined : agent}

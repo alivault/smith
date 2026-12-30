@@ -1,5 +1,5 @@
 /**
- * The forwarded ports of the hub, for the Machines page
+ * The forwarded ports of the hub, for the machines palette
  * (`GET /api/preview/forwards`, server/src/services/preview-forwards.ts):
  * the forwards of dev servers to localhost on client machines, and the open
  * tunnels of `smith forward`. The hub sends `preview_forwards` on

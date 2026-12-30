@@ -498,7 +498,7 @@ export async function startServer(options: {
     local: reverseListeners,
     localLabel: label,
   })
-  // The forwarded ports of all machines, for the Machines page.
+  // The forwarded ports of all machines, for the machines palette.
   const forwardsStatus = new PreviewForwardsStatus({
     reverse: reverseForwards,
     tunnels,

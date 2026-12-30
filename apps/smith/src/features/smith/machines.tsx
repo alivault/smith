@@ -14,18 +14,19 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useSmithEvent } from "@/features/smith/agent/events"
+import { emitSmithEvent, useSmithEvent } from "@/features/smith/agent/events"
 import { errorText } from "@/features/smith/agent/shared"
 import { fetchJson } from "@/features/smith/app-shell-utils"
 import { useMachineId } from "@/lib/smith/machine-context"
-import { useWindowPages } from "@/features/smith/window-pages"
 import {
   hubUrl,
   LOCAL_MACHINE_ID,
   machinePageUrl,
   openMachine,
 } from "@/lib/smith/machine"
+import { preloadableLazy } from "@/lib/preloadable-lazy"
 import { cn } from "@/lib/utils"
+import { whenIdle } from "@/lib/when-idle"
 import { hasLiveJob } from "@/features/smith/agent-status"
 import {
   currentMachines,
@@ -45,10 +46,13 @@ import {
   problemText,
 } from "@/features/smith/machine-setup"
 import { ApproveInTailscaleButton } from "@/features/smith/tailscale-approve-button"
-import { swapInOrder } from "@/features/smith/machines-page-model"
-import { setPageTarget } from "@/features/smith/machines-page-state"
+import { machineNeedsAttention } from "@/features/smith/machines-palette-model"
 import { MoveProjectController } from "@/features/smith/move-project-dialog"
-import { endedUpdates, machineVersion } from "@/features/smith/machine-update"
+import {
+  endedUpdates,
+  hubVersion,
+  machineVersion,
+} from "@/features/smith/machine-update"
 
 /**
  * The updates that this window started, for the toasts: machine ID → the
@@ -444,15 +448,6 @@ export function setMachineHidden(id: string, hidden: boolean) {
   setMachineSidebarPrefs({ ...prefs, hidden: hidden ? [...rest, id] : rest })
 }
 
-/** Two machines change places in the order of the user. */
-export function swapMachines(left: string, right: string) {
-  const prefs = getMachineSidebarPrefs()
-  const order = orderMachines(currentMachines(), prefs.order).map(
-    (machine) => machine.id
-  )
-  setMachineSidebarPrefs({ ...prefs, order: swapInOrder(order, left, right) })
-}
-
 /** All machines, also the hidden ones, in the order of the user. */
 export function useOrderedMachines() {
   const { machines } = useMachines()
@@ -574,19 +569,46 @@ export function MachineConnectionBanner() {
   )
 }
 
+/** The machines that need the user, in words, for the button of the palette. */
+export function useMachinesAttention() {
+  const { machines } = useMachines()
+  const hub = hubVersion(machines)
+  const names = machines
+    .filter((machine) => machineNeedsAttention(machine, hub))
+    .map((machine) => machine.label)
+  if (names.length === 0) return undefined
+  return `${names.join(", ")} ${names.length === 1 ? "needs" : "need"} attention`
+}
+
+const machinesPalette = preloadableLazy(async () => {
+  const module = await import("@/features/smith/machines-palette")
+  return module.MachinesPalette
+})
+
+/** Loads the code of the palette before the user opens it. */
+export function preloadMachinesPalette() {
+  void machinesPalette.preload().catch(() => undefined)
+}
+
+export function openMachinesPalette() {
+  emitSmithEvent("smith:open-machines", {})
+}
+
 /**
  * Mounted once in the route: the dialogs about machines, which show above
- * each page and shell, and what opens the Machines page
- * (`smith:open-machines`).
+ * each page and shell, and the machines palette (`smith:open-machines`).
  */
-export function MachineDialogs() {
+export function MachineDialogs({ shownMachineId }: { shownMachineId: string }) {
+  const [palette, setPalette] = React.useState<{
+    key: number
+    open: boolean
+  }>()
   const [removingId, setRemovingId] = React.useState<string>()
   const { machines } = useMachines()
-  const pages = useWindowPages()
-  useSmithEvent("smith:open-machines", ({ machineId }) => {
-    setPageTarget(machineId)
-    pages.open("machines")
-  })
+  useSmithEvent("smith:open-machines", () =>
+    setPalette({ key: Date.now(), open: true })
+  )
+  React.useEffect(() => whenIdle(preloadMachinesPalette), [])
   useSmithEvent("smith:remove-machine", ({ machineId }) =>
     setRemovingId(machineId)
   )
@@ -595,6 +617,16 @@ export function MachineDialogs() {
   const removing = machines.find((machine) => machine.id === removingId)
   return (
     <>
+      {palette ? (
+        <React.Suspense>
+          <machinesPalette.Component
+            key={palette.key}
+            open={palette.open}
+            onOpenChange={(open) => setPalette({ ...palette, open })}
+            shownMachineId={shownMachineId}
+          />
+        </React.Suspense>
+      ) : null}
       <MachineSetupController />
       <MoveProjectController />
       {removing ? (

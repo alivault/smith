@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils"
 /**
  * The buttons of the pages of the window: rows below New agent in the open
  * sidebar, or icons in the strip. The window draws them, because a page is
- * not of one machine. Pages with `inFooter` are in the footer (`sidebar.tsx`).
+ * not of one machine.
  */
 export function WindowPageButtons({
   iconOnly = false,
@@ -28,13 +28,12 @@ export function WindowPageButtons({
   /** The buttons of the icon strip. */
   iconOnly?: boolean
 }) {
-  return WINDOW_PAGES.filter((page) => !page.inFooter).map((page) => (
+  return WINDOW_PAGES.map((page) => (
     <WindowPageButton key={page.id} page={page} iconOnly={iconOnly} />
   ))
 }
 
 const noCount = () => 0
-const noAttention = () => undefined
 const CURRENT_CLASS =
   "aria-[current]:bg-sidebar-accent aria-[current]:text-sidebar-accent-foreground"
 
@@ -50,13 +49,9 @@ function WindowPageButton({
   const isCurrent = useWindowPage() === page.id
   const usePageCount = page.useCount ?? noCount
   const count = usePageCount()
-  const usePageAttention = page.useAttention ?? noAttention
-  const attention = usePageAttention()
   const Icon = page.icon
   const props = {
-    "aria-label": [page.label?.(count) ?? page.title, attention]
-      .filter(Boolean)
-      .join(", "),
+    "aria-label": page.label?.(count) ?? page.title,
     "aria-current": isCurrent ? ("page" as const) : undefined,
     "data-window-page-button": page.id,
     onClick: (event: React.MouseEvent) => {
@@ -80,21 +75,10 @@ function WindowPageButton({
       >
         {count > 99 ? "99+" : count}
       </span>
-    ) : attention ? (
-      <span
-        aria-hidden="true"
-        data-window-page-attention
-        className={cn(
-          "pointer-events-none size-2 rounded-full bg-destructive",
-          iconOnly
-            ? "absolute top-0.5 right-0.5 ring-2 ring-sidebar"
-            : "mr-1 ml-auto"
-        )}
-      />
     ) : null
   return (
     <TitleTooltip
-      title={attention ? `${page.title}: ${attention}` : page.title}
+      title={page.title}
       side="right"
       kbd={formatShortcutLabel(appShortcut(page.shortcutKey))}
       group={iconOnly ? stripTooltips : undefined}

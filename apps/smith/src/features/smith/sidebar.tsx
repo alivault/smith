@@ -12,6 +12,7 @@ import {
   CommandIcon,
   DiagramFlowVerticalIcon,
   EllipsisIcon,
+  ServerIcon,
   SettingsIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -23,13 +24,7 @@ import {
   SquarePenIcon,
 } from "lucide-react"
 
-import { useMachinesAttention } from "@/features/smith/machines-page-state"
-import {
-  useWindowPage,
-  useWindowPages,
-  WINDOW_PAGES,
-  type WindowPage,
-} from "@/features/smith/window-pages"
+import { useWindowPage } from "@/features/smith/window-pages"
 import type { AgentJob, AgentListEntry } from "@/lib/smith/api"
 import { Button } from "@/components/ui/button"
 import {
@@ -75,7 +70,12 @@ import {
   SidebarAgentJobsContext,
   type SidebarAgentJobsActions,
 } from "@/features/smith/sidebar-agent-jobs"
-import { isMachineAgentUnread } from "@/features/smith/machines"
+import {
+  isMachineAgentUnread,
+  openMachinesPalette,
+  preloadMachinesPalette,
+  useMachinesAttention,
+} from "@/features/smith/machines"
 import {
   viewerContextIdForSummaries,
   type MachineInfo,
@@ -1405,7 +1405,7 @@ function SidebarMoreMenu({
   const news = [attention, updateReady && "update ready"]
     .filter(Boolean)
     .join(", ")
-  const opensPageRef = React.useRef(false)
+  const opensPaletteRef = React.useRef(false)
   return (
     <DropdownMenu>
       <TitleTooltip
@@ -1431,18 +1431,19 @@ function SidebarMoreMenu({
         side={side}
         align={side === "top" ? "start" : "end"}
         className="w-56"
-        // A page takes the focus itself.
+        // The palette takes the focus itself.
         finalFocus={() => {
-          const opensPage = opensPageRef.current
-          opensPageRef.current = false
-          return !opensPage
+          const opensPalette = opensPaletteRef.current
+          opensPaletteRef.current = false
+          return !opensPalette
         }}
       >
         {inFooter ? null : (
           <SidebarFooterMenuItems
             archived={archived}
-            onOpenPage={() => {
-              opensPageRef.current = true
+            machinesAttention={machinesAttention}
+            onOpenMachines={() => {
+              opensPaletteRef.current = true
             }}
           />
         )}
@@ -1455,13 +1456,14 @@ function SidebarMoreMenu({
 /** The buttons of the footer as items of the More menu. */
 function SidebarFooterMenuItems({
   archived,
-  onOpenPage,
+  machinesAttention,
+  onOpenMachines,
 }: Pick<AppSidebarHeaderProps, "archived"> & {
-  onOpenPage: () => void
+  machinesAttention: string | undefined
+  onOpenMachines: () => void
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
   const machineId = useMachineId()
-  const pages = useWindowPages()
   const closeSheet = () => {
     if (isMobile) setOpenMobile(false)
   }
@@ -1482,17 +1484,28 @@ function SidebarFooterMenuItems({
           </span>
         ) : null}
       </DropdownMenuItem>
-      {FOOTER_PAGES.map((page) => (
-        <WindowPageMenuItem
-          key={page.id}
-          page={page}
-          onOpen={(byKeyboard) => {
-            onOpenPage()
-            pages.open(page.id, { byKeyboard })
-            closeSheet()
-          }}
-        />
-      ))}
+      <DropdownMenuItem
+        aria-label={["Machines", machinesAttention].filter(Boolean).join(", ")}
+        data-machines-button
+        onPointerEnter={preloadMachinesPalette}
+        onClick={() => {
+          onOpenMachines()
+          closeSheet()
+          openMachinesPalette()
+        }}
+      >
+        <ServerIcon />
+        Machines
+        {machinesAttention ? (
+          <span
+            aria-hidden="true"
+            className="size-2 rounded-full bg-destructive"
+          />
+        ) : null}
+        <DropdownMenuShortcut>
+          {formatShortcutLabel(appShortcut("U"))}
+        </DropdownMenuShortcut>
+      </DropdownMenuItem>
       <DropdownMenuItem
         onClick={() => {
           closeSheet()
@@ -1522,46 +1535,6 @@ function SidebarFooterMenuItems({
   )
 }
 
-const FOOTER_PAGES = WINDOW_PAGES.filter((page) => page.inFooter)
-const noAttention = () => undefined
-
-/** A page of the footer in the More menu. */
-function WindowPageMenuItem({
-  page,
-  onOpen,
-}: {
-  page: WindowPage
-  onOpen: (byKeyboard: boolean) => void
-}) {
-  const isCurrent = useWindowPage() === page.id
-  const usePageAttention = page.useAttention ?? noAttention
-  const attention = usePageAttention()
-  const Icon = page.icon
-  return (
-    <DropdownMenuItem
-      aria-label={[page.title, attention].filter(Boolean).join(", ")}
-      aria-current={isCurrent ? "page" : undefined}
-      data-window-page-button={page.id}
-      // A click without a pointer is a key.
-      onClick={(event) => onOpen(event.detail === 0)}
-      onPointerEnter={() => void page.preload()}
-    >
-      <Icon />
-      {page.title}
-      {attention ? (
-        <span
-          aria-hidden="true"
-          data-window-page-attention
-          className="size-2 rounded-full bg-destructive"
-        />
-      ) : null}
-      <DropdownMenuShortcut>
-        {formatShortcutLabel(appShortcut(page.shortcutKey))}
-      </DropdownMenuShortcut>
-    </DropdownMenuItem>
-  )
-}
-
 /**
  * The bottom of the open sidebar on the desktop: buttons, then More. In the
  * icon strip and on a phone, the buttons are items of More, in this order.
@@ -1570,6 +1543,7 @@ function SidebarFooterButtons({
   archived,
 }: Pick<AppSidebarHeaderProps, "archived">) {
   const archivedJobs = archivedJobsText(archived.jobAgents)
+  const machinesAttention = useMachinesAttention()
   const machineId = useMachineId()
   return (
     <span className="flex items-center gap-1">
@@ -1588,9 +1562,19 @@ function SidebarFooterButtons({
           />
         ) : null}
       </SidebarFooterButton>
-      {FOOTER_PAGES.map((page) => (
-        <WindowPageFooterButton key={page.id} page={page} />
-      ))}
+      <SidebarFooterButton
+        title={["Machines", machinesAttention].filter(Boolean).join(", ")}
+        tooltip={
+          machinesAttention ? `Machines: ${machinesAttention}` : "Machines"
+        }
+        kbd={formatShortcutLabel(appShortcut("U"))}
+        data-machines-button
+        onPointerEnter={preloadMachinesPalette}
+        onClick={() => openMachinesPalette()}
+      >
+        <ServerIcon />
+        {machinesAttention ? <SidebarButtonMark urgent /> : null}
+      </SidebarFooterButton>
       <SidebarFooterButton
         title="Commands"
         kbd={formatShortcutLabel(commandPaletteShortcut)}
@@ -1625,36 +1609,11 @@ function SidebarFooterButton({
       <Button
         variant="ghost"
         size="icon"
-        className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground aria-[current]:bg-sidebar-accent aria-[current]:text-sidebar-accent-foreground"
+        className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
         aria-label={title}
         {...props}
       />
     </TitleTooltip>
-  )
-}
-
-function WindowPageFooterButton({ page }: { page: WindowPage }) {
-  const pages = useWindowPages()
-  const isCurrent = useWindowPage() === page.id
-  const usePageAttention = page.useAttention ?? noAttention
-  const attention = usePageAttention()
-  const Icon = page.icon
-  return (
-    <SidebarFooterButton
-      title={[page.title, attention].filter(Boolean).join(", ")}
-      tooltip={attention ? `${page.title}: ${attention}` : page.title}
-      kbd={formatShortcutLabel(appShortcut(page.shortcutKey))}
-      aria-current={isCurrent ? "page" : undefined}
-      data-window-page-button={page.id}
-      // A click without a pointer is a key.
-      onClick={(event) =>
-        pages.open(page.id, { byKeyboard: event.detail === 0 })
-      }
-      onPointerEnter={() => void page.preload()}
-    >
-      <Icon />
-      {attention ? <SidebarButtonMark urgent /> : null}
-    </SidebarFooterButton>
   )
 }
 

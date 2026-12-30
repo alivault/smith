@@ -21,7 +21,7 @@ import { getShownSidebarAgentItems } from "./sidebar-agent-numbers"
 const DOUBLE_ESCAPE_INTERVAL_MS = 500
 
 // The app shortcuts that are not for the shown agent: the command palette, a
-// new agent, search, add project, settings, and the pages of the window. The
+// new agent, search, add project, settings, machines, and the pages. The
 // others do nothing while a page of the window covers the agent.
 const WINDOW_SHORTCUT_KEYS = new Set([
   "k",
@@ -29,6 +29,7 @@ const WINDOW_SHORTCUT_KEYS = new Set([
   "s",
   "d",
   ",",
+  "u",
   ...WINDOW_PAGES.map((page) => page.shortcutKey.toLowerCase()),
 ])
 
@@ -54,6 +55,7 @@ type ShortcutActions = {
   openForkDialog: () => void | Promise<unknown>
   openRenameDialog: () => void
   openAgentsDialog: () => void
+  openMachines: () => void
   /** A page of the window is in front of the agent (`window-pages.tsx`). */
   isCovered: () => boolean
   toggleWindowPage: (id: WindowPageId) => void
@@ -563,6 +565,13 @@ export function useAppShellShortcuts({
       return
     }
 
+    if (key === "u") {
+      event.preventDefault()
+      closeCommandPaletteForShortcut(context.commandPaletteOpen)
+      shortcutActionsRef.current.openMachines()
+      return
+    }
+
     const page = WINDOW_PAGES.find(
       ({ shortcutKey }) => shortcutKey.toLowerCase() === key
     )
@@ -802,6 +811,7 @@ export function useAppShellShortcuts({
         { key: "P", shift: true },
         { key: "N" },
         { key: "S" },
+        { key: "U" as const },
         ...WINDOW_PAGES.map((page) => ({ key: page.shortcutKey })),
         { key: "E" },
         { key: "F" },

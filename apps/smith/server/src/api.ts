@@ -2435,7 +2435,7 @@ export function createApi(api: ApiContext) {
 
   const readSystemResources = systemResourcesReader({ dataDir: api.dataDir })
 
-  // How this machine does, for the Machines page of a hub.
+  // How this machine does, for the machines palette of a hub.
   router.get("/api/system/resources", async () => ({
     ok: true,
     ...(await readSystemResources()),
