@@ -1936,7 +1936,8 @@ function AgentNoticeCard({
         <TraceCollapsibleTrigger
           data-conversation-tool-collapsible-trigger="true"
           chevron={false}
-          className="shrink-0 text-inherit hover:text-inherit"
+          // No fade of its own: it would follow the fade of the row late.
+          className="shrink-0 text-inherit transition-none hover:text-inherit"
         >
           <TraceIcon>
             <Icon className={iconClassName} />
