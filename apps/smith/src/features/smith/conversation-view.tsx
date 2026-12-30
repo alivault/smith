@@ -111,6 +111,8 @@ import {
   parseWebSources,
   type StackFrame,
 } from "@/lib/smith/tool-output-detect"
+import { SentLineComments } from "@/features/smith/sent-line-comments"
+import { parseComposerPromptMessage } from "@/features/smith/composer-utils"
 import { cn } from "@/lib/utils"
 import "@/features/smith/agent/register"
 import {
@@ -2155,6 +2157,10 @@ function PromptMessageBody({
 }: {
   item: Extract<ConversationItem, { kind: "user" }>
 }) {
+  const { text, lineComments } = React.useMemo(
+    () => parseComposerPromptMessage(item.text),
+    [item.text]
+  )
   const labelText = userMessageLabel(item)
   const imageSrc = useConversationImageSrc()
   const openerProps = useConversationImageOpener()
@@ -2173,7 +2179,16 @@ function PromptMessageBody({
       ) : null}
       {item.text ? (
         <CollapsibleUserText>
-          <MarkdownBlock breaks text={item.text} className="user-markdown" />
+          {lineComments.length > 0 ? (
+            <SentLineComments comments={lineComments} />
+          ) : null}
+          {text ? (
+            <MarkdownBlock
+              breaks
+              text={text}
+              className={cn("user-markdown", lineComments.length > 0 && "mt-2")}
+            />
+          ) : null}
         </CollapsibleUserText>
       ) : (
         <div className="text-sm text-primary-foreground/80">Image prompt</div>
@@ -2239,7 +2254,9 @@ function CollapsibleUserText({ children }: { children: React.ReactNode }) {
     <>
       <div
         className={cn(
-          collapsed && "overflow-hidden mask-b-from-60% mask-b-to-100%"
+          // Room at the sides: the rows of comments are wider than the text.
+          collapsed &&
+            "-mx-2.5 overflow-hidden mask-b-from-60% mask-b-to-100% px-2.5"
         )}
         style={
           collapsed ? { maxHeight: USER_MESSAGE_COLLAPSED_HEIGHT } : undefined

@@ -244,6 +244,89 @@ export function buildComposerPromptMessage({
   return blocks.join("\n\n")
 }
 
+const COMMENTS_START = /(?:^|\n\n)(?=(?:Diff|File) comments:\n- )/g
+const FILE_COMMENT_LINE = /^- (.+?):L(\d+)(?:-L(\d+))?: (.*)$/
+const DIFF_COMMENT_LINE = /^- (.+?):L(\d+) \((old|new)\) in ([^:]+): (.*)$/
+
+/** The code of a file comment, when it ends the lines, and the text before. */
+function splitCommentSnippet(lines: Array<string>) {
+  const fence = lines.at(-1)?.match(/^ {2}(`{3,})$/)?.[1]
+  const start = fence
+    ? lines.findIndex(
+        (line, index) =>
+          index < lines.length - 1 && line.startsWith(`  ${fence}`)
+      )
+    : -1
+  if (start < 0) return { text: lines.join("\n"), snippet: "" }
+  return {
+    text: lines.slice(0, start).join("\n"),
+    snippet: lines
+      .slice(start + 1, -1)
+      .map((line) => line.replace(/^ {2}/, ""))
+      .join("\n"),
+  }
+}
+
+function parseComments(block: string): Array<ComposerLineComment> {
+  return block
+    .split(/\n\n(?=File comments:\n- )/)
+    .flatMap((section) => {
+      const [heading, ...lines] = section.split("\n")
+      const isDiff = heading.startsWith("Diff")
+      const entries: Array<{ match: RegExpMatchArray; lines: Array<string> }> =
+        []
+      for (const line of lines) {
+        const match = line.match(isDiff ? DIFF_COMMENT_LINE : FILE_COMMENT_LINE)
+        if (match) entries.push({ match, lines: [match.at(-1) ?? ""] })
+        else entries.at(-1)?.lines.push(line)
+      }
+      return entries.map(({ match, lines: text }): ComposerLineComment => {
+        const [, path, line, third, source] = match
+        const base = { id: "", cwd: "", path }
+        if (!isDiff)
+          return {
+            ...base,
+            kind: "file",
+            startLine: Number(line),
+            endLine: Number(third ?? line),
+            ...splitCommentSnippet(text),
+          }
+        return {
+          ...base,
+          lineNumber: Number(line),
+          side: third === "old" ? "deletions" : "additions",
+          text: text.join("\n"),
+          tabKey: "",
+          tabTitle: "",
+          commit: source === "working tree changes" ? "working-tree" : source,
+          shortHash: source,
+          mode: "head",
+        }
+      })
+    })
+    .map((comment, index) => ({ ...comment, id: `${index}` }))
+}
+
+/**
+ * The text and the comments of a sent message: `buildComposerPromptMessage`
+ * the other way round, because the transcript keeps only the text. A text
+ * that does not give exactly the same message again has no comments.
+ */
+export function parseComposerPromptMessage(message: string): {
+  text: string
+  lineComments: Array<ComposerLineComment>
+} {
+  for (const match of message.matchAll(COMMENTS_START)) {
+    const text = message.slice(0, match.index)
+    const lineComments = parseComments(
+      message.slice(match.index + match[0].length)
+    )
+    if (buildComposerPromptMessage({ text, lineComments }) === message)
+      return { text, lineComments }
+  }
+  return { text: message, lineComments: [] }
+}
+
 export function parseSlashCommandInput(value = ""): SlashCommandInput | null {
   const rawValue = typeof value === "string" ? value : ""
   const trimmedStart = rawValue.trimStart()
