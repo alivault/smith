@@ -482,7 +482,7 @@ function LightboxAction({
         variant="ghost"
         size="icon"
         aria-label={label}
-        className="border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white"
+        className="border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white dark:hover:bg-black/80"
         onClick={onClick}
       >
         {icon}

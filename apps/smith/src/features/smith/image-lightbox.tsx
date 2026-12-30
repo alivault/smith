@@ -930,7 +930,7 @@ export function ImageLightbox({
                 variant="ghost"
                 size="icon"
                 aria-label="Previous image"
-                className="absolute top-1/2 left-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
+                className="absolute top-1/2 left-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55 dark:hover:bg-black/80 dark:aria-disabled:hover:bg-black/55"
                 aria-disabled={!hasPrevious}
                 onClick={showPrevious}
               >
@@ -942,7 +942,7 @@ export function ImageLightbox({
                 variant="ghost"
                 size="icon"
                 aria-label="Next image"
-                className="absolute top-1/2 right-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55"
+                className="absolute top-1/2 right-4 z-10 -translate-y-1/2 border border-white/15 bg-black/55 text-white hover:bg-black/80 hover:text-white aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-black/55 dark:hover:bg-black/80 dark:aria-disabled:hover:bg-black/55"
                 aria-disabled={!hasNext}
                 onClick={showNext}
               >

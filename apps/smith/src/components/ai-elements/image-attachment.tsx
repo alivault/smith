@@ -7,6 +7,7 @@ import {
   AttachmentActions,
   AttachmentMedia,
 } from "@/components/ui/attachment"
+import { TitleTooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 /**
@@ -63,19 +64,23 @@ function ImageAttachment({
             large ? "top-1 right-1" : "top-0.5 right-0.5"
           )}
         >
-          <AttachmentAction
-            aria-label="Remove image"
-            title="Remove image"
-            disabled={disabled}
-            className={cn(
-              "rounded-full bg-background/90 shadow-sm hover:bg-background disabled:cursor-not-allowed disabled:opacity-60",
-              large ? "size-7" : "size-5"
-            )}
-            onMouseDown={onRemoveMouseDown}
-            onClick={onRemove}
-          >
-            <XIcon className="size-3" />
-          </AttachmentAction>
+          <TitleTooltip title="Remove image" side="top">
+            <AttachmentAction
+              aria-label="Remove image"
+              disabled={disabled}
+              className={cn(
+                // Solid, because it is on the image. Under the pointer it gets
+                // stronger, not more transparent as other ghost buttons.
+                "rounded-full border border-border bg-background shadow-sm disabled:cursor-not-allowed disabled:opacity-60",
+                "hover:bg-[color-mix(in_oklab,var(--background),var(--foreground)_18%)] dark:hover:bg-[color-mix(in_oklab,var(--background),var(--foreground)_18%)]",
+                large ? "size-7" : "size-5"
+              )}
+              onMouseDown={onRemoveMouseDown}
+              onClick={onRemove}
+            >
+              <XIcon className="size-3" />
+            </AttachmentAction>
+          </TitleTooltip>
         </AttachmentActions>
       ) : null}
     </Attachment>
