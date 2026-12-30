@@ -114,13 +114,14 @@ import { collectConversationImages } from "@/features/smith/conversation-images"
 const CONVERSATION_COLUMN_CLASS = "mx-auto w-full max-w-[calc(80ch-2.5rem)]"
 
 /**
- * The space beside the messages. The right side is never smaller than the
- * jump buttons need (their inset, their width, and a gap of 1rem), so they
- * never cover a message. `--column-side` is the space of a centered column:
+ * The space beside the messages. On the desktop, the right side is never
+ * smaller than the jump buttons need (their inset, their width, and a gap of
+ * 1rem), so they never cover a message. On the phone, the text needs the
+ * width more: the buttons can cover it. `--column-side` is the space of a centered column:
  * where it is larger, the messages stay in the middle, as the composer.
  */
 const VIEWPORT_PADDING_CLASS =
-  "pr-[max(4rem,var(--column-side))] pl-[max(2.25rem,var(--column-side))] md:pr-[max(66px,var(--column-side))]"
+  "px-[max(2.25rem,var(--column-side))] md:pr-[max(66px,var(--column-side))]"
 
 type SearchJump = {
   agentId: string
