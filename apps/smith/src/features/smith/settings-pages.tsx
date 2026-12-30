@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { getShellLayout } from "@/hooks/use-shell-layout"
+import { searchGroups } from "@/features/smith/search-rank"
 import { cn } from "@/lib/utils"
 import { settle } from "@/lib/settle"
 
@@ -244,23 +245,10 @@ export function SettingsItemTrailing({
   )
 }
 
-/** Each search word must appear in the text of the item. */
-export function settingsSearchFilter(
-  value: string,
-  search: string,
-  keywords?: Array<string>
-) {
-  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return 1
-  const text = [value, ...(keywords ?? [])].join(" ").toLowerCase()
-  return words.every((word) => text.includes(word)) ? 1 : 0
-}
-
 function SettingsItemView({ item }: { item: SettingsItem }) {
   return (
     <CommandItem
       value={item.id}
-      keywords={[item.title, item.description ?? "", ...(item.keywords ?? [])]}
       disabled={item.disabled}
       onSelect={() => item.onSelect?.()}
       data-checked={item.chosen ? true : undefined}
@@ -336,8 +324,7 @@ export function SettingsListPage({
   return (
     <SettingsPageFrame title={title} subtitle={subtitle} actions={actions}>
       <Command
-        shouldFilter
-        filter={settingsSearchFilter}
+        shouldFilter={false}
         loop
         value={nav.selected}
         onValueChange={nav.setSelected}
@@ -365,14 +352,19 @@ export function SettingsListPage({
           ) : (
             <>
               <CommandEmpty>{emptyText}</CommandEmpty>
-              {groups
-                .filter((group) => group.items.length > 0)
-                .map((group, index) => (
+              {searchGroups(
+                groups,
+                query,
+                (group) => group.items,
+                (item) => item
+              )
+                .filter(({ items }) => items.length > 0)
+                .map(({ group, items }) => (
                   <CommandGroup
-                    key={group.heading ?? index}
+                    key={group.heading ?? groups.indexOf(group)}
                     heading={group.heading}
                   >
-                    {group.items.map((item) => (
+                    {items.map((item) => (
                       <SettingsItemView key={item.id} item={item} />
                     ))}
                   </CommandGroup>

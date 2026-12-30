@@ -17,6 +17,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { searchGroups } from "@/features/smith/search-rank"
 import { SwitchIndicator } from "@/features/smith/settings-pages"
 import { useIsMobile } from "@/hooks/use-mobile"
 
@@ -58,16 +59,6 @@ function commandValue(command: AppCommand) {
   )
 }
 
-// Each search word must appear in the command text. The default fuzzy match
-// of cmdk matches almost every command for longer queries.
-function commandPaletteFilter(value: string, search: string) {
-  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return 1
-
-  const text = value.toLowerCase()
-  return words.every((word) => text.includes(word)) ? 1 : 0
-}
-
 function AppShellCommandPalette({
   open,
   onOpenChange,
@@ -86,7 +77,12 @@ function AppShellCommandPalette({
       groups.set(command.group, [command])
     }
   }
-  const commandGroups = Array.from(groups.entries())
+  const commandGroups = searchGroups(
+    Array.from(groups.entries()),
+    query,
+    ([, groupCommands]) => groupCommands,
+    (command) => command
+  )
 
   // Clear the search when the palette opens, not when it closes: the list
   // must not change while the palette fades out.
@@ -114,12 +110,7 @@ function AppShellCommandPalette({
   }
 
   const commandPaletteBody = (
-    <Command
-      shouldFilter
-      filter={commandPaletteFilter}
-      loop
-      className="min-h-0 flex-1"
-    >
+    <Command shouldFilter={false} loop className="min-h-0 flex-1">
       <CommandInput
         value={query}
         onValueChange={setQuery}
@@ -128,9 +119,9 @@ function AppShellCommandPalette({
       />
       <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         <CommandEmpty>No commands found.</CommandEmpty>
-        {commandGroups.map(([group, groupCommands]) => (
+        {commandGroups.map(({ group: [group], items }) => (
           <CommandGroup key={group} heading={group}>
-            {groupCommands.map((command) => (
+            {items.map((command) => (
               <CommandItem
                 key={command.id}
                 value={commandValue(command)}

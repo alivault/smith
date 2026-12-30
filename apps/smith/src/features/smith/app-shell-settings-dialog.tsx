@@ -10,13 +10,13 @@ import {
   SettingsItemTrailing,
   SettingsPageHost,
   settingsPageEntries,
-  settingsSearchFilter,
   type SettingsPageRef,
 } from "@/features/smith/settings-pages"
 import { ArrowLeftIcon } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
 
+import { searchGroups } from "@/features/smith/search-rank"
 import type { AppCommand } from "@/features/smith/app-shell-command-palette"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import {
@@ -182,12 +182,15 @@ function themeSelectionDescription(selection: ThemeSelection) {
   return themeFamilyDescription(selection.theme)
 }
 
-function themeSelectionKeywords(selection: ThemeSelection) {
-  return [
-    selection.colorMode,
-    themeSelectionModeLabel(selection),
-    ...themeFamilyKeywords(selection.theme),
-  ]
+function themeSelectionText(selection: ThemeSelection) {
+  return {
+    title: themeFamilyLabel(selection.theme),
+    keywords: [
+      selection.colorMode,
+      themeSelectionModeLabel(selection),
+      ...themeFamilyKeywords(selection.theme),
+    ],
+  }
 }
 
 type SettingsDialogStage = "browse" | "theme"
@@ -320,13 +323,12 @@ function formatToggleValue(enabled: boolean) {
   return enabled ? "On" : "Off"
 }
 
-function settingsCommandKeywords(command: SettingsCommand) {
-  return [
-    command.title,
-    command.description,
-    command.valueLabel,
-    ...command.keywords,
-  ]
+function settingsCommandText(command: SettingsCommand) {
+  return {
+    title: command.title,
+    description: command.description,
+    keywords: [command.valueLabel, ...command.keywords],
+  }
 }
 
 export type AppShellSettingsDialogHandle = {
@@ -813,8 +815,7 @@ function SettingsBrowseBody({
 
   return (
     <Command
-      shouldFilter
-      filter={settingsSearchFilter}
+      shouldFilter={false}
       loop
       value={selectedCommandId}
       onValueChange={onSelectedCommandIdChange}
@@ -829,13 +830,17 @@ function SettingsBrowseBody({
       />
       <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(70vh,32rem)] md:flex-none">
         <CommandEmpty>No settings found.</CommandEmpty>
-        {settingGroups.map((group) => (
+        {searchGroups(
+          settingGroups,
+          query,
+          (group) => group.commands,
+          settingsCommandText
+        ).map(({ group, items }) => (
           <CommandGroup key={group.heading} heading={group.heading}>
-            {group.commands.map((command) => (
+            {items.map((command) => (
               <CommandItem
                 key={command.id}
                 value={command.id}
-                keywords={settingsCommandKeywords(command)}
                 onSelect={() => onSelectCommand(command)}
                 className="items-start py-2"
               >
@@ -942,8 +947,7 @@ function SettingsThemeBody({
         </div>
       </div>
       <Command
-        shouldFilter
-        filter={settingsSearchFilter}
+        shouldFilter={false}
         loop
         value={themeSelectionKey(selectedTheme)}
         onValueChange={(value) => {
@@ -961,13 +965,19 @@ function SettingsThemeBody({
         />
         <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(calc(80vh_-_9rem),28rem)] md:flex-none">
           <CommandEmpty>No themes found.</CommandEmpty>
-          {THEME_SELECTION_SECTIONS.map((section) => (
+          {searchGroups(
+            THEME_SELECTION_SECTIONS,
+            themeQuery,
+            (section) => section.themes,
+            (theme, section) =>
+              themeSelectionText({ theme, colorMode: section.colorMode })
+          ).map(({ group: section, items }) => (
             <CommandGroup
               key={section.colorMode}
               heading={section.heading}
               className="**:[[cmdk-group-heading]]:sticky **:[[cmdk-group-heading]]:top-0 **:[[cmdk-group-heading]]:z-10 **:[[cmdk-group-heading]]:bg-popover"
             >
-              {section.themes.map((theme) => {
+              {items.map((theme) => {
                 const selection = { theme, colorMode: section.colorMode }
                 const selectionKey = themeSelectionKey(selection)
                 const currentSelection = themeSelectionForCurrent(
@@ -979,7 +989,6 @@ function SettingsThemeBody({
                   <CommandItem
                     key={selectionKey}
                     value={selectionKey}
-                    keywords={themeSelectionKeywords(selection)}
                     onSelect={() => onThemeSelect(selection)}
                     data-checked={
                       selectionKey === themeSelectionKey(currentSelection)
