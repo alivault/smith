@@ -377,7 +377,7 @@ function SubagentsActions({ state, viewerContextId }: SubagentsListProps) {
 const hasSubagents = (state: AgentExtensionState) =>
   subagentsFrom(state).length > 0
 
-/** Whether the chip shows, so that the conversation leaves space for it. */
+/** Whether the button shows, so that the conversation leaves space for it. */
 export function useHasSubagents(viewerContextId: string, agentId?: string) {
   return (
     useAgentExtensions(viewerContextId, agentId, true, hasSubagents).data ===
@@ -403,17 +403,14 @@ function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
 }
 
 /**
- * What each subagent does, behind a button that shows while the agent has
- * subagents: in the header on the desktop, and a chip that floats above the
- * composer on the phone.
+ * What each subagent does, behind a button that floats above the composer
+ * while the agent has subagents.
  */
 export function SubagentsButton({
   agentId,
-  variant,
   viewerContextId,
 }: {
   agentId: string
-  variant: "header" | "chip"
   viewerContextId: string
 }) {
   const [open, setOpen] = React.useState(false)
@@ -430,44 +427,32 @@ export function SubagentsButton({
   const label = working ? subagentsWorkingLabel(working) : all
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      {variant === "header" ? (
-        <PopoverTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              aria-label={summary ? `${all}: ${summary}` : all}
-              data-subagents-button="true"
-              className="gap-1.5 px-2 font-normal tabular-nums"
-            />
-          }
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={summary ? `${all}: ${summary}` : all}
+            data-subagents-button="true"
+            className="h-7 max-w-full rounded-full bg-background px-3 text-xs font-normal shadow-md hover:bg-muted aria-expanded:bg-muted dark:bg-background dark:hover:bg-muted dark:aria-expanded:bg-muted"
+          />
+        }
+      >
+        <SubagentsIcon subagents={subagents} />
+        <span
+          className={cn(
+            "truncate tabular-nums",
+            // As the line of a step that works.
+            working > 0 && "shimmer text-muted-foreground"
+          )}
         >
-          <SubagentsIcon subagents={subagents} />
-          {working || subagents.length}
-          {/* In a narrow pane, the title needs the space. */}
-          <span className="-ml-0.5 @max-lg:hidden">
-            {label.slice(label.indexOf(" ") + 1)}
-          </span>
-        </PopoverTrigger>
-      ) : (
-        <PopoverTrigger
-          render={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-subagents-chip="true"
-              className="h-7 max-w-full rounded-full bg-background px-3 text-xs font-normal shadow-md hover:bg-muted aria-expanded:bg-muted dark:bg-background dark:hover:bg-muted dark:aria-expanded:bg-muted"
-            />
-          }
-        >
-          <SubagentsIcon subagents={subagents} />
-          <span className="truncate tabular-nums">{label}</span>
-        </PopoverTrigger>
-      )}
+          {label}
+        </span>
+      </PopoverTrigger>
       <PopoverContent
-        align={variant === "header" ? "end" : "start"}
-        side={variant === "header" ? "bottom" : "top"}
+        align="start"
+        side="top"
         aria-label="Subagents"
         className="w-88 max-w-[calc(100vw-1.5rem)] gap-1 p-1.5"
       >

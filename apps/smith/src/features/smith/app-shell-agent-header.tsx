@@ -38,10 +38,7 @@ import {
   headerShowsWaiting,
 } from "@/features/smith/agent-waiting"
 import { useAgentWaiting } from "@/features/smith/sidebar-store-context"
-import {
-  activeSubagents,
-  SubagentsButton,
-} from "@/features/smith/plugins/subagents"
+import { activeSubagents } from "@/features/smith/plugins/subagents"
 import {
   formatDisplayPath,
   formatFolderName,
@@ -477,14 +474,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                 <span className="@max-lg:hidden">Waiting</span>
               </Button>
             </TitleTooltip>
-          ) : null}
-          {!isMobile && agentHeaderState.agentId && !isAgentViewLoading ? (
-            <SubagentsButton
-              key={`subagents:${agentHeaderState.agentId}`}
-              variant="header"
-              agentId={agentHeaderState.agentId}
-              viewerContextId={viewerContextId}
-            />
           ) : null}
           {searchableAgentId ? (
             <ConversationSearch

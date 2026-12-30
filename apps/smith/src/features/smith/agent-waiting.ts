@@ -18,8 +18,8 @@ export function agentWaitingTab(waiting: string) {
 }
 
 /**
- * The header says "Waiting" only when the button of the subagents next to it
- * does not already: it shows the state of a subagent that works, asks or
+ * The header says "Waiting" only when the button of the subagents above the
+ * composer does not already: it shows the state of a subagent that works, asks or
  * waits. A wait for subagents that are all done has no other sign.
  */
 export function headerShowsWaiting(waiting: string, activeSubagents: boolean) {

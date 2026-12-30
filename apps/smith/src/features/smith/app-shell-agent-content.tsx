@@ -43,7 +43,6 @@ import {
   SubagentsButton,
   useHasSubagents,
 } from "@/features/smith/plugins/subagents"
-import { useSidebar } from "@/components/ui/sidebar"
 import { cn } from "@/lib/utils"
 
 export type AppShellAgentContentProps = {
@@ -139,9 +138,7 @@ export function AppShellAgentContent({
     agentId: shownAgentId,
     cwd: agentState.cwd,
   }
-  // On the desktop, the header has the button.
-  const { isMobile } = useSidebar()
-  const hasChip = useHasSubagents(viewerContextId, shownAgentId) && isMobile
+  const hasChip = useHasSubagents(viewerContextId, shownAgentId)
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   useChipSpace(rootRef, hasChip)
   const editAgentId = toolRenderContext.agentId
@@ -234,15 +231,15 @@ export function AppShellAgentContent({
             <div
               className={cn(
                 "absolute bottom-2 flex gap-2 *:pointer-events-auto",
-                // Without space for both, the waiting card is above.
+                // It starts where the composer does. Without space for both,
+                // the waiting card is above.
                 hasChip
-                  ? "right-16 left-4 flex-wrap-reverse"
+                  ? "right-16 left-[max(1rem,calc(50%-40ch))] flex-wrap-reverse"
                   : "inset-x-16 justify-center"
               )}
             >
               {hasChip ? (
                 <SubagentsButton
-                  variant="chip"
                   // An open popup closes when another agent shows.
                   key={toolRenderContext.agentId}
                   agentId={toolRenderContext.agentId}
