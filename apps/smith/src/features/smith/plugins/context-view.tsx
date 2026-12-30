@@ -8,6 +8,7 @@ import {
   ContextDot,
   ContextPartsBar,
   useContextHistory,
+  useContextPreview,
   useContextReport,
 } from "@/features/smith/agent/context-parts"
 import {
@@ -20,9 +21,15 @@ import {
 } from "@/features/smith/agent/context-report"
 import { dayTime } from "@/features/smith/agent/day-time"
 import { emitSmithEvent } from "@/features/smith/agent/events"
+import { useProfiles } from "@/features/smith/agent/profiles"
 import { errorText, IconAction } from "@/features/smith/agent/shared"
 import { ContextChart } from "@/features/smith/plugins/context-chart"
+import {
+  PromptTextDialog,
+  type PromptText,
+} from "@/features/smith/plugins/context-prompt"
 import type { RightSidebarPluginProps } from "@/features/smith/plugins/contract"
+import { displayFilePath, fileTabPath } from "@/lib/smith/file-paths"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { cn } from "@/lib/utils"
 
@@ -30,39 +37,163 @@ import { cn } from "@/lib/utils"
 const COMPACTIONS = 5
 const ROW_CLASS =
   "-mx-2 flex h-8 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none pointer-coarse:h-10"
+const DETAIL_CLASS = cn(ROW_CLASS, "h-7 pr-7.5 pl-6 text-[13px]")
 const BUTTON_CLASS =
-  "hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+  "hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/50"
+
+/** What the rows of the parts open. */
+type OpenActions = {
+  /** The folder of the agent: a file in it has its path from there. */
+  cwd: string
+  onOpenFile: (path: string) => void
+  onShowEntry: (entryId: string) => void
+  onShowPrompt: (prompt: PromptText) => void
+}
 
 export function ContextTab({
-  active,
   agentId,
+  cwd,
+  ...props
+}: RightSidebarPluginProps) {
+  if (agentId)
+    return <ContextPanel key={agentId} agentId={agentId} cwd={cwd} {...props} />
+  if (!cwd) return null
+  return <DraftContextPanel cwd={cwd} {...props} />
+}
+
+/** What a new agent starts with, before its first prompt. */
+function DraftContextPanel({
+  active,
+  cwd,
+  draftModel,
   onOpenFile,
   viewerContextId,
-}: RightSidebarPluginProps) {
-  if (!agentId) return null
+}: Pick<
+  RightSidebarPluginProps,
+  "active" | "cwd" | "draftModel" | "viewerContextId"
+> &
+  Pick<OpenActions, "onOpenFile">) {
+  const [promptText, setPromptText] = React.useState<PromptText>()
+  // The profile of the draft, as the menu of the composer sets it.
+  const profile = useProfiles(viewerContextId, undefined, active).data?.current
+  const draft = profile
+    ? { cwd, profile, ...(draftModel ? { model: draftModel } : {}) }
+    : undefined
+  const {
+    data: report,
+    error,
+    refetch,
+  } = useContextPreview(draft, viewerContextId, active)
   return (
-    <ContextPanel
-      key={agentId}
-      active={active}
-      agentId={agentId}
-      onOpenFile={onOpenFile}
-      viewerContextId={viewerContextId}
-    />
+    <PanelFrame
+      title={
+        report ? (
+          <>
+            <span className="text-muted-foreground">
+              A new agent starts with about{" "}
+            </span>
+            <strong className="font-semibold">
+              {shortTokens(report.tokens)}
+            </strong>
+          </>
+        ) : null
+      }
+      error={error}
+      onRetry={() => void refetch()}
+    >
+      {report ? (
+        <div className="px-3 py-3">
+          <ContextPartsBar className="mb-2" report={report} />
+          {report.parts.map((part) => (
+            <PartRow
+              key={part.id}
+              part={part}
+              deferredTools={report.deferredTools}
+              cwd={cwd}
+              onOpenFile={onOpenFile}
+              onShowEntry={() => {}}
+              onShowPrompt={setPromptText}
+            />
+          ))}
+        </div>
+      ) : null}
+      {promptText ? (
+        <PromptTextDialog
+          agentId={undefined}
+          draft={draft}
+          prompt={promptText}
+          viewerContextId={viewerContextId}
+          onClose={() => setPromptText(undefined)}
+        />
+      ) : null}
+    </PanelFrame>
+  )
+}
+
+/** The header with the settings, and what shows until the data is there. */
+function PanelFrame({
+  children,
+  error,
+  onRetry,
+  title,
+}: {
+  children: React.ReactNode
+  error: unknown
+  onRetry: () => void
+  title: React.ReactNode
+}) {
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 pr-1.5 pl-3">
+        <h2 className="min-w-0 flex-1 truncate text-sm tabular-nums">
+          {title}
+        </h2>
+        <IconAction
+          label="Context settings"
+          icon={<Settings2Icon />}
+          onClick={() =>
+            emitSmithEvent("smith:open-agent-settings", {
+              page: "agent-context",
+            })
+          }
+        />
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {title ? (
+          children
+        ) : error ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
+            {errorText(error)}
+            <Button size="sm" variant="outline" onClick={onRetry}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <div
+            role="status"
+            aria-label="Loading the context"
+            className="flex animate-in justify-center py-8 delay-200 duration-200 fade-in-0 fill-mode-both"
+          >
+            <Spinner />
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
 function ContextPanel({
   active,
   agentId,
+  cwd,
   onOpenFile,
   viewerContextId,
-}: Pick<
-  RightSidebarPluginProps,
-  "active" | "onOpenFile" | "viewerContextId"
-> & {
-  agentId: string
-}) {
+}: Pick<RightSidebarPluginProps, "active" | "cwd" | "viewerContextId"> &
+  Pick<OpenActions, "onOpenFile"> & {
+    agentId: string
+  }) {
   const machineId = useMachineId()
+  const [promptText, setPromptText] = React.useState<PromptText>()
   const [span, setSpan] = React.useState<"recent" | "all">("recent")
   const scope = { agentId, viewerContextId }
   const reportQuery = useContextReport(scope, active)
@@ -78,106 +209,89 @@ function ContextPanel({
     (history !== undefined && history.points.length < history.replies)
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 pr-1.5 pl-3">
-        <h2 className="min-w-0 flex-1 truncate text-sm tabular-nums">
-          {report ? (
-            <>
-              <strong className="font-semibold">
-                {report.exact ? "" : "About "}
-                {shortTokens(report.tokens)}
-              </strong>
-              {limit ? (
-                <span className="text-muted-foreground">
-                  {report.compactAt
-                    ? ` of ${shortTokens(limit)}, then it compacts`
-                    : ` of ${shortTokens(limit)}`}
-                </span>
-              ) : null}
-            </>
-          ) : null}
-        </h2>
-        <IconAction
-          label="Context settings"
-          icon={<Settings2Icon />}
-          onClick={() =>
-            emitSmithEvent("smith:open-agent-settings", {
-              page: "agent-context",
-            })
-          }
-        />
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {report && history ? (
-          <div className="divide-y divide-border/60">
-            {history.points.length > 1 ? (
-              <Section
-                title="Over time"
-                aside={
-                  hasMore ? (
-                    <div className="-my-1 flex gap-0.5">
-                      {(["recent", "all"] as const).map((value) => (
-                        <Button
-                          key={value}
-                          size="xs"
-                          variant="ghost"
-                          aria-pressed={span === value}
-                          className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
-                          onClick={() => setSpan(value)}
-                        >
-                          {value === "recent" ? "Recent" : "All"}
-                        </Button>
-                      ))}
-                    </div>
-                  ) : null
-                }
-              >
-                <ContextChart history={history} onOpen={showEntry} />
-              </Section>
+    <PanelFrame
+      title={
+        report && history ? (
+          <>
+            <strong className="font-semibold">
+              {report.exact ? "" : "About "}
+              {shortTokens(report.tokens)}
+            </strong>
+            {limit ? (
+              <span className="text-muted-foreground">
+                {report.compactAt
+                  ? ` of ${shortTokens(limit)}, then it compacts`
+                  : ` of ${shortTokens(limit)}`}
+              </span>
             ) : null}
-            <Section title="In the context now" aside="Estimated by length">
-              <ContextPartsBar className="mb-2" report={report} />
-              {report.parts.map((part) => (
-                <PartRow
-                  key={part.id}
-                  part={part}
-                  onOpenFile={onOpenFile}
-                  onShowEntry={showEntry}
-                />
-              ))}
-            </Section>
-            {history.compactions.length > 0 ? (
-              <Compactions
-                compactions={history.compactions}
-                onShowEntry={showEntry}
-              />
-            ) : null}
-          </div>
-        ) : error ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
-            {errorText(error)}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                void reportQuery.refetch()
-                void historyQuery.refetch()
-              }}
+          </>
+        ) : null
+      }
+      error={error}
+      onRetry={() => {
+        void reportQuery.refetch()
+        void historyQuery.refetch()
+      }}
+    >
+      {report && history ? (
+        <div className="divide-y divide-border/60">
+          {history.points.length > 1 ? (
+            <Section
+              title="Over time"
+              aside={
+                hasMore ? (
+                  <div className="-my-1 flex gap-0.5">
+                    {(["recent", "all"] as const).map((value) => (
+                      <Button
+                        key={value}
+                        size="xs"
+                        variant="ghost"
+                        aria-pressed={span === value}
+                        className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+                        onClick={() => setSpan(value)}
+                      >
+                        {value === "recent" ? "Recent" : "All"}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null
+              }
             >
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <div
-            role="status"
-            aria-label="Loading the context"
-            className="flex animate-in justify-center py-8 delay-200 duration-200 fade-in-0 fill-mode-both"
-          >
-            <Spinner />
-          </div>
-        )}
-      </div>
-    </div>
+              <ContextChart history={history} onOpen={showEntry} />
+            </Section>
+          ) : null}
+          <Section title="In the context now" aside="Estimated by length">
+            <ContextPartsBar className="mb-2" report={report} />
+            {report.parts.map((part) => (
+              <PartRow
+                key={part.id}
+                part={part}
+                deferredTools={report.deferredTools}
+                cwd={cwd}
+                onOpenFile={onOpenFile}
+                onShowEntry={showEntry}
+                onShowPrompt={setPromptText}
+              />
+            ))}
+          </Section>
+          {history.compactions.length > 0 ? (
+            <Compactions
+              compactions={history.compactions}
+              onShowEntry={showEntry}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      {promptText ? (
+        <PromptTextDialog
+          agentId={agentId}
+          draft={undefined}
+          prompt={promptText}
+          viewerContextId={viewerContextId}
+          onClose={() => setPromptText(undefined)}
+        />
+      ) : null}
+    </PanelFrame>
   )
 }
 
@@ -204,12 +318,11 @@ function Section({
 }
 
 function PartRow({
-  onOpenFile,
-  onShowEntry,
+  deferredTools = [],
   part,
-}: {
-  onOpenFile: (path: string) => void
-  onShowEntry: (entryId: string) => void
+  ...actions
+}: OpenActions & {
+  deferredTools: Array<string> | undefined
   part: ContextPart
 }) {
   const [open, setOpen] = React.useState(false)
@@ -222,7 +335,7 @@ function PartRow({
         type="button"
         aria-expanded={only ? undefined : open}
         className={cn(ROW_CLASS, BUTTON_CLASS)}
-        onClick={() => (only ? onShowEntry(only) : setOpen(!open))}
+        onClick={() => (only ? actions.onShowEntry(only) : setOpen(!open))}
       >
         <ContextDot className={color} />
         <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -241,13 +354,27 @@ function PartRow({
         <ul className="pb-1.5">
           {part.details.map((detail) => (
             <li key={detail.label}>
-              <DetailRow
-                detail={detail}
-                onOpenFile={onOpenFile}
-                onShowEntry={onShowEntry}
-              />
+              <DetailRow detail={detail} {...actions} />
             </li>
           ))}
+          {part.id === "instructions" ? (
+            <li>
+              <button
+                type="button"
+                className={cn(DETAIL_CLASS, BUTTON_CLASS)}
+                onClick={() =>
+                  actions.onShowPrompt({ title: "Full system prompt" })
+                }
+              >
+                Full system prompt
+              </button>
+            </li>
+          ) : null}
+          {part.id === "tools" && deferredTools.length > 0 ? (
+            <li className="py-1 pr-5.5 pl-4 text-xs text-muted-foreground">
+              Loaded when needed: {deferredTools.join(", ")}
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </div>
@@ -255,31 +382,30 @@ function PartRow({
 }
 
 function DetailRow({
-  detail: { count = 1, entryId, label, tokens },
+  detail: { count = 1, entryId, label, section, tokens },
+  cwd,
   onOpenFile,
   onShowEntry,
-}: {
-  detail: ContextDetail
-  onOpenFile: (path: string) => void
-  onShowEntry: (entryId: string) => void
-}) {
+  onShowPrompt,
+}: OpenActions & { detail: ContextDetail }) {
   // A context file, such as AGENTS.md.
   const file = /^(?:\/|[A-Z]:\\)/.test(label) ? label : undefined
   const open = entryId
     ? () => onShowEntry(entryId)
     : file
-      ? () => onOpenFile(file)
-      : undefined
+      ? () => onOpenFile(fileTabPath(file, cwd))
+      : section
+        ? () => onShowPrompt({ title: label, section })
+        : undefined
   const className = cn(
-    ROW_CLASS,
-    "h-7 pr-7.5 pl-6 text-[13px]",
+    DETAIL_CLASS,
     // Only a row that opens something needs the height of a finger.
     !open && "pointer-coarse:h-7"
   )
   const content = (
     <>
       <span className="min-w-0 truncate">
-        {file ? file.split(/[\\/]/).slice(-2).join("/") : label}
+        {file ? displayFilePath(fileTabPath(file, cwd)) : label}
       </span>
       {count > 1 ? (
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">

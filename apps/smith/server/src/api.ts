@@ -2318,6 +2318,16 @@ export function createApi(api: ApiContext) {
     )),
   }))
 
+  /** What a new agent starts with, before the first prompt creates it. */
+  router.get("/api/agent/context/preview", async (request) => ({
+    ok: true,
+    ...(await agents.previewContextReport(
+      await previewInput(request),
+      ({ model, tools, ...prompt }) =>
+        promptTokens.count({ ...prompt, model, tools })
+    )),
+  }))
+
   /** The size of the context at each reply, and the compactions. */
   router.get("/api/agent/context/history", async (request) => ({
     ok: true,

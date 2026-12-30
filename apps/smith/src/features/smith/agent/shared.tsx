@@ -187,12 +187,13 @@ export function TextDialog({
     enabled: open,
     refetchInterval: open ? refreshMs : false,
   })
-  const preRef = React.useRef<HTMLPreElement>(null)
+  const textRef = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
-    const element = preRef.current
+    const element = textRef.current
     if (element && scrollToEnd) element.scrollTop = element.scrollHeight
   }, [query.data?.text, scrollToEnd])
   const [raw, setRaw] = React.useState(false)
+  const formatted = markdown && !raw ? query.data?.text : undefined
   const [copied, setCopied] = React.useState(false)
   React.useEffect(() => {
     if (!copied) return
@@ -201,10 +202,11 @@ export function TextDialog({
   }, [copied])
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
+      {/* The text takes the focus, so the arrow keys scroll it. */}
+      <DialogContent className="sm:max-w-3xl" initialFocus={textRef}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <span className="truncate">{title}</span>
+            <span className="truncate leading-normal">{title}</span>
             <IconAction
               label="Refresh"
               icon={
@@ -242,26 +244,28 @@ export function TextDialog({
             <ToggleGroupItem value="raw">Raw</ToggleGroupItem>
           </ToggleGroup>
         ) : null}
-        {markdown && !raw && query.data?.text ? (
-          <div className="max-h-[60vh] min-h-24 overflow-auto rounded-md border p-4">
+        <div
+          ref={textRef}
+          role="region"
+          aria-label={title}
+          tabIndex={0}
+          className={cn(
+            "max-h-[60vh] min-h-24 overflow-auto rounded-md border outline-none",
+            formatted ? "p-4" : "bg-muted/30 p-3"
+          )}
+        >
+          {formatted ? (
             <MarkdownBlock
-              text={
-                prepareMarkdown
-                  ? prepareMarkdown(query.data.text)
-                  : query.data.text
-              }
+              text={prepareMarkdown ? prepareMarkdown(formatted) : formatted}
             />
-          </div>
-        ) : (
-          <pre
-            ref={preRef}
-            className="max-h-[60vh] min-h-24 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs leading-5 whitespace-pre-wrap"
-          >
-            {query.isError
-              ? errorText(query.error)
-              : (query.data?.text ?? "Loading…") || "(empty)"}
-          </pre>
-        )}
+          ) : (
+            <pre className="font-mono text-xs leading-5 whitespace-pre-wrap">
+              {query.isError
+                ? errorText(query.error)
+                : (query.data?.text ?? "Loading…") || "(empty)"}
+            </pre>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   )

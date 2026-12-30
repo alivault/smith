@@ -14,6 +14,9 @@ import { cn } from "@/lib/utils"
 
 type ContextScope = { agentId: string; viewerContextId: string }
 
+/** A new agent before its first prompt: its folder, profile and model. */
+export type ContextDraft = Record<string, string>
+
 /** A new reply marks both reads as old (`use-app-shell-agent-sync.ts`). */
 export function useContextReport(
   { agentId, viewerContextId }: ContextScope,
@@ -32,6 +35,31 @@ export function useContextReport(
       ),
     enabled,
     staleTime: Infinity,
+  })
+}
+
+/** What a new agent starts with. */
+export function useContextPreview(
+  draft: ContextDraft | undefined,
+  viewerContextId: string,
+  enabled: boolean
+) {
+  const machineId = useMachineId()
+  return useQuery({
+    queryKey: [
+      ...smithQueryKeys.agentContext(viewerContextId, "draft"),
+      machineId,
+      draft,
+    ],
+    queryFn: () =>
+      fetchJson<ContextReport>(
+        buildRequestUrl("/api/agent/context/preview", {
+          machineId,
+          contextId: viewerContextId,
+          searchParams: draft,
+        })
+      ),
+    enabled: enabled && draft !== undefined,
   })
 }
 

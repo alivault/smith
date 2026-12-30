@@ -32,6 +32,8 @@ export type ContextDetail = {
   count?: number
   /** The history entry to show in the conversation. */
   entryId?: string
+  /** The section of the system prompt that it is, to show its text. */
+  section?: string
 }
 
 export type ContextPart = {
@@ -179,7 +181,7 @@ export function contextParts({
         if (Number(entry.id) > promptId)
           for (const [key, text] of Object.entries(message.sections ?? {}))
             tally("instructions").add(
-              `${titleOf(key)}, sent again`,
+              `${key === "project_context" ? "AGENTS.md files" : titleOf(key)}, sent again`,
               estimateTextTokens(text ?? "")
             )
         continue
@@ -245,12 +247,7 @@ export function contextParts({
     }))
     const details = [
       ...(id === "instructions" ? promptDetails : []),
-      ...(id === "tools"
-        ? prompt.tools.items.map(({ name, tokens }) => ({
-            label: name,
-            tokens,
-          }))
-        : []),
+      ...(id === "tools" ? toolDetails(prompt.tools) : []),
       ...scaled,
     ].sort((left, right) => right.tokens - left.tokens)
     const tokens =
@@ -258,7 +255,9 @@ export function contextParts({
       (id === "tools" ? prompt.tools.total.tokens : 0) +
       scaled.reduce((sum, detail) => sum + detail.tokens, 0)
     if (tokens <= 0) return []
-    return [{ id, tokens, details: shorten(details, tokens) }]
+    // What the agent starts with is a list to look things up in: all of it.
+    const whole = id === "instructions" || id === "tools"
+    return [{ id, tokens, details: whole ? details : shorten(details, tokens) }]
   })
   return {
     parts,
@@ -282,6 +281,16 @@ function shorten(details: ContextDetail[], total: number) {
   ]
 }
 
+/** The tools, and what the provider adds to a request that has tools. */
+function toolDetails({ items, overhead }: PromptTokens["tools"]) {
+  return [
+    ...items,
+    { name: "Added by Anthropic", tokens: overhead?.tokens ?? 0 },
+  ]
+    .filter(({ tokens }) => tokens > 0)
+    .map(({ name, tokens }): ContextDetail => ({ label: name, tokens }))
+}
+
 /** The files and the sections of the system prompt. */
 export function promptDetails(
   sections: readonly SystemPromptSection[],
@@ -296,7 +305,8 @@ export function promptDetails(
         /<project_instructions path="([^"]+)">([\s\S]*?)<\/project_instructions>/g
       ),
     ]
-    if (files.length === 0) return [{ label: section.title, tokens }]
+    if (files.length === 0)
+      return [{ label: section.title, tokens, section: section.id }]
     const length = files.reduce((sum, file) => sum + file[2]!.length, 0) || 1
     return files.map((file) => ({
       label: file[1]!,

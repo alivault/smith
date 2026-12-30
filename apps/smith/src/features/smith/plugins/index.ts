@@ -2,7 +2,6 @@ import { installSmithWebPlugin } from "./registry"
 import { contextWebPlugin } from "./context"
 import { gitWebPlugin } from "./git"
 import { imagesWebPlugin } from "./images"
-import { instructionsWebPlugin } from "./instructions"
 import { jobsWebPlugin } from "./jobs"
 import { scratchpadWebPlugin } from "./scratchpad"
 import { subagentsWebPlugin } from "./subagents"
@@ -17,5 +16,4 @@ installSmithWebPlugin(imagesWebPlugin)
 installSmithWebPlugin(timersWebPlugin)
 installSmithWebPlugin(jobsWebPlugin)
 installSmithWebPlugin(subagentsWebPlugin)
-installSmithWebPlugin(instructionsWebPlugin)
 installSmithWebPlugin(contextWebPlugin)

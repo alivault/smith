@@ -165,7 +165,7 @@ test("the files of the project context share its count", () => {
   assert.deepEqual(promptDetails(sections, prompt), [
     { label: "/a/AGENTS.md", tokens: 600 },
     { label: "/b/AGENTS.md", tokens: 200 },
-    { label: "Rules", tokens: 200 },
+    { label: "Rules", tokens: 200, section: "rules" },
   ])
 })
 

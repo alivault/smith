@@ -191,6 +191,23 @@ void test("the preview shows what a new agent in a folder gets, and writes nothi
     assert.match(one.body.text, /Project rule/)
     assert.doesNotMatch(one.body.text, /Global rule/)
 
+    // The Context tab of a new agent: what it starts with, all of it.
+    const start = await get("/api/agent/context/preview", {
+      context: "preview-test",
+      cwd: project,
+    })
+    assert.equal(start.body.exact, false)
+    assert.deepEqual(
+      start.body.parts.map((part: { id: string }) => part.id),
+      ["instructions", "tools"]
+    )
+    const labels = start.body.parts[0].details.map(
+      (detail: { label: string }) => detail.label
+    )
+    assert.ok(labels.some((label: string) => label.endsWith("AGENTS.md")))
+    assert.ok(!labels.some((label: string) => / more$/.test(label)))
+    assert.ok(Array.isArray(start.body.deferredTools))
+
     // The exact-count route answers too (estimates for this model).
     const counted = await get("/api/agent/system-prompt/preview/tokens", {
       context: "preview-test",

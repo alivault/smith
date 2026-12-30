@@ -1293,9 +1293,36 @@ export class Agents implements HostAgents {
       this.transcript(id),
       this.systemPrompt(id),
     ])
+    return this.#contextReportOf(prompt, view, transcript.entries, count)
+  }
+
+  /** What a new agent starts with; the input is that of `previewSystemPrompt`. */
+  async previewContextReport(
+    input: Parameters<Agents["previewSystemPrompt"]>[0],
+    count: (
+      prompt: Awaited<ReturnType<Agents["systemPrompt"]>>
+    ) => Promise<PromptTokens>
+  ) {
+    const { profile: _, ...prompt } = await this.previewSystemPrompt(input)
+    return this.#contextReportOf(
+      prompt,
+      { entries: [], contributions: [] },
+      [],
+      count
+    )
+  }
+
+  async #contextReportOf(
+    prompt: Awaited<ReturnType<Agents["systemPrompt"]>>,
+    view: Pick<Parameters<typeof contextParts>[0], "entries" | "contributions">,
+    entries: readonly EntryRecord[],
+    count: (
+      prompt: Awaited<ReturnType<Agents["systemPrompt"]>>
+    ) => Promise<PromptTokens>
+  ) {
     const { model } = prompt
     const usage = this.#contextUsage(
-      transcript.entries,
+      entries,
       model && { provider: model.provider, modelId: model.id }
     )
     const counts = await count(prompt)
@@ -1308,6 +1335,8 @@ export class Agents implements HostAgents {
         promptDetails: promptDetails(prompt.sections, counts),
         total: usage?.tokens ?? null,
       }),
+      /** Tools that a request sends only after the agent loads them. */
+      deferredTools: prompt.deferred,
       /** The provider counted the whole; else it is an estimate too. */
       exact: usage?.tokens != null,
       ...(usage && "compactAt" in usage && usage.compactAt

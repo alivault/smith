@@ -15,6 +15,8 @@ export type ContextDetail = {
   tokens: number
   count?: number
   entryId?: string
+  /** The section of the system prompt that it is. */
+  section?: string
 }
 
 export type ContextPart = {
@@ -29,6 +31,8 @@ export type ContextReport = {
   tokens: number
   /** The provider counted the whole. The parts are always estimates. */
   exact: boolean
+  /** Tools that the agent loads when it needs them. */
+  deferredTools?: Array<string>
   compactAt?: number
   contextWindow?: number
 }

@@ -71,9 +71,9 @@ export type SystemPrompt = {
 }
 
 const TITLES: Record<string, string> = {
-  preamble: "Preamble",
+  preamble: "Base prompt",
   rules: "Rules",
-  addendum: "Addendum",
+  addendum: "Added to the base prompt",
   project_context: "Project context",
   skills: "Skills",
   cwd: "Working directory",
