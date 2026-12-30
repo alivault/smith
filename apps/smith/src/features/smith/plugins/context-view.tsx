@@ -7,6 +7,7 @@ import { Spinner } from "@/components/ui/spinner"
 import {
   ContextDot,
   ContextPartsBar,
+  type ContextMark,
   useContextHistory,
   useContextPreview,
   useContextReport,
@@ -18,6 +19,7 @@ import {
   type ContextCompaction,
   type ContextDetail,
   type ContextPart,
+  type ContextReport,
 } from "@/features/smith/agent/context-report"
 import { dayTime } from "@/features/smith/agent/day-time"
 import { emitSmithEvent } from "@/features/smith/agent/events"
@@ -103,18 +105,13 @@ function DraftContextPanel({
     >
       {report ? (
         <div className="px-3 py-3">
-          <ContextPartsBar className="mb-2" report={report} />
-          {report.parts.map((part) => (
-            <PartRow
-              key={part.id}
-              part={part}
-              deferredTools={report.deferredTools}
-              cwd={cwd}
-              onOpenFile={onOpenFile}
-              onShowEntry={() => {}}
-              onShowPrompt={setPromptText}
-            />
-          ))}
+          <PartsList
+            report={report}
+            cwd={cwd}
+            onOpenFile={onOpenFile}
+            onShowEntry={() => {}}
+            onShowPrompt={setPromptText}
+          />
         </div>
       ) : null}
       {promptText ? (
@@ -261,18 +258,13 @@ function ContextPanel({
             </Section>
           ) : null}
           <Section title="In the context now" aside="Estimated by length">
-            <ContextPartsBar className="mb-2" report={report} />
-            {report.parts.map((part) => (
-              <PartRow
-                key={part.id}
-                part={part}
-                deferredTools={report.deferredTools}
-                cwd={cwd}
-                onOpenFile={onOpenFile}
-                onShowEntry={showEntry}
-                onShowPrompt={setPromptText}
-              />
-            ))}
+            <PartsList
+              report={report}
+              cwd={cwd}
+              onOpenFile={onOpenFile}
+              onShowEntry={showEntry}
+              onShowPrompt={setPromptText}
+            />
           </Section>
           {history.compactions.length > 0 ? (
             <Compactions
@@ -317,24 +309,67 @@ function Section({
   )
 }
 
+/** The bar and its parts; the pointer on one marks the other. */
+function PartsList({
+  report,
+  ...actions
+}: OpenActions & { report: ContextReport }) {
+  const [mark, setMark] = React.useState<ContextMark>()
+  return (
+    <>
+      <ContextPartsBar
+        className="mb-2"
+        report={report}
+        mark={mark}
+        onMark={setMark}
+      />
+      <div onPointerLeave={() => setMark(undefined)}>
+        {report.parts.map((part) => (
+          <PartRow
+            key={part.id}
+            part={part}
+            deferredTools={report.deferredTools}
+            marked={mark?.id === part.id && mark.size === undefined}
+            onMark={setMark}
+            {...actions}
+          />
+        ))}
+      </div>
+    </>
+  )
+}
+
 function PartRow({
   deferredTools = [],
+  marked,
+  onMark,
   part,
   ...actions
 }: OpenActions & {
   deferredTools: Array<string> | undefined
+  marked: boolean
+  onMark: (mark: ContextMark) => void
   part: ContextPart
 }) {
   const [open, setOpen] = React.useState(false)
   const { color, label } = CONTEXT_PARTS[part.id]
   // One detail that is the whole part says nothing new: its row opens it.
   const only = part.details.length === 1 ? part.details[0].entryId : undefined
+  const markPart = () => onMark({ id: part.id })
+  // Where each line starts in the part.
+  const starts: Array<number> = []
+  let start = 0
+  for (const { tokens } of part.details) {
+    starts.push(start)
+    start += tokens / part.tokens
+  }
   return (
     <div data-context-part={part.id}>
       <button
         type="button"
         aria-expanded={only ? undefined : open}
-        className={cn(ROW_CLASS, BUTTON_CLASS)}
+        className={cn(ROW_CLASS, BUTTON_CLASS, marked && "bg-hover")}
+        onPointerEnter={markPart}
         onClick={() => (only ? actions.onShowEntry(only) : setOpen(!open))}
       >
         <ContextDot className={color} />
@@ -352,13 +387,22 @@ function PartRow({
       </button>
       {open ? (
         <ul className="pb-1.5">
-          {part.details.map((detail) => (
-            <li key={detail.label}>
+          {part.details.map((detail, index) => (
+            <li
+              key={detail.label}
+              onPointerEnter={() =>
+                onMark({
+                  id: part.id,
+                  from: starts[index],
+                  size: detail.tokens / part.tokens,
+                })
+              }
+            >
               <DetailRow detail={detail} {...actions} />
             </li>
           ))}
           {part.id === "instructions" ? (
-            <li>
+            <li onPointerEnter={markPart}>
               <button
                 type="button"
                 className={cn(DETAIL_CLASS, BUTTON_CLASS)}
@@ -371,7 +415,10 @@ function PartRow({
             </li>
           ) : null}
           {part.id === "tools" && deferredTools.length > 0 ? (
-            <li className="py-1 pr-5.5 pl-4 text-xs text-muted-foreground">
+            <li
+              onPointerEnter={markPart}
+              className="py-1 pr-5.5 pl-4 text-xs text-muted-foreground"
+            >
               Loaded when needed: {deferredTools.join(", ")}
             </li>
           ) : null}
@@ -426,7 +473,7 @@ function DetailRow({
       {content}
     </button>
   ) : (
-    <div className={className}>{content}</div>
+    <div className={cn(className, "hover:bg-hover")}>{content}</div>
   )
 }
 
