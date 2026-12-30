@@ -435,7 +435,10 @@ export function SubagentsButton({
             variant="outline"
             aria-label={summary ? `${all}: ${summary}` : all}
             data-subagents-button="true"
-            className={cn(FLOATING_BUTTON_CLASS, "max-w-full shadow-sm")}
+            className={cn(
+              FLOATING_BUTTON_CLASS,
+              "max-w-full shadow-md dark:shadow-black/40"
+            )}
           />
         }
       >

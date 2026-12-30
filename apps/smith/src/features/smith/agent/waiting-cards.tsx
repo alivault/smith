@@ -130,7 +130,10 @@ export function WaitingCardChip({
     <Button
       type="button"
       variant="outline"
-      className={cn(FLOATING_BUTTON_CLASS, "max-w-full shadow-sm")}
+      className={cn(
+        FLOATING_BUTTON_CLASS,
+        "max-w-full shadow-md dark:shadow-black/40"
+      )}
       onClick={show}
     >
       <Icon className="text-amber-500" />
