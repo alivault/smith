@@ -17,6 +17,11 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import {
+  readRecentCommands,
+  rememberCommand,
+  withRecentGroup,
+} from "@/features/smith/recent-commands"
 import { searchGroups } from "@/features/smith/search-rank"
 import { SwitchIndicator } from "@/features/smith/settings-pages"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -35,6 +40,11 @@ export type AppCommand = {
    */
   toggled?: boolean
   keywords?: Array<string>
+  /**
+   * Not in "Recent": the first row there runs with Enter, so a command that
+   * acts at once and is hard to undo must not be it.
+   */
+  notInRecent?: boolean
   onSelect: () => void | Promise<void>
 }
 
@@ -67,6 +77,8 @@ function AppShellCommandPalette({
   onCommandsStale,
 }: AppShellCommandPaletteProps) {
   const [query, setQuery] = React.useState("")
+  // Read when the palette opens, so a switch does not move when it flips.
+  const [recentIds, setRecentIds] = React.useState(readRecentCommands)
   const isMobile = useIsMobile()
   const groups = new Map<string, Array<AppCommand>>()
   for (const command of commands) {
@@ -78,7 +90,9 @@ function AppShellCommandPalette({
     }
   }
   const commandGroups = searchGroups(
-    Array.from(groups.entries()),
+    query.trim()
+      ? Array.from(groups.entries())
+      : withRecentGroup(Array.from(groups.entries()), recentIds),
     query,
     ([, groupCommands]) => groupCommands,
     (command) => command
@@ -90,9 +104,11 @@ function AppShellCommandPalette({
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open && query) setQuery("")
+    if (open) setRecentIds(readRecentCommands())
   }
 
   const handleSelect = (command: AppCommand) => {
+    if (!command.notInRecent) rememberCommand(command.id)
     if (command.toggled !== undefined) {
       // Keep the palette open and read the commands again, so the switch
       // and the next choice use the new value.

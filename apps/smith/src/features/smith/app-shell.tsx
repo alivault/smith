@@ -3767,6 +3767,7 @@ function useAppShellAgentWorkspaceView({
               description: "Force push local commits with --force-with-lease",
               shortcut: formatShortcutLabel(appShortcut("Shift+P")),
               keywords: ["git", "force", "push", "remote", "upstream", "lease"],
+              notInRecent: true,
               onSelect: forcePushGitChanges,
             },
             {
@@ -3864,6 +3865,7 @@ function useAppShellAgentWorkspaceView({
         title: "Compact",
         description: "Compact the conversation with /compact",
         keywords: ["compact", "context", "compress", "summarize"],
+        notInRecent: true,
         onSelect: runCompact,
       },
       {
