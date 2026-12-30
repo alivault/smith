@@ -1,5 +1,6 @@
 import { CornerLeftUpIcon } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import { TitleTooltip } from "@/components/ui/tooltip"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import { useAgentExtensions } from "@/features/smith/agent/agent-extensions"
@@ -16,7 +17,7 @@ export function useAgentInfo(viewerContextId: string, agentId?: string) {
   return query.data?.agent as AgentInfo | undefined
 }
 
-/** Goes up to the parent agent, left of the title in the agent header. */
+/** Goes up to the parent agent, left of both lines of the agent header. */
 export function ParentAgentButton({
   parent,
 }: {
@@ -25,17 +26,18 @@ export function ParentAgentButton({
   const label = `Open the parent agent, ${parent.title}`
   return (
     <TitleTooltip title={label}>
-      <button
-        type="button"
+      <Button
+        size="icon"
+        variant="ghost"
         aria-label={label}
         data-parent-agent=""
-        className="-my-1 -ml-0.5 inline-flex shrink-0 items-center rounded-md p-0.5 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="shrink-0"
         onClick={() =>
           emitSmithEvent("smith:open-agent", { agentId: parent.id })
         }
       >
-        <CornerLeftUpIcon className="size-3.5" />
-      </button>
+        <CornerLeftUpIcon />
+      </Button>
     </TitleTooltip>
   )
 }

@@ -358,6 +358,9 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
         ) : row ? (
           <PaneRowStart row={row}>{newAgentButton}</PaneRowStart>
         ) : null}
+        {agentInfo?.parent && !isAgentViewLoading ? (
+          <ParentAgentButton parent={agentInfo.parent} />
+        ) : null}
         <TitleBox
           className={cn(
             "ml-1 flex min-w-0 flex-1 flex-col items-start justify-center gap-0 text-left",
@@ -365,9 +368,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
           )}
         >
           <div className="flex max-w-full min-w-0 items-center gap-1">
-            {agentInfo?.parent && !isAgentViewLoading ? (
-              <ParentAgentButton parent={agentInfo.parent} />
-            ) : null}
             <TitleTooltip title={displayAgentTitle} onlyWhenTruncated>
               <h2 className="min-w-0 truncate text-[13px] leading-tight font-semibold">
                 {displayAgentTitle}
