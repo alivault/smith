@@ -9,8 +9,8 @@ import { createPortal } from "react-dom"
 
 import {
   ArchiveIcon,
+  BotIcon,
   CommandIcon,
-  DiagramFlowVerticalIcon,
   EllipsisIcon,
   ServerIcon,
   SettingsIcon,
@@ -798,7 +798,7 @@ function SubagentCount({
         className
       )}
     >
-      <DiagramFlowVerticalIcon aria-hidden="true" className="size-3" />
+      <BotIcon aria-hidden="true" className="size-3" />
       {count}
     </span>
   )

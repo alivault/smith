@@ -2,8 +2,8 @@ import type { TabIndicator } from "@/features/smith/pane-tab"
 import * as React from "react"
 import {
   ArchiveIcon,
+  BotIcon,
   ClockIcon,
-  DiagramFlowVerticalIcon,
   FolderXIcon,
   GitForkIcon,
   MessageCircleQuestionIcon,
@@ -423,10 +423,7 @@ function SubagentsIcon({ subagents }: { subagents: Array<Subagent> }) {
   return live ? (
     <SubagentStatus subagent={live} />
   ) : (
-    <DiagramFlowVerticalIcon
-      aria-hidden="true"
-      className="text-muted-foreground"
-    />
+    <BotIcon aria-hidden="true" className="text-muted-foreground" />
   )
 }
 
@@ -667,7 +664,7 @@ export const subagentsWebPlugin: SmithWebPlugin = {
       id: "plugin:subagents",
       title: "Subagents",
       keywords: ["children", "workers"],
-      icon: <DiagramFlowVerticalIcon />,
+      icon: <BotIcon />,
       feature: "subagents",
       requiresAgent: true,
       indicator: activeSubagents,

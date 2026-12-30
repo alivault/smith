@@ -15,8 +15,8 @@ import {
 } from "@tanstack/react-query"
 import {
   ArrowUpIcon,
+  BotIcon,
   CopyIcon,
-  DiagramFlowVerticalIcon,
   DownloadIcon,
   EllipsisIcon,
   ImageOffIcon,
@@ -795,10 +795,7 @@ const ImageTile = React.memo(function ImageTile({
       </div>
       {image.subagent ? (
         <p className="-mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <DiagramFlowVerticalIcon
-            aria-label="Subagent"
-            className="size-3 shrink-0"
-          />
+          <BotIcon aria-label="Subagent" className="size-3 shrink-0" />
           <span className="min-w-0 truncate">{image.subagent}</span>
         </p>
       ) : null}
@@ -825,7 +822,7 @@ function ImageMenuItems({
         {image.starred ? "Remove the star" : "Star"}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => actions.onGo(image)}>
-        {ofSubagent ? <DiagramFlowVerticalIcon /> : <MessageSquareIcon />}
+        {ofSubagent ? <BotIcon /> : <MessageSquareIcon />}
         {ofSubagent ? "Open the subagent" : "Go to message"}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => actions.onAdd(image)}>
