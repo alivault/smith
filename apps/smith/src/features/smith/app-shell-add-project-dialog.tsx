@@ -646,7 +646,7 @@ function useAppShellAddProjectDialogView({
           )
         }
       >
-        <FolderPlusIcon className="size-4 shrink-0 text-sidebar-foreground/50" />
+        <FolderPlusIcon className="size-4 shrink-0 text-muted-foreground" />
         <DirectoryPathLabel
           path={manualPath}
           prefix={<>{manualPathPrefix}&nbsp;</>}

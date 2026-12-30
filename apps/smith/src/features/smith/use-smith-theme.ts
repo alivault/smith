@@ -87,6 +87,11 @@ export function useSmithTheme() {
 
   React.useEffect(() => {
     setTheme(appliedTheme)
+    // next-themes puts the stored class on the page and later removes only
+    // the classes that it knows: not one of an older Smith.
+    const { classList } = document.documentElement
+    for (const name of [...classList])
+      if (/^(shiki-theme|flexoki)-/.test(name)) classList.remove(name)
     safeLocalStorageSetItem(APPLIED_THEME_STORAGE_KEY, appliedTheme)
 
     const appliedThemeMode = appliedThemeClassColorMode(appliedTheme)

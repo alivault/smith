@@ -2048,12 +2048,9 @@ function BubbleTail() {
     <svg
       aria-hidden="true"
       viewBox="0 0 24 18"
-      className="pointer-events-none absolute right-0 -bottom-2 h-4.5 w-6 text-primary"
+      className="pointer-events-none absolute right-0 -bottom-2 h-4.5 w-6 fill-primary"
     >
-      <path
-        fill="currentColor"
-        d="M0 0H20.4C18.6 2.9 16.2 5.3 13.9 7C12.6 8 12.3 9.3 12.4 10.6C12.5 12.6 13.6 14 14.6 15.6C15.4 16.9 14.6 17.6 13.2 17.2L0 9.8Z"
-      />
+      <path d="M0 0H20.4C18.6 2.9 16.2 5.3 13.9 7C12.6 8 12.3 9.3 12.4 10.6C12.5 12.6 13.6 14 14.6 15.6C15.4 16.9 14.6 17.6 13.2 17.2L0 9.8Z" />
     </svg>
   )
 }

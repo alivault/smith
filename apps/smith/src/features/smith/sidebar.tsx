@@ -694,7 +694,7 @@ function SidebarAgentItem({
             ) : null}
           </span>
           {place || entry.worktreeBranch ? (
-            <span className="flex min-w-0 items-center gap-1 text-[11px] font-normal text-sidebar-foreground/50">
+            <span className="flex min-w-0 items-center gap-1 text-[11px] font-normal text-muted-foreground">
               {place ? (
                 <>
                   <ProjectIcon project={project} className="size-3" />
@@ -713,7 +713,7 @@ function SidebarAgentItem({
             </span>
           ) : null}
           {lastMessagePreview ? (
-            <span className="min-w-0 truncate text-[11px] font-normal text-sidebar-foreground/50">
+            <span className="min-w-0 truncate text-[11px] font-normal text-muted-foreground">
               {lastMessagePreview}
             </span>
           ) : null}
@@ -730,7 +730,7 @@ function SidebarAgentItem({
             aria-label={subagentsLabel}
             count={subagents.count}
             className={
-              subagents.asks ? "text-amber-500" : "text-sidebar-foreground/50"
+              subagents.asks ? "text-amber-500" : "text-muted-foreground"
             }
           />
         </TitleTooltip>
@@ -745,7 +745,7 @@ function SidebarAgentItem({
         >
           <SidebarAgentTime
             value={timestamp}
-            className="shrink-0 text-[11px] font-normal text-sidebar-foreground/50"
+            className="shrink-0 text-[11px] font-normal text-muted-foreground"
           />
         </TitleTooltip>
       ) : null}
@@ -1099,7 +1099,7 @@ function AgentListSection({
             {takesDrop && rows.length === 0 ? (
               <li
                 className={cn(
-                  "flex h-12 items-center justify-center rounded-md border border-dashed text-xs text-sidebar-foreground/60",
+                  "flex h-12 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground",
                   over && "border-primary bg-primary/10 text-sidebar-foreground"
                 )}
               >
@@ -1170,7 +1170,7 @@ export function SidebarAgentLists({
   if (pinned.length + recent.length === 0) {
     if (sources.length === 0 || loading) return null
     return sources.some((source) => source.projects.length > 0) ? (
-      <p className="p-4 text-sm text-sidebar-foreground/50">No agents yet.</p>
+      <p className="p-4 text-sm text-muted-foreground">No agents yet.</p>
     ) : (
       <AddFirstProjectButton
         onClick={() =>
@@ -1202,7 +1202,7 @@ export function SidebarAgentLists({
       >
         {olderCount > 0 || showLess ? (
           <SidebarRowButton
-            className="pl-[calc(var(--sidebar-item-pad)+var(--sidebar-icon)+var(--sidebar-gap))] text-sidebar-foreground/60"
+            className="pl-[calc(var(--sidebar-item-pad)+var(--sidebar-icon)+var(--sidebar-gap))] text-muted-foreground"
             onClick={() => setOlder(showLess ? 0 : older + OLDER_STEP)}
           >
             {showLess ? "Show less" : "Show older"}

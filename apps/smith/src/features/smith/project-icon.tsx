@@ -121,7 +121,7 @@ export function ProjectIcon({
   if (!src || src === failedSrc)
     return (
       <FolderIcon
-        className={cn("size-4 shrink-0 text-sidebar-foreground/50", className)}
+        className={cn("size-4 shrink-0 text-muted-foreground", className)}
       />
     )
   return (
