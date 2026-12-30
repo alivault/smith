@@ -502,7 +502,7 @@ function QueueLine({
       data-queue-line={lane}
       data-queue-slot={lane}
       className={cn(
-        "flex h-6 items-center gap-3 text-xs font-bold text-primary after:h-px after:flex-1 after:bg-primary",
+        "flex h-6 items-center gap-3 text-xs font-bold text-primary before:h-px before:flex-1 before:bg-primary after:h-px after:flex-1 after:bg-primary",
         className
       )}
     >
