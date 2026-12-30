@@ -276,6 +276,10 @@ function useFollowProjectFile({
 
 const GIT_FILE_TREE_UNSAFE_CSS = `
   :host {
+    /* The tree follows the system by itself, but the theme of Smith can be
+       dark on a light system. */
+    color-scheme: inherit;
+    --trees-search-bg-override: transparent;
     --trees-bg-override: var(--background);
     --trees-fg-override: var(--foreground);
     --trees-border-color-override: var(--border);
