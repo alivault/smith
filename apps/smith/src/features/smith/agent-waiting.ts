@@ -16,3 +16,12 @@ export function agentWaitingTab(waiting: string) {
   if (kind === "job") return "plugin:jobs"
   return kind ? "plugin:timers" : "plugin:subagents"
 }
+
+/**
+ * The header says "Waiting" only when the button of the subagents next to it
+ * does not already: it shows the state of a subagent that works, asks or
+ * waits. A wait for subagents that are all done has no other sign.
+ */
+export function headerShowsWaiting(waiting: string, activeSubagents: boolean) {
+  return Boolean(waiting) && !(waiting === "subagents" && activeSubagents)
+}

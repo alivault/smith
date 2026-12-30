@@ -30,13 +30,18 @@ import {
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import type { AppShellSidebarStore } from "@/features/smith/app-shell-sidebar-store"
 import { TitleTooltip } from "@/components/ui/tooltip"
+import { useAgentExtensions } from "@/features/smith/agent/agent-extensions"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import {
   agentWaitingLabel,
   agentWaitingTab,
+  headerShowsWaiting,
 } from "@/features/smith/agent-waiting"
 import { useAgentWaiting } from "@/features/smith/sidebar-store-context"
-import { SubagentsButton } from "@/features/smith/plugins/subagents"
+import {
+  activeSubagents,
+  SubagentsButton,
+} from "@/features/smith/plugins/subagents"
 import {
   formatDisplayPath,
   formatFolderName,
@@ -174,6 +179,14 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
     : getCurrentAgentTitleFromState(agentHeaderState)
   const agentInfo = useAgentInfo(viewerContextId, agentHeaderState.agentId)
   const waiting = useAgentWaiting(agentHeaderState.agentId)
+  const extensions = useAgentExtensions(
+    viewerContextId,
+    agentHeaderState.agentId
+  ).data
+  const showsWaiting = headerShowsWaiting(
+    waiting,
+    Boolean(extensions && activeSubagents(extensions))
+  )
   // A worktree folder has the branch name, so the branch text covers it.
   const showFolderName = Boolean(displayAgentCwd && !agentInfo?.worktree)
   // As in the sidebar: only another machine than the hub has its name here.
@@ -445,7 +458,7 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
           </div>
         </TitleBox>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
-          {waiting && !isAgentViewLoading ? (
+          {showsWaiting && !isAgentViewLoading ? (
             <TitleTooltip title={agentWaitingLabel(waiting)}>
               <Button
                 type="button"

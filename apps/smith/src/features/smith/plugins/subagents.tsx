@@ -332,7 +332,9 @@ function subagentsSummary(counts: ReturnType<typeof subagentCounts>) {
 }
 
 /** The subagents that work, ask or wait. The others are done. */
-function activeSubagents(state: AgentExtensionState): TabIndicator | undefined {
+export function activeSubagents(
+  state: AgentExtensionState
+): TabIndicator | undefined {
   const count = subagentsFrom(state).filter(
     (subagent) => subagent.busy || subagent.needsInput || subagent.waiting
   ).length
