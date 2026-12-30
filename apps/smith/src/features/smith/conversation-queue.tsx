@@ -2,6 +2,8 @@ import * as React from "react"
 import { flushSync } from "react-dom"
 import {
   GripVerticalIcon,
+  ListEndIcon,
+  ListStartIcon,
   PencilIcon,
   PlayIcon,
   Trash2Icon,
@@ -500,12 +502,18 @@ function QueueLine({
       data-queue-line={lane}
       data-queue-slot={lane}
       className={cn(
-        "flex h-6 items-center gap-3 text-xs font-bold text-primary before:h-px before:flex-1 before:bg-primary after:h-px after:flex-1 after:bg-primary",
+        "flex h-6 items-center gap-3 text-xs font-bold text-primary after:h-px after:flex-1 after:bg-primary",
         className
       )}
     >
       <span className="flex items-center gap-2">
-        <span>
+        <span className="flex items-center gap-1.5">
+          {/* The icon of the button that puts a message there. */}
+          {lane === "steer" ? (
+            <ListStartIcon aria-hidden="true" className="size-4" />
+          ) : (
+            <ListEndIcon aria-hidden="true" className="size-4" />
+          )}
           {title}
           {paused ? " · Paused" : null}
         </span>
