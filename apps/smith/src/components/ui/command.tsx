@@ -17,11 +17,22 @@ import { SearchIcon, CheckIcon } from "lucide-react"
 
 function Command({
   className,
+  onPointerMoveCapture,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive>) {
+  const pointerRef = React.useRef("")
   return (
     <CommandPrimitive
       data-slot="command"
+      // The browser also reports a move when the page changes below a pointer
+      // that rests: the list scrolls, or another theme shows. Such a move must
+      // not take the highlight from the keyboard. The first one is unknown.
+      onPointerMoveCapture={(event) => {
+        onPointerMoveCapture?.(event)
+        const before = pointerRef.current
+        pointerRef.current = `${event.screenX},${event.screenY}`
+        if (!before || before === pointerRef.current) event.stopPropagation()
+      }}
       className={cn(
         "flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
         className
