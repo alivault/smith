@@ -108,9 +108,18 @@ import { collectConversationImages } from "@/features/smith/conversation-images"
  * The column of the messages. The composer is 80ch wide, and its top edge is
  * straight (to about 0.1px) from 20px inside its sides. The messages keep
  * these 20px, so they scroll behind the straight part. In a small window, the
- * paddings do the same (`px-9` here, `px-4` at the composer).
+ * paddings do the same (`VIEWPORT_PADDING_CLASS` here, `px-4` at the composer).
  */
 const CONVERSATION_COLUMN_CLASS = "mx-auto w-full max-w-[calc(80ch-2.5rem)]"
+
+/**
+ * The space beside the messages. The right side is never smaller than the
+ * jump buttons need (their inset, their width, and a gap of 1rem), so they
+ * never cover a message. `--column-side` is the space of a centered column:
+ * where it is larger, the messages stay in the middle, as the composer.
+ */
+const VIEWPORT_PADDING_CLASS =
+  "pr-[max(4rem,var(--column-side))] pl-[max(2.25rem,var(--column-side))] md:pr-[max(66px,var(--column-side))]"
 
 type SearchJump = {
   agentId: string
@@ -1195,12 +1204,12 @@ function AppShellConversationScroller({
         onClick={onLinkClick}
         onAuxClick={onLinkClick}
         aria-label="Conversation messages"
-        // Without centered messages, the text fills the width. The right
-        // padding keeps it clear of the jump buttons: inset, button width,
-        // and a gap of 0.75rem.
         className={cn(
-          "overflow-x-hidden px-9 outline-none",
-          !centerMessages && "pr-16 md:pr-[66px]"
+          "overflow-x-hidden outline-none",
+          VIEWPORT_PADDING_CLASS,
+          centerMessages
+            ? "[--column-side:calc(50%-40ch+1.25rem)]"
+            : "[--column-side:0px]"
         )}
       >
         {isAgentViewLoading || agentState.headCount === 0 ? null : (
