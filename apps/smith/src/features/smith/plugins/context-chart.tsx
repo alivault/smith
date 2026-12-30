@@ -7,7 +7,6 @@ import {
   type ContextHistory,
 } from "@/features/smith/agent/context-report"
 import { dayTime } from "@/features/smith/agent/day-time"
-import { cn } from "@/lib/utils"
 
 const WIDTH = 1000
 const HEIGHT = 100
@@ -147,25 +146,20 @@ export function ContextChart({
                 top: `${y(point[2])}%`,
               }}
             />
-            <span
-              data-context-point
-              className={cn(
-                "pointer-events-none absolute bottom-full z-10 mb-1 rounded-md bg-tooltip px-2 py-1 text-xs whitespace-nowrap text-tooltip-foreground tabular-nums shadow-sm",
-                x(at) < WIDTH * 0.25
-                  ? "left-0"
-                  : x(at) > WIDTH * 0.75
-                    ? "right-0"
-                    : "-translate-x-1/2"
-              )}
-              style={
-                x(at) < WIDTH * 0.25 || x(at) > WIDTH * 0.75
-                  ? undefined
-                  : { left: `${x(at) / 10}%` }
-              }
-            >
-              <strong className="font-semibold">{shortTokens(point[2])}</strong>
-              {` · ${dayTime(point[1])}`}
-            </span>
+            <div className="@container pointer-events-none absolute inset-x-0 bottom-full z-10 mb-1">
+              <div
+                data-context-point
+                className="w-fit rounded-md bg-tooltip px-2 py-1 text-xs whitespace-nowrap text-tooltip-foreground tabular-nums shadow-sm"
+                style={{
+                  transform: `translateX(clamp(0px, ${x(at) / 10}cqw - 50%, 100cqw - 100%))`,
+                }}
+              >
+                <strong className="font-semibold">
+                  {shortTokens(point[2])}
+                </strong>
+                {` · ${dayTime(point[1])}`}
+              </div>
+            </div>
           </>
         ) : null}
       </div>
