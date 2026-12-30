@@ -2791,7 +2791,7 @@ function AssistantStepsGroup({
 
   return (
     <div
-      className="pl-4 not-first:-mt-2"
+      className="not-first:-mt-2"
       data-conversation-assistant-block="true"
       data-conversation-assistant-block-type="steps"
       data-steps={live ? "live" : "done"}
