@@ -247,7 +247,11 @@ function ContextPanel({
                 ) : null
               }
             >
-              <ContextChart history={history} onOpen={showEntry} />
+              <ContextChart
+                history={history}
+                report={report}
+                onOpen={showEntry}
+              />
             </Section>
           ) : null}
           <Section title="In the context now" aside="Estimated by length">

@@ -88,7 +88,7 @@ This file has only what the code cannot tell you: decisions of the user, and tra
 - **GitHub:** short, in the order of GitHub; all that an agent can do is in one Agent menu. Only the newest run of a check counts, else a cancelled run wakes the agent.
 - **Images:** one turn at a time, named by day and time, without file names. The list comes from the index, never from loaded transcripts. In WebKit, keep the images out of the flow and do not add a sibling of the grid.
 - **Images in the transcript** are what the model got; the original is a separate file. Do not make the transcript larger.
-- **Context:** the only place for the instructions. It counts to where the agent compacts, not to the window. No price: most users have a subscription.
+- **Context:** the only place for the instructions. Its bars count to where the agent compacts; only the chart shows the full window, with that level as a line. No price: most users have a subscription.
 - **Timers:** one line each, without the exit code or the number of checks.
 
 ## Notices

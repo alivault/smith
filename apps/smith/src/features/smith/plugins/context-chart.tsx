@@ -1,28 +1,36 @@
 import * as React from "react"
 
 import {
-  axisSteps,
+  contextAxis,
   contextClimbs,
   shortTokens,
   type ContextHistory,
+  type ContextReport,
 } from "@/features/smith/agent/context-report"
 import { dayTime } from "@/features/smith/agent/day-time"
+import { cn } from "@/lib/utils"
 
 const WIDTH = 1000
 const HEIGHT = 100
 const MAX_LINES = 40
+const LABEL_GAP = HEIGHT * 0.12
 
 export function ContextChart({
   history: { compactions, points },
   onOpen,
+  report: { compactAt, contextWindow },
 }: {
   history: ContextHistory
   onOpen: (entryId: string) => void
+  report: ContextReport
 }) {
   const [found, setFound] = React.useState<number | null>(null)
   const plotRef = React.useRef<HTMLDivElement>(null)
-  const steps = axisSteps(Math.max(...points.map(([, , tokens]) => tokens)))
-  const top = steps[steps.length - 1]
+  const { lines, top } = contextAxis({
+    compactAt,
+    contextWindow,
+    highest: Math.max(...points.map(([, , tokens]) => tokens)),
+  })
   const last = points.length - 1
   const x = (index: number) => (index / Math.max(1, last)) * WIDTH
   const y = (tokens: number) => HEIGHT - (tokens / top) * HEIGHT
@@ -53,7 +61,7 @@ export function ContextChart({
           point ?? points[last]
         )}
         data-context-chart
-        className="relative h-36 cursor-pointer touch-pan-y rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="relative h-44 cursor-pointer touch-pan-y rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         onPointerMove={(event) => setFound(indexAt(event.clientX))}
         onPointerLeave={(event) => {
           if (event.pointerType === "mouse") setFound(null)
@@ -81,18 +89,38 @@ export function ContextChart({
           } else if (event.key === "Enter" && point) onOpen(point[0])
         }}
       >
-        {steps.map((step) => (
-          <div
-            key={step}
-            aria-hidden="true"
-            className="absolute inset-x-0 h-(--line-width) bg-border"
-            style={{ top: `${y(step)}%` }}
-          >
-            <span className="absolute top-0 right-full mr-2 -translate-y-1/2 text-[11px] text-muted-foreground tabular-nums">
-              {step === 0 ? "0" : shortTokens(step)}
-            </span>
-          </div>
-        ))}
+        {lines.map((tokens) => {
+          const compacts = tokens === compactAt
+          const hasRoom =
+            compacts ||
+            compactAt === undefined ||
+            Math.abs(y(tokens) - y(compactAt)) > LABEL_GAP
+          return (
+            <div
+              key={tokens}
+              aria-hidden="true"
+              data-context-limit={compacts || undefined}
+              className={cn(
+                "absolute inset-x-0 h-(--line-width)",
+                !compacts && "bg-border"
+              )}
+              style={{ top: `${y(tokens)}%` }}
+            >
+              {hasRoom ? (
+                <span
+                  className={cn(
+                    "absolute top-0 right-full mr-2 -translate-y-1/2 text-[11px] tabular-nums",
+                    compacts
+                      ? "font-medium text-amber-700 dark:text-amber-400"
+                      : "text-muted-foreground"
+                  )}
+                >
+                  {shortTokens(tokens)}
+                </span>
+              ) : null}
+            </div>
+          )
+        })}
         <svg
           aria-hidden="true"
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -129,12 +157,22 @@ export function ContextChart({
               data-context-compaction
               x1={x(start - 0.5)}
               x2={x(start - 0.5)}
-              y1={0}
+              y1={y(points[start - 1][2])}
               y2={HEIGHT}
               vectorEffect="non-scaling-stroke"
               className="stroke-amber-500/80 [stroke-width:1px] [stroke-dasharray:3_3]"
             />
           ))}
+          {compactAt === undefined ? null : (
+            <line
+              x1={0}
+              x2={WIDTH}
+              y1={y(compactAt)}
+              y2={y(compactAt)}
+              vectorEffect="non-scaling-stroke"
+              className="stroke-amber-500 [stroke-width:1px]"
+            />
+          )}
         </svg>
         {point && at !== null ? (
           <>

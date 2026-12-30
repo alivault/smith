@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test"
 
 import {
-  axisSteps,
+  contextAxis,
   contextClimbs,
   shortTokens,
   type ContextCompaction,
@@ -29,9 +29,23 @@ test("the chart breaks at each compaction between two replies", () => {
 })
 
 test("the lines of the chart have round values that hold the highest one", () => {
-  expect(axisSteps(400_000)).toEqual([0, 200_000, 400_000])
-  expect(axisSteps(410_000)).toEqual([0, 250_000, 500_000])
-  expect(axisSteps(37_000)).toEqual([0, 20_000, 40_000])
+  const lines = (highest: number) => contextAxis({ highest }).lines
+  expect(lines(400_000)).toEqual([0, 200_000, 400_000])
+  expect(lines(410_000)).toEqual([0, 250_000, 500_000])
+  expect(lines(37_000)).toEqual([0, 20_000, 40_000])
+})
+
+test("the chart shows the full window with the level where it compacts", () => {
+  const contextWindow = 1_000_000
+  expect(
+    contextAxis({ highest: 399_000, compactAt: 400_000, contextWindow })
+  ).toEqual({ lines: [0, 400_000, 1_000_000], top: 1_000_000 })
+  expect(contextAxis({ highest: 399_000, contextWindow }).lines).toEqual([
+    0, 500_000, 1_000_000,
+  ])
+  expect(contextAxis({ highest: 900_000, contextWindow: 200_000 }).top).toBe(
+    900_000
+  )
 })
 
 test("token counts are short", () => {

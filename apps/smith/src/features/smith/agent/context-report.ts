@@ -99,7 +99,22 @@ export function contextClimbs({
   return climbs
 }
 
-export function axisSteps(max: number) {
+export function contextAxis({
+  compactAt,
+  contextWindow,
+  highest,
+}: Pick<ContextReport, "compactAt" | "contextWindow"> & { highest: number }) {
+  if (!contextWindow) {
+    const lines = axisSteps(highest)
+    return { lines, top: lines[2] }
+  }
+  return {
+    lines: [0, compactAt ?? contextWindow / 2, contextWindow],
+    top: Math.max(highest, contextWindow),
+  }
+}
+
+function axisSteps(max: number) {
   const rough = max / 2
   const power = 10 ** Math.floor(Math.log10(Math.max(1, rough)))
   const step =

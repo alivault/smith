@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { errorText } from "@/features/smith/agent/shared"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
+import { smithQueryKeys } from "@/features/smith/query-keys"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
@@ -42,7 +43,13 @@ export function useAgentSettings(viewerContextId: string, machine?: string) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(change),
       }),
-    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
+    onSuccess: (data, change) => {
+      queryClient.setQueryData(queryKey, data)
+      if (change.compactAtTokens !== undefined)
+        void queryClient.invalidateQueries({
+          queryKey: smithQueryKeys.agentContexts(),
+        })
+    },
   })
   return {
     settings: query.data,
