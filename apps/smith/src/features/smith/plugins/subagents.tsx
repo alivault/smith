@@ -50,6 +50,7 @@ import {
 } from "@/features/smith/agent/events"
 import {
   FADE_UNDER_ACTIONS,
+  FLOATING_BUTTON_CLASS,
   REVEAL_ON_HOVER,
 } from "@/features/smith/agent/shared"
 import {
@@ -431,11 +432,10 @@ export function SubagentsButton({
         render={
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
             aria-label={summary ? `${all}: ${summary}` : all}
             data-subagents-button="true"
-            className="h-7 max-w-full rounded-full bg-background px-3 text-xs font-normal shadow-md hover:bg-muted aria-expanded:bg-muted dark:bg-background dark:hover:bg-muted dark:aria-expanded:bg-muted"
+            className={FLOATING_BUTTON_CLASS}
           />
         }
       >
@@ -443,8 +443,8 @@ export function SubagentsButton({
         <span
           className={cn(
             "truncate tabular-nums",
-            // As the line of a step that works.
-            working > 0 && "shimmer text-muted-foreground"
+            // Milder than in the conversation: it stays easy to read.
+            working > 0 && "shimmer shimmer-color-secondary-foreground/45"
           )}
         >
           {label}

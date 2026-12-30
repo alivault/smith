@@ -2,6 +2,7 @@ import * as React from "react"
 import { MessageCircleQuestionIcon, SquareTerminalIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { FLOATING_BUTTON_CLASS } from "@/features/smith/agent/shared"
 
 /**
  * The cards in the conversation that wait for the user (a question, or an
@@ -127,12 +128,11 @@ export function WaitingCardChip({
   return (
     <Button
       type="button"
-      variant="outline"
-      size="sm"
-      className="h-7 max-w-full rounded-full border-primary/40 bg-background px-3 text-xs font-normal text-primary shadow-md hover:bg-muted hover:text-primary dark:border-primary/40 dark:bg-background dark:hover:bg-muted"
+      variant="secondary"
+      className={FLOATING_BUTTON_CLASS}
       onClick={show}
     >
-      <Icon className="shrink-0" />
+      <Icon className="text-amber-500" />
       <span className="truncate">{CHIP_TEXT[card.kind]}</span>
     </Button>
   )

@@ -72,8 +72,8 @@ export type AppShellAgentContentProps = {
   workingStateStore: SmithStore<AppShellWorkingState | null>
 }
 
-/** 44 px with the chip, 16 px without it (`--conversation-bottom`). */
-const CHIP_SPACE_PX = 28
+/** 48 px with the chip, 16 px without it (`--conversation-bottom`). */
+const CHIP_SPACE_PX = 32
 
 /**
  * Leaves space at the end of the conversation for the chip, so it does not
@@ -197,7 +197,7 @@ export function AppShellAgentContent({
       className={cn(
         "relative flex min-h-0 flex-1 flex-col",
         // Keeps the last line clear of the chip.
-        hasChip && "[--conversation-bottom:44px]"
+        hasChip && "[--conversation-bottom:48px]"
       )}
       ref={rootRef}
     >
