@@ -3,6 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/smith/toast"
 
 import {
+  formatCompactLimit,
+  parseCompactLimit,
+} from "@/features/smith/agent/compact-limit"
+import {
   apnsStatus,
   browserLabel,
   currentPushEndpoint,
@@ -37,22 +41,6 @@ import {
 import { LOCAL_MACHINE_ID } from "@/lib/smith/machine"
 import { useMachineId } from "@/lib/smith/machine-context"
 import type { ModelOption } from "@/lib/smith"
-
-function parseTokenCount(value: string) {
-  const match = /^(\d+(?:\.\d+)?)\s*([km]?)$/i.exec(value.trim())
-  if (!value.trim()) return 0
-  if (!match) return undefined
-  const unit = match[2]?.toLowerCase()
-  const factor = unit === "m" ? 1_000_000 : unit === "k" ? 1_000 : 1
-  return Math.round(Number(match[1]) * factor)
-}
-
-function formatTokenCount(value: number) {
-  if (value <= 0) return ""
-  if (value % 1_000_000 === 0) return `${value / 1_000_000}M`
-  if (value % 1_000 === 0) return `${value / 1_000}k`
-  return String(value)
-}
 
 type TextField = {
   title: string
@@ -96,12 +84,10 @@ const TEXT_FIELDS: Record<string, TextField> = {
     description:
       "Summarize old messages when the context of an agent gets to this many tokens, for example 200k. A summary starts in the background about 33k before. Leave empty to compact near the full context window.",
     placeholder: "Full context window",
-    format: (settings) => formatTokenCount(settings.compactAtTokens),
+    format: (settings) => formatCompactLimit(settings.compactAtTokens),
     parse: (value) => {
-      const tokens = parseTokenCount(value)
-      return tokens === undefined
-        ? "Type a token count, for example 200k."
-        : { compactAtTokens: tokens }
+      const limit = parseCompactLimit(value)
+      return typeof limit === "string" ? limit : { compactAtTokens: limit }
     },
   },
   maxSubagents: {

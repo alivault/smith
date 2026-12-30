@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ChevronRightIcon, Settings2Icon } from "lucide-react"
+import { ChevronRightIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -13,7 +13,6 @@ import {
 } from "@/features/smith/agent/context-parts"
 import {
   CONTEXT_PARTS,
-  contextLimit,
   shortTokens,
   type ContextCompaction,
   type ContextDetail,
@@ -23,8 +22,9 @@ import {
 import { dayTime } from "@/features/smith/agent/day-time"
 import { emitSmithEvent } from "@/features/smith/agent/events"
 import { useProfiles } from "@/features/smith/agent/profiles"
-import { errorText, IconAction } from "@/features/smith/agent/shared"
+import { errorText } from "@/features/smith/agent/shared"
 import { ContextChart } from "@/features/smith/plugins/context-chart"
+import { ContextLimitPicker } from "@/features/smith/plugins/context-limit-picker"
 import {
   PromptTextDialog,
   type PromptText,
@@ -138,15 +138,6 @@ function PanelFrame({
         <h2 className="min-w-0 flex-1 truncate text-sm tabular-nums">
           {title}
         </h2>
-        <IconAction
-          label="Context settings"
-          icon={<Settings2Icon />}
-          onClick={() =>
-            emitSmithEvent("smith:open-agent-settings", {
-              page: "agent-context",
-            })
-          }
-        />
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {title ? (
@@ -190,7 +181,6 @@ function ContextPanel({
   const historyQuery = useContextHistory(scope, span, active)
   const report = reportQuery.data
   const history = historyQuery.data
-  const limit = report && contextLimit(report)
   const error = reportQuery.error ?? historyQuery.error
   const showEntry = (entryId: string) =>
     emitSmithEvent("smith:show-message", { machineId, agentId, entryId })
@@ -207,12 +197,19 @@ function ContextPanel({
               {report.exact ? "" : "About "}
               {shortTokens(report.tokens)}
             </strong>
-            {limit ? (
+            {report.contextWindow ? (
               <span className="text-muted-foreground">
                 {report.compactAt
-                  ? ` of ${shortTokens(limit)}, then it compacts`
-                  : ` of ${shortTokens(limit)}`}
+                  ? ", compacts at "
+                  : ` of ${shortTokens(report.contextWindow)}`}
               </span>
+            ) : null}
+            {report.compactAt && report.contextWindow ? (
+              <ContextLimitPicker
+                compactAt={report.compactAt}
+                contextWindow={report.contextWindow}
+                viewerContextId={viewerContextId}
+              />
             ) : null}
           </>
         ) : null
