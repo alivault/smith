@@ -4146,6 +4146,29 @@ function useAppShellAgentWorkspaceView({
         keywords: ["rename", "title", "name"],
         onSelect: openRenameDialog,
       })
+      const currentEntry = currentAgentListEntry()
+      // An archived agent has no row to pin.
+      if (currentEntry && !agentStateRef.current.archived) {
+        const title = getCurrentAgentTitleFromState(agentStateRef.current)
+        const pinned = sidebarStore.state.state.pinnedSidebarAgentKeys.includes(
+          agentListEntryKey(currentEntry)
+        )
+        commands.push({
+          id: "pin-agent",
+          group: "Agents",
+          title: pinned ? "Unpin agent" : "Pin agent",
+          description: pinned
+            ? `Take ${title} out of Pinned`
+            : `Keep ${title} at the top of the sidebar`,
+          keywords: ["pin", "unpin", "pinned", "sidebar", "favorite"],
+          onSelect: () =>
+            emitSmithEvent("smith:agent-menu", {
+              machineId,
+              entry: currentEntry,
+              action: "pin",
+            }),
+        })
+      }
       commands.push(
         agentStateRef.current.archived
           ? {
