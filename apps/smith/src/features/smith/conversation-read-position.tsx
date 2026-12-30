@@ -108,7 +108,10 @@ function readPosition(
     '[data-slot="message-scroller-content"]'
   )?.children
   while (children?.length) {
-    const next = firstBelow(children, edge)
+    let next = firstBelow(children, edge)
+    // A header that sticks does not move with the text: take its content.
+    if (next?.matches("[data-trace-header]"))
+      next = next.nextElementSibling ?? next
     if (!next) break
     element = next
     if (next.getBoundingClientRect().top >= edge) break

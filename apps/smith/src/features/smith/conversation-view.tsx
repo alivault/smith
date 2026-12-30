@@ -46,6 +46,8 @@ import {
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
+  TraceHeader,
+  keepTraceHeaderInPlace,
   TraceChevron,
   TraceIcon,
   TraceLine,
@@ -1748,19 +1750,24 @@ const CompactionBlockCard = React.memo(function CompactionBlockCard({
 }) {
   return (
     <TraceCollapsible className="rounded-xl border bg-muted/20 px-3 py-2">
-      <TraceCollapsibleTrigger className="w-full gap-2 text-sm font-medium text-foreground">
-        <span className="min-w-0 flex-1 truncate">
-          {compactionTriggerText(block)}
-        </span>
-        {block.startedAt !== undefined ? (
-          <Elapsed
-            className="font-normal"
-            data-compaction-duration="true"
-            endedAt={block.endedAt}
-            startedAt={block.startedAt}
-          />
-        ) : null}
-      </TraceCollapsibleTrigger>
+      <TraceHeader
+        padding={8}
+        className="before:-inset-x-3 before:-inset-y-2 before:rounded-t-xl before:from-muted/20 before:to-muted/20 [[data-open]>&]:before:bg-linear-to-b"
+      >
+        <TraceCollapsibleTrigger className="w-full gap-2 text-sm font-medium text-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            {compactionTriggerText(block)}
+          </span>
+          {block.startedAt !== undefined ? (
+            <Elapsed
+              className="font-normal"
+              data-compaction-duration="true"
+              endedAt={block.endedAt}
+              startedAt={block.startedAt}
+            />
+          ) : null}
+        </TraceCollapsibleTrigger>
+      </TraceHeader>
       {/* A box with a divider, as before: no rail. */}
       <TraceCollapsibleContent rail={false} className="mt-3 border-t pt-3">
         {block.summary.trim() ? (
@@ -1913,12 +1920,15 @@ function AgentNoticeCard({
     >
       {/* The whole line is one hover and click target that opens the
           card. Only the agent link has its own hover. */}
-      <div
+      <TraceHeader
         data-agent-notice-header="true"
-        className="group/notice-row flex w-full min-w-0 cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        padding={6}
+        // The background of the box, but nothing shows through it.
+        className="group/notice-row flex w-full min-w-0 cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors before:-inset-x-2.5 before:-inset-y-1.5 before:rounded-t-lg before:from-muted/40 before:to-muted/40 hover:text-foreground [[data-open]>&]:before:bg-linear-to-b"
         onClick={(event) => {
           // The trigger and the agent link handle their own clicks.
           if ((event.target as HTMLElement).closest("button")) return
+          if (isOpen) keepTraceHeaderInPlace(event.currentTarget.parentElement)
           setIsOpen(!isOpen)
         }}
       >
@@ -1972,7 +1982,7 @@ function AgentNoticeCard({
           ) : null}
         </span>
         <TraceChevron open={isOpen} />
-      </div>
+      </TraceHeader>
 
       {/* The notice is a box, and its body has a box: no rail. */}
       <TraceCollapsibleContent rail={false}>

@@ -1,6 +1,7 @@
 import * as React from "react"
 
 import { useMessageScroller } from "@/components/ui/message-scroller"
+import { traceHeadersAbove } from "@/components/ui/trace"
 
 // Scroll behavior comes from the shadcn MessageScroller primitive. This module
 // adds the Smith extras on top of it: jumps to the previous or next user message and extra
@@ -370,7 +371,10 @@ export function useAppShellMessageScroll() {
   return {
     jumpStateStore: jumpStateStore as MessageJumpStateStore,
     jumpToElement: (element: HTMLElement) =>
-      jumpTo((view) => anchorScrollTop(element, view)),
+      jumpTo(
+        // Below the headers of the open lines around it.
+        (view) => anchorScrollTop(element, view) - traceHeadersAbove(element)
+      ),
     jumpToNextMessage,
     jumpToMessageBefore,
     messageInView,
