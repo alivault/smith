@@ -1,8 +1,10 @@
 import type { TabIndicator } from "@/features/smith/pane-tab"
 import * as React from "react"
 import {
+  ArchiveIcon,
   ClockIcon,
   DiagramFlowVerticalIcon,
+  FolderXIcon,
   GitForkIcon,
   MessageCircleQuestionIcon,
   Maximize2Icon,
@@ -169,16 +171,8 @@ function subagentStatusText(
     : "Idle"
 }
 
-/** The menu of the agent's row in the sidebar, which a subagent does not have. */
-function SubagentMenu({
-  subagent,
-  viewerContextId,
-  children,
-}: {
-  subagent: Subagent
-  viewerContextId: string
-  children: React.ReactElement
-}) {
+/** What the shell can do with a subagent, as with an agent of the sidebar. */
+function useSubagentActions(subagent: Subagent) {
   const machineId = useMachineId()
   const path = `smith:${subagent.id}`
   const key = agentListEntryKey({ path })
@@ -195,6 +189,21 @@ function SubagentMenu({
   }
   const run = (action: SmithEventMap["smith:agent-menu"]["action"]) =>
     emitSmithEvent("smith:agent-menu", { machineId, entry, action })
+  return { entry, key, pinned, run }
+}
+
+/** The menu of the agent's row in the sidebar, which a subagent does not have. */
+function SubagentMenu({
+  subagent,
+  viewerContextId,
+  children,
+}: {
+  subagent: Subagent
+  viewerContextId: string
+  children: React.ReactElement
+}) {
+  const machineId = useMachineId()
+  const { entry, key, pinned, run } = useSubagentActions(subagent)
   return (
     <AgentContextMenu
       entry={entry}
@@ -233,6 +242,33 @@ function SubagentRow({
 }) {
   const workingParents = useWorkingParents()
   const machineId = useMachineId()
+  const { run } = useSubagentActions(subagent)
+  const state = subagentState(subagent, workingParents)
+  const finished = state === "done" || state === "idle"
+  const actions = subagent.busy ? (
+    <IconAction
+      label="Stop the subagent"
+      icon={<SquareIcon />}
+      tone="destructive"
+      onClick={() => stopAgent(machineId, viewerContextId, subagent.id)}
+    />
+  ) : finished ? (
+    <>
+      {subagent.worktreeBranch ? (
+        <IconAction
+          label="Archive and remove worktree…"
+          icon={<FolderXIcon />}
+          onClick={() => run("removeWorktree")}
+        />
+      ) : null}
+      <IconAction
+        label="Archive"
+        icon={<ArchiveIcon />}
+        onClick={() => run("archive")}
+      />
+    </>
+  ) : null
+  const actionsWidth = finished && subagent.worktreeBranch ? "4rem" : "2rem"
   return (
     <SubagentMenu subagent={subagent} viewerContextId={viewerContextId}>
       <Item
@@ -251,12 +287,8 @@ function SubagentRow({
             <SubagentStatus subagent={subagent} />
           </span>
           <ItemContent
-            className={cn("min-w-0", subagent.busy && FADE_UNDER_ACTIONS)}
-            style={
-              subagent.busy
-                ? ({ "--actions-width": "1.75rem" } as React.CSSProperties)
-                : undefined
-            }
+            className={cn("min-w-0", actions && FADE_UNDER_ACTIONS)}
+            style={{ "--actions-width": actionsWidth } as React.CSSProperties}
           >
             <ItemTitle className="block max-w-full truncate">
               {subagent.title}
@@ -280,19 +312,14 @@ function SubagentRow({
             ) : null}
           </ItemContent>
         </button>
-        {subagent.busy ? (
+        {actions ? (
           <ItemActions
             className={cn(
-              "absolute top-0.5 right-1 group-focus-within/row:opacity-100",
+              "absolute top-0.5 right-1 gap-0.5 group-focus-within/row:opacity-100",
               REVEAL_ON_HOVER
             )}
           >
-            <IconAction
-              label="Stop the subagent"
-              icon={<SquareIcon />}
-              tone="destructive"
-              onClick={() => stopAgent(machineId, viewerContextId, subagent.id)}
-            />
+            {actions}
           </ItemActions>
         ) : null}
       </Item>

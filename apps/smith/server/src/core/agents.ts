@@ -2479,6 +2479,14 @@ export class Agents implements HostAgents {
     const meta = this.meta(id)
     if (!meta.worktree) return false
     if (this.isBusy(id)) throw badRequest("Wait for the agent to finish first.")
+    // Another agent, for example a reviewer, can work in the same worktree.
+    const { path } = meta.worktree
+    const other = [...this.#metas].find(
+      ([otherId, { cwd }]) =>
+        (cwd === path || cwd.startsWith(`${path}/`)) && this.isBusy(otherId)
+    )
+    if (other)
+      throw badRequest(`"${this.#title(other[0])}" works in this worktree.`)
     try {
       await removeWorktree(meta.worktree, { force })
     } catch (error) {

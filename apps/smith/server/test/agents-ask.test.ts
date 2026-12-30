@@ -76,25 +76,33 @@ async function asker() {
     harness,
     agents: { meta: () => ({}) } as unknown as HostServices["agents"],
   } as HostServices)
-  const conversation = await harness.createConversation(
-    {
-      ownership: { kind: "ownerless" },
-      agent: { model: TEST_MODEL, cwd: dir },
-      init: async (tx, id) => {
-        Object.assign(await tx.doc(AgentMetaDoc, id), {
-          cwd: dir,
-          name: "Asker",
-          nameSource: "user",
-          createdAt: Date.now(),
-          modifiedAt: Date.now(),
-          firstMessage: "",
-          messageCount: 0,
-        })
+  const create = async (name: string, meta = {}) => {
+    const conversation = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        agent: { model: TEST_MODEL, cwd: dir },
+        init: async (tx, id) => {
+          Object.assign(await tx.doc(AgentMetaDoc, id), {
+            cwd: dir,
+            name,
+            nameSource: "user",
+            createdAt: Date.now(),
+            modifiedAt: Date.now(),
+            firstMessage: "",
+            messageCount: 0,
+            ...meta,
+          })
+        },
       },
-    },
-    ctx
-  )
-  const id = publicId(conversation.id)
+      ctx
+    )
+    return publicId(conversation.id)
+  }
+  const id = await create("Asker")
+  // The folder is its worktree; the asker works there too.
+  const owner = await create("Owner", {
+    worktree: { repoRoot: dir, path: dir, branch: "feature" },
+  })
   const runtime = {
     harness,
     registry,
@@ -113,7 +121,7 @@ async function asker() {
     new Viewers(join(dir, "v"))
   )
   await agents.load()
-  return { harness, agents, id }
+  return { harness, agents, id, owner }
 }
 
 /** The tool result entry and the user messages of an agent. */
@@ -132,6 +140,29 @@ async function transcript(harness: Harness, id: string) {
   ).content
   return { users, content }
 }
+
+void test("a worktree stays while another agent works in it", async () => {
+  const { harness, agents, id, owner } = await asker()
+  try {
+    await agents.prompt(id, { message: "Ask me", images: [] })
+    await eventually(() => agents.needsInput(id))
+    await assert.rejects(
+      agents.removeWorktree(owner, false),
+      /"Asker" works in this worktree/
+    )
+    await agents.prompt(id, { message: "This one", images: [] })
+    await transcript(harness, id)
+    await eventually(() => !agents.isBusy(id))
+    // Now only git decides. This folder is not a repository.
+    await assert.rejects(
+      agents.removeWorktree(owner, false),
+      /uncommitted changes/
+    )
+    await agents.flushMeta()
+  } finally {
+    await harness.close(ctx)
+  }
+})
 
 void test("the agent list and a machine summary have the question", async () => {
   const { harness, agents, id } = await asker()
