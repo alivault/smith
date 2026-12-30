@@ -516,7 +516,11 @@ export function useAppShellShortcuts({
 
     if (key === "k") {
       event.preventDefault()
-      shortcutActionsRef.current.openCommandPalette()
+      // Held down, it must not open and close again and again.
+      if (event.repeat) return
+      if (context.commandPaletteOpen)
+        shortcutActionsRef.current.closeCommandPalette()
+      else shortcutActionsRef.current.openCommandPalette()
       return
     }
 
@@ -862,7 +866,8 @@ export function useAppShellShortcuts({
       },
     })),
     // On macOS, Command+K also opens the command palette, as in most Mac
-    // apps. Control+K (above) still works.
+    // apps, and closes it. Control+K (above) only opens it: in the open
+    // palette, Control+J and Control+K move down and up (user).
     ...(isMacPlatform
       ? [
           {
