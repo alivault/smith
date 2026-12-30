@@ -10,12 +10,7 @@ import {
   ParentAgentButton,
   useAgentInfo,
 } from "@/features/smith/agent/agent-lineage"
-import {
-  ArchiveIcon,
-  EllipsisIcon,
-  PencilIcon,
-  SquarePenIcon,
-} from "lucide-react"
+import { ArchiveIcon, EllipsisIcon, SquarePenIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -384,23 +379,6 @@ export const AppShellAgentHeader = React.memo(function AppShellAgentHeader({
                   <ArchiveIcon className="size-3" />
                   Archived
                 </span>
-              </TitleTooltip>
-            ) : null}
-            {isMobile && agentHeaderState.agentHasFile ? (
-              <TitleTooltip
-                title={`Rename agent (${formatShortcutLabel(appShortcut("E"))})`}
-              >
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Rename agent"
-                  className="size-4 shrink-0 rounded-sm text-muted-foreground [&_svg:not([class*='size-'])]:size-2.5"
-                  onClick={() => {
-                    actionsRef.current.onRenameAgent()
-                  }}
-                >
-                  <PencilIcon />
-                </Button>
               </TitleTooltip>
             ) : null}
           </div>
