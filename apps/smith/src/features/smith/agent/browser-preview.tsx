@@ -1206,6 +1206,11 @@ export function PreviewPanel({
   const frameLoadedRef = React.useRef("")
   /** The frame that fired `load`: until then, a spinner shows. */
   const [loadedFrameKey, setLoadedFrameKey] = React.useState("")
+  // The old page stays until the new one shows: a dev server that renders on
+  // the server can take seconds. The Reload button shows it (in a tiny
+  // toolbar, More has Reload), so nothing covers the page.
+  const pageLoading =
+    Boolean(opened) && !error && (loading || frameKey !== loadedFrameKey)
   const frameLocalhost = Boolean(opened?.localhost)
   React.useEffect(() => {
     if (!frameKey || !frameLocalhost) return
@@ -1566,6 +1571,9 @@ export function PreviewPanel({
             <ArrowRightIcon />
           </Button>
         </TitleTooltip>
+        <span role="status" className="sr-only">
+          {pageLoading ? "Loading the page" : ""}
+        </span>
         <TitleTooltip title="Reload">
           <Button
             size="icon-sm"
@@ -1575,7 +1583,7 @@ export function PreviewPanel({
             disabled={!opened || readOnly}
             onClick={reload}
           >
-            <RotateCwIcon />
+            {pageLoading ? <Spinner /> : <RotateCwIcon />}
           </Button>
         </TitleTooltip>
         <form
@@ -1762,7 +1770,7 @@ export function PreviewPanel({
                 />
               }
             >
-              <EllipsisIcon />
+              {pageLoading && tier === "tiny" ? <Spinner /> : <EllipsisIcon />}
             </DropdownMenuTrigger>
           </TitleTooltip>
           <DropdownMenuContent align="end" className="w-56">
@@ -1891,17 +1899,6 @@ export function PreviewPanel({
         </div>
       ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col bg-muted/30">
-        {opened && frameKey !== loadedFrameKey && !error ? (
-          // The old page stays until the new one shows: a dev server that
-          // renders on the server can take seconds.
-          <div
-            role="status"
-            aria-label="Loading the page"
-            className="pointer-events-none absolute top-2 right-2 z-10 rounded-full bg-background/90 p-1.5 shadow-sm"
-          >
-            <Spinner className="size-3.5" />
-          </div>
-        ) : null}
         {opened ? (
           // The same tree for all viewports, so that a change of the
           // viewport does not load the page again.
