@@ -360,11 +360,7 @@ type ReviewCommentProps = {
   ) => void
 }
 
-type FileReviewContentProps = GitScopedProps &
-  ReviewCommentProps & {
-    /** The history below the changes, in a repository. */
-    history?: React.ReactNode
-  }
+type FileReviewContentProps = GitScopedProps & ReviewCommentProps
 
 export function FileReviewContent(props: FileReviewContentProps) {
   return useFileReviewContentView(props)
@@ -375,7 +371,6 @@ function useFileReviewContentView({
   cwd,
   active,
   diffLineComments,
-  history,
   onAddDiffLineComment,
   onOpenFile,
 }: FileReviewContentProps) {
@@ -542,11 +537,6 @@ function useFileReviewContentView({
     setConfirmNukeWorkingTreeOpen(false)
   }
 
-  const shownHistory =
-    normalizedCwd && viewerContextId && files !== null && !filesQuery.error
-      ? history
-      : null
-
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <GitChangesErrorToast
@@ -651,13 +641,7 @@ function useFileReviewContentView({
           <DiffStyleToggle />
         </div>
       </div>
-      <div
-        className={cn(
-          "relative min-h-0 flex-1",
-          // The history is below it, at the bottom edge.
-          shownHistory && "safe-bottom-none"
-        )}
-      >
+      <div className="relative min-h-0 flex-1">
         {/* Isolated, so the sticky file headers stay below the shadows. */}
         <div
           ref={setChangesScrollElement}
@@ -744,7 +728,6 @@ function useFileReviewContentView({
           topHeight={changesScrollTopGradientHeight}
         />
       </div>
-      {shownHistory}
       <AlertDialog
         open={confirmNukeWorkingTreeOpen}
         onOpenChange={setConfirmNukeWorkingTreeOpen}

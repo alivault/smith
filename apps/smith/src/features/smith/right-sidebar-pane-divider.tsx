@@ -22,7 +22,6 @@ export function PaneDivider({
   divider,
   hidden = false,
   id,
-  label = "Resize panes",
   onCommit,
   onDoubleClick,
   onPreview,
@@ -30,12 +29,11 @@ export function PaneDivider({
 }: {
   /** Start a move: gives how far the line can move for a wanted distance. */
   begin: () => (delta: number) => number
-  divider: Pick<LayoutDivider, "direction" | "x" | "y" | "length">
+  divider: LayoutDivider
   /** One pane shows alone. */
   hidden?: boolean
   /** Its name for the motion of the panes (pane-motion.ts). */
   id?: string
-  label?: string
   /** Move the line by pixels. */
   onCommit: (delta: number) => void
   onDoubleClick?: () => void
@@ -53,7 +51,7 @@ export function PaneDivider({
     <div
       role="separator"
       data-pane-divider={id}
-      aria-label={label}
+      aria-label="Resize panes"
       aria-orientation={row ? "vertical" : "horizontal"}
       aria-valuemin={0}
       aria-valuemax={100}

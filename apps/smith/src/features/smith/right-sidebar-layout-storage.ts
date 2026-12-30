@@ -19,11 +19,11 @@
  */
 import {
   arriveTab,
-  closeTabs,
   createLayout,
   inheritedLayout,
   isDocument,
   mapPanes,
+  paneOfItem,
   parseLayout,
   selectTab,
   showConversationAlone,
@@ -55,7 +55,6 @@ import {
   RIGHT_SIDEBAR_LAST_LAYOUT_STORAGE_KEY,
   RIGHT_SIDEBAR_LAYOUTS_STORAGE_KEY,
   RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY,
-  RIGHT_SIDEBAR_OPENED_PLUGIN_TABS_STORAGE_KEY,
   RIGHT_SIDEBAR_OPEN_STORAGE_KEY,
   RIGHT_SIDEBAR_TAB_ORDER_STORAGE_KEY,
   RIGHT_SIDEBAR_WIDTHS_STORAGE_KEY,
@@ -77,10 +76,25 @@ type Entries = Record<
 >
 
 /**
- * Layouts without this version come from a time when the History tab opened
- * by itself. Now it opens only when the user asks for it.
+ * In older layouts, the history was in Changes, and its tab opened only when
+ * the user asked for it.
  */
-const LAYOUT_VERSION = 2
+const LAYOUT_VERSION = 3
+
+/**
+ * The History tab of an older layout is open where Changes is: that it was
+ * closed there only meant that the history was in Changes.
+ */
+function withHistoryAsChanges(layout: SidebarLayout): SidebarLayout {
+  const others = layout.closedPlugins.filter((id) => id !== GIT_HISTORY_TAB)
+  return {
+    ...layout,
+    closedPlugins:
+      others.includes(GIT_CHANGES_TAB) && !paneOfItem(layout, GIT_HISTORY_TAB)
+        ? [...others, GIT_HISTORY_TAB]
+        : others,
+  }
+}
 
 function parseJson(raw: string | null): unknown {
   try {
@@ -123,9 +137,7 @@ function readLayout(
 ) {
   const stored = parseLayout(layout, width)
   const parsed =
-    stored && v !== LAYOUT_VERSION
-      ? closeTabs(stored, [GIT_HISTORY_TAB])
-      : stored
+    stored && v !== LAYOUT_VERSION ? withHistoryAsChanges(stored) : stored
   return parsed && open === false ? showConversationAlone(parsed) : parsed
 }
 
@@ -280,17 +292,10 @@ const LEGACY_TOOL_ORDER: ReadonlyArray<SidebarTabItem> = [
 ]
 
 /** The plugin tabs that the user closed, for the window. */
-export function readClosedPluginTabs() {
-  return readPluginTabs(RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY)
-}
-
-/** The tabs with `onRequest` that the user opened on the phone. */
-export function readOpenedPluginTabs() {
-  return readPluginTabs(RIGHT_SIDEBAR_OPENED_PLUGIN_TABS_STORAGE_KEY)
-}
-
-function readPluginTabs(key: string): Array<RightSidebarPluginTabId> {
-  const stored = parseJson(safeLocalStorageGetItem(key))
+export function readClosedPluginTabs(): Array<RightSidebarPluginTabId> {
+  const stored = parseJson(
+    safeLocalStorageGetItem(RIGHT_SIDEBAR_CLOSED_PLUGIN_TABS_STORAGE_KEY)
+  )
   return Array.isArray(stored) ? stored.filter(isPluginRightSidebarTab) : []
 }
 

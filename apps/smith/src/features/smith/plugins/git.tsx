@@ -1,7 +1,7 @@
 /**
- * The web part of the Git plugin: the Changes tab with the history below it,
- * the History tab, and the commit diffs that they open. The views are in `git-views.tsx`, which loads
- * with the sidebar.
+ * The web part of the Git plugin: the Changes and History tabs, and the
+ * commit diffs that History opens. The views are in `git-views.tsx`, which
+ * loads with the sidebar.
  */
 import { DiffIcon, FileDiffIcon, HistoryIcon } from "lucide-react"
 
@@ -45,8 +45,6 @@ export const gitWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: GIT_HISTORY_TAB,
       title: "History",
-      // Until then, the history is at the bottom of the changes.
-      onRequest: true,
       icon: <HistoryIcon />,
       feature,
       featureMarker,

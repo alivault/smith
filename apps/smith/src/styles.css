@@ -141,7 +141,6 @@
  *   - a bar that does not scroll at the bottom (a footer, a form) gets
  *     pb-safe-N: its own bottom padding plus the inset.
  * Outside such a pane, --pane-safe-bottom is not set, and both add nothing.
- * safe-bottom-none stops it for a part that is not at the bottom.
  */
 /* The shimmer (shadcn/tailwind.css) moves a background, so the browser
    draws the text again in each frame. On a layer of its own, it draws only
@@ -152,10 +151,6 @@
 
 @utility safe-bottom-pane {
   --pane-safe-bottom: var(--safe-bottom);
-}
-
-@utility safe-bottom-none {
-  --pane-safe-bottom: 0px;
 }
 
 /* An edit of a user message hides the rows from the message on at once, and

@@ -19,14 +19,10 @@ import {
   PhoneSidebarTabStrip,
   type PhoneToolTab,
 } from "@/features/smith/phone-sidebar-tab-strip"
-import {
-  phoneHomeTab,
-  requestedPluginTabIds,
-} from "@/features/smith/plugins/registry"
+import { phoneHomeTab } from "@/features/smith/plugins/registry"
 import { GitHubPanel } from "@/features/smith/right-sidebar-github"
 import {
   readClosedPluginTabs,
-  readOpenedPluginTabs,
   readToolTabOrder,
 } from "@/features/smith/right-sidebar-layout-storage"
 import { LinearPanel } from "@/features/smith/right-sidebar-linear"
@@ -72,7 +68,6 @@ import {
   RIGHT_SIDEBAR_FILES_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_GITHUB_TAB_STORAGE_KEY,
   RIGHT_SIDEBAR_LINEAR_TAB_STORAGE_KEY,
-  RIGHT_SIDEBAR_OPENED_PLUGIN_TABS_STORAGE_KEY,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
 } from "@/lib/smith"
@@ -164,22 +159,7 @@ export function PhoneSidebar({
     MOBILE_BROWSER_TAB_STORAGE_KEY
   )
   const [closedPlugins, setClosedPlugins] = React.useState(readClosedPluginTabs)
-  const [openedTabs, setOpenedTabs] = React.useState(readOpenedPluginTabs)
-  const isPluginClosed = (id: RightSidebarPluginTabId) =>
-    requestedPluginTabIds().includes(id)
-      ? !openedTabs.includes(id)
-      : closedPlugins.includes(id)
   const setPluginClosed = (id: RightSidebarPluginTabId, closed: boolean) => {
-    if (requestedPluginTabIds().includes(id)) {
-      const others = openedTabs.filter((other) => other !== id)
-      const next = closed ? others : [...others, id]
-      setOpenedTabs(next)
-      safeLocalStorageSetItem(
-        RIGHT_SIDEBAR_OPENED_PLUGIN_TABS_STORAGE_KEY,
-        JSON.stringify(next)
-      )
-      return
-    }
     const others = closedPlugins.filter((other) => other !== id)
     const next = closed ? [...others, id] : others
     setClosedPlugins(next)
@@ -211,7 +191,7 @@ export function PhoneSidebar({
     if (isPluginRightSidebarTab(activeTab)) setPluginClosed(activeTab, false)
   })
   const shownPluginClosed =
-    isPluginRightSidebarTab(activeTab) && isPluginClosed(activeTab)
+    isPluginRightSidebarTab(activeTab) && closedPlugins.includes(activeTab)
   React.useEffect(() => {
     if (shownPluginClosed) reopenPlugin()
   }, [shownPluginClosed])
@@ -301,10 +281,6 @@ export function PhoneSidebar({
       setActiveDocument,
     })
   }
-  const openPluginTab = (id: RightSidebarPluginTabId) => {
-    setPluginClosed(id, false)
-    selectTab(id)
-  }
   // After its tab closes, the page shows the first tab. The closed tab is
   // also no longer the tab of the sidebar: that tab counts as open.
   const leaveClosedTab = (item: TabRowItem) => {
@@ -344,7 +320,7 @@ export function PhoneSidebar({
 
   // The page draws the fixed tabs itself.
   const plugins = support.plugins.filter(
-    (tab) => tab.fixedOnPhone || !isPluginClosed(tab.id)
+    (tab) => tab.fixedOnPhone || !closedPlugins.includes(tab.id)
   )
   const rowPlugins = plugins.filter((tab) => !tab.fixedOnPhone)
   const toolTab = (tool: ToolTab): PhoneToolTab => ({
@@ -419,11 +395,9 @@ export function PhoneSidebar({
           filePreviewPath={filePreviewPath}
           fileTabs={fileTabs}
           onAdd={(item) => {
-            if (isPluginRightSidebarTab(item)) openPluginTab(item)
-            else {
-              setToolOpen[item as ToolTab]?.(true)
-              selectTab(item)
-            }
+            if (isPluginRightSidebarTab(item)) setPluginClosed(item, false)
+            else setToolOpen[item as ToolTab]?.(true)
+            selectTab(item)
           }}
           onCloseAllDocuments={() =>
             closeDocuments(documents.map(sidebarDocumentId))
@@ -521,8 +495,6 @@ export function PhoneSidebar({
                 onOpenFile={(path, options = { pin: true }) =>
                   openFile(path, options)
                 }
-                onOpenTab={openPluginTab}
-                openedTabs={openedTabs}
               />
             </div>
           )
