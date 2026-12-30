@@ -1,12 +1,12 @@
 import * as React from "react"
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
   CheckIcon,
   ChevronsUpDownIcon,
-  DownloadIcon,
   GitBranchIcon,
   GitCommitIcon,
   RefreshCwIcon,
-  UploadIcon,
 } from "lucide-react"
 import {
   useIsMutating,
@@ -57,7 +57,7 @@ import { useMachineId } from "@/lib/smith/machine-context"
 
 // Hide a button label when the git toolbar is narrow. The label stays for
 // screen readers.
-/** Below this width, the action buttons show only their icons. */
+/** Below this width, the action buttons have only icons and numbers. */
 const NARROW_TOOLBAR_PX = 320
 
 /**
@@ -168,7 +168,6 @@ function GitRepositorySummary({
     ? `Detached HEAD${gitStatus.revision ? ` (${gitStatus.revision})` : ""}`
     : gitStatus.branch || gitStatus.label
 
-  const synced = gitStatus.ahead === 0 && gitStatus.behind === 0
   const title = [formatDisplayPath(normalizedCwd), gitStatus.title]
     .filter(Boolean)
     .join(" · ")
@@ -187,21 +186,16 @@ function GitRepositorySummary({
         <span className="min-w-0 truncate">{branchLabel}</span>
         <ChevronsUpDownIcon className="size-3.5 text-muted-foreground" />
       </Button>
-      {synced ? (
-        <CheckIcon className="size-3 shrink-0 text-emerald-500" />
-      ) : null}
-      {gitStatus.behind > 0 ? (
-        <span className="shrink-0 font-medium text-sky-500 tabular-nums">
-          ↓{gitStatus.behind}
-        </span>
-      ) : null}
-      {gitStatus.ahead > 0 ? (
-        <span className="shrink-0 font-medium text-amber-500 tabular-nums">
-          ↑{gitStatus.ahead}
-        </span>
-      ) : null}
     </div>
   )
+}
+
+const commits = (count: number) =>
+  `${count} ${count === 1 ? "commit" : "commits"}`
+
+/** How many commits a button moves; it stays when the label goes. */
+function CommitCount({ value }: { value: number }) {
+  return <span className="text-muted-foreground tabular-nums">{value}</span>
 }
 
 /** The branch and what the user can do with it, for Changes and History. */
@@ -247,13 +241,9 @@ export function GitPanelToolbar({
   const files = Array.isArray(filesQuery.data) ? filesQuery.data : []
   const hasRepository = Boolean(gitStatus)
   const hasChanges = Boolean(gitStatus?.dirty || files.length > 0)
-  const canPush = Boolean(
-    hasRepository && !gitStatus?.detached && (gitStatus?.ahead || 0) > 0
-  )
-  const canForcePush = gitStatusHasDiverged(gitStatus)
-  const canPull = Boolean(
-    hasRepository && !gitStatus?.detached && (gitStatus?.behind || 0) > 0
-  )
+  const ahead = gitStatus?.detached ? 0 : (gitStatus?.ahead ?? 0)
+  const behind = gitStatus?.detached ? 0 : (gitStatus?.behind ?? 0)
+  const diverged = gitStatusHasDiverged(gitStatus)
 
   const gitActionMutation = useMutation({
     mutationFn: async (action: Exclude<GitRemoteAction, "pull">) => {
@@ -329,18 +319,12 @@ export function GitPanelToolbar({
   const showCommitAction = Boolean(
     canCommit && viewerContextId && normalizedCwd && hasChanges
   )
-  const showPushAction = Boolean(
-    viewerContextId && normalizedCwd && canPush && (!gitActionBusy || pushing)
-  )
-  const showForcePushAction = Boolean(
-    viewerContextId &&
-    normalizedCwd &&
-    canForcePush &&
-    (!gitActionBusy || forcePushing)
-  )
-  const showPullAction = Boolean(
-    viewerContextId && normalizedCwd && canPull && (!gitActionBusy || pulling)
-  )
+  // The buttons have the numbers, so they stay while something runs.
+  const ready = Boolean(viewerContextId && normalizedCwd)
+  // The remote refuses a normal push of a branch that diverged.
+  const showPushAction = ready && ahead > 0 && !diverged
+  const showForcePushAction = ready && diverged
+  const showPullAction = ready && behind > 0
   const showFetchAction = Boolean(
     viewerContextId && normalizedCwd && hasRepository
   )
@@ -350,14 +334,14 @@ export function GitPanelToolbar({
   const narrowLabelClassName = narrow ? "sr-only" : undefined
 
   return (
-    // In a narrow sidebar, the action buttons show only their icons, so they
+    // In a narrow sidebar, the action buttons lose their labels, so they
     // stay on one row with the branch.
     <div
       ref={toolbarRef}
       className="flex flex-wrap items-center justify-between gap-2"
     >
       {/* A long branch name gets shorter before the buttons go below it. */}
-      <div className="flex min-w-0 flex-1 basis-40 items-center gap-1">
+      <div className="flex min-w-0 flex-1 basis-32 items-center gap-1">
         <GitRepositorySummary
           viewerContextId={viewerContextId}
           cwd={normalizedCwd}
@@ -385,6 +369,13 @@ export function GitPanelToolbar({
             </Button>
           </TitleTooltip>
         ) : null}
+        {/* After the button, so the button stays below the pointer. */}
+        {gitStatus?.ahead === 0 && gitStatus.behind === 0 ? (
+          <CheckIcon
+            aria-label="Up to date"
+            className="size-3 shrink-0 text-emerald-500"
+          />
+        ) : null}
       </div>
 
       {showActions ? (
@@ -408,7 +399,7 @@ export function GitPanelToolbar({
           ) : null}
           {showPushAction ? (
             <TitleTooltip
-              title="Push"
+              title={`Push ${commits(ahead)}`}
               kbd={formatShortcutLabel(appShortcut("P"))}
             >
               <Button
@@ -419,14 +410,15 @@ export function GitPanelToolbar({
                   gitActionMutation.mutate("push")
                 }}
               >
-                {pushing ? <Spinner /> : <UploadIcon />}
-                <span className={narrowLabelClassName}>Push</span>
+                {pushing ? <Spinner /> : <ArrowUpIcon />}
+                <span className={narrowLabelClassName}>Push</span>{" "}
+                <CommitCount value={ahead} />
               </Button>
             </TitleTooltip>
           ) : null}
           {showForcePushAction ? (
             <TitleTooltip
-              title="Force push"
+              title={`Force push ${commits(ahead)}`}
               kbd={formatShortcutLabel(appShortcut("Shift+P"))}
             >
               <Button
@@ -437,21 +429,26 @@ export function GitPanelToolbar({
                   gitActionMutation.mutate("force-push")
                 }}
               >
-                {forcePushing ? <Spinner /> : <UploadIcon />}
-                <span className={narrowLabelClassName}>Force Push</span>
+                {forcePushing ? <Spinner /> : <ArrowUpIcon />}
+                {/* Always with its label: it must not look like Push. */}
+                <span>Force Push</span> <CommitCount value={ahead} />
               </Button>
             </TitleTooltip>
           ) : null}
           {showPullAction ? (
-            <TitleTooltip title="Pull" kbd={formatShortcutLabel(pullShortcut)}>
+            <TitleTooltip
+              title={`Pull ${commits(behind)}`}
+              kbd={formatShortcutLabel(pullShortcut)}
+            >
               <Button
                 variant="outline"
                 size={isMobile ? "default" : "sm"}
                 disabled={gitActionBusy}
                 onClick={() => void pullChanges(normalizedCwd)}
               >
-                {pulling ? <Spinner /> : <DownloadIcon />}
-                <span className={narrowLabelClassName}>Pull</span>
+                {pulling ? <Spinner /> : <ArrowDownIcon />}
+                <span className={narrowLabelClassName}>Pull</span>{" "}
+                <CommitCount value={behind} />
               </Button>
             </TitleTooltip>
           ) : null}
