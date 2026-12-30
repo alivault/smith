@@ -266,6 +266,41 @@
   }
 }
 
+/* A line that divides two areas is half a pixel on a sharp screen: these are
+   the borders of one side, `divide-y`, and `h-(--line-width)`. A border around
+   a box (`border`) stays 1 px, as does the line of a rail under the pointer. */
+:root {
+  --line-width: 1px;
+}
+
+@media (min-resolution: 1.5dppx) {
+  :root {
+    --line-width: 0.5px;
+  }
+}
+
+@utility border-t {
+  border-top-width: var(--line-width);
+}
+
+@utility border-r {
+  border-right-width: var(--line-width);
+}
+
+@utility border-b {
+  border-bottom-width: var(--line-width);
+}
+
+@utility border-l {
+  border-left-width: var(--line-width);
+}
+
+@utility divide-y {
+  :where(& > :not(:last-child)) {
+    border-bottom-width: var(--line-width);
+  }
+}
+
 @utility rounded-full {
   corner-shape: round;
 }

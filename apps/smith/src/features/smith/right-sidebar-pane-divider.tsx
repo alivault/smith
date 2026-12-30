@@ -68,8 +68,8 @@ export function PaneDivider({
         "pointer-events-auto absolute z-20 touch-none bg-transparent outline-hidden after:absolute after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
         resizeRailPrimaryInteractiveClass,
         row
-          ? "w-2.5 -translate-x-1/2 cursor-col-resize after:inset-y-0 after:left-1/2 after:w-px pointer-coarse:w-5"
-          : "h-2.5 -translate-y-1/2 cursor-row-resize after:inset-x-0 after:top-1/2 after:h-px pointer-coarse:h-5",
+          ? "w-2.5 -translate-x-1/2 cursor-col-resize after:inset-y-0 after:left-1/2 after:w-(--line-width) hover:after:w-px focus-visible:after:w-px active:after:w-px pointer-coarse:w-5"
+          : "h-2.5 -translate-y-1/2 cursor-row-resize after:inset-x-0 after:top-1/2 after:h-(--line-width) hover:after:h-px focus-visible:after:h-px active:after:h-px pointer-coarse:h-5",
         hidden && "invisible"
       )}
       onDoubleClick={onDoubleClick}

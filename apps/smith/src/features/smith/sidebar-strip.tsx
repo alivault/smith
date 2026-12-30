@@ -66,7 +66,7 @@ export function SidebarStrip({ shownMachineId }: { shownMachineId: string }) {
         {pinned.length > 0 && recent.length > 0 ? (
           <div
             role="separator"
-            className="my-1 ml-1 h-px w-6 shrink-0 bg-sidebar-border"
+            className="my-1 ml-1 h-(--line-width) w-6 shrink-0 bg-sidebar-border"
           />
         ) : null}
         {agents(recent)}

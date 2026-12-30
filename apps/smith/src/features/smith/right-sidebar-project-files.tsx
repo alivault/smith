@@ -1474,7 +1474,7 @@ function FileTreeResizeHandle({
       aria-orientation="vertical"
       tabIndex={0}
       className={cn(
-        "absolute inset-y-0 left-0 z-20 w-3 -translate-x-1/2 cursor-col-resize touch-none bg-transparent outline-hidden after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-border/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
+        "absolute inset-y-0 left-0 z-20 w-3 -translate-x-1/2 cursor-col-resize touch-none bg-transparent outline-hidden after:absolute after:inset-y-0 after:left-1/2 after:w-px focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1",
         resizeRailPrimaryInteractiveClass
       )}
       onKeyDown={(event) => {
