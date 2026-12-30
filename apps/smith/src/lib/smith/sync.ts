@@ -142,6 +142,7 @@ function sameUserMessageBody(
     Boolean(left.queued) === Boolean(right.queued) &&
     left.streamingBehavior === right.streamingBehavior &&
     left.receivedAt === right.receivedAt &&
+    left.workStartedAt === right.workStartedAt &&
     (left.forkEntryId || "") === (right.forkEntryId || "")
   )
 }

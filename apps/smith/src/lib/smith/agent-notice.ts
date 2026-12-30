@@ -33,6 +33,8 @@ export type AgentNotice = {
   tone: AgentNoticeTone
   /** The rest of the summary line: a title, or a job name and its exit. */
   summary: string
+  /** How long a job ran, as the server wrote it: "25m". */
+  duration?: string
   /** The body. Markdown when `markdown` is true, otherwise plain text. */
   body: string
   markdown: boolean
@@ -198,8 +200,9 @@ function parseJobNotice(text: string): AgentNotice | null {
       summary: [
         name,
         `exit ${code}`,
-        duration + (restarted ? ", during a server restart" : ""),
+        ...(restarted ? ["during a server restart"] : []),
       ].join(" · "),
+      duration,
       // The summary has all of the first line.
       body: "",
       output: rest.slice(marker + ")\nLast output:\n".length),

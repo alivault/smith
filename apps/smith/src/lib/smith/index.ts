@@ -269,6 +269,8 @@ type UserItem = {
    * not send it.
    */
   receivedAt?: number
+  /** When the work that this message reports on began; older servers: absent. */
+  workStartedAt?: number
 }
 
 export type AssistantItem = {

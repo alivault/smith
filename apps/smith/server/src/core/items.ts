@@ -127,6 +127,11 @@ export type UserItem = {
   images: ConversationImage[]
   /** Wall-clock milliseconds when the agent got the message. */
   receivedAt?: number
+  /**
+   * For a report of an agent, or a notice of a job, watch or timer: when the
+   * agent gave that work, so `receivedAt` is its end.
+   */
+  workStartedAt?: number
 }
 
 export type AssistantItem = {
@@ -424,6 +429,59 @@ function isUserEntry(entry: EntryRecord) {
   return entry.model?.length === 1 && message?.role === "user"
 }
 
+/** The start of a notice about work that the agent gave away, and its ID. */
+const WORK_NOTICES = [
+  /^\[(?:Subagent|Agent) (\S+): (?:done|done, stopped|question)\]/,
+  /^\[Job [^\]]+\][\s\S]*?\(job (\w+)[:)]/,
+  /^\[Watch[^\]]*\][\s\S]*\n\(watch (\w+):/,
+  /^\[Timer[^\]]*\][\s\S]*\n\(timer (\w+)/,
+]
+
+/** The ID of the work that a user message reports on. */
+function reportedWork(text: string) {
+  if (!text.startsWith("[")) return undefined
+  for (const pattern of WORK_NOTICES) {
+    const id = pattern.exec(text)?.[1]
+    // After a question or a job that waits for input, the work goes on.
+    if (id)
+      return {
+        id,
+        ended:
+          !/^\[(?:[^\]]*: question|Job (?:waits|input|changed)[^\]]*)\]/.test(
+            text
+          ),
+      }
+  }
+  return undefined
+}
+
+/**
+ * The IDs of the work that a tool call gave away. An agent on another machine
+ * has the name `workbox:s12` in its report.
+ */
+function givenWork(block: ToolBlock): string[] {
+  const details = block.details as
+    | { agentId?: unknown; id?: unknown; machineLabel?: unknown }
+    | null
+    | undefined
+  const args = block.args as { action?: unknown; id?: unknown } | undefined
+  const ids =
+    block.name === "spawn_subagent"
+      ? [
+          details?.machineLabel
+            ? `${details.machineLabel}:${details.agentId}`
+            : details?.agentId,
+        ]
+      : block.name === "agents" && args?.action === "send"
+        ? [args.id, details?.agentId]
+        : block.name === "job_start" ||
+            block.name === "watch" ||
+            block.name === "schedule"
+          ? [details?.id]
+          : []
+  return ids.filter((id): id is string => typeof id === "string" && id !== "")
+}
+
 type ToolLocation = { item: AssistantItem; block: ToolBlock }
 
 /** The images of a message as URLs: `imageUrl(index)` names image `index`. */
@@ -455,6 +513,12 @@ export class ItemsBuilder {
   readonly #tools = new Map<string, ToolLocation>()
   /** The items made after the last snapshot: they can change in place. */
   #fresh = new WeakSet<ConversationItem>()
+  /**
+   * When the work that each agent, job, watch or timer does now began: with
+   * the first message to it after its last report, or with that report when
+   * a message came while it still worked on the one before.
+   */
+  readonly #work = new Map<string, { startedAt: number; reported: boolean }>()
   #lastContextTokens = 0
   #entryCount = 0
 
@@ -509,6 +573,16 @@ export class ItemsBuilder {
     return own
   }
 
+  /** When the work of a report began. The report can end that work. */
+  #workStart(text: string, receivedAt: number | undefined) {
+    const report = receivedAt === undefined ? undefined : reportedWork(text)
+    const work = report && this.#work.get(report.id)
+    if (!report || !work) return undefined
+    if (report.ended)
+      this.#work.set(report.id, { startedAt: receivedAt!, reported: true })
+    return work.startedAt
+  }
+
   #add(entry: EntryRecord) {
     const entryId = String(entry.id)
     const key = `entry:${entryId}`
@@ -517,13 +591,16 @@ export class ItemsBuilder {
     if (isUserEntry(entry)) {
       const message = entry.model?.[0] as MessageLike | undefined
       const receivedAt = validTime(message?.timestamp)
+      const text = messageText(message)
+      const workStartedAt = this.#workStart(text, receivedAt)
       this.#items.push({
         kind: "user",
         itemKey: key,
         forkEntryId: entryId,
-        text: messageText(message),
+        text,
         images: messageImageUrls(message, imageUrl),
         ...(receivedAt !== undefined ? { receivedAt } : {}),
+        ...(workStartedAt !== undefined ? { workStartedAt } : {}),
       })
       return
     }
@@ -597,6 +674,14 @@ export class ItemsBuilder {
         resultAt > (location.item.endedAt ?? location.item.startedAt ?? 0)
       ) {
         location.item.endedAt = resultAt
+      }
+      const startedAt = location.block.startedAt ?? resultAt
+      if (startedAt !== undefined && !location.block.isError) {
+        for (const id of givenWork(location.block)) {
+          const work = this.#work.get(id)
+          if (!work || work.reported)
+            this.#work.set(id, { startedAt, reported: false })
+        }
       }
       return
     }

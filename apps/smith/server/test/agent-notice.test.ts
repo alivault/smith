@@ -118,10 +118,8 @@ void test("the client reads job notices", () => {
   assert.equal(failed?.tone, "error")
   assert.equal(failed?.jobId, "j1")
   assert.equal(failed?.command, "pnpm build\n--watch")
-  assert.equal(
-    failed?.summary,
-    "build · exit 2 · 1 h 3 min, during a server restart"
-  )
+  assert.equal(failed?.summary, "build · exit 2 · during a server restart")
+  assert.equal(failed?.duration, "1 h 3 min")
   assert.equal(failed?.output, "error: x")
 
   const waits = parseAgentNotice(

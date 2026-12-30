@@ -47,6 +47,7 @@ import {
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
   TraceHeader,
+  TraceDescription,
   keepTraceHeaderInPlace,
   TraceChevron,
   TraceIcon,
@@ -1981,6 +1982,7 @@ function AgentNoticeCard({
             </span>
           ) : null}
         </span>
+        <NoticeDuration item={item} notice={notice} />
         <TraceChevron open={isOpen} />
       </TraceHeader>
 
@@ -2007,6 +2009,31 @@ function AgentNoticeCard({
         title={notice.summary}
       />
     </>
+  )
+}
+
+/** How long the work took that a notice reports on, as in the tool rows. */
+function NoticeDuration({
+  item,
+  notice,
+}: {
+  item: Extract<ConversationItem, { kind: "user" }>
+  notice: AgentNotice
+}) {
+  if (notice.duration)
+    return (
+      <TraceDescription data-notice-duration="true">
+        {notice.duration}
+      </TraceDescription>
+    )
+  if (item.workStartedAt === undefined || item.receivedAt === undefined)
+    return null
+  return (
+    <Elapsed
+      data-notice-duration="true"
+      endedAt={item.receivedAt}
+      startedAt={item.workStartedAt}
+    />
   )
 }
 

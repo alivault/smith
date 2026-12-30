@@ -239,3 +239,69 @@ void test("a user message has the time when the agent got it", () => {
     [7_000, undefined]
   )
 })
+
+void test("a report has the time when its work began", () => {
+  const call = (id: number, name: string, args: object, timestamp: number) => ({
+    id,
+    kind: "pi.assistant",
+    model: [
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: `c${id}`, name, arguments: args }],
+        timestamp,
+        durationMs: 0,
+      },
+    ],
+  })
+  const done = (id: number, details: object, timestamp: number) => ({
+    id: id + 1,
+    kind: "pi.tool-result",
+    model: [
+      {
+        role: "toolResult",
+        toolCallId: `c${id}`,
+        content: [{ type: "text", text: "ok" }],
+        details,
+        timestamp,
+      },
+    ],
+  })
+  const user = (id: number, text: string, timestamp: number) => ({
+    id,
+    kind: "pi.user",
+    model: [{ role: "user", content: text, timestamp }],
+  })
+  const send = { action: "send", id: "s2", message: "more" }
+  const items = itemsFromEntries(
+    [
+      call(1, "spawn_subagent", { goal: "x" }, 1_000),
+      done(1, { agentId: "s2" }, 1_100),
+      user(3, "[Subagent s2: question] T\nWhich?", 5_000),
+      call(4, "agents", send, 6_000),
+      done(4, { agentId: "s2" }, 6_100),
+      user(6, "[Subagent s2: done] T\nDone.", 9_000),
+      // It gets two messages, and answers the first one.
+      call(7, "agents", send, 10_000),
+      done(7, { agentId: "s2" }, 10_100),
+      call(9, "agents", send, 19_000),
+      done(9, { agentId: "s2" }, 19_100),
+      user(11, "[Subagent s2: done] T\nFirst.", 20_000),
+      user(12, "[Subagent s2: done] T\nSecond.", 26_000),
+      call(13, "watch", { kind: "url" }, 30_000),
+      done(13, { id: "77" }, 30_100),
+      user(
+        15,
+        "[Watch] Up\n(watch 77: url, 3 check(s))\nLast check:\nok",
+        40_000
+      ),
+      // No call gave this work, and a prompt is no report.
+      user(16, "[Subagent s9: done] T\nDone.", 41_000),
+      user(17, "hi", 42_000),
+    ] as never,
+    "abc"
+  )
+  assert.deepEqual(
+    items.flatMap((item) => (item.kind === "user" ? [item.workStartedAt] : [])),
+    [1_000, 1_000, 10_000, 20_000, 30_000, undefined, undefined]
+  )
+})
