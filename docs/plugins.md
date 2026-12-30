@@ -56,9 +56,11 @@ the plugin is off. A server without the marker is older, so the view shows.
 
 ### The Images plugin
 
-The Images tab lists the images of an agent and its subagents, by the message
-that they were made for. The server part (`server/src/plugins/builtin/images.ts`)
-answers `GET /api/plugins/images/list` in pages and `POST /api/plugins/images/star`.
+The Images tab shows the images of an agent and its subagents, one turn at a
+time. The server part (`server/src/plugins/builtin/images.ts`) answers
+`GET /api/plugins/images/turns` (the turns that have images),
+`GET /api/plugins/images/list` (the images, in pages; `request` for one turn)
+and `POST /api/plugins/images/star`.
 The list comes from an index of metadata (`<data>/image-index.sqlite`,
 `services/image-index.ts`), which fills when a conversation is first listed. You
 can delete it: Smith makes it again. Stars are a document of the conversation.

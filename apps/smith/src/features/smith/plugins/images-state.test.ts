@@ -4,9 +4,13 @@ import {
   catalogImageUrl,
   groupImages,
   imageName,
+  isTall,
   requestTime,
   tileFit,
   tileRatio,
+  turnImages,
+  turnsWith,
+  wholeRatio,
   withoutNewer,
   withPage,
   withStar,
@@ -31,7 +35,6 @@ const page = (
   requests,
   total: 9,
   all: 9,
-  counts: { all: 9, agent: 9, subagents: 0, user: 0, starred: 0 },
 })
 
 test("pages join: a group goes on over a page, an image counts once", () => {
@@ -136,4 +139,54 @@ test("the address of an image", () => {
   expect(catalogImageUrl(image("7:details"))).toBe(
     "/api/agent-image/s2/7/details"
   )
+})
+
+test("a turn has your images, one image for each file, and each subagent", () => {
+  const sub = { agentId: "s9", subagent: "Review" }
+  const turn = turnImages([
+    image("9:0", { path: "/a.png" }),
+    image("8:0", { ...sub, path: "/a.png" }),
+    image("7:0", { ...sub, path: "/b.png" }),
+    image("6:0", { ...sub, path: "/a.png" }),
+    image("5:0", { path: "/b.png" }),
+    image("4:0", { path: "/a.png" }),
+    // Screenshots of a browser have no file: each one counts.
+    image("3:0", { title: "localhost" }),
+    image("2:0", { title: "localhost" }),
+    image("1:0", { source: "user" }),
+    image("1:1", { source: "user" }),
+  ])
+  const ids = (images: Array<CatalogImage>) => images.map(({ id }) => id)
+  expect(ids(turn.yours)).toEqual(["1:0", "1:1"])
+  expect(turn.agent.map(({ versions }) => ids(versions))).toEqual([
+    ["9:0", "4:0"],
+    ["5:0"],
+    ["3:0"],
+    ["2:0"],
+  ])
+  expect(turn.subagents).toHaveLength(1)
+  expect(turn.subagents[0]).toMatchObject({ title: "Review", count: 3 })
+  expect(turn.subagents[0].stacks.map(({ image }) => image.id)).toEqual([
+    "8:0",
+    "7:0",
+  ])
+})
+
+test("the list of turns finds a message by its words", () => {
+  const turns = [
+    { id: "2", text: "Make the Button blue", count: 1 },
+    { id: "1", text: "Move the button", count: 3 },
+  ]
+  expect(turnsWith(turns, " ")).toBe(turns)
+  expect(turnsWith(turns, "button blue").map(({ id }) => id)).toEqual(["2"])
+  expect(turnsWith(turns, "red")).toEqual([])
+})
+
+test("a whole image keeps its shape, within limits", () => {
+  expect(wholeRatio({ width: 1600, height: 400 })).toBe(4)
+  expect(wholeRatio({ width: 390, height: 780 })).toBe(0.5)
+  expect(wholeRatio({ width: 39, height: 844 })).toBe(0.5)
+  expect(isTall({ width: 390, height: 844 })).toBe(true)
+  expect(isTall({ width: 844, height: 390 })).toBe(false)
+  expect(wholeRatio({})).toBe(4 / 3)
 })

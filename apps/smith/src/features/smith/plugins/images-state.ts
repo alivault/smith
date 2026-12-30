@@ -1,9 +1,11 @@
 /** The pure part of the Images tab: what the server answers, and what shows. */
 import { toolImageLabel } from "@/features/smith/conversation-images"
 
-/** Who the images are from, and whether only those with a star show. */
+/** Which images of all turns show. Without a filter, one turn shows. */
 export type ImageFilter = {
-  from: "all" | "agent" | "subagents" | "user"
+  /** The text that the images must match. Empty for all. */
+  search: string
+  /** Only those with a star. */
   starred: boolean
 }
 
@@ -30,6 +32,12 @@ export type CatalogImage = {
 
 export type CatalogRequest = { id: string; text: string; at?: number }
 
+/** A turn of the user that has images, with how many. */
+export type Turn = CatalogRequest & { count: number }
+
+/** All turns with images, the newest first (server: `turns`). */
+export type Turns = { turns: Array<Turn>; all: number }
+
 /** A part of the catalog from its start: one page, or some that joined. */
 export type Catalog = {
   images: Array<CatalogImage>
@@ -38,8 +46,6 @@ export type Catalog = {
   total: number
   /** All images, without a filter or a search. */
   all: number
-  /** How many images each choice of the filter would show. */
-  counts: Record<ImageFilter["from"] | "starred", number>
   /** The cursor for the images after it, when there are more. */
   next?: string
 }
@@ -77,6 +83,67 @@ export function withPage(catalog: Catalog, page: Catalog): Catalog {
       ...catalog.requests,
       ...page.requests.filter(({ id }) => !requests.has(id)),
     ],
+  }
+}
+
+/** An image, with the older images of the same file. */
+export type ImageStack = {
+  /** The newest one. */
+  image: CatalogImage
+  /** All, the newest first. */
+  versions: Array<CatalogImage>
+}
+
+/** One image for each file: an agent looks at the same file many times. */
+function stackVersions(images: ReadonlyArray<CatalogImage>) {
+  const stacks = new Map<string, ImageStack>()
+  for (const image of images) {
+    const key = image.path ?? image.id
+    const stack = stacks.get(key)
+    if (stack) stack.versions.push(image)
+    else stacks.set(key, { image, versions: [image] })
+  }
+  return [...stacks.values()]
+}
+
+export type TurnImages = {
+  /** What the user sent, in the order of the message. */
+  yours: Array<CatalogImage>
+  /** What the agent looked at, the newest first. */
+  agent: Array<ImageStack>
+  subagents: Array<{
+    id: string
+    title: string
+    count: number
+    stacks: Array<ImageStack>
+  }>
+}
+
+/** Who the images of a turn are from. `images` has the newest first. */
+export function turnImages(images: ReadonlyArray<CatalogImage>): TurnImages {
+  const yours: Array<CatalogImage> = []
+  const agent: Array<CatalogImage> = []
+  const subagents = new Map<string, Array<CatalogImage>>()
+  for (const image of images) {
+    if (image.subagent !== undefined) {
+      const own = subagents.get(image.agentId)
+      if (own) own.push(image)
+      else subagents.set(image.agentId, [image])
+    } else (image.source === "user" ? yours : agent).push(image)
+  }
+  return {
+    yours: yours.sort(
+      (left, right) =>
+        Number(left.entryId) - Number(right.entryId) ||
+        Number(left.index) - Number(right.index)
+    ),
+    agent: stackVersions(agent),
+    subagents: [...subagents].map(([id, own]) => ({
+      id,
+      title: own[0].subagent || "Subagent",
+      count: own.length,
+      stacks: stackVersions(own),
+    })),
   }
 }
 
@@ -141,6 +208,17 @@ export function tileRatio(image: Pick<CatalogImage, "width" | "height">) {
   return Math.min(MAX_RATIO, Math.max(MIN_RATIO, image.width / image.height))
 }
 
+/** The same for an image that shows whole, in the width of the list. */
+export function wholeRatio(image: Pick<CatalogImage, "width" | "height">) {
+  if (!image.width || !image.height) return 4 / 3
+  return Math.min(5, Math.max(1 / 2, image.width / image.height))
+}
+
+/** Taller than wide, as a screenshot of a phone. */
+export function isTall(image: Pick<CatalogImage, "width" | "height">) {
+  return wholeRatio(image) < 1
+}
+
 /** Icons and other small images keep their size: larger, they are blurry. */
 function isSmallImage(image: Pick<CatalogImage, "width" | "height">) {
   return (
@@ -167,4 +245,14 @@ export function tileFit(image: Pick<CatalogImage, "width" | "height">) {
   const flat =
     image.width && image.height && image.width / image.height > MAX_RATIO
   return flat ? "object-contain" : "object-cover object-top"
+}
+
+/** The turns whose message has all words of the text. */
+export function turnsWith(turns: Array<Turn>, text: string) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return turns
+  return turns.filter((turn) => {
+    const message = turn.text.toLowerCase()
+    return words.every((word) => message.includes(word))
+  })
 }

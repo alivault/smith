@@ -19,6 +19,7 @@ import {
   requestOf,
   type CatalogImage,
   type CatalogRequest,
+  type CatalogTurn,
 } from "../src/plugins/builtin/images.ts"
 import { SmithPluginHost } from "../src/plugins/host.ts"
 import { png } from "./fixtures/png.ts"
@@ -190,7 +191,6 @@ type Page = {
   requests: CatalogRequest[]
   total: number
   all: number
-  counts: Record<string, number>
   next?: string
 }
 
@@ -267,6 +267,25 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
     )
   })
   await withServer(data, async (url) => {
+    const turns = await fetch(
+      `${url}/api/plugins/images/turns?agent=${main}`
+    ).then(
+      (response) =>
+        response.json() as Promise<{ turns: CatalogTurn[]; all: number }>
+    )
+    assert.deepEqual(
+      turns.turns.map(({ id, text, count }) => [id, text, count]),
+      [
+        [requests[1], "Darker", 2],
+        [requests[0], "Make it like this", 9],
+      ]
+    )
+    assert.equal(turns.all, 11)
+    const turn = await list(url, main, `&request=${requests[1]}`)
+    assert.deepEqual(names(turn), ["user", "four.png"])
+    assert.equal(turn.total, 2)
+    assert.equal((await list(url, main, "&request=1")).total, 0)
+
     const page = await list(url, main)
     assert.deepEqual(names(page), [
       "user",
@@ -283,13 +302,6 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
     ])
     assert.equal(page.total, 11)
     assert.equal(page.all, 11)
-    assert.deepEqual(page.counts, {
-      all: 11,
-      agent: 6,
-      subagents: 2,
-      user: 3,
-      starred: 0,
-    })
     assert.equal(page.next, undefined)
     assert.deepEqual(
       page.requests.map(({ id, text }) => [id, text]),
@@ -340,15 +352,6 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
       page.images.map(({ id }) => id)
     )
 
-    assert.equal((await list(url, main, "&from=user")).total, 3)
-    assert.equal((await list(url, main, "&from=agent")).total, 6)
-    assert.equal((await list(url, main, "&from=subagents")).total, 2)
-    assert.equal(
-      (await fetch(`${url}/api/plugins/images/list?agent=${main}&from=x`))
-        .status,
-      400
-    )
-
     // The search: the file, the title, the subagent and the user message.
     const search = async (text: string, more = "") =>
       list(url, main, `&q=${encodeURIComponent(text)}${more}`)
@@ -358,11 +361,7 @@ void test("the catalog: groups, order, sources, pages, and each image once", asy
     const darker = await search(" darker ")
     assert.deepEqual(names(darker), ["user", "four.png"])
     assert.deepEqual(names(await search("darker four")), ["four.png"])
-    assert.equal((await search("darker", "&from=user")).total, 1)
-    assert.deepEqual(
-      [darker.total, darker.all, darker.counts.all, darker.counts.user],
-      [2, 11, 2, 1]
-    )
+    assert.deepEqual([darker.total, darker.all], [2, 11])
     const none = await search("darker one.png")
     assert.deepEqual([none.total, none.all], [0, 11])
     assert.equal((await search("like this", "&limit=2")).images.length, 2)

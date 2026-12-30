@@ -44,10 +44,6 @@ export const ImageStarsDoc = defineDoc<{ stars: Record<string, number> }>({
   initial: () => ({ stars: {} }),
 })
 
-/** Who an image is from. Each image is from exactly one of them. */
-const ORIGINS = ["agent", "subagents", "user"] as const
-export type ImageOrigin = (typeof ORIGINS)[number]
-
 const PAGE_SIZE = 60
 const MAX_PAGE_SIZE = 2000
 /** How much of a user message a group shows. */
@@ -79,6 +75,9 @@ export type CatalogImage = {
 }
 
 export type CatalogRequest = { id: string; text: string; at?: number }
+
+/** A turn of the user that has images, with how many. */
+export type CatalogTurn = CatalogRequest & { count: number }
 
 const imageId = (image: { entry: number; index: string }) =>
   `${image.entry}:${image.index}`
@@ -242,19 +241,10 @@ function absolutePath(
   return resolve(services.agents.meta(agentId).cwd, path)
 }
 
-function originOf(image: CatalogImage): ImageOrigin {
-  if (image.source === "user") return "user"
-  return image.subagent === undefined ? "agent" : "subagents"
-}
-
 function listCommand(index: ImageIndex): SmithPluginCommand {
   return {
     readOnly: true,
     async run({ agentId, body }, services, context) {
-      const from = body.from ?? "all"
-      const origin = ORIGINS.find((name) => name === from)
-      if (!origin && from !== "all")
-        throw new PluginCommandError("Unknown from")
       const starred = body.starred === "1"
       const limit = Math.min(
         MAX_PAGE_SIZE,
@@ -271,17 +261,13 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
         services.agents.meta(agentId).cwd,
         texts
       )
+      // Only the images of one turn.
+      const turn = body.request === undefined ? null : String(body.request)
       const matching: CatalogImage[] = []
-      const counts = { all: 0, agent: 0, subagents: 0, user: 0, starred: 0 }
       for (const image of images) {
-        if (!found(image)) continue
-        const from = originOf(image)
-        const fromMatches = !origin || from === origin
-        if (fromMatches && image.starred) counts.starred += 1
+        if (turn !== null && image.request !== turn) continue
         if (starred && !image.starred) continue
-        counts.all += 1
-        counts[from] += 1
-        if (fromMatches) matching.push(image)
+        if (found(image)) matching.push(image)
       }
       const start = startAfter(matching, body.before)
       const page = matching.slice(start, start + limit)
@@ -295,10 +281,32 @@ function listCommand(index: ImageIndex): SmithPluginCommand {
         total: matching.length,
         /** All images, without a filter or a search. */
         all: images.length,
-        /** How many images each choice of the filter would show. */
-        counts,
         ...(last && start + limit < matching.length ? { next: last.id } : {}),
       }
+    },
+  }
+}
+
+/** The turns that have images, the newest first. */
+function turnsCommand(index: ImageIndex): SmithPluginCommand {
+  return {
+    readOnly: true,
+    async run({ agentId }, services, context) {
+      const { images, requests } = await catalog(
+        index,
+        services,
+        agentId,
+        context
+      )
+      const counts = new Map<string, number>()
+      for (const { request } of images)
+        if (request) counts.set(request, (counts.get(request) ?? 0) + 1)
+      // `requests` has them in the order of the images.
+      const turns: CatalogTurn[] = [...requests.values()].map((request) => ({
+        ...request,
+        count: counts.get(request.id) ?? 0,
+      }))
+      return { ok: true, turns, all: images.length }
     },
   }
 }
@@ -385,6 +393,7 @@ export const imagesPlugin: SmithPlugin = {
     })
 
     contributions.command("list", listCommand(index))
+    contributions.command("turns", turnsCommand(index))
     contributions.command("star", starCommand(index, changed))
   },
 }
