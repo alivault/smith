@@ -63,6 +63,7 @@ export function IconAction({
   pressed,
   size = "icon-sm",
   tone = "default",
+  tooltipSide,
 }: {
   className?: string
   disabled?: boolean
@@ -73,9 +74,10 @@ export function IconAction({
   pressed?: boolean
   size?: "icon-xs" | "icon-sm"
   tone?: "default" | "destructive"
+  tooltipSide?: "top" | "right" | "bottom" | "left"
 }) {
   return (
-    <TitleTooltip title={label}>
+    <TitleTooltip title={label} side={tooltipSide}>
       <Button
         type="button"
         size={size}

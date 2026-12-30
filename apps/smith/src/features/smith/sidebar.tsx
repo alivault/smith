@@ -18,6 +18,7 @@ import {
   ChevronRightIcon,
   ClockIcon,
   FolderPlusIcon,
+  FolderXIcon,
   GitForkIcon,
   MessageCircleQuestionIcon,
   SearchIcon,
@@ -101,6 +102,7 @@ import {
   SmithMenuItems,
   useServerUpdateReady,
 } from "@/features/smith/server-restart"
+import { IconAction } from "@/features/smith/agent/shared"
 import { ProjectIcon } from "@/features/smith/project-icon"
 import { useSidebarAgentNumber } from "@/features/smith/sidebar-agent-numbers"
 import {
@@ -577,6 +579,14 @@ export function AgentStatusIcon({
   }
 }
 
+// Visible on each background of the row, also that of the current agent.
+const ARCHIVE_BUTTON_CLASS =
+  "hover:bg-sidebar-foreground/10 dark:hover:bg-sidebar-foreground/10"
+
+/** Fades the end of a line of a row below its archive buttons. */
+const FADE_UNDER_ARCHIVE =
+  "group-hover/agent:mask-[linear-gradient(to_left,transparent_var(--archive-width),black_calc(var(--archive-width)+1.75rem))] group-has-[[data-agent-archive]_:focus-visible]/agent:mask-[linear-gradient(to_left,transparent_var(--archive-width),black_calc(var(--archive-width)+1.75rem))] [@media(hover:none)]:mask-none"
+
 function SidebarAgentItem({
   entryKey,
   projectAgentsStore,
@@ -635,6 +645,24 @@ function SidebarAgentItem({
   const exactTimestamp =
     hasTimestamp && timestamp ? new Date(timestamp).toLocaleString() : undefined
   const showUnread = Boolean(entry.unread) && !entry.streaming
+  // Only an agent that is finished, as in the list of subagents. A touch
+  // screen has no hover: there, the menu of the row archives.
+  const { onDeleteAgent } = agentActions
+  const status = agentRowStatus(entry, subagents)
+  const canArchive = Boolean(
+    onDeleteAgent &&
+    entry.path &&
+    !entry.optimistic &&
+    !isMobile &&
+    (status === "done" || status === "idle")
+  )
+  const fadeUnderArchive =
+    canArchive &&
+    (entry.worktreeBranch
+      ? "[--archive-width:2.75rem]"
+      : "[--archive-width:1.25rem]") +
+      " " +
+      FADE_UNDER_ARCHIVE
   const agentButton = (
     <SidebarMenuButton
       type="button"
@@ -694,7 +722,12 @@ function SidebarAgentItem({
             ) : null}
           </span>
           {place || entry.worktreeBranch ? (
-            <span className="flex min-w-0 items-center gap-1 text-[11px] font-normal text-muted-foreground">
+            <span
+              className={cn(
+                "flex min-w-0 items-center gap-1 text-[11px] font-normal text-muted-foreground",
+                fadeUnderArchive
+              )}
+            >
               {place ? (
                 <>
                   <ProjectIcon project={project} className="size-3" />
@@ -777,6 +810,34 @@ function SidebarAgentItem({
             )}
           />
           {agentTrailingControls}
+          {canArchive ? (
+            // On the second line, so the time stays.
+            <span
+              data-agent-archive=""
+              className="absolute top-6.5 right-0.5 z-10 flex opacity-0 group-hover/agent:opacity-100 has-focus-visible:opacity-100 [@media(hover:none)]:hidden"
+            >
+              {entry.worktreeBranch ? (
+                <IconAction
+                  size="icon-xs"
+                  tooltipSide="right"
+                  className={ARCHIVE_BUTTON_CLASS}
+                  label="Archive and remove worktree…"
+                  icon={<FolderXIcon />}
+                  onClick={() =>
+                    onDeleteAgent?.(entry, { removeWorktree: true })
+                  }
+                />
+              ) : null}
+              <IconAction
+                size="icon-xs"
+                tooltipSide="right"
+                className={ARCHIVE_BUTTON_CLASS}
+                label="Archive"
+                icon={<ArchiveIcon />}
+                onClick={() => onDeleteAgent?.(entry)}
+              />
+            </span>
+          ) : null}
         </div>
       </AgentContextMenu>
     </SidebarMenuItem>
