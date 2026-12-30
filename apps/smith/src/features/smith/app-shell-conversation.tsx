@@ -1305,6 +1305,11 @@ function AppShellConversationScroller({
   )
 }
 
+/** Only the spinner, without a text. */
+function isWorkingSpinner({ label }: AppShellWorkingState) {
+  return label.trim() === "" || label === WORKING_LABEL
+}
+
 function AppShellMessagesWorkingIndicator({
   onCancel,
   state,
@@ -1312,23 +1317,14 @@ function AppShellMessagesWorkingIndicator({
   onCancel?: () => void
   state: AppShellWorkingState
 }) {
-  const liveSteps = useHasLiveSteps()
-  const working = state.label.trim() === "" || state.label === WORKING_LABEL
+  const working = isWorkingSpinner(state)
   const compacting = Boolean(state.cancelable)
-  // The spinner of the row of steps shows the work.
-  if (working && liveSteps) return null
-  // It waits for the user: the card of the question says so.
-  if (!working && !compacting && !state.done && !state.error) return null
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className={cn(
-        "flex w-full items-start gap-2 text-sm text-muted-foreground",
-        // In the place of the row of steps that can come next.
-        working && "-mt-2 pl-4"
-      )}
+      className="flex w-full items-start gap-2 text-sm text-muted-foreground"
     >
       <div className="min-w-0 flex-1">
         <div className="flex min-h-5 min-w-0 items-center justify-start gap-2">
@@ -1503,6 +1499,10 @@ function ConversationGroupView({
       messageId={messageId}
       className={cn(
         conversationItemClassName,
+        // The spinner is where the next row of steps comes: as close to the
+        // text before it as that row (`AssistantStepsGroup`). After a message
+        // of the user, that row starts a new item, at the full gap.
+        "[&>*+[data-working-spinner-row]]:-mt-2",
         // A hidden row has no gap: it stays only so that the question row
         // after it is a new row for the scroller.
         group.hidden && !workingFooter && "hidden"
@@ -1909,10 +1909,27 @@ function AppShellConversationWorkingFooter({
   // long gaps between steps never look idle.
   const workingState = useSelector(workingStateStore)
 
+  const liveSteps = useHasLiveSteps()
+
   if (!hasMessages || !workingState) return null
+  const spinner = isWorkingSpinner(workingState)
+  // The spinner of the row of steps shows the work. No empty box stays here:
+  // it would have a gap above it.
+  if (spinner && liveSteps) return null
+  // It waits for the user: the card of the question says so.
+  if (
+    !spinner &&
+    !workingState.cancelable &&
+    !workingState.done &&
+    !workingState.error
+  )
+    return null
 
   return (
-    <div className={conversationMessageColumnClassName}>
+    <div
+      className={conversationMessageColumnClassName}
+      data-working-spinner-row={spinner || undefined}
+    >
       <AppShellMessagesWorkingIndicator
         onCancel={onCancelCompaction}
         state={workingState}
