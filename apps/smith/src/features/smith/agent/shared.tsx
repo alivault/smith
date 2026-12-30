@@ -35,13 +35,12 @@ export const REVEAL_ON_HOVER =
   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
 
 /**
- * The buttons that float over the messages, above the composer: secondary and
- * default size, with an outline and a shadow (both stronger on a dark page,
- * else nobody sees them in some themes). The outline lies on the fill and the color
- * of the pointer is solid, so no text shows through.
+ * The colors of the buttons that float over the messages: the jump buttons
+ * and those above the composer. For the outline variant; solid, so no text
+ * shows through.
  */
 export const FLOATING_BUTTON_CLASS =
-  "max-w-full border-border bg-clip-border shadow-lg dark:border-foreground/20 dark:shadow-black/60 hover:bg-[color-mix(in_oklab,var(--secondary),var(--foreground)_7%)]"
+  "bg-secondary text-secondary-foreground hover:bg-accent dark:bg-secondary dark:hover:bg-accent"
 
 /**
  * Fades the right end of a row's text where hover actions overlay it. Set the

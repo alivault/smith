@@ -102,6 +102,7 @@ import {
   createConversationImageGalleryStore,
   type ConversationImageGalleryStore,
 } from "@/features/smith/conversation-image-gallery"
+import { FLOATING_BUTTON_CLASS } from "@/features/smith/agent/shared"
 import { collectConversationImages } from "@/features/smith/conversation-images"
 
 /**
@@ -182,7 +183,10 @@ function ConversationLatestMessageButton({
         variant="outline"
         size="icon"
         disabled={isDisabled}
-        className="pointer-events-auto relative rounded-full bg-secondary text-secondary-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-0 dark:bg-secondary dark:hover:bg-accent"
+        className={cn(
+          FLOATING_BUTTON_CLASS,
+          "pointer-events-auto relative rounded-full disabled:pointer-events-none disabled:opacity-0"
+        )}
         aria-label={label}
         onClick={onClick}
       >
@@ -242,7 +246,10 @@ function ConversationFirstMessageButton({
         variant="outline"
         size="icon"
         disabled={isDisabled}
-        className="pointer-events-auto relative rounded-full bg-secondary text-secondary-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-0 dark:bg-secondary dark:hover:bg-accent"
+        className={cn(
+          FLOATING_BUTTON_CLASS,
+          "pointer-events-auto relative rounded-full disabled:pointer-events-none disabled:opacity-0"
+        )}
         aria-label={
           loading ? "Jump to first message, loading" : "Jump to first message"
         }
@@ -297,7 +304,10 @@ function ConversationMessageJumpButton({
         variant="outline"
         size="icon"
         disabled={isDisabled && !canLoad}
-        className="pointer-events-auto relative rounded-full bg-secondary text-secondary-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-0 dark:bg-secondary dark:hover:bg-accent"
+        className={cn(
+          FLOATING_BUTTON_CLASS,
+          "pointer-events-auto relative rounded-full disabled:pointer-events-none disabled:opacity-0"
+        )}
         aria-label={loading ? `${label}, loading` : label}
         aria-busy={loading || undefined}
         onClick={onClick}

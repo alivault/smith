@@ -3,6 +3,7 @@ import { MessageCircleQuestionIcon, SquareTerminalIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { FLOATING_BUTTON_CLASS } from "@/features/smith/agent/shared"
+import { cn } from "@/lib/utils"
 
 /**
  * The cards in the conversation that wait for the user (a question, or an
@@ -128,8 +129,8 @@ export function WaitingCardChip({
   return (
     <Button
       type="button"
-      variant="secondary"
-      className={FLOATING_BUTTON_CLASS}
+      variant="outline"
+      className={cn(FLOATING_BUTTON_CLASS, "max-w-full shadow-sm")}
       onClick={show}
     >
       <Icon className="text-amber-500" />
