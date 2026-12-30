@@ -2,6 +2,7 @@ import * as React from "react"
 import { useTheme } from "next-themes"
 
 import {
+  APPLIED_THEME_COLOR_STORAGE_KEY,
   APPLIED_THEME_STORAGE_KEY,
   THEME_COLOR_MODE_STORAGE_KEY,
   THEME_STORAGE_KEY,
@@ -100,7 +101,9 @@ export function useSmithTheme() {
     }
     // The iPhone status bar (and Safari's tab bar) take their color from
     // theme-color. Use the page background of the theme that now applies.
-    const frame = window.requestAnimationFrame(syncThemeColorMeta)
+    const frame = window.requestAnimationFrame(() =>
+      syncPageColor(appliedTheme)
+    )
     return () => window.cancelAnimationFrame(frame)
   }, [appliedTheme, setTheme])
 
@@ -171,10 +174,21 @@ export function useThemeColorScheme() {
   return themeColorScheme(themeFamily, colorMode, systemTheme)
 }
 
-/** Set `<meta name="theme-color">` to the page background, one tag only. */
-function syncThemeColorMeta() {
+/**
+ * Set `<meta name="theme-color">` to the page background, one tag only, and
+ * keep the color for the script in index.html, which draws the next visit in
+ * it before the app runs.
+ */
+function syncPageColor(appliedTheme: string) {
+  const root = document.documentElement
+  root.style.removeProperty("background-color")
   const color = toHexColor(getComputedStyle(document.body).backgroundColor)
   if (!color) return
+  if (root.classList.contains(appliedTheme))
+    safeLocalStorageSetItem(
+      APPLIED_THEME_COLOR_STORAGE_KEY,
+      `${appliedTheme} ${color}`
+    )
   const tags = document.head.querySelectorAll<HTMLMetaElement>(
     'meta[name="theme-color"]'
   )

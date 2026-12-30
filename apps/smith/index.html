@@ -32,6 +32,41 @@
       content="#000000"
       media="(prefers-color-scheme: dark)"
     />
+    <!-- The theme of the last visit, before the first paint: the app sets it
+         only when its code runs, and until then the page would be white. The
+         app keeps these values (use-smith-theme.ts; tested in
+         index-html.test.ts). -->
+    <script>
+      ;(function () {
+        try {
+          var root = document.documentElement
+          var dark = matchMedia("(prefers-color-scheme: dark)").matches
+          var theme = localStorage.getItem("smith-applied-theme")
+          var auto =
+            (localStorage.getItem("smith-theme-color-mode") || "auto") ===
+            "auto"
+          if (!theme || theme === "system") theme = dark ? "dark" : "light"
+          // The system changed its scheme since the last visit.
+          if (auto)
+            theme = theme.replace(/(light|dark)$/, dark ? "dark" : "light")
+          root.classList.add(theme)
+          root.style.colorScheme = /dark$/.test(theme) ? "dark" : "light"
+          // The styles still load: the color itself.
+          var paint = (
+            localStorage.getItem("smith-applied-theme-color") || ""
+          ).split(" ")
+          if (paint[0] !== theme || !paint[1]) return
+          root.style.backgroundColor = paint[1]
+          document
+            .querySelectorAll('meta[name="theme-color"]')
+            .forEach(function (tag) {
+              tag.content = paint[1]
+            })
+        } catch (error) {
+          // Without storage, the app sets the theme.
+        }
+      })()
+    </script>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
   </head>

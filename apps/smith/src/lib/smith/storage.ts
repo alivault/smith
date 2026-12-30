@@ -14,6 +14,7 @@ export const MACHINE_FEATURES_STORAGE_KEY = "smith-machine-features"
 export const THEME_STORAGE_KEY = "smith-theme"
 export const THEME_COLOR_MODE_STORAGE_KEY = "smith-theme-color-mode"
 export const APPLIED_THEME_STORAGE_KEY = "smith-applied-theme"
+export const APPLIED_THEME_COLOR_STORAGE_KEY = "smith-applied-theme-color"
 // Stored name: do not change.
 export const DRAFT_PROJECT_STORAGE_KEY = "smith-draft-directory"
 // Stored name: do not change.
