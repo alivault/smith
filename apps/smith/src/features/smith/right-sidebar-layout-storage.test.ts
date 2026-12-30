@@ -15,6 +15,7 @@ import {
   paneOfItem,
   selectTab,
   showConversationAlone,
+  shrinkPane,
   shownPanes,
   splitWithTab,
   type SidebarLayout,
@@ -101,10 +102,36 @@ describe("per-agent layout", () => {
     expect(tabsOf(visit("a"))).toEqual([[CHANGES, "browser"], ["files"]])
   })
 
+  test("a draft starts with its conversation, and so does its agent", () => {
+    remember("a", split)
+    const draft = visit()
+    expect(isAlone(draft)).toBe(true)
+    expect(tabsOf(draft)).toEqual([[CHANGES], ["files"]])
+    const agent = visitAgentSidebar(LOCAL_MACHINE_ID, "b", [], {
+      continued: draft,
+    })
+    expect(isAlone(agent)).toBe(true)
+    expect(isAlone(visit("b"))).toBe(true)
+    // Other agents still take what the user used last.
+    expect(isAlone(visit("a"))).toBe(false)
+    expect(isAlone(visit("c"))).toBe(false)
+  })
+
+  test("the agent of a draft keeps the tools that the user opened there", () => {
+    remember("a", split)
+    const opened = shrinkPane(visit())
+    remember(undefined, opened)
+    const agent = visitAgentSidebar(LOCAL_MACHINE_ID, "b", [], {
+      continued: opened,
+    })
+    expect(isAlone(agent)).toBe(false)
+    expect(isAlone(visit())).toBe(true)
+  })
+
   test("a draft keeps its files, and its agent continues with them", () => {
     const layout = openTab({ ...split, cwd: "/a" }, "file:a.ts")
     remember(undefined, layout)
-    expect(visit()).toEqual(layout)
+    expect(visit()).toEqual(showConversationAlone(layout))
     // Another machine has other files.
     expect(tabsOf(visit(undefined, "remote"))).toEqual([[CHANGES], ["files"]])
     const sidebar = visitAgentSidebar(LOCAL_MACHINE_ID, "new", [], {

@@ -6,8 +6,9 @@
  * - One key of the agent's machine keeps the layouts of the newest
  *   `AGENT_LIMIT` agents, so the entries of deleted agents go.
  * - One global key keeps the last used layout. An agent takes it on its
- *   first visit, without the file and document tabs. A draft uses it, and
- *   keeps its own files, so the agent that it becomes starts the same way.
+ *   first visit, without the file and document tabs. A draft uses it, but
+ *   starts with only its conversation: the tools have nothing to show before
+ *   there is an agent. The agent that it becomes starts as the draft was.
  *
  * Older versions had a right sidebar beside the conversation. They kept
  * whether it was open next to the layout: a closed one is now the expanded
@@ -185,12 +186,14 @@ export function visitAgentSidebar(
     showConversation = false,
   }: { continued?: SidebarLayout; showConversation?: boolean } = {}
 ): SidebarLayout {
+  const last = readLast()
   const visit = (): SidebarLayout => {
-    const last = readLast()
     if (!agentId)
-      return last.draftMachine === machineId
-        ? last.layout
-        : inheritedLayout(last.layout)
+      return showConversationAlone(
+        last.draftMachine === machineId
+          ? last.layout
+          : inheritedLayout(last.layout)
+      )
     const width = legacyAgentWidth(machineId, agentId) ?? legacyWidth()
     const entry = readEntries(machineId)[agentId]
     return (
@@ -208,8 +211,10 @@ export function visitAgentSidebar(
   const layout = showConversation ? selectTab(arrived, "conversation") : arrived
   if (agentId) {
     writeEntry(machineId, readEntries(machineId), agentId, layout)
-    // The draft is an agent now: the next draft does not get its files.
-    if (continued) writeLast(layout)
+    // The draft is an agent now: the next draft does not get its files. When
+    // the user changed nothing in the draft, the last used layout stays: that
+    // the tools were hidden there was not a choice of the user.
+    if (continued && last.draftMachine !== undefined) writeLast(layout)
   }
   return layout
 }
