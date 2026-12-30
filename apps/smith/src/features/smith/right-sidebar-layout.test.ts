@@ -7,6 +7,7 @@ import {
 } from "@/features/smith/plugins/git-tabs"
 import {
   activeFileOf,
+  adjacentTab,
   arriveTab,
   canSplitWithTab,
   clampDividerDelta,
@@ -43,6 +44,7 @@ import {
   splitWithTab,
   visibleLayout,
   type LayoutNode,
+  type LayoutPane,
   type PaneSide,
   type SidebarLayout,
 } from "@/features/smith/right-sidebar-layout"
@@ -1160,5 +1162,27 @@ describe("room for a file or the Browser", () => {
       expect(show(left)).toContain("| 840 changes*")
       expect(show(closeTabs(left, ["file:a"]))).toContain("| 840 changes*")
     })
+  })
+})
+
+describe("adjacentTab", () => {
+  const pane = (tabs: Array<TabRowItem>, shown: TabRowItem): LayoutPane => ({
+    type: "pane",
+    id: tabs.join(),
+    tabs,
+    shown,
+    recent: [],
+  })
+  const tools = (shown: TabRowItem) => pane([CHANGES, "files", HISTORY], shown)
+  const talk = pane([TALK], TALK)
+
+  test("goes round in the order of the tabs", () => {
+    expect(adjacentTab([tools(CHANGES)], 1)).toBe("files")
+    expect(adjacentTab([tools(HISTORY)], 1)).toBe(CHANGES)
+    expect(adjacentTab([tools(CHANGES)], -1)).toBe(HISTORY)
+  })
+  test("skips a pane with one tab", () => {
+    expect(adjacentTab([talk, tools(CHANGES)], 1)).toBe("files")
+    expect(adjacentTab([talk], 1)).toBeUndefined()
   })
 })

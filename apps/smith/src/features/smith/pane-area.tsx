@@ -31,6 +31,7 @@ import {
 } from "@/features/smith/pane-row"
 import type { DesktopSidebarProps } from "@/features/smith/right-sidebar"
 import {
+  adjacentTab,
   besideConversation,
   clampDividerDelta,
   dropTargetAt,
@@ -42,10 +43,12 @@ import {
   nextPane,
   openSidePane,
   paneOfItem,
+  panesByFocus,
   PANE_STRIP_HEIGHT,
   pixelsOf,
   placeLayout,
   resizePanes,
+  selectTab,
   showConversationAlone,
   shownPanes,
   shrinkPane,
@@ -108,6 +111,11 @@ export type PaneAreaHandle = {
   toggleSidePanes: () => void
   /** Show the pane with the focus alone, or show all panes again. */
   toggleFocusedPane: () => void
+  /**
+   * Show the next (1) or previous (-1) tab of the pane that the user used
+   * last. Gives the tab, or undefined when no pane has another one.
+   */
+  showAdjacentTab: (offset: -1 | 1) => TabRowItem | undefined
 }
 
 /** Whether a tab of the layout can show now. */
@@ -308,6 +316,14 @@ export function PaneArea({
     toggleFocusedPane: () => {
       const pane = focusedPane(visible)
       setView(viewOf(pane), pane.id)
+    },
+    showAdjacentTab: (offset) => {
+      const item = adjacentTab(
+        panesByFocus(visible).filter((pane) => onScreen.includes(pane.id)),
+        offset
+      )
+      if (item) change((current) => selectTab(current, item))
+      return item
     },
   }))
 

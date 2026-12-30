@@ -58,6 +58,8 @@ import { TitleTooltip } from "@/components/ui/tooltip"
 import {
   appShortcut,
   matchesShortcutEvent,
+  nextTabShortcut,
+  previousTabShortcut,
 } from "@/features/smith/keyboard-shortcuts"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
 import { openFileInViewer } from "@/features/smith/file-links"
@@ -927,10 +929,11 @@ function startTerminalSession({
       terminal.loadAddon(fitAddon)
       terminal.open(terminalElement)
       terminalRef.current = terminal
-      // Let the terminal toggle shortcut through to the app, so it also
-      // hides the terminal while it has focus.
+      // Let these shortcuts through to the app: one hides the terminal while
+      // it has focus, the others go to the tabs beside it.
+      const appKeys = [appShortcut("J"), previousTabShortcut, nextTabShortcut]
       terminal.attachCustomKeyEventHandler(
-        (event) => !matchesShortcutEvent(event, appShortcut("J"))
+        (event) => !appKeys.some((keys) => matchesShortcutEvent(event, keys))
       )
       // The terminal takes the size of the viewer that the user works in.
       terminal.textarea?.addEventListener("focus", () => {

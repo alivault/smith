@@ -621,6 +621,22 @@ export function selectTab(
   )
 }
 
+/**
+ * The tab after (1) or before (-1) the shown one, round and round, in the
+ * first of `panes` that has more than one tab. Give them by focus: with the
+ * focus in a conversation that is alone in its pane, the tabs beside it
+ * change.
+ */
+export function adjacentTab(
+  panes: ReadonlyArray<LayoutPane>,
+  offset: -1 | 1
+): TabRowItem | undefined {
+  const pane = panes.find(({ tabs }) => tabs.length > 1)
+  if (!pane) return undefined
+  const { tabs, shown } = pane
+  return tabs[(tabs.indexOf(shown) + offset + tabs.length) % tabs.length]
+}
+
 /** Keep the preview tab of a file. */
 export function pinTab(layout: SidebarLayout, item: TabRowItem): SidebarLayout {
   const pane = paneOfItem(layout, item)

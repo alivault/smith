@@ -10,6 +10,8 @@ import {
   isMacPlatform,
   conversationNavModifierFlag,
   matchesShortcutEvent,
+  nextTabShortcut,
+  previousTabShortcut,
   pullShortcut,
   rightSidebarPaneShortcutKeys,
   type RightSidebarShortcutPane,
@@ -50,6 +52,8 @@ type ShortcutActions = {
   pushGitChanges: () => void | Promise<unknown>
   scrollConversationToBottom: () => void
   toggleFocusedPane: () => void
+  /** Whether a pane has another tab to show. */
+  showAdjacentTab: (offset: -1 | 1) => boolean
   toggleGitPanel: () => void
   toggleRightSidebarPane: (pane: RightSidebarShortcutPane) => void
   toggleTerminal: () => void
@@ -454,6 +458,13 @@ export function useAppShellShortcuts({
     shortcutActionsRef.current.toggleRightSidebarPane(pane)
   }
 
+  // Also in a terminal, which is one of the tabs.
+  const handleAdjacentTab = (event: KeyboardEvent, offset: -1 | 1) => {
+    if (event.defaultPrevented || getShortcutContext(event).modalOpen) return
+    if (shortcutActionsRef.current.showAdjacentTab(offset))
+      event.preventDefault()
+  }
+
   const handleGlobalShortcut = (event: KeyboardEvent) => {
     const key =
       event.altKey && event.code.startsWith("Key")
@@ -733,7 +744,8 @@ export function useAppShellShortcuts({
         { key: "]", offset: 1 },
       ] as const
     ).map(({ key, offset }) => ({
-      hotkey: { key, ...appModifierFlag },
+      // On Windows and Linux, Alt without Shift goes through the tabs.
+      hotkey: { key, shift: !isMacPlatform, ...appModifierFlag },
       callback: (event: KeyboardEvent) => {
         handleSidebarAgentSwitch(event, () => {
           openAdjacentSidebarGroup(offset)
@@ -744,6 +756,21 @@ export function useAppShellShortcuts({
           name: "Open previous or next project",
           description:
             "Open the first agent of the project above or below in the sidebar.",
+        },
+      },
+    })),
+    ...(
+      [
+        { hotkey: previousTabShortcut, offset: -1 },
+        { hotkey: nextTabShortcut, offset: 1 },
+      ] as const
+    ).map(({ hotkey, offset }) => ({
+      hotkey,
+      callback: (event: KeyboardEvent) => handleAdjacentTab(event, offset),
+      options: {
+        meta: {
+          name: "Show the previous or next tab",
+          description: "Go through the open tabs of the pane used last.",
         },
       },
     })),

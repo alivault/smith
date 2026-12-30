@@ -211,6 +211,8 @@ import {
   appShortcut,
   expandPaneShortcut,
   formatShortcutLabel,
+  nextTabShortcut,
+  previousTabShortcut,
   sidePanesShortcut,
   pullShortcut,
   rightSidebarPaneShortcut,
@@ -1892,6 +1894,13 @@ function useAppShellAgentWorkspaceView({
       return
     }
     paneAreaRef.current?.toggleSidePanes()
+  }
+
+  const showAdjacentTab = (offset: -1 | 1) => {
+    const item = paneAreaRef.current?.showAdjacentTab(offset)
+    // The composer lost the focus while another tab was in front of it.
+    if (item === "conversation") focusPrompt({ byUser: false })
+    return item !== undefined
   }
 
   const terminalsAvailable = useMachineFeature("native-pty")
@@ -3724,6 +3733,24 @@ function useAppShellAgentWorkspaceView({
               keywords: ["pane", "expand", "shrink", "zoom", "full"],
               onSelect: () => paneAreaRef.current?.toggleFocusedPane(),
             } satisfies AppCommand,
+            {
+              id: "next-tab",
+              group: "Workspace",
+              title: "Next tab",
+              description: "Show the next open tab of the pane",
+              shortcut: formatShortcutLabel(nextTabShortcut),
+              keywords: ["pane", "switch", "cycle"],
+              onSelect: () => void showAdjacentTab(1),
+            } satisfies AppCommand,
+            {
+              id: "previous-tab",
+              group: "Workspace",
+              title: "Previous tab",
+              description: "Show the previous open tab of the pane",
+              shortcut: formatShortcutLabel(previousTabShortcut),
+              keywords: ["pane", "switch", "cycle", "back"],
+              onSelect: () => void showAdjacentTab(-1),
+            } satisfies AppCommand,
           ]),
       {
         id: "open-preview",
@@ -4049,6 +4076,7 @@ function useAppShellAgentWorkspaceView({
       conversationFrameRef.current?.scrollConversationToBottom()
     },
     toggleFocusedPane: () => paneAreaRef.current?.toggleFocusedPane(),
+    showAdjacentTab,
     toggleGitPanel,
     toggleRightSidebarPane,
     toggleTerminal,

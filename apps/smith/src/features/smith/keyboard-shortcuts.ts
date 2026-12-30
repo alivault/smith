@@ -117,6 +117,10 @@ export const sidePanesShortcut = appShortcut("\\")
 /** Shows the pane that has the focus alone, or shows all panes again. */
 export const expandPaneShortcut = appShortcut("Shift+\\")
 
+/** Go through the tabs of a pane; Alt on all platforms. */
+export const previousTabShortcut = "Alt+["
+export const nextTabShortcut = "Alt+]"
+
 export function formatShortcutLabel(hotkey: string) {
   return formatForDisplay(hotkey, { useSymbols: true })
 }
