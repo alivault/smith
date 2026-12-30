@@ -112,21 +112,7 @@ export function HintText({
   return hint ? <TitleTooltip title={hint}>{text}</TitleTooltip> : text
 }
 
-/** "in 5m", "3h ago": a short time relative to now. */
-export function relativeTime(time: number | undefined, now = Date.now()) {
-  if (!time) return ""
-  const delta = time - now
-  const abs = Math.abs(delta)
-  const unit =
-    abs < 60_000
-      ? `${Math.max(1, Math.round(abs / 1000))}s`
-      : abs < 3_600_000
-        ? `${Math.round(abs / 60_000)}m`
-        : abs < 172_800_000
-          ? `${Math.round(abs / 3_600_000)}h`
-          : `${Math.round(abs / 86_400_000)}d`
-  return delta >= 0 ? `in ${unit}` : `${unit} ago`
-}
+export { relativeTime } from "@/features/smith/agent/relative-time"
 
 /** Re-render every `ms`, for times relative to now. */
 export function useNow(ms = 15_000) {

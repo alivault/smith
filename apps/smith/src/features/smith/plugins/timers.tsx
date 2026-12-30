@@ -5,18 +5,12 @@
  * object; the renderers read both forms.
  */
 import type { TabIndicator } from "@/features/smith/pane-tab"
-import { AlarmClockIcon, EyeIcon, XIcon } from "lucide-react"
+import * as React from "react"
+import { AlarmClockIcon, ChevronRightIcon, EyeIcon, XIcon } from "lucide-react"
 
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item"
-import { TitleTooltip } from "@/components/ui/tooltip"
+import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { ItemGroup } from "@/components/ui/item"
+import { TraceCollapsibleContent } from "@/components/ui/trace"
 import { REVEAL_ON_HOVER } from "@/features/smith/agent/shared"
 import {
   postAgentJson,
@@ -37,56 +31,18 @@ import type {
   RightSidebarPluginProps,
   SmithWebPlugin,
 } from "@/features/smith/plugins/contract"
+import {
+  timerFacts,
+  timerRowTime,
+  watchOutput,
+  type TimerItem,
+} from "@/features/smith/plugins/timers-model"
+import { cn } from "@/lib/utils"
 import { useMachineId } from "@/lib/smith/machine-context"
 import { toast } from "@/lib/smith/toast"
 
-type TimerItem = {
-  id: string
-  kind: "timer" | "watch"
-  label: string
-  message: string
-  status: "pending" | "done" | "cancelled" | "failed"
-  nextAt?: number
-  every?: string
-  cron?: string
-  timeoutAt?: number
-  runs: number
-  lastAt?: number
-  lastOutput?: string
-  endedAt?: number
-}
-
-const STATUS_TEXT: Record<TimerItem["status"], string> = {
-  pending: "Waiting",
-  done: "Done",
-  cancelled: "Cancelled",
-  failed: "Timed out",
-}
-
 function timersOf(state: Record<string, unknown> | undefined) {
   return Array.isArray(state?.timers) ? (state.timers as Array<TimerItem>) : []
-}
-
-/** "fires in 5m", "next check in 20s", or "due now". */
-function timeLeft(item: TimerItem, now: number) {
-  if (!item.nextAt || item.nextAt <= now)
-    return item.kind === "watch" ? "checks now" : "due now"
-  return `${item.kind === "watch" ? "next check" : "fires"} ${relativeTime(item.nextAt, now)}`
-}
-
-function describe(item: TimerItem, now: number) {
-  const parts: Array<string> = []
-  if (item.status === "pending") parts.push(timeLeft(item, now))
-  else parts.push(STATUS_TEXT[item.status])
-  if (item.every) parts.push(`every ${item.every}`)
-  if (item.cron) parts.push(`cron ${item.cron}`)
-  if (item.status === "pending" && item.timeoutAt)
-    parts.push(`gives up ${relativeTime(item.timeoutAt, now)}`)
-  if (item.runs)
-    parts.push(
-      `${item.runs} ${item.kind === "watch" ? "check" : "run"}${item.runs === 1 ? "" : "s"}`
-    )
-  return parts.join(" · ")
 }
 
 function useCancelTimer(viewerContextId: string, agentId: string | undefined) {
@@ -106,6 +62,89 @@ function cancelLabel(item: TimerItem) {
   return item.kind === "watch" ? "Stop watching" : "Cancel the timer"
 }
 
+/** One line, as a tool call in the conversation; the rest is in the open row. */
+function TimerRow({
+  item,
+  now,
+  onCancel,
+}: {
+  item: TimerItem
+  now: number
+  onCancel: () => void
+}) {
+  const Icon = item.kind === "watch" ? EyeIcon : AlarmClockIcon
+  const pending = item.status === "pending"
+  const output = watchOutput(item)
+  return (
+    <Collapsible role="listitem" className="group/row relative">
+      <CollapsibleTrigger className="group/timer flex min-h-8 w-full min-w-0 cursor-pointer items-start gap-2 rounded-md px-1.5 py-1.5 text-left text-sm transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50">
+        <Icon
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          aria-label={item.kind === "watch" ? "Watch" : "Timer"}
+        />
+        <span className="min-w-0 flex-1 truncate group-data-panel-open/timer:wrap-break-word group-data-panel-open/timer:whitespace-normal">
+          {item.label}
+        </span>
+        <span
+          className={cn(
+            "shrink-0 text-muted-foreground tabular-nums",
+            // The button to cancel takes this place; on a touch screen, it
+            // has its own.
+            pending &&
+              "group-hover/row:opacity-0 group-has-[[data-timer-cancel]_:focus-visible]/row:opacity-0 [@media(hover:none)]:mr-7"
+          )}
+        >
+          {timerRowTime(item, now)}
+        </span>
+        <ChevronRightIcon
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open/timer:rotate-90"
+        />
+      </CollapsibleTrigger>
+      {pending ? (
+        <span data-timer-cancel className="absolute top-0.5 right-7 flex">
+          <IconAction
+            className={REVEAL_ON_HOVER}
+            label={cancelLabel(item)}
+            icon={<XIcon />}
+            tone="destructive"
+            onClick={onCancel}
+          />
+        </span>
+      ) : null}
+      <TraceCollapsibleContent
+        rail={false}
+        className="mt-0 space-y-2 pt-0.5 pr-1.5 pb-3 pl-7.5 text-sm"
+      >
+        {item.message !== item.label ? (
+          <p className="wrap-break-word whitespace-pre-wrap text-muted-foreground">
+            {item.message}
+          </p>
+        ) : null}
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+          {timerFacts(item, now).map(([name, value]) => (
+            <React.Fragment key={name}>
+              <dt className="text-muted-foreground">{name}</dt>
+              <dd className="tabular-nums">{value}</dd>
+            </React.Fragment>
+          ))}
+          {output && pending ? (
+            <>
+              <dt className="text-muted-foreground">Last check</dt>
+              <dd className="tabular-nums">{relativeTime(item.lastAt, now)}</dd>
+            </>
+          ) : null}
+        </dl>
+        {output ? (
+          <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs wrap-anywhere whitespace-pre-wrap [tab-size:2] text-muted-foreground">
+            {output}
+          </pre>
+        ) : null}
+      </TraceCollapsibleContent>
+    </Collapsible>
+  )
+}
+
 function TimersSection({
   agentId,
   state,
@@ -118,44 +157,14 @@ function TimersSection({
   const items = timersOf(state)
   const now = useNow(5_000)
   const cancel = useCancelTimer(viewerContextId, agentId)
-  const row = (item: TimerItem) => {
-    const Icon = item.kind === "watch" ? EyeIcon : AlarmClockIcon
-    const pending = item.status === "pending"
-    return (
-      <Item
-        key={item.id}
-        size="sm"
-        className="group/row gap-2 px-1.5 py-1.5 hover:bg-muted/50"
-      >
-        <ItemMedia variant="icon">
-          <Icon aria-label={item.kind === "watch" ? "Watch" : "Timer"} />
-        </ItemMedia>
-        <ItemContent className="min-w-0">
-          <TitleTooltip title={`Message: ${item.message}`}>
-            <ItemTitle className="block max-w-full truncate">
-              {item.label}
-            </ItemTitle>
-          </TitleTooltip>
-          <ItemDescription>{describe(item, now)}</ItemDescription>
-          {item.lastOutput && item.kind === "watch" && pending ? (
-            <pre className="mt-1 line-clamp-3 font-mono text-[11px] whitespace-pre-wrap text-muted-foreground">
-              {item.lastOutput}
-            </pre>
-          ) : null}
-        </ItemContent>
-        {pending ? (
-          <ItemActions className={REVEAL_ON_HOVER}>
-            <IconAction
-              label={cancelLabel(item)}
-              icon={<XIcon />}
-              tone="destructive"
-              onClick={() => cancel(item.id)}
-            />
-          </ItemActions>
-        ) : null}
-      </Item>
-    )
-  }
+  const row = (item: TimerItem) => (
+    <TimerRow
+      key={item.id}
+      item={item}
+      now={now}
+      onCancel={() => cancel(item.id)}
+    />
+  )
   const active = items.filter((item) => item.status === "pending")
   const finished = items.filter((item) => item.status !== "pending")
   return (
