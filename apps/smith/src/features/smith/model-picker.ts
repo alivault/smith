@@ -103,7 +103,7 @@ export function recentModels(
     .slice(0, 5)
 }
 
-/** A catalog of at most this many models needs no "All models" step. */
+/** A catalog of at most this many models needs no rows of providers. */
 const SHORT_CATALOG = 7
 
 /**

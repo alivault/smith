@@ -63,8 +63,8 @@ import {
 import { cn } from "@/lib/utils"
 
 const RECENT_KEY = "smith-recent-models"
-/** The value of the "All models" row; the key of a model has a slash. */
-const ALL_MODELS = "all"
+/** The start of the value of a provider's row. */
+const PROVIDER = "provider:"
 const ROW_CLASS = "min-h-11 rounded-lg! md:min-h-8"
 
 export type ModelPickerActions = {
@@ -85,7 +85,7 @@ type PickerProps = ModelPickerActions & {
 
 /**
  * One button for the model and its effort. Its panel (on the phone, a sheet)
- * shows the recent models, all models with a search, and the effort. A click
+ * shows the recent models, the models of each provider, and the effort. A click
  * on a model keeps it open, so the user can also set the effort; Enter closes
  * it.
  */
@@ -299,7 +299,8 @@ function ModelList({
     saved: machineLocalStorageGetItem(machineId, RECENT_KEY),
   }))
   const first = firstModels(rows, current, opened)
-  const [all, setAll] = React.useState(false)
+  /** The provider whose models show; empty: the recent models. */
+  const [provider, setProvider] = React.useState("")
   const [query, setQuery] = React.useState("")
   const [active, setActive] = React.useState(current)
   const [refreshing, setRefreshing] = React.useState(false)
@@ -317,22 +318,31 @@ function ModelList({
       setActive(value)
       showCommandItem(inputRef.current, value)
     })
-  const showAll = () => {
+  /** The row to start at: the current model, or the first of the provider. */
+  const startOf = (id: string) => {
+    const models = rows.filter((row) => !id || row.provider === id)
+    return (models.find((row) => row.key === current) ?? models[0])?.key ?? ""
+  }
+  const showProvider = (id: string) => {
     focusInput()
-    setAll(true)
-    highlight(current)
+    setProvider(id)
+    highlight(startOf(id))
   }
   const showFirst = () => {
-    setAll(false)
+    setProvider("")
     setQuery("")
-    highlight(ALL_MODELS)
+    highlight(provider ? PROVIDER + provider : current)
     focusInput()
   }
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  // A search is in all models, also inside a provider.
+  const searching = terms.length > 0
+  const inside = searching || !!provider
   const groups = new Map<string, ModelRow[]>()
   for (const row of rows) {
-    if (!terms.every((term) => row.search.includes(term))) continue
+    if (searching && !terms.every((term) => row.search.includes(term))) continue
+    if (!searching && provider && row.provider !== provider) continue
     const group = groups.get(row.provider)
     if (group) group.push(row)
     else groups.set(row.provider, [row])
@@ -357,7 +367,7 @@ function ModelList({
       }}
     >
       <span className="truncate">{row.label}</span>
-      {!all &&
+      {!inside &&
       rows.some(
         (other) => other.label === row.label && other.provider !== row.provider
       ) ? (
@@ -384,10 +394,15 @@ function ModelList({
         if (query || event.nativeEvent.isComposing) return
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
           return
-        if (event.key === "ArrowRight" && active === ALL_MODELS) showAll()
-        else if (event.key === "ArrowRight") stepEffort(1)
-        else if (event.key === "ArrowLeft") stepEffort(-1)
-        else if (event.key === "Backspace" && all) showFirst()
+        if (event.key === "ArrowRight" && active.startsWith(PROVIDER))
+          showProvider(active.slice(PROVIDER.length))
+        else if (event.key === "ArrowRight" && !provider) stepEffort(1)
+        else if (event.key === "ArrowLeft" && !provider) stepEffort(-1)
+        else if (
+          provider &&
+          (event.key === "ArrowLeft" || event.key === "Backspace")
+        )
+          showFirst()
         else return
         event.preventDefault()
         event.stopPropagation()
@@ -396,7 +411,7 @@ function ModelList({
       {/* The input is there from the start, so typing starts a search. */}
       <div
         className={
-          all
+          inside
             ? "flex shrink-0 items-center gap-0.5 p-1 pb-0 [&>[data-slot=command-input-wrapper]]:min-w-0 [&>[data-slot=command-input-wrapper]]:flex-1 [&>[data-slot=command-input-wrapper]]:p-0"
             : "sr-only"
         }
@@ -406,7 +421,7 @@ function ModelList({
             event.stopPropagation()
         }}
       >
-        {all ? (
+        {inside ? (
           <IconAction
             icon={<ChevronLeftIcon />}
             label="Back to recent models"
@@ -416,16 +431,15 @@ function ModelList({
         <CommandInput
           ref={inputRef}
           value={query}
-          tabIndex={isMobile && !all ? -1 : undefined}
+          tabIndex={isMobile && !inside ? -1 : undefined}
           onValueChange={(value) => {
             setQuery(value)
-            if (value.trim()) setAll(true)
-            else highlight(current)
+            if (!value.trim()) highlight(startOf(provider))
           }}
-          placeholder="Search models"
+          placeholder="Search all models"
           className="text-base md:text-sm"
         />
-        {all ? (
+        {inside ? (
           <IconAction
             icon={
               <RefreshCwIcon
@@ -446,36 +460,41 @@ function ModelList({
         // A click keeps the focus in the input, so typing still searches.
         onMouseDown={(event) => event.preventDefault()}
         className={cn(
-          "max-h-none",
-          all &&
-            (isMobile
-              ? "h-[50svh]"
-              : "h-[min(20rem,calc(var(--available-height)-10rem))]")
+          isMobile
+            ? "max-h-[50svh]"
+            : "max-h-[min(20rem,calc(var(--available-height)-10rem))]",
+          // The panel must not change its height with each letter.
+          searching && "h-80"
         )}
       >
-        {all ? (
+        {inside ? (
           <>
             <CommandEmpty>No models match your search.</CommandEmpty>
-            {[...groups].map(([provider, models]) => (
-              <CommandGroup key={provider} heading={providerLabel(provider)}>
+            {[...groups].map(([id, models]) => (
+              <CommandGroup key={id} heading={providerLabel(id)}>
                 {models.map(item)}
               </CommandGroup>
             ))}
           </>
         ) : (
-          <CommandGroup>
-            {first.rows.map(item)}
+          <>
+            <CommandGroup>{first.rows.map(item)}</CommandGroup>
             {first.hasMore ? (
-              <CommandItem
-                value={ALL_MODELS}
-                className={cn(ROW_CLASS, "[&>svg:last-child]:hidden")}
-                onSelect={showAll}
-              >
-                All models
-                <ChevronRightIcon className="ml-auto text-muted-foreground" />
-              </CommandItem>
+              <CommandGroup className="border-t">
+                {[...groups.keys()].map((id) => (
+                  <CommandItem
+                    key={id}
+                    value={PROVIDER + id}
+                    className={cn(ROW_CLASS, "[&>svg:last-child]:hidden")}
+                    onSelect={() => showProvider(id)}
+                  >
+                    <span className="truncate">{providerLabel(id)}</span>
+                    <ChevronRightIcon className="ml-auto text-muted-foreground" />
+                  </CommandItem>
+                ))}
+              </CommandGroup>
             ) : null}
-          </CommandGroup>
+          </>
         )}
       </CommandList>
     </Command>
