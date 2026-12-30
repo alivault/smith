@@ -132,7 +132,7 @@ export function ComposerModelPicker({
   const button = (
     <Button
       type="button"
-      variant="secondary"
+      variant="ghost"
       size="xs"
       className="min-w-0 cursor-pointer gap-1.5"
       aria-label={`Model: ${model}${effort ? `, effort: ${effort}` : ""}`}
