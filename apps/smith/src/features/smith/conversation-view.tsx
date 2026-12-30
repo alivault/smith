@@ -1748,11 +1748,13 @@ const CompactionBlockCard = React.memo(function CompactionBlockCard({
 }) {
   return (
     <TraceCollapsible className="rounded-xl border bg-muted/20 px-3 py-2">
-      <TraceCollapsibleTrigger className="text-sm font-medium text-foreground">
-        <span>{compactionTriggerText(block)}</span>
+      <TraceCollapsibleTrigger className="w-full gap-2 text-sm font-medium text-foreground">
+        <span className="min-w-0 flex-1 truncate">
+          {compactionTriggerText(block)}
+        </span>
         {block.startedAt !== undefined ? (
           <Elapsed
-            className="ml-1 font-normal"
+            className="font-normal"
             data-compaction-duration="true"
             endedAt={block.endedAt}
             startedAt={block.startedAt}
@@ -1903,8 +1905,7 @@ function AgentNoticeCard({
       onOpenChange={setIsOpen}
       data-queue-handle={waiting || undefined}
       className={cn(
-        "max-w-full rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5",
-        isOpen ? "w-full" : "w-fit",
+        "w-full rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5",
         // Open, it is there to read.
         waiting && "min-w-0 transition-opacity",
         waiting && !isOpen && QUEUED_FADE_CLASS
@@ -1914,7 +1915,7 @@ function AgentNoticeCard({
           card. Only the agent link has its own hover. */}
       <div
         data-agent-notice-header="true"
-        className="group/notice-row flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="group/notice-row flex w-full min-w-0 cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
         onClick={(event) => {
           // The trigger and the agent link handle their own clicks.
           if ((event.target as HTMLElement).closest("button")) return
@@ -1947,7 +1948,10 @@ function AgentNoticeCard({
           </span>
         ) : null}
         {/* The trigger above is the keyboard control. */}
-        <span aria-hidden="true" className="flex min-w-0 items-center gap-1">
+        <span
+          aria-hidden="true"
+          className="flex min-w-0 flex-1 items-center gap-1"
+        >
           {state ? (
             <>
               <span className="shrink-0">·</span>
