@@ -2,6 +2,10 @@ import * as React from "react"
 
 import { useMessageScroller } from "@/components/ui/message-scroller"
 import { traceHeadersAbove } from "@/components/ui/trace"
+import {
+  stopScrollMomentum,
+  trackScrollMomentum,
+} from "@/features/smith/scroll-momentum"
 
 // Scroll behavior comes from the shadcn MessageScroller primitive. This module
 // adds the Smith extras on top of it: jumps to the previous or next user message and extra
@@ -105,59 +109,6 @@ function nextMessageJumpTop(viewport: HTMLElement) {
 
 // The primitive stops follow-output on wheel, touch, and scroll keys. A
 // synthetic wheel event reuses that path for other reader signals.
-/** How long after a jump the rest of a trackpad fling is dropped. */
-const MOMENTUM_GUARD_MS = 900
-/** A fling sends wheel events without a gap longer than this. */
-const WHEEL_GAP_MS = 150
-
-/** The time of the last wheel event of each conversation. */
-const lastWheelTimes = new WeakMap<HTMLElement, number>()
-
-/**
- * Stop the scroll momentum of a fling, so a jump lands where it should. A
- * smooth scroll stops it as a side effect; an instant jump does not:
- * - Touch (WebKit): momentum ends when the scroller stops being one for a
- *   moment.
- * - Trackpad: the system sends the rest of the fling as wheel events with
- *   falling deltas. Drop them for a short time, until a delta grows again,
- *   which is a new gesture of the reader. Only during a fling: this
- *   listener is not passive, and Safari computes the style of every element
- *   of the conversation again when it gets one.
- */
-function stopMomentum(viewport: HTMLElement) {
-  const overflow = viewport.style.overflowY
-  viewport.style.overflowY = "hidden"
-  void viewport.offsetHeight
-  viewport.style.overflowY = overflow
-
-  const lastWheel = lastWheelTimes.get(viewport)
-  if (lastWheel === undefined || performance.now() - lastWheel > WHEEL_GAP_MS) {
-    return
-  }
-
-  const until = performance.now() + MOMENTUM_GUARD_MS
-  let last = Number.POSITIVE_INFINITY
-  const onWheel = (event: WheelEvent) => {
-    if (!event.isTrusted) return
-    const delta = Math.abs(event.deltaY)
-    if (performance.now() > until || delta > last * 1.5 + 1) {
-      viewport.removeEventListener("wheel", onWheel, { capture: true })
-      return
-    }
-    last = delta
-    event.preventDefault()
-    event.stopImmediatePropagation()
-  }
-  viewport.addEventListener("wheel", onWheel, {
-    capture: true,
-    passive: false,
-  })
-  window.setTimeout(
-    () => viewport.removeEventListener("wheel", onWheel, { capture: true }),
-    MOMENTUM_GUARD_MS
-  )
-}
-
 function releaseFollowOutput(viewport: HTMLElement) {
   viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true }))
 }
@@ -249,7 +200,6 @@ export function useAppShellMessageScroll() {
     // above the bottom is how the reader leaves a new turn that the
     // scroller holds at the top.
     const handleDownwardWheel = (event: WheelEvent) => {
-      if (event.isTrusted) lastWheelTimes.set(viewport, performance.now())
       if (event.deltaY <= 0 || !event.isTrusted) return
       const maxScrollTop = viewport.scrollHeight - viewport.clientHeight
       if (viewport.scrollTop < maxScrollTop - 1) return
@@ -265,6 +215,7 @@ export function useAppShellMessageScroll() {
       }
     }
 
+    const untrackMomentum = trackScrollMomentum(viewport)
     syncJumpState()
     const resizeObserver =
       typeof ResizeObserver === "undefined"
@@ -287,6 +238,7 @@ export function useAppShellMessageScroll() {
     document.addEventListener("selectionchange", handleSelectionChange)
 
     return () => {
+      untrackMomentum()
       window.cancelAnimationFrame(frame)
       resizeObserver?.disconnect()
       viewport.removeEventListener("scroll", syncJumpState)
@@ -306,7 +258,7 @@ export function useAppShellMessageScroll() {
     const top = getTop(viewport)
     if (top === null) return
     releaseFollowOutput(viewport)
-    stopMomentum(viewport)
+    stopScrollMomentum(viewport)
     viewport.scrollTo({
       top: Math.max(0, top - JUMP_OFFSET_PX),
       behavior: "auto",
@@ -356,16 +308,16 @@ export function useAppShellMessageScroll() {
   }
   const jumpToNextMessage = () => jumpTo(nextMessageJumpTop)
   const scrollConversationToBottom = () => {
-    if (viewport) stopMomentum(viewport)
+    if (viewport) stopScrollMomentum(viewport)
     scrollToEnd({ behavior: "auto" })
   }
   const scrollConversationToTop = () => {
-    if (viewport) stopMomentum(viewport)
+    if (viewport) stopScrollMomentum(viewport)
     scrollToStart({ behavior: "auto" })
   }
 
-  const stopScrollMomentum = () => {
-    if (viewport) stopMomentum(viewport)
+  const takeOverScroll = () => {
+    if (viewport) stopScrollMomentum(viewport)
   }
 
   return {
@@ -381,7 +333,7 @@ export function useAppShellMessageScroll() {
     scrollConversationToBottom,
     scrollConversationToTop,
     setViewport,
-    stopScrollMomentum,
+    takeOverScroll,
     viewport,
   }
 }

@@ -882,7 +882,7 @@ function AppShellConversationScroller({
     scrollConversationToBottom,
     scrollConversationToTop,
     setViewport,
-    stopScrollMomentum,
+    takeOverScroll,
     viewport,
   } = useAppShellMessageScroll()
   const machineId = useMachineId()
@@ -1063,7 +1063,7 @@ function AppShellConversationScroller({
       return
     }
     if (scrollToTopWhenHeadShowsRef.current) return
-    stopScrollMomentum()
+    takeOverScroll()
     scrollToTopWhenHeadShowsRef.current = true
     let loading: Promise<boolean> = Promise.resolve(false)
     flushSync(() => {
