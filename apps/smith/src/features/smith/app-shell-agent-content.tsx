@@ -38,6 +38,10 @@ import {
   type UserMessageActions,
 } from "@/features/smith/conversation-view"
 import { ToolRenderContext } from "@/features/smith/tool-renderers/registry"
+import {
+  useShownWaiting,
+  WaitingButton,
+} from "@/features/smith/agent/waiting-button"
 import { WaitingCardChip } from "@/features/smith/agent/waiting-cards"
 import {
   SubagentsButton,
@@ -138,7 +142,9 @@ export function AppShellAgentContent({
     agentId: shownAgentId,
     cwd: agentState.cwd,
   }
-  const hasChip = useHasSubagents(viewerContextId, shownAgentId)
+  const hasSubagents = useHasSubagents(viewerContextId, shownAgentId)
+  const waiting = useShownWaiting(viewerContextId, shownAgentId)
+  const hasChip = hasSubagents || Boolean(waiting)
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   useChipSpace(rootRef, hasChip)
   const editAgentId = toolRenderContext.agentId
@@ -239,12 +245,18 @@ export function AppShellAgentContent({
               )}
             >
               {hasChip ? (
-                <SubagentsButton
-                  // An open popup closes when another agent shows.
-                  key={toolRenderContext.agentId}
-                  agentId={toolRenderContext.agentId}
-                  viewerContextId={viewerContextId}
-                />
+                // These two stay on one line: the second gets shorter.
+                <div className="flex max-w-full min-w-0 gap-2">
+                  {hasSubagents ? (
+                    <SubagentsButton
+                      // An open popup closes when another agent shows.
+                      key={toolRenderContext.agentId}
+                      agentId={toolRenderContext.agentId}
+                      viewerContextId={viewerContextId}
+                    />
+                  ) : null}
+                  {waiting ? <WaitingButton waiting={waiting} /> : null}
+                </div>
               ) : null}
               <WaitingCardChip
                 agentId={toolRenderContext.agentId}

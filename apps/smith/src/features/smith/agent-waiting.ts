@@ -17,11 +17,36 @@ export function agentWaitingTab(waiting: string) {
   return kind ? "plugin:timers" : "plugin:subagents"
 }
 
+/** The label without the names in parentheses, which can have some too. */
+function withoutNames(label: string) {
+  let depth = 0
+  let text = ""
+  for (const character of label) {
+    if (character === "(") depth += 1
+    else if (character === ")") depth -= 1
+    else if (depth === 0) text += character
+  }
+  // A name with only one parenthesis: the full label is better than a part.
+  return depth === 0 ? text.replace(/ {2,}/g, " ").trim() : label
+}
+
 /**
- * The header says "Waiting" only when the button of the subagents above the
- * composer does not already: it shows the state of a subagent that works, asks or
- * waits. A wait for subagents that are all done has no other sign.
+ * The short text of the button above the composer: the name of the one job,
+ * timer or watch ("Waiting on build"), else only what they are ("Waiting on a
+ * watch and 2 jobs").
  */
-export function headerShowsWaiting(waiting: string, activeSubagents: boolean) {
+export function agentWaitingText(waiting: string) {
+  const name = /^a (?:job|timer|watch) \((.+)\)$/.exec(waiting)?.[1]
+  return name && !name.includes(") and ")
+    ? `Waiting on ${name}`
+    : withoutNames(agentWaitingLabel(waiting))
+}
+
+/**
+ * The wait has its own button only when the button of the subagents next to
+ * it does not show it already: that has the state of a subagent that works,
+ * asks or waits. A wait for subagents that are all done has no other sign.
+ */
+export function waitingHasButton(waiting: string, activeSubagents: boolean) {
   return Boolean(waiting) && !(waiting === "subagents" && activeSubagents)
 }

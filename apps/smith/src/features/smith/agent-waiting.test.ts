@@ -1,6 +1,10 @@
 import { expect, test } from "vite-plus/test"
 
-import { agentWaitingTab, headerShowsWaiting } from "./agent-waiting"
+import {
+  agentWaitingTab,
+  agentWaitingText,
+  waitingHasButton,
+} from "./agent-waiting"
 
 test("the waiting icon opens the tab of what the agent waits on first", () => {
   const tabs = {
@@ -15,8 +19,24 @@ test("the waiting icon opens the tab of what the agent waits on first", () => {
 })
 
 test("the header does not say twice that the agent waits for subagents", () => {
-  expect(headerShowsWaiting("subagents", true)).toBe(false)
-  expect(headerShowsWaiting("subagents", false)).toBe(true)
-  expect(headerShowsWaiting("a job (build) and subagents", true)).toBe(true)
-  expect(headerShowsWaiting("", true)).toBe(false)
+  expect(waitingHasButton("subagents", true)).toBe(false)
+  expect(waitingHasButton("subagents", false)).toBe(true)
+  expect(waitingHasButton("a job (build) and subagents", true)).toBe(true)
+  expect(waitingHasButton("", true)).toBe(false)
+})
+
+test("the button names what the agent waits on", () => {
+  expect(agentWaitingText("a watch (Recorder health (3 days))")).toBe(
+    "Waiting on Recorder health (3 days)"
+  )
+  expect(
+    agentWaitingText(
+      "a watch (Health (3 days)) and 2 jobs (a, b) and subagents"
+    )
+  ).toBe("Waiting on a watch and 2 jobs and subagents")
+  expect(agentWaitingText("2 watches (a, b)")).toBe("Waiting on 2 watches")
+  expect(agentWaitingText("2 watches (a :(, b)")).toBe(
+    "Waiting on 2 watches (a :(, b)"
+  )
+  expect(agentWaitingText("subagents")).toBe("Waiting for subagents")
 })
