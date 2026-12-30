@@ -4,6 +4,7 @@ import {
   timerFacts,
   timerRowTime,
   watchOutput,
+  withCancelled,
   type TimerItem,
 } from "./timers-model"
 
@@ -43,6 +44,15 @@ test("a finished row shows when it ended, and that it did not work", () => {
     "Timed out 2h ago"
   )
   expect(timerRowTime({ ...watch, status: "cancelled" }, NOW)).toBe("Cancelled")
+})
+
+test("a stopped item shows at once as cancelled, a finished one stays", () => {
+  const done: TimerItem = { ...timer, status: "done", endedAt: NOW - MINUTE }
+  expect(withCancelled([watch, done], "1", NOW)).toEqual([
+    { ...watch, status: "cancelled", endedAt: NOW },
+    done,
+  ])
+  expect(withCancelled([watch, done], "2", NOW)).toEqual([watch, done])
 })
 
 test("an open row has the schedule", () => {

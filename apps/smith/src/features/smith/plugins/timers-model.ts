@@ -36,6 +36,15 @@ export function timerRowTime(item: TimerItem, now: number) {
   return ended || "Done"
 }
 
+/** The items after the user stopped one: it shows at once as cancelled. */
+export function withCancelled(items: TimerItem[], id: string, now: number) {
+  return items.map((item) =>
+    item.id === id && item.status === "pending"
+      ? { ...item, status: "cancelled" as const, endedAt: now }
+      : item
+  )
+}
+
 /** The lines about time in an open row, as pairs of a name and a value. */
 export function timerFacts(item: TimerItem, now: number) {
   const facts: Array<[string, string]> = []

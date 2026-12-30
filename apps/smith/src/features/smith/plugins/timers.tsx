@@ -6,6 +6,7 @@
  */
 import type { TabIndicator } from "@/features/smith/pane-tab"
 import * as React from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { AlarmClockIcon, ChevronRightIcon, EyeIcon, XIcon } from "lucide-react"
 
 import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -13,8 +14,11 @@ import { ItemGroup } from "@/components/ui/item"
 import { TraceCollapsibleContent } from "@/components/ui/trace"
 import { REVEAL_ON_HOVER } from "@/features/smith/agent/shared"
 import {
+  agentExtensionsQueryKey,
   postAgentJson,
+  refreshAgentExtensions,
   useAgentExtensions,
+  type AgentExtensionState,
 } from "@/features/smith/agent/agent-extensions"
 import {
   errorText,
@@ -35,6 +39,7 @@ import {
   timerFacts,
   timerRowTime,
   watchOutput,
+  withCancelled,
   type TimerItem,
 } from "@/features/smith/plugins/timers-model"
 import { cn } from "@/lib/utils"
@@ -47,14 +52,33 @@ function timersOf(state: Record<string, unknown> | undefined) {
 
 function useCancelTimer(viewerContextId: string, agentId: string | undefined) {
   const machineId = useMachineId()
-  return (id: string) => {
-    void postAgentJson(
-      machineId,
-      viewerContextId,
-      agentId,
-      "/api/agent/timer/cancel",
-      { id }
-    ).catch((error: unknown) => toast.error(errorText(error)))
+  const queryClient = useQueryClient()
+  return async (id: string) => {
+    if (!agentId) return
+    const queryKey = agentExtensionsQueryKey(viewerContextId, agentId)
+    // A read that is on its way still has the item as it was.
+    await queryClient.cancelQueries({ queryKey })
+    queryClient.setQueryData<AgentExtensionState>(
+      queryKey,
+      (state) =>
+        state && {
+          ...state,
+          timers: withCancelled(timersOf(state), id, Date.now()),
+        }
+    )
+    try {
+      await postAgentJson(
+        machineId,
+        viewerContextId,
+        agentId,
+        "/api/agent/timer/cancel",
+        { id }
+      )
+    } catch (error) {
+      toast.error(errorText(error))
+    }
+    // Also after an error: then the item is still there.
+    refreshAgentExtensions(queryClient, viewerContextId, agentId)
   }
 }
 
@@ -162,7 +186,7 @@ function TimersSection({
       key={item.id}
       item={item}
       now={now}
-      onCancel={() => cancel(item.id)}
+      onCancel={() => void cancel(item.id)}
     />
   )
   const active = items.filter((item) => item.status === "pending")

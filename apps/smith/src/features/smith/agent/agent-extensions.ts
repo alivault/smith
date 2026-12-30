@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 
 import { useSmithEvent } from "@/features/smith/agent/events"
 import { buildRequestUrl, fetchJson } from "@/features/smith/app-shell-utils"
@@ -21,6 +25,36 @@ export function agentExtensionsQueryKey(
   return ["smith", "agent-extensions", viewerContextId, agentId] as const
 }
 
+const refreshing = new WeakMap<QueryClient, Set<string>>()
+
+/**
+ * Read the state of an agent again after a change. Many components show parts
+ * of it and hear of the same change: together, they read it one time.
+ */
+export function refreshAgentExtensions(
+  queryClient: QueryClient,
+  viewerContextId: string,
+  agentId: string
+) {
+  const queryKey = agentExtensionsQueryKey(viewerContextId, agentId)
+  const id = JSON.stringify(queryKey)
+  const waiting = refreshing.get(queryClient) ?? new Set<string>()
+  refreshing.set(queryClient, waiting)
+  if (waiting.has(id)) return
+  waiting.add(id)
+  queueMicrotask(() => {
+    waiting.delete(id)
+    void (async () => {
+      // An invalidation does not start the first load again, so its answer
+      // could be from before this change.
+      const query = queryClient.getQueryState(queryKey)
+      if (query?.fetchStatus === "fetching" && query.data === undefined)
+        await queryClient.cancelQueries({ queryKey })
+      await queryClient.invalidateQueries({ queryKey })
+    })()
+  })
+}
+
 /**
  * The agent state, read again when the server says it changed. With `select`,
  * the caller renders only when that part changes.
@@ -36,15 +70,7 @@ export function useAgentExtensions<T = AgentExtensionState>(
   useSmithEvent("smith:agent-extensions", (detail) => {
     if (!agentId || (detail.agentId !== agentId && detail.agentId !== "*"))
       return
-    const queryKey = agentExtensionsQueryKey(viewerContextId, agentId)
-    void (async () => {
-      // An invalidation does not start the first load again, so its answer
-      // could be from before this change.
-      const query = queryClient.getQueryState(queryKey)
-      if (query?.fetchStatus === "fetching" && query.data === undefined)
-        await queryClient.cancelQueries({ queryKey })
-      await queryClient.invalidateQueries({ queryKey })
-    })()
+    refreshAgentExtensions(queryClient, viewerContextId, agentId)
   })
   return useQuery({
     queryKey: agentExtensionsQueryKey(viewerContextId, agentId ?? ""),

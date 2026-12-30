@@ -180,7 +180,8 @@ export class Scratchpad {
     const names = await readdir(dir).catch(() => [] as string[])
     const entries: ScratchEntry[] = []
     for (const name of names) {
-      if (!name.endsWith(".json")) continue
+      // The agent can have its own JSON files in this folder.
+      if (ENTRY_FILE.exec(name)?.[2] !== "json") continue
       try {
         entries.push(
           JSON.parse(await readFile(join(dir, name), "utf8")) as ScratchEntry

@@ -68,6 +68,19 @@ async function age(path: string, ms: number) {
   await utimes(path, time, time)
 }
 
+void test("the list has only entries, not the JSON files of the agent", async () => {
+  const dataDir = await tempDir("smith-scratch-list-")
+  await seed(dataDir, 7, entryId(1), Date.now())
+  const dir = join(dataDir, "scratch", "7")
+  await writeFile(join(dir, "arch.json"), JSON.stringify({ big: "data" }))
+  await writeFile(join(dir, "xray.json"), "[]")
+  const list = await new Scratchpad(dataDir).list(7)
+  assert.deepEqual(
+    list.map((entry) => entry.id),
+    [entryId(1)]
+  )
+})
+
 void test("put keeps the newest entries and drops old ones", async () => {
   const data = await tempDir("smith-scratch-test-")
   const scratch = new Scratchpad(data)
