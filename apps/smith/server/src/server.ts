@@ -48,6 +48,7 @@ import {
 } from "./services/browser-extension.ts"
 import { ApiError, sendError, sendJson, serveStatic } from "./http.ts"
 import { GitHubWatcher } from "./services/github-watch.ts"
+import { QuestionImages } from "./services/question-images.ts"
 import { WindowTabs } from "./services/window-tabs.ts"
 import { GitWatcher } from "./services/git.ts"
 import { HighlightService } from "./services/highlight.ts"
@@ -280,6 +281,9 @@ export async function startServer(options: {
       busy: agent.busy,
       needsInput: agent.needsInput,
     }))
+  const questionImages = new QuestionImages(
+    join(options.paths.dataDir, "question-images")
+  )
   const windowTabs = new WindowTabs({
     events: hub,
     pages: (agentId) =>
@@ -313,6 +317,7 @@ export async function startServer(options: {
     browser,
     userTabs,
     originals: runtime.originals,
+    questionImages,
     machines,
   })
   await agents.load()
@@ -376,6 +381,7 @@ export async function startServer(options: {
     gitWatcher,
     githubWatcher,
     windowTabs,
+    questionImages,
     terminals,
     highlight,
     startedAt: Date.now(),

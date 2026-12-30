@@ -12,6 +12,7 @@
  * The agent decides when to use `ask_user`. The system prompt recommends it,
  * but Smith does not check final answers for plain-text questions.
  */
+import type { JsonValue } from "@earendil-works/chord/json"
 import Type from "typebox"
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 
@@ -19,15 +20,17 @@ import { registerAgentFeature } from "../core/agent-features.ts"
 import {
   answerQuestion,
   askAndWait,
+  askedAlready,
   cancelQuestions,
   pendingQuestions,
   QuestionsDoc,
+  type Question,
   type QuestionAnswer,
   type QuestionsState,
 } from "../core/questions.ts"
 import { StringEnum } from "../core/schema.ts"
 import { agentIdOf, type HostBridge } from "./host.ts"
-import { json, registerState, textResult } from "./util.ts"
+import { cwdOf, errorResult, json, registerState, textResult } from "./util.ts"
 
 export {
   answerQuestion,
@@ -49,6 +52,12 @@ const optionSchema = Type.Union([
   Type.Object({
     label: Type.String(),
     description: Type.Optional(Type.String()),
+    image: Type.Optional(
+      Type.String({
+        description:
+          "Path of an image file (png, jpg, gif, webp, avif, svg) of this option",
+      })
+    ),
   }),
 ])
 
@@ -63,73 +72,103 @@ const fieldSchema = Type.Object({
   placeholder: Type.Optional(Type.String()),
 })
 
-const askTool = defineTool({
-  name: "ask_user",
-  description: [
-    "Ask the user a question and wait for the answer, also for hours and across restarts.",
-    "Use it for every question to the user, also the offer at the end of a report ('Should I fix X?'): a question in plain text gives the user no buttons. Write the report first, then call ask_user last. Do not ask what you can find yourself.",
-    "Kinds: choice (one option), multi (several options), confirm (yes or no), text, form (fields).",
-  ].join(" "),
-  parameters: Type.Object({
-    question: Type.String({ description: "The question, in markdown" }),
-    kind: Type.Optional(
-      StringEnum(["choice", "multi", "text", "form", "confirm"])
-    ),
-    options: Type.Optional(Type.Array(optionSchema)),
-    allow_other: Type.Optional(
-      Type.Boolean({
-        description: "The user can also type another answer",
+const createAskTool = (host?: HostBridge) =>
+  defineTool({
+    name: "ask_user",
+    description: [
+      "Ask the user a question and wait for the answer, also for hours and across restarts.",
+      "Use it for every question to the user, also the offer at the end of a report ('Should I fix X?'): a question in plain text gives the user no buttons. Write the report first, then call ask_user last. Do not ask what you can find yourself.",
+      "Kinds: choice (one option), multi (several options), confirm (yes or no), text, form (fields).",
+      "To let the user choose between versions of something visual (mockups, screenshots, icons), give each option an image: the user sees them side by side, can enlarge each one, and chooses. Put one version in each image. For one image about the whole question, use images.",
+    ].join(" "),
+    parameters: Type.Object({
+      question: Type.String({ description: "The question, in markdown" }),
+      kind: Type.Optional(
+        StringEnum(["choice", "multi", "text", "form", "confirm"])
+      ),
+      options: Type.Optional(Type.Array(optionSchema)),
+      allow_other: Type.Optional(
+        Type.Boolean({
+          description: "The user can also type another answer",
+        })
+      ),
+      images: Type.Optional(
+        Type.Array(Type.String(), {
+          description: "Paths of image files to show with the question",
+        })
+      ),
+      fields: Type.Optional(Type.Array(fieldSchema)),
+      placeholder: Type.Optional(Type.String()),
+    }),
+    replay: "safe",
+    async execute(args, api, context) {
+      const options = (args.options ?? []).map((option) =>
+        typeof option === "string" ? { label: option } : option
+      )
+      const kind =
+        args.kind ??
+        (args.fields?.length ? "form" : options.length > 0 ? "choice" : "text")
+      const images = args.images ?? []
+      const paths = [
+        ...images,
+        ...options.flatMap(({ image }) => (image ? [image] : [])),
+      ]
+      let imageFiles: Question["imageFiles"]
+      // A rerun after a restart has its copies: the files can be gone now.
+      if (paths.length > 0 && !(await askedAlready(api, context))) {
+        const store = (await host?.ready(context.abortSignal))?.questionImages
+        try {
+          if (!store) throw new Error("This server cannot show images")
+          imageFiles = await store.keep(await cwdOf(api, context), paths)
+        } catch (error) {
+          return errorResult(
+            `${error instanceof Error ? error.message : String(error)}. The user did not see the question.`
+          )
+        }
+      }
+      const question = await askAndWait(api, context, {
+        prompt: args.question,
+        kind,
+        ...(options.length > 0 ? { options } : {}),
+        ...(args.fields?.length ? { fields: args.fields } : {}),
+        ...(args.allow_other ? { allowOther: true } : {}),
+        ...(args.placeholder ? { placeholder: args.placeholder } : {}),
+        ...(images.length > 0 ? { images } : {}),
+        ...(imageFiles ? { imageFiles } : {}),
       })
-    ),
-    fields: Type.Optional(Type.Array(fieldSchema)),
-    placeholder: Type.Optional(Type.String()),
-  }),
-  replay: "safe",
-  async execute(args, api, context) {
-    const options = (args.options ?? []).map((option) =>
-      typeof option === "string" ? { label: option } : option
-    )
-    const kind =
-      args.kind ??
-      (args.fields?.length ? "form" : options.length > 0 ? "choice" : "text")
-    const question = await askAndWait(api, context, {
-      prompt: args.question,
-      kind,
-      ...(options.length > 0 ? { options } : {}),
-      ...(args.fields?.length ? { fields: args.fields } : {}),
-      ...(args.allow_other ? { allowOther: true } : {}),
-      ...(args.placeholder ? { placeholder: args.placeholder } : {}),
-    })
-    const id = question.id
-    if (question.cancelled || !question.answer) {
-      return textResult("The user closed the question without an answer.", {
-        isError: true,
-        details: { questionId: id, status: "cancelled" },
-      })
-    }
-    const { images = [], ...answer } = question.answer
-    const attached =
-      images.length === 0
-        ? ""
-        : images.length === 1
-          ? "an image"
-          : `${images.length} images`
-    const text =
-      answer.via === "chat"
-        ? `The user answered in chat: ${answer.text}`
-        : answer.via === "agent"
-          ? `Another agent answered your question with a message: ${answer.text}`
-          : !attached
-            ? `The user answered: ${answer.text}`
-            : answer.text.trim()
-              ? `The user answered with ${attached}: ${answer.text}`
-              : `The user answered with ${attached}.`
-    return {
-      output: [{ type: "text" as const, text }, ...images],
-      details: json({ questionId: id, status: "answered", answer }),
-    }
-  },
-})
+      const id = question.id
+      const shown: Record<string, JsonValue> = question.imageFiles
+        ? { imageFiles: question.imageFiles as unknown as JsonValue }
+        : {}
+      if (question.cancelled || !question.answer) {
+        return textResult("The user closed the question without an answer.", {
+          isError: true,
+          details: json({ questionId: id, status: "cancelled", ...shown }),
+        })
+      }
+      const { images: pasted = [], ...answer } = question.answer
+      const attached =
+        pasted.length === 0
+          ? ""
+          : pasted.length === 1
+            ? "an image"
+            : `${pasted.length} images`
+      const text =
+        answer.via === "chat"
+          ? `The user answered in chat: ${answer.text}`
+          : answer.via === "agent"
+            ? `Another agent answered your question with a message: ${answer.text}`
+            : !attached
+              ? `The user answered: ${answer.text}`
+              : answer.text.trim()
+                ? `The user answered with ${attached}: ${answer.text}`
+                : `The user answered with ${attached}.`
+      return {
+        output: [{ type: "text" as const, text }, ...pasted],
+        details: json({ questionId: id, status: "answered", answer, ...shown }),
+      }
+    },
+  })
 
 registerState({
   key: "questions",
@@ -220,6 +259,6 @@ export function createAskExtension(host?: HostBridge) {
   })
   return defineExtension({
     name: "ask",
-    tools: [askTool],
+    tools: [createAskTool(host)],
   })
 }

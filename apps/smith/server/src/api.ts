@@ -54,6 +54,7 @@ import * as githubPrs from "./services/github-prs.ts"
 import * as prWrites from "./services/github-pr-writes.ts"
 import * as prActions from "./services/github-pr-actions.ts"
 import * as githubActions from "./services/github-actions.ts"
+import type { QuestionImages } from "./services/question-images.ts"
 import {
   TABS_REQUEST_EVENT,
   type TabsReply,
@@ -99,6 +100,7 @@ export type ApiContext = {
   gitWatcher: git.GitWatcher
   githubWatcher: GitHubWatcher
   windowTabs: WindowTabs
+  questionImages: QuestionImages
   terminals: Terminals
   highlight: HighlightService
   startedAt: number
@@ -155,6 +157,10 @@ const INLINE_IMAGE_TYPES = new Set([
   "image/gif",
   "image/webp",
 ])
+
+/** An SVG opened from this origin could run script: allow none. */
+const INERT_IMAGE_POLICY =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
 
 function draftCwdFromKey(key: string | undefined) {
   if (!key?.startsWith("draft:")) return undefined
@@ -1059,9 +1065,7 @@ export function createApi(api: ApiContext) {
         ? "private, max-age=31536000, immutable"
         : "no-cache",
       "x-content-type-options": "nosniff",
-      // An SVG opened from this origin could run script: allow none.
-      "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+      "content-security-policy": INERT_IMAGE_POLICY,
     }
     // A video player asks for parts of the file (Safari needs this to play).
     const range = byteRange(request.raw.headers.range, image.size)
@@ -1162,6 +1166,28 @@ export function createApi(api: ApiContext) {
       return HANDLED
     }
   )
+
+  // The copy of an image that an `ask_user` question shows. Its key is the
+  // hash of its bytes, so the browser can keep it for good.
+  router.get("/api/question-image/:key", async (request, response) => {
+    const image = await api.questionImages.find(request.params.key ?? "")
+    if (!image) throw notFound("Unknown image")
+    response.writeHead(200, {
+      "content-type": image.mimeType,
+      "content-length": image.size,
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": INERT_IMAGE_POLICY,
+    })
+    if (request.method === "HEAD") {
+      response.end()
+      return HANDLED
+    }
+    createReadStream(image.path)
+      .on("error", () => response.destroy())
+      .pipe(response)
+    return HANDLED
+  })
 
   router.post("/api/highlight", async (request) => {
     const body = await request.body<{ code?: unknown; language?: unknown }>()

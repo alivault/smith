@@ -68,6 +68,8 @@ type ImageLightboxProps = {
   caption?: React.ReactNode
   /** Buttons next to the close button. */
   actions?: React.ReactNode
+  /** The Enter key, for the main action. A button with the focus keeps it. */
+  onEnter?: () => void
 }
 
 type Point = {
@@ -308,6 +310,7 @@ export function ImageLightbox({
   imageAt,
   caption,
   actions,
+  onEnter,
 }: ImageLightboxProps) {
   const canNavigate = Boolean(onIndexChange) && count > 1
   const hasPrevious = index > 0
@@ -328,6 +331,16 @@ export function ImageLightbox({
   // the popup and not on the window.
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (
+      event.key === "Enter" &&
+      onEnter &&
+      !event.repeat &&
+      event.target === event.currentTarget
+    ) {
+      event.preventDefault()
+      onEnter()
+      return
+    }
     if (base) {
       const scale = zoomTarget(event.key)
       if (scale !== undefined) {

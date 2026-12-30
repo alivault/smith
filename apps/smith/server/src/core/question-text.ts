@@ -10,7 +10,7 @@ export type QuestionView = {
   id?: string
   prompt: string
   kind: string
-  options?: Array<{ label: string; description?: string }>
+  options?: Array<{ label: string; description?: string; image?: string }>
   fields?: Array<{
     name: string
     label?: string
@@ -19,6 +19,8 @@ export type QuestionView = {
     required?: boolean
   }>
   allowOther?: boolean
+  /** The paths of images that show with the question. */
+  images?: string[]
 }
 
 function clipText(text: string, max: number) {
@@ -26,12 +28,23 @@ function clipText(text: string, max: number) {
 }
 
 /** A view of a stored question, without its answer and its times. */
-export function questionView(question: QuestionView): QuestionView {
+export function questionView(
+  question: QuestionView & { imageFiles?: Record<string, { path: string }> }
+): QuestionView {
+  // The other agent can work in another folder: give it absolute paths.
+  const pathOf = (image: string) => question.imageFiles?.[image]?.path ?? image
   return {
     ...(question.id ? { id: question.id } : {}),
     prompt: question.prompt,
     kind: question.kind,
-    ...(question.options?.length ? { options: question.options } : {}),
+    ...(question.options?.length
+      ? {
+          options: question.options.map((option) =>
+            option.image ? { ...option, image: pathOf(option.image) } : option
+          ),
+        }
+      : {}),
+    ...(question.images?.length ? { images: question.images.map(pathOf) } : {}),
     ...(question.fields?.length ? { fields: question.fields } : {}),
     ...(question.allowOther ? { allowOther: true } : {}),
   }
@@ -50,6 +63,8 @@ export function questionText(questions: readonly QuestionView[], max = 6000) {
       `${questions.length > 1 ? `Open question ${index + 1} of ${questions.length}` : "Open question"} (ask_user, ${question.kind}):`,
       clipText(question.prompt.trim(), Math.floor(each / 2)),
     ]
+    if (question.images?.length)
+      lines.push(`Images: ${clipText(question.images.join(", "), 1000)}`)
     if (question.kind === "confirm") lines.push("Answer yes or no.")
     if (question.options?.length) {
       lines.push(
@@ -57,7 +72,7 @@ export function questionText(questions: readonly QuestionView[], max = 6000) {
       )
       for (const option of question.options.slice(0, 20))
         lines.push(
-          `- ${clipText(option.label, 200)}${option.description ? ` — ${clipText(option.description, 300)}` : ""}`
+          `- ${clipText(option.label, 200)}${option.description ? ` — ${clipText(option.description, 300)}` : ""}${option.image ? ` (image: ${option.image})` : ""}`
         )
       if (question.options.length > 20)
         lines.push(`- (${question.options.length - 20} more)`)

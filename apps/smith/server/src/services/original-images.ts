@@ -37,9 +37,6 @@ const EXTENSIONS: Record<string, string> = {
   "image/gif": "gif",
   "image/webp": "webp",
 }
-const MIME_TYPES = Object.fromEntries(
-  Object.entries(EXTENSIONS).map(([mime, ext]) => [ext, mime])
-)
 
 export type OriginalImage = {
   path: string
@@ -55,13 +52,19 @@ export function imageKey(bytes: Uint8Array) {
 export class OriginalImages {
   readonly dir: string
   readonly #maxBytes: number
+  /** The file extension of each type that the folder takes. */
+  readonly #extensions: Record<string, string>
   /** The bytes in the folder; unknown until the first write scans it. */
   #total: number | undefined
   #pruning: Promise<void> | undefined
 
-  constructor(dir: string, options: { maxBytes?: number } = {}) {
+  constructor(
+    dir: string,
+    options: { maxBytes?: number; extensions?: Record<string, string> } = {}
+  ) {
     this.dir = dir
     this.#maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
+    this.#extensions = options.extensions ?? EXTENSIONS
   }
 
   /**
@@ -73,7 +76,7 @@ export class OriginalImages {
     model: { data: string },
     original: { bytes: Uint8Array; mimeType: string }
   ) {
-    const ext = EXTENSIONS[original.mimeType.toLowerCase()]
+    const ext = this.#extensions[original.mimeType.toLowerCase()]
     if (!ext) return
     try {
       const key = imageKey(Buffer.from(model.data, "base64"))
@@ -96,16 +99,20 @@ export class OriginalImages {
   }
 
   /** The original of the model image `modelBytes`, if the folder has it. */
-  async find(modelBytes: Uint8Array): Promise<OriginalImage | undefined> {
-    const key = imageKey(modelBytes)
-    for (const ext of Object.values(EXTENSIONS)) {
+  async find(modelBytes: Uint8Array) {
+    return this.findKey(imageKey(modelBytes))
+  }
+
+  /** The file of a key, if the folder has it. */
+  async findKey(key: string): Promise<OriginalImage | undefined> {
+    for (const [mimeType, ext] of Object.entries(this.#extensions)) {
       const path = join(this.dir, `${key}.${ext}`)
       const info = await stat(path).catch(() => undefined)
       if (!info?.isFile()) continue
       // Used now: the pruning keeps it longer.
       const now = new Date()
       void utimes(path, now, now).catch(() => undefined)
-      return { path, mimeType: MIME_TYPES[ext]!, size: info.size }
+      return { path, mimeType, size: info.size }
     }
     return undefined
   }

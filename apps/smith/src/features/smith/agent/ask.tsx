@@ -34,6 +34,16 @@ import {
   readFileAsPromptImage,
 } from "@/features/smith/app-shell-utils"
 import { ToolResultImages } from "@/features/smith/tool-result-images"
+import {
+  OptionImage,
+  QuestionGallery,
+  questionImages,
+  QuestionPictures,
+  useImageOptionsClass,
+  useOptionImage,
+  type QuestionImage,
+  type QuestionImageFile,
+} from "@/features/smith/agent/ask-images"
 import { useChatAnswer } from "@/features/smith/agent/chat-answer"
 import {
   useTrackWaitingCard,
@@ -64,7 +74,7 @@ import { cn } from "@/lib/utils"
 import type { PromptImage } from "@/lib/smith"
 import { useMachineId } from "@/lib/smith/machine-context"
 
-type QuestionOption = { label: string; description?: string }
+type QuestionOption = { label: string; description?: string; image?: string }
 type QuestionField = {
   name: string
   label?: string
@@ -85,6 +95,10 @@ export type Question = {
   fields?: Array<QuestionField>
   allowOther?: boolean
   placeholder?: string
+  /** The paths of images that show with the question. */
+  images?: Array<string>
+  /** The server's copies of the images, by the path that the agent gave. */
+  imageFiles?: Record<string, QuestionImageFile>
 }
 
 type AskDetails = {
@@ -92,6 +106,7 @@ type AskDetails = {
   status: "waiting" | "answered" | "cancelled"
   /** `agent`: another agent answered with a message (`agents send`). */
   answer?: { text: string; via: "ui" | "chat" | "agent"; value?: AnswerValue }
+  imageFiles?: Question["imageFiles"]
 }
 
 /** The chosen labels of an answer, and the typed answer that no option has. */
@@ -123,19 +138,34 @@ function AnsweredChoices({
   value: AnswerValue | undefined
 }) {
   const { chosen, other } = answeredChoices(options, value)
-  const row = (key: string, checked: boolean, body: React.ReactNode) => (
+  const optionImage = useOptionImage()
+  const gridClass = useImageOptionsClass()
+  const row = (
+    key: string,
+    checked: boolean,
+    body: React.ReactNode,
+    image?: QuestionImage
+  ) => (
     <li
       key={key}
-      aria-checked={checked}
-      role={multi ? "checkbox" : "radio"}
-      aria-disabled="true"
+      // A radio hides what is in it from a screen reader, also its image.
+      {...(image
+        ? { "aria-current": checked || undefined }
+        : {
+            "aria-checked": checked,
+            role: multi ? "checkbox" : "radio",
+            "aria-disabled": true,
+          })}
       className={cn(
         "flex min-h-11 items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm",
         checked
           ? "border-primary/40 bg-muted"
-          : "border-input text-muted-foreground opacity-60"
+          : "border-input text-muted-foreground opacity-60",
+        image && "flex-wrap content-start p-2.5",
+        gridClass && !image && "col-span-full"
       )}
     >
+      {image ? <OptionImage image={image} /> : null}
       <span
         aria-hidden="true"
         className={cn(
@@ -160,8 +190,11 @@ function AnsweredChoices({
     </li>
   )
   return (
-    <ul className="flex flex-col gap-2" aria-label="Choices">
-      {options.map((option) =>
+    <ul
+      className={cn("gap-2", gridClass ?? "flex flex-col")}
+      aria-label="Choices"
+    >
+      {options.map((option, index) =>
         row(
           option.label,
           chosen.has(option.label),
@@ -172,7 +205,8 @@ function AnsweredChoices({
                 {option.description}
               </span>
             ) : null}
-          </>
+          </>,
+          optionImage(index)
         )
       )}
       {other.map((text) =>
@@ -208,6 +242,7 @@ function questionFromArgs(args: Record<string, unknown>, id: string): Question {
     options,
     fields,
     allowOther: Boolean(args.allow_other),
+    images: Array.isArray(args.images) ? (args.images as Array<string>) : [],
     ...(typeof args.placeholder === "string"
       ? { placeholder: args.placeholder }
       : {}),
@@ -353,6 +388,8 @@ function ChoiceQuestionForm({
   pasted: ReturnType<typeof usePastedImages>
 }) {
   const name = "answer"
+  const optionImage = useOptionImage()
+  const gridClass = useImageOptionsClass()
   return (
     <Questionnaire
       className="gap-3"
@@ -383,31 +420,38 @@ function ChoiceQuestionForm({
     >
       <QuestionnaireItem name={name} multiple={multi} required>
         <fieldset disabled={disabled} className="contents">
-          <QuestionnaireChoices aria-label="Choices">
-            {options.map((option, index) => (
-              <QuestionnaireChoice
-                key={option.label}
-                value={option.label}
-                hint={
-                  hints && index < 9 ? (
-                    <KeyHint shortcut={askOptionShortcut(index + 1)} />
-                  ) : undefined
-                }
-              >
-                <span className="font-medium">{option.label}</span>
-                {option.description ? (
-                  <QuestionnaireChoiceDescription>
-                    {option.description}
-                  </QuestionnaireChoiceDescription>
-                ) : null}
-              </QuestionnaireChoice>
-            ))}
+          <QuestionnaireChoices aria-label="Choices" className={gridClass}>
+            {options.map((option, index) => {
+              const image = optionImage(index)
+              return (
+                <QuestionnaireChoice
+                  key={option.label}
+                  value={option.label}
+                  media={image ? <OptionImage image={image} /> : undefined}
+                  className={gridClass && !image ? "col-span-full" : undefined}
+                  hint={
+                    hints && index < 9 ? (
+                      <KeyHint shortcut={askOptionShortcut(index + 1)} />
+                    ) : undefined
+                  }
+                >
+                  <span className="font-medium">{option.label}</span>
+                  {option.description ? (
+                    <QuestionnaireChoiceDescription>
+                      {option.description}
+                    </QuestionnaireChoiceDescription>
+                  ) : null}
+                </QuestionnaireChoice>
+              )
+            })}
             {allowOther ? (
-              <QuestionnaireInput
-                aria-label="Another answer"
-                placeholder="Or type another answer"
-                onPaste={pasted.onPaste}
-              />
+              <div className="col-span-full">
+                <QuestionnaireInput
+                  aria-label="Another answer"
+                  placeholder="Or type another answer"
+                  onPaste={pasted.onPaste}
+                />
+              </div>
             ) : null}
           </QuestionnaireChoices>
         </fieldset>
@@ -645,7 +689,10 @@ function QuestionCard({ block }: ToolRendererProps) {
   return (
     <QuestionCardView
       block={block}
-      question={questionFromArgs(toolArgs(block), questionId)}
+      question={{
+        ...questionFromArgs(toolArgs(block), questionId),
+        imageFiles: details.imageFiles,
+      }}
     />
   )
 }
@@ -726,6 +773,17 @@ export function QuestionCardView({
     (question.kind === "choice" ||
       question.kind === "multi" ||
       question.kind === "confirm")
+  const optionInput = (index: number) =>
+    card?.querySelectorAll<HTMLInputElement>(
+      "input[data-slot=questionnaire-choice-input]"
+    )[index]
+  const chooseOption = (index: number) => {
+    const input = optionInput(index)
+    if (!input || input.disabled || sending) return
+    // A click, as with the mouse: one choice answers at once.
+    if (question.kind !== "multi" && input.checked) input.form?.requestSubmit()
+    else input.click()
+  }
   const onShortcut: AskShortcutHandler = (action, { target }) => {
     if (!card) return false
     if (action.type === "focus") {
@@ -753,15 +811,7 @@ export function QuestionCardView({
     }
     const multi = question.kind === "multi"
     if (action.type === "option") {
-      const inputs = card.querySelectorAll<HTMLInputElement>(
-        "input[data-slot=questionnaire-choice-input]"
-      )
-      const input = inputs[action.index]
-      if (input && !input.disabled && !sending) {
-        // A click, as with the mouse: one choice answers at once.
-        if (!multi && input.checked) input.form?.requestSubmit()
-        else input.click()
-      }
+      chooseOption(action.index)
       return true
     }
     if (action.type === "send") {
@@ -835,70 +885,93 @@ export function QuestionCardView({
         {title ?? (waiting ? "The agent waits for your answer" : "Question")}
         {sending || chatAnswer !== undefined ? <Spinner size="xs" /> : null}
       </div>
-      {confirming ? (
-        <Confirmation
-          title={<MarkdownBlock text={question.prompt} />}
-          actions={
-            <ConfirmButtons
-              disabled={sending}
-              hints={hints}
-              onAnswer={(value, images) => answer(questionId, value, images)}
-            />
-          }
-        />
-      ) : question.prompt ? (
-        <MarkdownBlock text={question.prompt} />
-      ) : null}
-      {waiting && actions ? actions : null}
-      {confirming ? null : waiting && questionId ? (
-        <QuestionForm
-          disabled={sending}
-          hints={hints}
-          question={question}
-          onAnswer={(value, images) => answer(questionId, value, images)}
-        />
-      ) : answered ? (
-        <div className="space-y-2">
-          {/* The choices stay, also after an answer in chat, so the user
+      <QuestionGallery
+        images={questionImages(question)}
+        chosen={(index) => Boolean(optionInput(index)?.checked)}
+        onChoose={
+          waiting && !sending
+            ? (index) => {
+                chooseOption(index)
+                return question.kind !== "multi"
+              }
+            : undefined
+        }
+      >
+        {confirming ? (
+          <Confirmation
+            title={
+              <div className="space-y-2">
+                <MarkdownBlock text={question.prompt} />
+                <QuestionPictures />
+              </div>
+            }
+            actions={
+              <ConfirmButtons
+                disabled={sending}
+                hints={hints}
+                onAnswer={(value, images) => answer(questionId, value, images)}
+              />
+            }
+          />
+        ) : (
+          <>
+            {question.prompt ? <MarkdownBlock text={question.prompt} /> : null}
+            <QuestionPictures />
+          </>
+        )}
+        {waiting && actions ? actions : null}
+        {confirming ? null : waiting && questionId ? (
+          <QuestionForm
+            disabled={sending}
+            hints={hints}
+            question={question}
+            onAnswer={(value, images) => answer(questionId, value, images)}
+          />
+        ) : answered ? (
+          <div className="space-y-2">
+            {/* The choices stay, also after an answer in chat, so the user
               can look them up later. */}
-          {answeredOptions.length > 0 ? (
-            <AnsweredChoices
-              multi={question.kind === "multi"}
-              options={answeredOptions}
-              value={answeredValue}
-            />
-          ) : null}
-          {answeredValue === undefined || answeredOptions.length === 0 ? (
-            <div className="rounded-lg bg-muted/60 px-3 py-2">
-              <span className="block text-xs text-muted-foreground">
-                {given?.via === "chat"
-                  ? "You answered in chat"
-                  : given?.via === "agent"
-                    ? "Another agent answered"
-                    : "Your answer"}
-              </span>
-              <span className="whitespace-pre-wrap">
-                {given?.text ??
-                  block.output.replace(
-                    /^(?:The user answered[^:]*|Another agent answered[^:]*): /,
-                    ""
-                  )}
-              </span>
-            </div>
-          ) : null}
-          {block.images?.length ? (
-            <ToolResultImages
-              callId={block.callId}
-              images={block.images}
-              toolName={block.name}
-            />
-          ) : null}
-        </div>
-      ) : (
-        <div className="text-xs text-muted-foreground">
-          {block.isError ? "The question was closed without an answer." : null}
-        </div>
-      )}
+            {answeredOptions.length > 0 ? (
+              <AnsweredChoices
+                multi={question.kind === "multi"}
+                options={answeredOptions}
+                value={answeredValue}
+              />
+            ) : null}
+            {answeredValue === undefined || answeredOptions.length === 0 ? (
+              <div className="rounded-lg bg-muted/60 px-3 py-2">
+                <span className="block text-xs text-muted-foreground">
+                  {given?.via === "chat"
+                    ? "You answered in chat"
+                    : given?.via === "agent"
+                      ? "Another agent answered"
+                      : "Your answer"}
+                </span>
+                <span className="whitespace-pre-wrap">
+                  {given?.text ??
+                    block.output.replace(
+                      /^(?:The user answered[^:]*|Another agent answered[^:]*): /,
+                      ""
+                    )}
+                </span>
+              </div>
+            ) : null}
+            {block.images?.length ? (
+              <ToolResultImages
+                callId={block.callId}
+                images={block.images}
+                toolName={block.name}
+              />
+            ) : null}
+          </div>
+        ) : (
+          <div className="text-xs text-muted-foreground">
+            {block.isError
+              ? "The question was closed without an answer."
+              : null}
+          </div>
+        )}
+      </QuestionGallery>
     </div>
   )
 }

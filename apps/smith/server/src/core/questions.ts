@@ -14,7 +14,21 @@ import {
 
 import { json } from "./toolkit.ts"
 
-export type QuestionOption = { label: string; description?: string }
+export type QuestionOption = {
+  label: string
+  description?: string
+  /** The path of an image, as the agent gave it: a key of `imageFiles`. */
+  image?: string
+}
+
+/** The copy of an image that a question shows (`services/question-images.ts`). */
+export type QuestionImageFile = {
+  /** The absolute path of the agent's own file. */
+  path: string
+  url: string
+  width?: number
+  height?: number
+}
 
 export type QuestionField = {
   name: string
@@ -45,6 +59,10 @@ export type Question = {
   fields?: QuestionField[]
   allowOther?: boolean
   placeholder?: string
+  /** The paths of images that show with the question itself. */
+  images?: string[]
+  /** The copies of all images, by the path that the agent gave. */
+  imageFiles?: Record<string, QuestionImageFile>
   /** A browser handoff: the user uses the agent's browser, then answers. */
   browser?: boolean
   /** A request for a tab of the user's Chrome (`browser` use_user_tab). */
@@ -193,6 +211,17 @@ function waitForAnswer(
   })
 }
 
+/** Whether this tool call asked its question already, before a restart. */
+export async function askedAlready(api: ToolExecutionApi, context: Context) {
+  return api.commit(async (tx) => {
+    const state = (await tx.doc(
+      QuestionsDoc,
+      api.conversationId
+    )) as unknown as QuestionsState
+    return Boolean(state.items[api.callId])
+  }, context)
+}
+
 /**
  * Ask a question, keyed by the tool call ID, and wait for its answer. A
  * rerun after a restart finds the same question.
@@ -203,12 +232,13 @@ export async function askAndWait(
   input: Omit<Question, "id" | "createdAt" | "answer" | "cancelled">
 ) {
   const id = api.callId
-  await api.commit(async (tx) => {
+  const imageFiles = await api.commit(async (tx) => {
     const draft = (await tx.doc(
       QuestionsDoc,
       api.conversationId
     )) as unknown as QuestionsState
-    if (draft.items[id]) return
+    const asked = draft.items[id]
+    if (asked) return asked.imageFiles && json(asked.imageFiles)
     draft.items[id] = json({ ...input, id, createdAt: Date.now() }) as Question
     const closed = Object.values(draft.items)
       .filter((question) => question.answer || question.cancelled)
@@ -218,7 +248,15 @@ export async function askAndWait(
       Math.max(0, Object.keys(draft.items).length - MAX_KEPT)
     ))
       delete draft.items[old.id]
+    return input.imageFiles
   }, context)
-  await api.details({ questionId: id, status: "waiting" }, context)
+  await api.details(
+    json({
+      questionId: id,
+      status: "waiting",
+      ...(imageFiles ? { imageFiles } : {}),
+    }),
+    context
+  )
   return waitForAnswer(api, id, context)
 }
