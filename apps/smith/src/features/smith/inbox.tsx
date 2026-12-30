@@ -88,7 +88,7 @@ export function InboxButton({
         className={cn(
           "pointer-events-none flex items-center justify-center rounded-full bg-primary px-1 leading-none font-semibold text-primary-foreground tabular-nums",
           iconOnly
-            ? "absolute top-0 right-0 h-3.5 min-w-3.5 text-[9px] ring-2 ring-sidebar"
+            ? "absolute top-0 right-0 h-3.5 min-w-3.5 text-[9px]"
             : "ml-auto h-4 min-w-4 text-[10px]"
         )}
       >
@@ -109,7 +109,13 @@ export function InboxButton({
           className="relative hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
           {...props}
         >
-          <InboxIcon />
+          <InboxIcon
+            className={cn(
+              // Around the left end of the badge, which grows to the left.
+              count > 0 && "cutout [--cutout-r:9px]",
+              count > 9 ? "[--cutout-at:11px_0px]" : "[--cutout-at:16px_0px]"
+            )}
+          />
           {badge}
         </Button>
       ) : (

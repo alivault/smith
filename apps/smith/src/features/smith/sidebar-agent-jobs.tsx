@@ -22,8 +22,12 @@ export type SidebarAgentJobsActions = {
 export const SidebarAgentJobsContext =
   React.createContext<SidebarAgentJobsActions | null>(null)
 
+/** The gap around the dot, in the status icon that it is on. */
+export const JOB_DOT_CUTOUT_CLASS =
+  "cutout [--cutout-at:calc(100%-1px)_calc(100%-1px)] [--cutout-r:6px]"
+
 /** The jobs that show a dot: the ones whose process runs. */
-function shownAgentJobs(jobs: Array<AgentJob> | undefined) {
+export function shownAgentJobs(jobs: Array<AgentJob> | undefined) {
   return (jobs ?? []).filter((job) => job.state !== "failed")
 }
 
@@ -103,7 +107,7 @@ export function SidebarAgentJobBadge({
           <span
             className={cn(
               "block rounded-full",
-              corner ? "size-2 ring-2 ring-sidebar" : "size-2",
+              "size-2",
               dotClassName(first.state)
             )}
           />

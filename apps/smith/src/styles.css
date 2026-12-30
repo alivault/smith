@@ -159,6 +159,18 @@
 /* The shimmer (shadcn/tailwind.css) moves a background, so the browser
    draws the text again in each frame. On a layer of its own, it draws only
    the text, not the whole conversation around it. */
+/* Cuts a round hole in an icon for the dot or spinner on its corner, so that
+   what is behind the row shows around it, also a highlight. `--cutout-at` is
+   the center of the dot in the box of the icon, `--cutout-r` the radius of
+   the dot with its gap. */
+@utility cutout {
+  mask-image: radial-gradient(
+    circle at var(--cutout-at),
+    transparent calc(var(--cutout-r) - 0.25px),
+    black calc(var(--cutout-r) + 0.25px)
+  );
+}
+
 @utility shimmer {
   will-change: transform;
 }

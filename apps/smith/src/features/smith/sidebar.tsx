@@ -65,6 +65,8 @@ import {
 } from "@/lib/smith"
 import { openJobTerminal, useSmithEvent } from "@/features/smith/agent/events"
 import {
+  JOB_DOT_CUTOUT_CLASS,
+  shownAgentJobs,
   SidebarAgentJobBadge,
   SidebarAgentJobsContext,
   type SidebarAgentJobsActions,
@@ -504,16 +506,23 @@ type SidebarAgentActions = AgentMenuActions & {
  */
 export function AgentStatusIcon({
   entry,
+  hasJobDot = false,
   subagents,
 }: {
   entry: Pick<AgentListEntry, "needsInput" | "streaming" | "waiting" | "unread">
+  /** The dot of its jobs is on the icon (`SidebarAgentJobBadge`). */
+  hasJobDot?: boolean
   subagents?: Pick<SubagentCountState, "working">
 }) {
+  const slotClass = cn(
+    AGENT_STATUS_ICON_CLASS,
+    hasJobDot && JOB_DOT_CUTOUT_CLASS
+  )
   switch (agentRowStatus(entry, subagents)) {
     case "waiting":
       return (
         <TitleTooltip title="The agent waits for your answer" side="right">
-          <span className={AGENT_STATUS_ICON_CLASS}>
+          <span className={slotClass}>
             <MessageCircleQuestionIcon
               className="size-3.5 text-amber-500"
               aria-label="The agent waits for your answer"
@@ -527,7 +536,7 @@ export function AgentStatusIcon({
           ? subagentsWorkingLabel(subagents.working)
           : ""
       const icon = (
-        <span className={AGENT_STATUS_ICON_CLASS}>
+        <span className={slotClass}>
           <Spinner size="sm" aria-label={label || "Agent working"} />
         </span>
       )
@@ -543,7 +552,7 @@ export function AgentStatusIcon({
       const label = agentWaitingLabel(entry.waiting ?? "")
       return (
         <TitleTooltip title={label} side="right">
-          <span className={AGENT_STATUS_ICON_CLASS}>
+          <span className={slotClass}>
             {/* A clock: the agent is not done. It goes on when the job
                 ends. The job's green dot is on this icon. */}
             <ClockIcon
@@ -556,7 +565,7 @@ export function AgentStatusIcon({
     }
     case "done":
       return (
-        <span className={AGENT_STATUS_ICON_CLASS}>
+        <span className={slotClass}>
           <span
             className="size-2 rounded-full bg-primary"
             aria-label="Agent done"
@@ -652,7 +661,11 @@ function SidebarAgentItem({
         }
       }}
     >
-      <AgentStatusIcon entry={entry} subagents={subagents} />
+      <AgentStatusIcon
+        entry={entry}
+        hasJobDot={shownAgentJobs(entry.jobs).length > 0}
+        subagents={subagents}
+      />
       <span className="flex min-w-0 flex-1 items-start gap-2">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">

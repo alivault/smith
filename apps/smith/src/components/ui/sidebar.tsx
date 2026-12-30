@@ -589,11 +589,19 @@ function SidebarTrigger({
         }}
         {...props}
       >
-        <PanelLeftIcon />
+        <PanelLeftIcon
+          className={
+            busy
+              ? "cutout [--cutout-at:14px_2px] [--cutout-r:7px]"
+              : dot
+                ? "cutout [--cutout-at:15px_1px] [--cutout-r:6px]"
+                : undefined
+          }
+        />
         {busy ? (
           <span
             data-slot="sidebar-trigger-busy"
-            className="absolute top-0.5 right-0.5 flex size-3.5 items-center justify-center rounded-full bg-background"
+            className="absolute top-0.5 right-0.5 flex size-3.5 items-center justify-center"
           >
             <Spinner size="xs" aria-label="Agents working" />
             {dot ? (
@@ -606,7 +614,7 @@ function SidebarTrigger({
         ) : dot ? (
           <span
             data-slot="sidebar-trigger-dot"
-            className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-background"
+            className="absolute top-1 right-1 size-2 rounded-full bg-primary"
           />
         ) : null}
         <span className="sr-only">Toggle Sidebar</span>

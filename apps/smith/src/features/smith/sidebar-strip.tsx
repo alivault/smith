@@ -152,13 +152,20 @@ function StripAgent({
                 project={project}
                 letterHue={projectHue(machineId, project)}
                 letters={initials(formatFolderName(project))}
-                className="size-5.5 rounded-[5px] text-[10px]"
+                className={cn(
+                  "size-5.5 rounded-[5px] text-[10px]",
+                  // The place of the spinner or the dot below.
+                  status === "working"
+                    ? "cutout [--cutout-at:21px_1px] [--cutout-r:7px]"
+                    : (status === "waiting" || status === "done") &&
+                        "cutout [--cutout-at:20px_2px] [--cutout-r:6px]"
+                )}
               />
               {status === "working" ? (
                 <span
                   aria-hidden="true"
                   data-status={status}
-                  className="absolute -top-0.5 -right-0.5 rounded-full bg-sidebar p-px"
+                  className="absolute -top-0.5 -right-0.5 p-px"
                 >
                   <Spinner size="xs" strokeWidth={3} />
                 </span>
@@ -166,7 +173,7 @@ function StripAgent({
                 <span
                   data-status={status}
                   className={cn(
-                    "absolute top-0.5 right-0.5 size-2 rounded-full ring-2 ring-sidebar",
+                    "absolute top-0.5 right-0.5 size-2 rounded-full",
                     status === "waiting" ? "bg-amber-500" : "bg-primary"
                   )}
                 />
