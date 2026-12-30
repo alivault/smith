@@ -15,7 +15,8 @@ import {
   preloadPluginTabs,
   rightSidebarPluginTabs,
 } from "@/features/smith/plugins/registry"
-import { PaneTab } from "@/features/smith/pane-tab"
+import { cn } from "@/lib/utils"
+import { PaneTab, tabStateClass } from "@/features/smith/pane-tab"
 import { selectedTabRowItem, type TabRowItem } from "@/features/smith/tab-row"
 import type { PhoneSidebarProps } from "@/features/smith/phone-sidebar"
 import type { PhoneSidebarState } from "@/features/smith/phone-sidebar-state"
@@ -116,6 +117,76 @@ function draftModelOf(agentState: AgentState) {
 }
 
 /**
+ * The Conversation tab of the phone. Its icon stays at the left edge while the
+ * row scrolls, and its label slides below it with the other tabs. A tap on it
+ * scrolls the row back only while a part of the label shows, so the user can
+ * switch between the conversation and a tab far to the right.
+ */
+function PhoneConversationTab({
+  active,
+  onSelect,
+  scrolled,
+}: {
+  active: boolean
+  onSelect: () => void
+  scrolled: boolean
+}) {
+  const labelRef = React.useRef<HTMLSpanElement>(null)
+  const select = () => {
+    onSelect()
+    const label = labelRef.current
+    const row = label?.parentElement
+    if (label && row && row.scrollLeft < label.offsetWidth)
+      row.scrollTo({ left: 0, behavior: "smooth" })
+  }
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Conversation"
+        aria-pressed={active}
+        data-conversation-tab=""
+        className={cn(
+          "sticky left-0 z-10 flex h-full w-11.5 shrink-0 items-center pl-2",
+          active ? "text-foreground" : "text-muted-foreground"
+        )}
+        onClick={select}
+      >
+        {/* Hides the tabs below the icon, with a fade at the right. */}
+        <span
+          aria-hidden
+          className={cn(
+            "absolute inset-y-0 left-0 w-14 bg-linear-to-r from-background from-80% to-transparent transition-opacity duration-100",
+            !scrolled && "opacity-0"
+          )}
+        />
+        <span
+          className={cn(
+            "relative flex h-8 w-9.5 items-center justify-center rounded-md transition-colors duration-100",
+            scrolled && active && "bg-muted"
+          )}
+        >
+          <MessageSquareIcon className="size-4" />
+        </span>
+      </button>
+      {/* The whole pill, below the icon. The button is the one for the
+          keyboard and screen readers. */}
+      <span
+        ref={labelRef}
+        aria-hidden
+        className={cn(
+          "relative -ml-11.5 flex h-8 shrink-0 items-center rounded-md border border-transparent pr-2.5 pl-8 text-sm font-medium transition-colors select-none before:absolute before:inset-x-0 before:-inset-y-1.5",
+          tabStateClass(active && !scrolled)
+        )}
+        onClick={select}
+      >
+        Conversation
+      </span>
+    </>
+  )
+}
+
+/**
  * The one tab row of the mobile layout. It draws the fixed tabs itself
  * (Conversation, and the `fixedOnPhone` tabs of plugins: Changes), so they
  * show on the first paint. The strip of the right sidebar (a lazy component)
@@ -138,6 +209,7 @@ function AppShellMobileTabRow({
   slotRef: (element: HTMLElement | null) => void
   viewerContextId: string
 }) {
+  const [scrolled, setScrolled] = React.useState(false)
   const cwd = useSelector(agentStore, (agentState) => agentState.cwd)
   const hasFeature = useMachineFeatureCheck()
   const fixedTabs = rightSidebarPluginTabs().filter(
@@ -171,12 +243,14 @@ function AppShellMobileTabRow({
   return (
     <div
       data-tab-row=""
-      className="relative no-scrollbar flex h-12 w-full shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background pl-2 md:hidden"
+      className="relative no-scrollbar flex h-12 w-full shrink-0 items-center gap-2 overflow-x-auto border-b border-border/70 bg-background md:hidden"
+      onScroll={(event) => setScrolled(event.currentTarget.scrollLeft > 2)}
     >
-      {tab("conversation", {
-        icon: <MessageSquareIcon />,
-        label: "Conversation",
-      })}
+      <PhoneConversationTab
+        active={selected === "conversation"}
+        scrolled={scrolled}
+        onSelect={() => onSelect("conversation")}
+      />
       {fixedTabs.map(({ Extra, icon, id, title }) => (
         <React.Fragment key={id}>
           {tab(id, {

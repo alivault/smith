@@ -34,7 +34,8 @@ export const TAB_TOUCH_CLOSE_CLASS =
 const TAB_ROW_SELECTOR = "[data-tab-row]"
 // The "+" button sticks to the right end of the row and covers this much.
 const TAB_ROW_END_COVER = 48
-const TAB_ROW_START_GAP = 8
+// The icon of the Conversation sticks to the left end, with a fade.
+const TAB_ROW_START_GAP = 56
 
 /**
  * Scroll the row so that the tab shows, and the "+" does not cover it.
