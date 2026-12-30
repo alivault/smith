@@ -532,6 +532,8 @@ export function addHubRoutes(
      * `preview_forwards`, and the page loads the list again.
      */
     previewForwards?: { subscribe(listener: () => void): () => void }
+    /** The user's own themes: a change sends `themes` (services/themes.ts). */
+    themes?: { subscribe(listener: () => void): () => void }
   }
 ) {
   const { agents, runtime, hub, viewers, machines, localhostForward } = context
@@ -582,9 +584,13 @@ export function addHubRoutes(
     const stopForwards = context.previewForwards?.subscribe(() =>
       stream.send({ type: "preview_forwards" })
     )
+    const stopThemes = context.themes?.subscribe(() =>
+      stream.send({ type: "themes" })
+    )
     void stream.closed.then(() => {
       stopShow?.()
       stopForwards?.()
+      stopThemes?.()
       stopLocal()
       stopRemote()
       stopUpdates()

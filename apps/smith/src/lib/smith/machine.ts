@@ -32,6 +32,8 @@ const HUB_PATHS = [
   "/api/browser/extensions",
   // Linear is connected to the hub (services/linear-routes.ts).
   "/api/linear/",
+  // The user's own themes (services/themes.ts).
+  "/api/themes",
 ]
 
 /** A machine ID from the URL; `local` for a missing or bad value. */

@@ -20,6 +20,7 @@ import type { Notifier } from "../services/notify.ts"
 import type { OriginalImages } from "../services/original-images.ts"
 import type { QuestionImages } from "../services/question-images.ts"
 import type { SidebarService } from "../services/sidebar.ts"
+import type { ThemeFiles } from "../services/themes.ts"
 import type { Terminals } from "../services/terminal.ts"
 import type { UserTabs } from "../services/user-tab.ts"
 import type { WindowTabs } from "../services/window-tabs.ts"
@@ -207,6 +208,8 @@ export type HostServices = {
   search?: Pick<AgentSearch, "search" | "around">
   /** The sidebar operations of the `sidebar` tool. */
   sidebar?: Pick<SidebarService, "run">
+  /** The user's own themes, for the `theme` tool. */
+  themes?: Pick<ThemeFiles, "dir" | "list" | "read" | "save" | "remove">
   /** The tabs of the user's Smith window, for the `tabs` tool. */
   tabs?: Pick<WindowTabs, "run">
 }

@@ -24,6 +24,7 @@ export {
   AGENT_DONE_SOUND_ENABLED_STORAGE_KEY,
   SIDEBAR_PROJECTS_STORAGE_KEY,
   APPLIED_THEME_COLOR_STORAGE_KEY,
+  APPLIED_THEME_CSS_STORAGE_KEY,
   APPLIED_THEME_STORAGE_KEY,
   THEME_COLOR_MODE_STORAGE_KEY,
   THEME_STORAGE_KEY,
@@ -68,6 +69,9 @@ export {
   appliedThemeClassColorMode,
   normalizeThemeColorMode,
   normalizeThemeFamily,
+  customThemeFamilyCss,
+  readCustomThemes,
+  subscribeCustomThemes,
   themeColorModeLabel,
   themeColorScheme,
   themeFamilyDescription,
@@ -77,7 +81,6 @@ export {
   themeFamilySupportsColorMode,
 } from "@/lib/smith/themes"
 export type {
-  AppliedThemeClass,
   ResolvedThemeMode,
   ThemeColorMode,
   ThemeFamily,

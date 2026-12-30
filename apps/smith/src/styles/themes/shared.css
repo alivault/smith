@@ -1,0 +1,54 @@
+/*
+ * What all themes share, except Default (default.css). The colors of a theme
+ * are not here: those of Smith are in `lib/smith/theme-palettes.ts`, those of
+ * the user in files on the hub (`lib/smith/theme-colors.ts`).
+ *
+ * --primary is a fill with white text, so it is dark enough for that.
+ * --primary-text is the same accent as text or an icon on the page
+ * (`text-primary`). The class of a dark theme ends with "-dark" (styles.css).
+ */
+:root[class*="theme-"] {
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary-foreground: #ffffff;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--sidebar-accent);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--danger);
+  --input: var(--border);
+  --ring: var(--primary-text);
+  --chart-1: var(--primary-text);
+  --chart-2: var(--success);
+  --chart-3: var(--warning);
+  --chart-4: var(--code-keyword);
+  --chart-5: var(--code-variable);
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--primary-text);
+  --code-fg: var(--foreground);
+}
+
+/* The agent's text. The gray of the typography plugin fits only Default. */
+:root[class*="theme-"] .prose:not(.user-markdown) {
+  --tw-prose-body: var(--foreground);
+  --tw-prose-headings: var(--foreground);
+  --tw-prose-lead: var(--foreground);
+  --tw-prose-links: var(--foreground);
+  --tw-prose-bold: var(--foreground);
+  --tw-prose-counters: var(--muted-foreground);
+  --tw-prose-bullets: var(--muted-foreground);
+  --tw-prose-hr: var(--border);
+  --tw-prose-quotes: var(--foreground);
+  --tw-prose-quote-borders: var(--border);
+  --tw-prose-captions: var(--muted-foreground);
+  --tw-prose-kbd: var(--foreground);
+  --tw-prose-code: var(--foreground);
+  --tw-prose-th-borders: var(--border);
+  --tw-prose-td-borders: var(--border);
+}

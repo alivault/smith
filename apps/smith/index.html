@@ -50,6 +50,14 @@
           if (auto)
             theme = theme.replace(/(light|dark)$/, dark ? "dark" : "light")
           root.classList.add(theme)
+          // The colors of a theme of the user.
+          var css = localStorage.getItem("smith-applied-theme-css")
+          if (css) {
+            var style = document.createElement("style")
+            style.id = "smith-custom-themes"
+            style.textContent = css
+            document.head.appendChild(style)
+          }
           root.style.colorScheme = /dark$/.test(theme) ? "dark" : "light"
           // The styles still load: the color itself.
           var paint = (

@@ -10,6 +10,7 @@ import type { HostBridge } from "./host.ts"
 import { createOpenFileExtension } from "./open-file.ts"
 import { createSidebarExtension } from "./sidebar.ts"
 import { createTabsExtension } from "./tabs.ts"
+import { createThemeExtension } from "./theme.ts"
 import { createAgentsExtension } from "./agents.ts"
 
 export type SmithExtensionOptions = {
@@ -28,6 +29,7 @@ export function createSmithExtensions(options: SmithExtensionOptions): {
       createOpenFileExtension(host),
       createSidebarExtension(host),
       createTabsExtension(host),
+      createThemeExtension(host),
     ],
   }
 }

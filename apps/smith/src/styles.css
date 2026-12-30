@@ -4,7 +4,7 @@
 @import "@fontsource-variable/inter";
 @import "@xterm/xterm/css/xterm.css";
 @import "./styles/themes/default.css";
-@import "./styles/themes/palettes.css";
+@import "./styles/themes/shared.css";
 
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:is(.dark *, html[class*="-dark"] *, [data-smith-theme-mode="dark"] *));

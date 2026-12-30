@@ -10,6 +10,9 @@ import babel from "@rolldown/plugin-babel"
 import { searchForWorkspaceRoot } from "vite"
 import type { Plugin } from "vite"
 
+import { themeCss, type ThemeMode } from "./src/lib/smith/theme-colors.ts"
+import { THEME_PALETTES } from "./src/lib/smith/theme-palettes.ts"
+
 const smithVersion = (
   JSON.parse(
     readFileSync(new URL("./package.json", import.meta.url), "utf8")
@@ -35,6 +38,30 @@ const backendProxy = {
   // Preserve Host so the backend's same-origin check also works through Vite.
   changeOrigin: false,
   ws: true,
+}
+
+/**
+ * The colors of Smith's themes, as CSS in index.html: they are there before
+ * the styles and the app, so the first paint has the right theme.
+ */
+function themePalettes(): Plugin {
+  return {
+    name: "smith-theme-palettes",
+    transformIndexHtml: () => [
+      {
+        tag: "style",
+        attrs: { id: "smith-themes" },
+        children: Object.entries(THEME_PALETTES)
+          .flatMap(([id, palette]) =>
+            Object.entries(palette).map(([mode, colors]) =>
+              themeCss(`theme-${id}-${mode}`, mode as ThemeMode, colors)
+            )
+          )
+          .join("\n"),
+        injectTo: "head-prepend",
+      },
+    ],
+  }
 }
 
 function staticSpaShell(): Plugin {
@@ -63,6 +90,7 @@ const plugins = [
   babel({
     presets: [reactCompilerPreset()],
   }),
+  themePalettes(),
   staticSpaShell(),
 ] as unknown as Plugin[]
 

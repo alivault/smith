@@ -1,10 +1,18 @@
-import { readFileSync } from "node:fs"
-import { describe, expect, it, test } from "vite-plus/test"
+import { afterEach, describe, expect, it, test } from "vite-plus/test"
 
+import { faintThemeColors } from "./theme-colors"
+import { THEME_PALETTES } from "./theme-palettes"
 import {
   APPLIED_THEME_CLASSES,
+  appliedThemeClass,
+  appliedThemeClassColorMode,
+  customThemeFamily,
+  customThemeFamilyCss,
   normalizeThemeFamily,
+  setCustomThemes,
   themeColorScheme,
+  themeFamilyFixedMode,
+  themeFamilyLabel,
 } from "./themes"
 
 describe("themeColorScheme", () => {
@@ -44,66 +52,17 @@ test("an old theme becomes the closest one of today", () => {
 })
 
 describe("the colors of each theme", () => {
-  const css = ["default", "palettes"]
-    .map((name) =>
-      readFileSync(
-        new URL(`../../styles/themes/${name}.css`, import.meta.url),
-        "utf8"
-      )
+  const themes = Object.entries(THEME_PALETTES).flatMap(([id, palette]) =>
+    Object.entries(palette).map(
+      ([mode, colors]) => [`theme-${id}-${mode}`, colors] as const
     )
-    .join("\n")
-
-  function colorsOf(themeClass: string) {
-    const start = css.indexOf(`\n.${themeClass} {`)
-    const block = css.slice(start, css.indexOf("\n}", start))
-    return new Map(
-      [...block.matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map((match) => [
-        match[1]!,
-        match[2]!,
-      ])
-    )
-  }
-
-  function luminance(hex: string) {
-    const [red, green, blue] = [1, 3, 5].map((at) => {
-      const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-    })
-    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!
-  }
-
-  function contrast(left: string, right: string) {
-    const [light, dark] = [luminance(left), luminance(right)].sort(
-      (a, b) => b - a
-    )
-    return (light! + 0.05) / (dark! + 0.05)
-  }
-
-  const themes = APPLIED_THEME_CLASSES.filter((name) =>
-    name.startsWith("theme-")
   )
 
-  test("all themes are here", () => {
-    expect(themes).toHaveLength(17)
+  test("each theme of the list has colors", () => {
+    expect(themes.map(([name]) => name).sort()).toEqual(
+      APPLIED_THEME_CLASSES.filter((name) => name.startsWith("theme-")).sort()
+    )
   })
-
-  // The text, what it is on, and the least contrast.
-  const rules: Array<[text: string, on: string, least: number]> = [
-    ["foreground", "background", 7],
-    ["foreground", "sidebar-accent", 5.5],
-    ["muted-foreground", "background", 4.5],
-    ["muted-foreground", "sidebar-accent", 4],
-    ["primary-text", "background", 4.5],
-    ["danger", "background", 4.5],
-    ["success", "background", 3],
-    ["inline-code-foreground", "muted", 4.5],
-    ["code-comment", "muted", 3.5],
-    ["code-keyword", "muted", 4.5],
-    ["code-string", "muted", 4.5],
-    ["code-number", "muted", 4.5],
-    ["code-title", "muted", 4.5],
-    ["code-variable", "muted", 4.5],
-  ]
 
   /** 0 is red, 120 green, 240 blue (HSL). */
   function hue(hex: string) {
@@ -115,22 +74,41 @@ describe("the colors of each theme", () => {
     return 120 + (60 * (blue - red)) / (green - least)
   }
 
-  for (const theme of themes)
-    test(`the dot of what runs is green in ${theme}`, () => {
-      const green = hue(colorsOf(theme).get("success")!)
-      expect(green).toBeGreaterThan(85)
-      expect(green).toBeLessThan(155)
+  for (const [name, colors] of themes) {
+    test(`the dot of what runs is green in ${name}`, () => {
+      expect(hue(colors.success)).toBeGreaterThan(85)
+      expect(hue(colors.success)).toBeLessThan(155)
     })
 
-  for (const theme of themes)
-    test(`${theme} is readable`, () => {
-      const colors = colorsOf(theme)
-      // The user's messages and the buttons have white text.
-      expect(contrast("#ffffff", colors.get("primary")!)).toBeGreaterThan(4.49)
-      for (const [text, on, least] of rules)
-        expect(
-          contrast(colors.get(text)!, colors.get(on)!),
-          `${text} on ${on}`
-        ).toBeGreaterThan(least - 0.01)
+    test(`${name} is readable`, () => {
+      expect(faintThemeColors(colors)).toEqual([])
     })
+  }
+})
+
+describe("the themes of the user", () => {
+  afterEach(() => setCustomThemes({ themes: [], broken: [] }))
+
+  const ocean = {
+    id: "deep-dark-ocean",
+    name: "Ocean",
+    dark: { background: "#0b1a24", foreground: "#d5e3ea", accent: "#4fb3d9" },
+  }
+
+  it("shows a theme of the hub in its only mode", () => {
+    setCustomThemes({ themes: [ocean], broken: [] })
+    const family = customThemeFamily("deep-dark-ocean")
+    expect(themeFamilyLabel(family)).toBe("Ocean")
+    expect(themeFamilyFixedMode(family)).toBe("dark")
+    const themeClass = appliedThemeClass(family, "light", "light")
+    expect(themeClass).toBe("theme-custom-deep_dark_ocean-dark")
+    expect(appliedThemeClassColorMode(themeClass)).toBe("dark")
+    expect(customThemeFamilyCss(family)).toContain("--background:#0b1a24")
+  })
+
+  it("keeps the choice of a theme that is gone, and shows Default", () => {
+    expect(normalizeThemeFamily("custom:gone")).toBe("custom:gone")
+    expect(appliedThemeClass("custom:gone", "auto", "dark")).toBe("dark")
+    expect(normalizeThemeFamily("custom:</style>")).toBe("default")
+  })
 })

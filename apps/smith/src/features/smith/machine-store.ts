@@ -2,6 +2,7 @@ import * as React from "react"
 
 import type { AgentJob } from "@/lib/smith/api"
 import { emitSmithEvent } from "@/features/smith/agent/events"
+import { notifyThemesChanged } from "@/features/smith/custom-themes"
 import { notifyForwardsChanged } from "@/features/smith/forwarded-ports"
 import { firstUiShow, parseUiShowEvent } from "@/features/smith/ui-show"
 import { useMachineId } from "@/lib/smith/machine-context"
@@ -181,6 +182,10 @@ function connect() {
     }
     if (data.type === "preview_forwards") {
       notifyForwardsChanged()
+      return
+    }
+    if (data.type === "themes") {
+      notifyThemesChanged()
       return
     }
     if (data.type !== "machines" || !Array.isArray(data.machines)) return

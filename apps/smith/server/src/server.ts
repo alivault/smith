@@ -113,6 +113,7 @@ import {
   SidebarService,
   type SidebarAgentInfo,
 } from "./services/sidebar.ts"
+import { addThemeRoutes, ThemeFiles } from "./services/themes.ts"
 
 export type SmithServer = {
   readonly server: Server
@@ -303,8 +304,10 @@ export async function startServer(options: {
       },
     },
   })
+  const themes = new ThemeFiles(options.paths.dataDir)
   host.bind({
     sidebar,
+    themes,
     tabs: windowTabs,
     search,
     agents,
@@ -409,6 +412,7 @@ export async function startServer(options: {
   })
   addMcpRoutes(router, { ops, machines, localLabel })
   addSidebarRoutes(router, sidebar)
+  addThemeRoutes(router, themes)
   // Linear: Smith as an app user of the user's workspace
   // (services/linear-routes.ts).
   const linear = new LinearIntegration({
@@ -454,6 +458,7 @@ export async function startServer(options: {
     setups,
     localhostForward,
     sidebar,
+    themes,
     // Made below, before the first request.
     previewForwards: {
       subscribe: (listener: () => void) => forwardsStatus.subscribe(listener),

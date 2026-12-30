@@ -1,3 +1,9 @@
+import {
+  customThemeClass,
+  customThemeCss,
+  type CustomTheme,
+} from "./theme-colors.ts"
+
 export const THEME_COLOR_MODES = ["auto", "light", "dark"] as const
 
 export const SMITH_CODE_SHIKI_THEME = "smith-code"
@@ -147,15 +153,88 @@ export const THEME_DEFINITIONS = [
   },
 ] as const satisfies ReadonlyArray<ThemeDefinitionConfig>
 
-type ThemeDefinition = (typeof THEME_DEFINITIONS)[number]
+type ThemeDefinition = ThemeDefinitionConfig
 
-export type ThemeFamily = ThemeDefinition["id"]
-export type AppliedThemeClass =
-  ThemeDefinition["classes"][keyof ThemeDefinition["classes"]]
+type SmithThemeFamily = (typeof THEME_DEFINITIONS)[number]["id"]
+/** A theme of the user: a file on the hub, see `theme-colors.ts`. */
+type CustomThemeFamily = `custom:${string}`
+export type ThemeFamily = SmithThemeFamily | CustomThemeFamily
+
+export type BrokenThemeFile = { file: string; error: string }
+type CustomThemes = {
+  themes: ReadonlyArray<CustomTheme>
+  /** Files that are not a theme, and why. */
+  broken: ReadonlyArray<BrokenThemeFile>
+}
+
+const CUSTOM_PREFIX = "custom:"
+
+export function customThemeFamily(id: string): CustomThemeFamily {
+  return `${CUSTOM_PREFIX}${id}`
+}
+
+function isCustomThemeFamily(value: string): value is CustomThemeFamily {
+  return /^custom:[a-z0-9-]{1,40}$/.test(value)
+}
+
+let customThemes: CustomThemes = { themes: [], broken: [] }
+let customDefinitions: ReadonlyArray<ThemeDefinition> = []
+const customListeners = new Set<() => void>()
+
+/** The user's own themes (`features/smith/custom-themes.tsx` loads them). */
+export function readCustomThemes() {
+  return customThemes
+}
+
+export function subscribeCustomThemes(listener: () => void) {
+  customListeners.add(listener)
+  return () => {
+    customListeners.delete(listener)
+  }
+}
+
+export function setCustomThemes(next: CustomThemes) {
+  if (JSON.stringify(next) === JSON.stringify(customThemes)) return
+  customThemes = next
+  customDefinitions = next.themes.map((theme) => {
+    const mode =
+      theme.light && theme.dark ? undefined : theme.dark ? "dark" : "light"
+    return {
+      id: customThemeFamily(theme.id),
+      label: theme.name,
+      description: theme.description ?? "Your own theme.",
+      keywords: ["custom", "own", theme.id],
+      classes: {
+        light: customThemeClass(theme.id, mode ?? "light"),
+        dark: customThemeClass(theme.id, mode ?? "dark"),
+      },
+      ...(mode ? { mode } : {}),
+    }
+  })
+  if (typeof document !== "undefined") {
+    const id = "smith-custom-themes"
+    let style = document.getElementById(id)
+    if (!style) {
+      style = document.createElement("style")
+      style.id = id
+      document.head.append(style)
+    }
+    style.textContent = next.themes.map(customThemeCss).join("\n")
+  }
+  for (const listener of customListeners) listener()
+}
+
+/** The CSS of a theme of the user, for the script in index.html. */
+export function customThemeFamilyCss(family: ThemeFamily) {
+  const theme = customThemes.themes.find(
+    ({ id }) => customThemeFamily(id) === family
+  )
+  return theme ? customThemeCss(theme) : ""
+}
 
 export const THEME_FAMILIES = THEME_DEFINITIONS.map(
   (theme) => theme.id
-) as Array<ThemeFamily>
+) as ReadonlyArray<SmithThemeFamily>
 
 export const APPLIED_THEME_CLASSES = Array.from(
   new Set(
@@ -164,15 +243,20 @@ export const APPLIED_THEME_CLASSES = Array.from(
       theme.classes.dark,
     ])
   )
-) as Array<AppliedThemeClass>
+) as Array<string>
 
 function isThemeFamily(value: string): value is ThemeFamily {
-  return THEME_FAMILIES.includes(value as ThemeFamily)
+  return (
+    THEME_FAMILIES.includes(value as SmithThemeFamily) ||
+    isCustomThemeFamily(value)
+  )
 }
 
 function getThemeDefinition(theme: ThemeFamily): ThemeDefinition {
   return (
     THEME_DEFINITIONS.find((definition) => definition.id === theme) ??
+    // A theme of the user that is gone shows as Default.
+    customDefinitions.find((definition) => definition.id === theme) ??
     THEME_DEFINITIONS[0]
   )
 }
@@ -180,7 +264,7 @@ function getThemeDefinition(theme: ThemeFamily): ThemeDefinition {
 function themeDefinitionMode(
   definition: ThemeDefinition
 ): ResolvedThemeMode | undefined {
-  return "mode" in definition ? definition.mode : undefined
+  return definition.mode
 }
 
 export function themeFamilyFixedMode(
@@ -211,6 +295,8 @@ export function appliedThemeClassColorMode(
 ): ResolvedThemeMode | undefined {
   const normalized = typeof themeClass === "string" ? themeClass.trim() : ""
   if (!normalized) return undefined
+  const custom = /^theme-custom-.*-(light|dark)$/.exec(normalized)
+  if (custom) return custom[1] as ResolvedThemeMode
 
   for (const definition of THEME_DEFINITIONS) {
     if (definition.classes.dark === normalized) {
@@ -276,7 +362,7 @@ export function appliedThemeClass(
   family: ThemeFamily,
   mode: ThemeColorMode,
   systemTheme?: string
-): AppliedThemeClass {
+): string {
   const definition = getThemeDefinition(normalizeThemeFamily(family))
   const resolvedMode =
     themeDefinitionMode(definition) ?? resolvedThemeMode(mode, systemTheme)

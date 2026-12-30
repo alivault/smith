@@ -9,6 +9,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { SmithAppShell } from "@/features/smith/app-shell"
 import { BrowserColorSchemeSync } from "@/features/smith/browser-color-scheme-sync"
 import { DeskPresenceReporter } from "@/features/smith/desk-presence-reporter"
+import { CustomThemesLoader } from "@/features/smith/custom-themes"
 import { InboxController } from "@/features/smith/inbox"
 import { MachineDialogs } from "@/features/smith/machines"
 import { ServerConnectionPill } from "@/features/smith/server-connection-pill"
@@ -192,6 +193,7 @@ function App() {
       </div>
       <InboxController shownMachineId={shownMachine} />
       <MachineDialogs shownMachineId={shownMachine} />
+      <CustomThemesLoader />
       <UiShowFollower
         shownMachineId={shownMachine}
         shownAgentId={agent}

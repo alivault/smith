@@ -3,16 +3,20 @@ import { useTheme } from "next-themes"
 
 import {
   APPLIED_THEME_COLOR_STORAGE_KEY,
+  APPLIED_THEME_CSS_STORAGE_KEY,
   APPLIED_THEME_STORAGE_KEY,
   THEME_COLOR_MODE_STORAGE_KEY,
   THEME_STORAGE_KEY,
   appliedThemeClass,
   appliedThemeClassColorMode,
+  customThemeFamilyCss,
   normalizeThemeColorMode,
   normalizeThemeFamily,
+  readCustomThemes,
   readStoredTheme,
   readStoredThemeColorMode,
   safeLocalStorageSetItem,
+  subscribeCustomThemes,
   themeColorScheme,
   themeFamilyFixedMode,
   type ThemeColorMode,
@@ -77,6 +81,29 @@ function subscribeTheme(listener: () => void) {
   }
 }
 
+/** Use a theme, and keep the choice in this browser. */
+export function chooseThemeFamily(value: ThemeFamily) {
+  const nextTheme = normalizeThemeFamily(value)
+  const fixedMode = themeFamilyFixedMode(nextTheme)
+  safeLocalStorageSetItem(THEME_STORAGE_KEY, nextTheme)
+  if (fixedMode) {
+    safeLocalStorageSetItem(THEME_COLOR_MODE_STORAGE_KEY, fixedMode)
+  }
+  setThemeState({
+    themeFamily: nextTheme,
+    ...(fixedMode ? { colorMode: fixedMode } : {}),
+  })
+}
+
+/** The user's own themes, and the files that are not a theme. */
+export function useCustomThemes() {
+  return React.useSyncExternalStore(
+    subscribeCustomThemes,
+    readCustomThemes,
+    readCustomThemes
+  )
+}
+
 export function useSmithTheme() {
   const { setTheme, systemTheme } = useTheme()
   const { themeFamily, colorMode } = React.useSyncExternalStore(
@@ -84,16 +111,35 @@ export function useSmithTheme() {
     getThemeSnapshot,
     getThemeSnapshot
   )
-  const appliedTheme = appliedThemeClass(themeFamily, colorMode, systemTheme)
+  // Changes when the user's own themes load or change.
+  const customThemes = useCustomThemes()
+  // From the store: a theme of the user can come, change or go.
+  const readAppliedTheme = () =>
+    appliedThemeClass(themeFamily, colorMode, systemTheme)
+  const appliedTheme = React.useSyncExternalStore(
+    subscribeCustomThemes,
+    readAppliedTheme,
+    readAppliedTheme
+  )
 
   React.useEffect(() => {
     setTheme(appliedTheme)
     // next-themes puts the stored class on the page and later removes only
     // the classes that it knows: not one of an older Smith.
     const { classList } = document.documentElement
+    if (appliedTheme.startsWith("theme-custom-")) classList.add(appliedTheme)
     for (const name of [...classList])
-      if (/^(shiki-theme|flexoki)-/.test(name)) classList.remove(name)
+      if (
+        /^(shiki-theme|flexoki|theme-custom)-/.test(name) &&
+        name !== appliedTheme
+      )
+        classList.remove(name)
     safeLocalStorageSetItem(APPLIED_THEME_STORAGE_KEY, appliedTheme)
+    // Before the hub answers, an own theme shows from this.
+    safeLocalStorageSetItem(
+      APPLIED_THEME_CSS_STORAGE_KEY,
+      customThemeFamilyCss(themeFamily)
+    )
 
     const appliedThemeMode = appliedThemeClassColorMode(appliedTheme)
     if (appliedThemeMode) {
@@ -105,7 +151,7 @@ export function useSmithTheme() {
       syncPageColor(appliedTheme)
     )
     return () => window.cancelAnimationFrame(frame)
-  }, [appliedTheme, setTheme])
+  }, [appliedTheme, customThemes, setTheme, themeFamily])
 
   /** Shows a theme without saving it, for example while a picker is open. */
   const previewThemeFamily = (
@@ -122,19 +168,6 @@ export function useSmithTheme() {
     })
   }
 
-  const setThemeFamily = (value: ThemeFamily) => {
-    const nextTheme = normalizeThemeFamily(value)
-    const fixedMode = themeFamilyFixedMode(nextTheme)
-    safeLocalStorageSetItem(THEME_STORAGE_KEY, nextTheme)
-    if (fixedMode) {
-      safeLocalStorageSetItem(THEME_COLOR_MODE_STORAGE_KEY, fixedMode)
-    }
-    setThemeState({
-      themeFamily: nextTheme,
-      ...(fixedMode ? { colorMode: fixedMode } : {}),
-    })
-  }
-
   const setColorMode = (value: ThemeColorMode) => {
     const nextMode = normalizeThemeColorMode(value)
     safeLocalStorageSetItem(THEME_COLOR_MODE_STORAGE_KEY, nextMode)
@@ -146,7 +179,7 @@ export function useSmithTheme() {
     colorMode,
     previewThemeFamily,
     setColorMode,
-    setThemeFamily,
+    setThemeFamily: chooseThemeFamily,
     systemTheme,
     themeFamily,
   }
@@ -165,13 +198,15 @@ export function useThemeColorScheme() {
     getThemeSnapshot,
     getThemeSnapshot
   )
-  if (
-    colorMode === "auto" &&
-    !themeFamilyFixedMode(themeFamily) &&
-    !systemTheme
+  const readScheme = () =>
+    colorMode === "auto" && !themeFamilyFixedMode(themeFamily) && !systemTheme
+      ? undefined
+      : themeColorScheme(themeFamily, colorMode, systemTheme)
+  return React.useSyncExternalStore(
+    subscribeCustomThemes,
+    readScheme,
+    readScheme
   )
-    return undefined
-  return themeColorScheme(themeFamily, colorMode, systemTheme)
 }
 
 /**

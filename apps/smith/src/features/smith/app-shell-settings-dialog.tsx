@@ -44,6 +44,7 @@ import type {
 } from "@/lib/smith/api"
 import {
   THEME_FAMILIES,
+  normalizeThemeFamily,
   themeColorModeLabel,
   themeFamilyDescription,
   themeFamilyFixedMode,
@@ -76,8 +77,10 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile"
 import { getShellLayout } from "@/hooks/use-shell-layout"
 import { useMachineId } from "@/lib/smith/machine-context"
+import { faintThemeText, type CustomTheme } from "@/lib/smith/theme-colors"
+import { customThemeFamily } from "@/lib/smith/themes"
+import { useCustomThemes } from "@/features/smith/use-smith-theme"
 
-const THEME_OPTIONS: Array<ThemeFamily> = [...THEME_FAMILIES]
 const PI_TRANSPORT_OPTIONS: Array<PiTransport> = [
   "auto",
   "websocket-cached",
@@ -92,14 +95,20 @@ const THEME_SELECTION_SECTION_CONFIGS = [
   heading: string
   colorMode: ThemeColorMode
 }>
-const THEME_SELECTION_SECTIONS = THEME_SELECTION_SECTION_CONFIGS.map(
-  (section) => ({
+
+/** The themes for each mode: those of the user first, then those of Smith. */
+function themeSelectionSections(own: ReadonlyArray<CustomTheme>) {
+  const themes: Array<ThemeFamily> = [
+    ...own.map((theme) => customThemeFamily(theme.id)),
+    ...THEME_FAMILIES,
+  ]
+  return THEME_SELECTION_SECTION_CONFIGS.map((section) => ({
     ...section,
-    themes: THEME_OPTIONS.filter((theme) =>
+    themes: themes.filter((theme) =>
       themeFamilySupportsColorMode(theme, section.colorMode)
     ),
-  })
-)
+  }))
+}
 
 type ThemeSelection = {
   theme: ThemeFamily
@@ -127,9 +136,8 @@ function themeSelectionFromKey(value: string): ThemeSelection | undefined {
   const theme = value.slice(separatorIndex + 1)
 
   if (!isThemeColorMode(colorMode)) return undefined
-  if (!THEME_OPTIONS.includes(theme as ThemeFamily)) return undefined
-
-  const normalizedTheme = theme as ThemeFamily
+  const normalizedTheme = normalizeThemeFamily(theme)
+  if (normalizedTheme !== theme) return undefined
   if (!themeFamilySupportsColorMode(normalizedTheme, colorMode)) {
     return undefined
   }
@@ -524,7 +532,7 @@ function getSettingsCommandGroups({
             "color",
             "mode",
             "palette",
-            ...THEME_OPTIONS.flatMap((theme) => themeFamilyKeywords(theme)),
+            ...THEME_FAMILIES.flatMap((theme) => themeFamilyKeywords(theme)),
           ],
           onSelect: onThemeCommand,
         },
@@ -909,6 +917,12 @@ function SettingsThemeBody({
   onCancelThemePreview,
 }: SettingsThemeBodyProps) {
   const inputRef = React.useRef<HTMLInputElement>(null)
+  const customThemes = useCustomThemes()
+  const faintThemes = new Set<ThemeFamily>(
+    customThemes.themes
+      .filter((theme) => faintThemeText(theme).length > 0)
+      .map((theme) => customThemeFamily(theme.id))
+  )
 
   React.useEffect(() => {
     if (!shouldAutoFocusSettingsDialogInput()) return
@@ -968,7 +982,7 @@ function SettingsThemeBody({
         <CommandList className="max-h-none min-h-0 flex-1 md:max-h-[min(calc(80vh_-_9rem),28rem)] md:flex-none">
           <CommandEmpty>No themes found.</CommandEmpty>
           {searchGroups(
-            THEME_SELECTION_SECTIONS,
+            themeSelectionSections(customThemes.themes),
             themeQuery,
             (section) => section.themes,
             (theme, section) =>
@@ -1005,6 +1019,9 @@ function SettingsThemeBody({
                       </span>
                       <span className="line-clamp-2 text-xs text-muted-foreground">
                         {themeSelectionDescription(selection)}
+                        {faintThemes.has(theme)
+                          ? " Some text is hard to read."
+                          : null}
                       </span>
                     </div>
                   </CommandItem>
@@ -1012,9 +1029,18 @@ function SettingsThemeBody({
               })}
             </CommandGroup>
           ))}
+          {customThemes.broken.length > 0 && !themeQuery.trim() ? (
+            <div className="px-3 py-2 text-xs text-muted-foreground">
+              {customThemes.broken.map(({ file, error }) => (
+                <p key={file} className="wrap-anywhere">
+                  <span className="text-destructive">{file}</span>: {error}
+                </p>
+              ))}
+            </div>
+          ) : null}
         </CommandList>
-        <div className="hidden border-t border-border/70 px-3 py-2 text-xs text-muted-foreground md:block">
-          Use ↑/↓ to select, Enter to choose, and Esc to go back.
+        <div className="border-t border-border/70 px-3 py-2 text-xs text-muted-foreground">
+          Ask an agent for a theme of your own, for example from a screenshot.
         </div>
       </Command>
     </div>
@@ -1175,7 +1201,6 @@ function AppShellSettingsDialog({
   }
 
   const handleThemePreview = (selection: ThemeSelection) => {
-    if (!THEME_OPTIONS.includes(selection.theme)) return
     if (!themeFamilySupportsColorMode(selection.theme, selection.colorMode))
       return
 
