@@ -30,6 +30,7 @@ import {
   openTab,
   openTabWithRoom,
   paneOfItem,
+  panesByFocus,
   parseLayout,
   pinTab,
   pixelsOf,
@@ -42,6 +43,7 @@ import {
   showTerminal,
   shrinkPane,
   splitWithTab,
+  stepOfShownTab,
   tabToClose,
   visibleLayout,
   type LayoutNode,
@@ -1185,6 +1187,21 @@ describe("the tab that a shortcut takes", () => {
   test("skips a pane with one tab", () => {
     expect(adjacentTab([talk, tools(CHANGES)], 1)).toBe("files")
     expect(adjacentTab([talk], 1)).toBeUndefined()
+  })
+  test("moves one place, and stops at the ends", () => {
+    const start = createLayout([CHANGES, "files", HISTORY], CHANGES)
+    const after = (layout: SidebarLayout, offset: -1 | 1) => {
+      const step = stepOfShownTab(panesByFocus(layout), offset)
+      return step && move(layout, step.item, step.paneId, step.before)
+    }
+    const order = (layout: SidebarLayout) => paneOfItem(layout, CHANGES)!.tabs
+    const first = after(start, 1)!
+    expect(order(first)).toEqual(["files", CHANGES, HISTORY])
+    const second = after(first, 1)!
+    expect(order(second)).toEqual(["files", HISTORY, CHANGES])
+    expect(after(second, 1)).toBeUndefined()
+    expect(order(after(second, -1)!)).toEqual(["files", CHANGES, HISTORY])
+    expect(after(start, -1)).toBeUndefined()
   })
   test("the tab to close is in the same pane, and never the conversation", () => {
     expect(tabToClose([talk, tools("files")])).toBe("files")

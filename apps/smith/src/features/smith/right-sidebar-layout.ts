@@ -638,6 +638,22 @@ export function adjacentTab(
 }
 
 /**
+ * The move of the shown tab one place to the right (1) or left (-1), in the
+ * same pane as `adjacentTab`; undefined at the end of the row.
+ */
+export function stepOfShownTab(
+  panes: ReadonlyArray<LayoutPane>,
+  offset: -1 | 1
+): { item: TabRowItem; paneId: string; before?: TabRowItem } | undefined {
+  const pane = panes.find(({ tabs }) => tabs.length > 1)
+  if (!pane) return undefined
+  const { id: paneId, tabs, shown: item } = pane
+  const to = tabs.indexOf(item) + offset
+  if (to < 0 || to >= tabs.length) return undefined
+  return { item, paneId, before: tabs[offset < 0 ? to : to + 1] }
+}
+
+/**
  * The tab that the shortcut closes: the shown one in the first of `panes`,
  * by focus. A conversation that is alone in its pane does not count, as for
  * `adjacentTab`; beside other tabs it does, and then nothing closes.

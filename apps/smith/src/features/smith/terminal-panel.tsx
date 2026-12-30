@@ -58,6 +58,8 @@ import { TitleTooltip } from "@/components/ui/tooltip"
 import {
   appShortcut,
   matchesShortcutEvent,
+  moveTabLeftShortcut,
+  moveTabRightShortcut,
   nextTabShortcut,
   previousTabShortcut,
 } from "@/features/smith/keyboard-shortcuts"
@@ -931,7 +933,13 @@ function startTerminalSession({
       terminalRef.current = terminal
       // Let these shortcuts through to the app: one hides the terminal while
       // it has focus, the others go to the tabs beside it.
-      const appKeys = [appShortcut("J"), previousTabShortcut, nextTabShortcut]
+      const appKeys = [
+        appShortcut("J"),
+        previousTabShortcut,
+        nextTabShortcut,
+        moveTabLeftShortcut,
+        moveTabRightShortcut,
+      ]
       terminal.attachCustomKeyEventHandler(
         (event) => !appKeys.some((keys) => matchesShortcutEvent(event, keys))
       )

@@ -29,6 +29,7 @@ import {
   ConversationRowProvider,
   type PaneRow,
 } from "@/features/smith/pane-row"
+import { revealTabInStrip } from "@/features/smith/pane-tab"
 import type { DesktopSidebarProps } from "@/features/smith/right-sidebar"
 import {
   adjacentTab,
@@ -53,6 +54,7 @@ import {
   shownPanes,
   shrinkPane,
   splitWithTab,
+  stepOfShownTab,
   tabToClose,
   visibleLayout,
   WHOLE_AREA,
@@ -117,6 +119,11 @@ export type PaneAreaHandle = {
    * last. Gives the tab, or undefined when no pane has another one.
    */
   showAdjacentTab: (offset: -1 | 1) => TabRowItem | undefined
+  /**
+   * Move that tab one place in its pane. False when there is no pane with
+   * more than one tab, or no place.
+   */
+  moveShownTab: (offset: -1 | 1) => boolean
   /** The shown tab of that pane, when it can close. */
   tabToClose: () => SidebarTabItem | undefined
 }
@@ -326,6 +333,19 @@ export function PaneArea({
       const item = adjacentTab(usedPanes(), offset)
       if (item) change((current) => selectTab(current, item))
       return item
+    },
+    moveShownTab: (offset) => {
+      const step = stepOfShownTab(usedPanes(), offset)
+      if (!step) return false
+      const { item, paneId, before } = step
+      change((current) => moveTab(current, item, paneId, area, before))
+      requestAnimationFrame(() => {
+        const strip = areaRef.current?.querySelector<HTMLElement>(
+          `[data-pane-strip="${paneId}"] [data-pane-tabs]`
+        )
+        if (strip) revealTabInStrip(strip, item)
+      })
+      return true
     },
     tabToClose: () => tabToClose(usedPanes()),
   }))

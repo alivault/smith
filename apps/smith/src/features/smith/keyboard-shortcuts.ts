@@ -120,6 +120,10 @@ export const expandPaneShortcut = appShortcut("Shift+\\")
 /** Go through the tabs of a pane; Alt on all platforms. */
 export const previousTabShortcut = "Alt+["
 export const nextTabShortcut = "Alt+]"
+// Control on all platforms: on Windows and Linux, Alt+Shift+[ is for the
+// sections of the sidebar.
+export const moveTabLeftShortcut = "Control+Shift+["
+export const moveTabRightShortcut = "Control+Shift+]"
 export const closeTabShortcut = appShortcut("W")
 
 export function formatShortcutLabel(hotkey: string) {

@@ -24,7 +24,7 @@ import {
 import {
   BrowserTabIcon,
   PaneTab,
-  revealTabInRow,
+  revealTabInStrip,
 } from "@/features/smith/pane-tab"
 import { useDirtyProjectFilePaths } from "@/features/smith/project-file-edits"
 import {
@@ -94,9 +94,6 @@ function ConversationTab({
     />
   )
 }
-
-/** The width of the gradient at the left end of the tabs (`w-8`). */
-const START_FADE_WIDTH = 32
 
 /** One tab as the strip and the drag preview draw it. */
 export function SidebarTab({
@@ -358,10 +355,7 @@ export function PaneTabStrip({
 
   // A tab that starts to show is in view, also in a narrow pane.
   React.useEffect(() => {
-    const tab = [
-      ...(element?.querySelectorAll<HTMLElement>("[data-tab-item]") ?? []),
-    ].find((candidate) => candidate.dataset.tabItem === pane.shown)
-    if (element && tab) revealTabInRow(tab, element, START_FADE_WIDTH)
+    if (element) revealTabInStrip(element, pane.shown)
   }, [element, pane.shown])
 
   return (
@@ -376,6 +370,7 @@ export function PaneTabStrip({
       <PaneRowStart row={row}>{newAgentButton}</PaneRowStart>
       <div
         ref={stripRef}
+        data-pane-tabs=""
         className={cn(
           "-my-2 no-scrollbar flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-x-auto transition-[margin] duration-200 ease-linear",
           toEdge

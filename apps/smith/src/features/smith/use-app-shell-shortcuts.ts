@@ -54,6 +54,8 @@ type ShortcutActions = {
   toggleFocusedPane: () => void
   /** Whether a pane has another tab to show. */
   showAdjacentTab: (offset: -1 | 1) => boolean
+  /** False at the end of the row. */
+  moveShownTab: (offset: -1 | 1) => boolean
   closeShownTab: () => void
   toggleGitPanel: () => void
   toggleRightSidebarPane: (pane: RightSidebarShortcutPane) => void
@@ -460,10 +462,13 @@ export function useAppShellShortcuts({
   }
 
   // Also in a terminal, which is one of the tabs.
-  const handleAdjacentTab = (event: KeyboardEvent, offset: -1 | 1) => {
+  const handleTabStep = (
+    event: KeyboardEvent,
+    action: "showAdjacentTab" | "moveShownTab",
+    offset: -1 | 1
+  ) => {
     if (event.defaultPrevented || getShortcutContext(event).modalOpen) return
-    if (shortcutActionsRef.current.showAdjacentTab(offset))
-      event.preventDefault()
+    if (shortcutActionsRef.current[action](offset)) event.preventDefault()
   }
 
   const handleGlobalShortcut = (event: KeyboardEvent) => {
@@ -770,16 +775,20 @@ export function useAppShellShortcuts({
     })),
     ...(
       [
-        { hotkey: previousTabShortcut, offset: -1 },
-        { hotkey: nextTabShortcut, offset: 1 },
+        [previousTabShortcut, "showAdjacentTab", -1],
+        [nextTabShortcut, "showAdjacentTab", 1],
+        // `moveTabLeftShortcut` and `moveTabRightShortcut`.
+        [{ key: "[", ctrl: true, shift: true }, "moveShownTab", -1],
+        [{ key: "]", ctrl: true, shift: true }, "moveShownTab", 1],
       ] as const
-    ).map(({ hotkey, offset }) => ({
+    ).map(([hotkey, action, offset]) => ({
       hotkey,
-      callback: (event: KeyboardEvent) => handleAdjacentTab(event, offset),
+      callback: (event: KeyboardEvent) => handleTabStep(event, action, offset),
       options: {
         meta: {
-          name: "Show the previous or next tab",
-          description: "Go through the open tabs of the pane used last.",
+          name: "Show or move a tab",
+          description:
+            "Go through the open tabs of the pane used last, or move its tab.",
         },
       },
     })),

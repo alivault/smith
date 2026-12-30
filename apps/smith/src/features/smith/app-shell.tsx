@@ -212,6 +212,8 @@ import {
   expandPaneShortcut,
   formatShortcutLabel,
   closeTabShortcut,
+  moveTabLeftShortcut,
+  moveTabRightShortcut,
   nextTabShortcut,
   previousTabShortcut,
   sidePanesShortcut,
@@ -1903,6 +1905,9 @@ function useAppShellAgentWorkspaceView({
     if (item === "conversation") focusPrompt({ byUser: false })
     return item !== undefined
   }
+
+  const moveShownTab = (offset: -1 | 1) =>
+    paneAreaRef.current?.moveShownTab(offset) ?? false
 
   const closeShownTab = () => {
     const item = paneAreaRef.current?.tabToClose()
@@ -3761,6 +3766,24 @@ function useAppShellAgentWorkspaceView({
               onSelect: () => void showAdjacentTab(-1),
             } satisfies AppCommand,
             {
+              id: "move-tab-left",
+              group: "Workspace",
+              title: "Move tab left",
+              description: "Move the shown tab of the pane one place",
+              shortcut: formatShortcutLabel(moveTabLeftShortcut),
+              keywords: ["pane", "order", "reorder"],
+              onSelect: () => void moveShownTab(-1),
+            } satisfies AppCommand,
+            {
+              id: "move-tab-right",
+              group: "Workspace",
+              title: "Move tab right",
+              description: "Move the shown tab of the pane one place",
+              shortcut: formatShortcutLabel(moveTabRightShortcut),
+              keywords: ["pane", "order", "reorder"],
+              onSelect: () => void moveShownTab(1),
+            } satisfies AppCommand,
+            {
               id: "close-tab",
               group: "Workspace",
               title: "Close tab",
@@ -4096,6 +4119,7 @@ function useAppShellAgentWorkspaceView({
     },
     toggleFocusedPane: () => paneAreaRef.current?.toggleFocusedPane(),
     showAdjacentTab,
+    moveShownTab,
     closeShownTab,
     toggleGitPanel,
     toggleRightSidebarPane,

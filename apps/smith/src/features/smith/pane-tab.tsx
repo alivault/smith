@@ -36,6 +36,8 @@ const TAB_ROW_SELECTOR = "[data-tab-row]"
 const TAB_ROW_END_COVER = 48
 // The icon of the Conversation sticks to the left end, with a fade.
 const TAB_ROW_START_GAP = 56
+// The gradient at the left end of the tabs of a pane (`w-8`).
+const STRIP_START_FADE = 32
 
 /**
  * Scroll the row so that the tab shows, and the "+" does not cover it.
@@ -59,6 +61,14 @@ export function revealTabInRow(
           Math.min(tabRect.right - end, tabRect.left - start)
         : 0
   if (Math.abs(delta) >= 1) row.scrollBy({ left: delta, behavior: "smooth" })
+}
+
+/** Scroll the tabs of a pane so that one of them shows. */
+export function revealTabInStrip(strip: HTMLElement, item: string) {
+  const tab = [...strip.querySelectorAll<HTMLElement>("[data-tab-item]")].find(
+    (candidate) => candidate.dataset.tabItem === item
+  )
+  if (tab) revealTabInRow(tab, strip, STRIP_START_FADE)
 }
 
 /**
