@@ -140,6 +140,21 @@ export function formatComposerFileLineCommentReference(
     : `${comment.path}:L${comment.startLine}`
 }
 
+/** Where a comment is, short: the file name and the lines. */
+export function composerLineCommentPlace(comment: ComposerLineComment) {
+  const file = comment.path.split("/").at(-1) || comment.path
+  if (!isComposerFileLineComment(comment))
+    return {
+      file,
+      lines: `${comment.lineNumber}${comment.side === "deletions" ? " (old)" : ""}`,
+    }
+  const { startLine, endLine } = comment
+  return {
+    file,
+    lines: endLine > startLine ? `${startLine}–${endLine}` : `${startLine}`,
+  }
+}
+
 export function formatComposerLineCommentReference(
   comment: ComposerLineComment
 ) {

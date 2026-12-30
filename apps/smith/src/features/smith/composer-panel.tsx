@@ -2,8 +2,6 @@ import * as React from "react"
 import { useWaitingForAnswer } from "@/features/smith/agent/agent-extensions"
 import {
   ArrowUpIcon,
-  FileTextIcon,
-  GitPullRequestArrowIcon,
   ListEndIcon,
   ListStartIcon,
   PaperclipIcon,
@@ -14,10 +12,8 @@ import {
 import type { PromptImage, AgentState, StreamingBehavior } from "@/lib/smith"
 import type { CompletionItem } from "@/lib/smith/api"
 
-import {
-  isComposerFileLineComment,
-  type ComposerLineComment,
-} from "@/features/smith/app-shell-composer-state"
+import { type ComposerLineComment } from "@/features/smith/app-shell-composer-state"
+import { ComposerLineComments } from "@/features/smith/composer-line-comments"
 import type { SlashCommandDescriptor } from "@/features/smith/composer-utils"
 import {
   shallow,
@@ -46,7 +42,6 @@ import {
   matchesShortcutEvent,
 } from "@/features/smith/keyboard-shortcuts"
 import {
-  formatComposerLineCommentReference,
   formatComposerSkillName,
   parseComposerSkillMessage,
   serializeComposerDraft,
@@ -113,6 +108,7 @@ type ComposerPanelProps = ModelPickerActions & {
   onComposerTextChange: (value: string) => void
   onPickImages: (files: ImageFileSelection) => void
   onRemoveComposerLineComment: (id: string) => void
+  onShowComposerLineComment: (comment: ComposerLineComment) => void
   onRemoveComposerImage: (index: number) => void
   onSubmitPrompt: (streamingBehavior?: StreamingBehavior) => void
   onAbort: () => void
@@ -149,6 +145,7 @@ type ComposerPromptEditorProps = {
   onComposerTextChange: (value: string) => void
   onPickImages: (files: ImageFileSelection) => void
   onRemoveComposerLineComment: (id: string) => void
+  onShowComposerLineComment: (comment: ComposerLineComment) => void
   onRemoveComposerImage: (index: number) => void
   onSubmitPrompt: (streamingBehavior?: StreamingBehavior) => void
   onAbort: () => void
@@ -314,6 +311,7 @@ export function ComposerPanel({
   onComposerTextChange,
   onPickImages,
   onRemoveComposerLineComment,
+  onShowComposerLineComment,
   onRemoveComposerImage,
   onSubmitPrompt,
   onAbort,
@@ -426,6 +424,7 @@ export function ComposerPanel({
             onComposerTextChange={onComposerTextChange}
             onPickImages={onPickImages}
             onRemoveComposerLineComment={onRemoveComposerLineComment}
+            onShowComposerLineComment={onShowComposerLineComment}
             onRemoveComposerImage={onRemoveComposerImage}
             onSubmitPrompt={onSubmitPrompt}
             onAbort={onAbort}
@@ -530,6 +529,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
   onComposerTextChange,
   onPickImages,
   onRemoveComposerLineComment,
+  onShowComposerLineComment,
   onRemoveComposerImage,
   onSubmitPrompt,
   onAbort,
@@ -1022,14 +1022,16 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
     selectSlashIndex(index)
   }
 
-  const hasChips = Boolean(draftSkill) || composerLineComments.length > 0
+  const hasChips = Boolean(draftSkill)
+  const hasComments = composerLineComments.length > 0
   const hasImages = composerImages.length > 0
   // Mobile is too narrow for the one-row layout, so always stack the prompt
   // above the buttons there.
-  const expanded = isMobile || multiline || hasChips || hasImages
+  const expanded = isMobile || multiline || hasChips || hasComments || hasImages
   const gridTemplateAreas = expanded
     ? [
         hasImages ? '"attachments attachments attachments"' : null,
+        hasComments ? '"comments comments comments"' : null,
         '"primary primary primary"',
         '"leading . trailing"',
       ]
@@ -1062,6 +1064,17 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
         onApplySlashSuggestion={applySlashSuggestion}
       />
 
+      {hasComments ? (
+        <div className="-mt-1 min-w-0" style={{ gridArea: "comments" }}>
+          <ComposerLineComments
+            comments={composerLineComments}
+            disabled={disabled}
+            onRemove={onRemoveComposerLineComment}
+            onShow={onShowComposerLineComment}
+          />
+        </div>
+      ) : null}
+
       <div
         className={`min-w-0 ${expanded ? "px-1" : ""}`}
         style={{ gridArea: "primary" }}
@@ -1090,37 +1103,6 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
               </Button>
             </span>
           ) : null}
-
-          {composerLineComments.map((comment) => {
-            const isFile = isComposerFileLineComment(comment)
-            const reference = formatComposerLineCommentReference(comment)
-            return (
-              <span
-                key={comment.id}
-                title={`${reference}: ${comment.text}`}
-                className="inline-flex h-7 max-w-[45%] shrink-0 items-center gap-1 overflow-hidden rounded-full bg-amber-500/10 pr-0.5 pl-2 text-sm font-medium text-amber-700 dark:text-amber-300"
-              >
-                {isFile ? (
-                  <FileTextIcon className="size-3.5 shrink-0" />
-                ) : (
-                  <GitPullRequestArrowIcon className="size-3.5 shrink-0" />
-                )}
-                <span className="truncate">
-                  {isFile ? "File" : "Diff"}: {reference}
-                </span>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className="ml-1 rounded-full text-amber-700 hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-300 dark:hover:text-amber-300"
-                  aria-label={`Remove ${isFile ? "file" : "diff"} comment for ${reference}`}
-                  disabled={disabled}
-                  onClick={() => onRemoveComposerLineComment(comment.id)}
-                >
-                  <XIcon className="size-3.5" />
-                </Button>
-              </span>
-            )
-          })}
 
           <Textarea
             ref={promptRef}
@@ -1157,6 +1139,7 @@ const ComposerPromptEditor = React.memo(function ComposerPromptEditor({
               expanded &&
                 !hasChips &&
                 !hasImages &&
+                !hasComments &&
                 "-mt-3 min-h-[42px] rounded-t-[calc(18px*var(--corner-scale,1)-1px)] pt-3"
             )}
           />

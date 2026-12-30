@@ -13,6 +13,7 @@ import {
 } from "@/features/smith/machine-store"
 import {
   GIT_CHANGES_TAB,
+  GIT_COMMIT_DIFF_KIND,
   GIT_HISTORY_TAB,
 } from "@/features/smith/plugins/git-tabs"
 import type { GhRepo } from "@/lib/smith/api"
@@ -45,6 +46,8 @@ import { AppShellSidebarController } from "@/features/smith/app-shell-sidebar-co
 import { AppShellWindowEffectsHost } from "@/features/smith/app-shell-window-effects"
 import { setBrowserMode } from "@/features/smith/agent/browser-preview"
 import { requestFileReveal } from "@/features/smith/file-reveal"
+import { requestDiffCommentReveal } from "@/features/smith/line-comment-reveal"
+import { chooseChangesScope } from "@/features/smith/changes-scope"
 import { useRememberedPhoneSidebar } from "@/features/smith/phone-file-tabs-memory"
 import { formatFileReference } from "@/lib/smith/file-references"
 import { fileTabPath } from "@/lib/smith/file-paths"
@@ -134,6 +137,7 @@ import {
   createLayout,
   layoutFilePaths,
   layoutPanes,
+  openDocumentTab,
   openTabWithRoom,
   panesByFocus,
   pinTab,
@@ -169,6 +173,8 @@ import {
   filePathOfTabRowItem,
   fileTabRowItem,
   selectedTabRowItem,
+  documentTabRowItem,
+  sidebarDocumentId,
   selectTabRowItem,
   type TabRowItem,
   type TabRowActions,
@@ -3629,6 +3635,42 @@ function useAppShellAgentWorkspaceView({
       setComposerLineComments((current) =>
         current.filter((comment) => comment.id !== id)
       )
+    },
+    showLineComment: (comment) => {
+      if (isComposerFileLineComment(comment)) {
+        showAgentFile({
+          path: comment.path,
+          line: comment.startLine,
+          endLine: comment.endLine,
+        })
+        return
+      }
+      requestDiffCommentReveal(comment)
+      const { commitTab } = comment
+      if (!commitTab) {
+        chooseChangesScope(
+          comment.tabKey.startsWith("branch:") ? "branch" : "uncommitted"
+        )
+        openRightSidebarTab(GIT_CHANGES_TAB)
+        return
+      }
+      const document = {
+        kind: GIT_COMMIT_DIFF_KIND,
+        key: commitTab.key,
+        title: commitTab.title,
+        data: commitTab,
+      }
+      if (isMobile)
+        batch(() =>
+          selectTabRowItem(
+            documentTabRowItem(sidebarDocumentId(document)),
+            mobileTabRowActions
+          )
+        )
+      else
+        showPanes(desktopSidebarStore, (layout) =>
+          openDocumentTab(layout, document)
+        )
     },
     onRemoveComposerImage: (index) => {
       setComposerImages((current) =>

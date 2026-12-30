@@ -49,6 +49,7 @@ import {
   type PendingDiffLineComment,
 } from "@/features/smith/diff-line-comments"
 import { DiffWorkers } from "@/features/smith/diff-workers"
+import { useDiffCommentReveal } from "@/features/smith/line-comment-reveal"
 import { NearView, useNearView } from "@/features/smith/near-view"
 import { isAltChange } from "@/features/smith/alt-change"
 import { smithQueryKeys } from "@/features/smith/query-keys"
@@ -232,9 +233,11 @@ function CommitFileDiffAccordionItem({
   const value = commitFileDiffValue(fileDiff, index)
   const counts = commitFileDiffLineCounts(fileDiff)
   // With all files open, only the diffs near the view draw.
+  const reveal = useDiffCommentReveal()
   const nearView = useNearView({
     lines: counts.additions + counts.deletions,
-    hold: Boolean(pendingComment),
+    hold:
+      Boolean(pendingComment) || comments.some(({ id }) => id === reveal?.id),
   })
 
   return (
@@ -585,6 +588,7 @@ export function CommitDiffContent({
       side: lineTarget.side,
       tabKey: tab.key,
       tabTitle: tab.title,
+      commitTab: tab,
     })
   }
   // The files of a whole commit; the diff of one file has no list.
@@ -613,6 +617,20 @@ export function CommitDiffContent({
     if (open) closedFolders.setClosed([])
     setOpenFiles(open ? fileDiffs.map(commitFileDiffValue) : [])
   }
+  // A click on a comment in the composer: open the file of the comment.
+  const reveal = useDiffCommentReveal()
+  const openRevealedFile = React.useEffectEvent((path: string) => {
+    const index = fileDiffs.findIndex(({ name }) => name === path)
+    if (index < 0) return
+    closedFolders.setClosed([])
+    const value = commitFileDiffValue(fileDiffs[index], index)
+    if (!openFiles.includes(value)) setOpenFiles([...openFiles, value])
+  })
+  React.useEffect(() => {
+    if (reveal?.commitTab && reveal.commitTab.key === tab?.key)
+      openRevealedFile(reveal.path)
+  }, [fileDiffs, reveal, tab?.key])
+
   const pendingComment: PendingDiffLineComment | null = commentTarget
     ? {
         ...commentTarget,

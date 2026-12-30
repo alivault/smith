@@ -1,3 +1,4 @@
+import type { GitCommitDiffTab } from "@/features/smith/right-sidebar-types"
 import {
   createInitialAgentState,
   type ConversationItem,
@@ -53,6 +54,8 @@ export type ComposerDiffLineComment = {
   commit: string
   shortHash: string
   mode: GitCommitDiffMode
+  /** The tab of a commit diff, to open it again. */
+  commitTab?: GitCommitDiffTab
 }
 
 /** A comment on lines of a project file in the file viewer. */
@@ -203,6 +206,8 @@ export type AppShellComposerActions = {
   onPickImages: (files: FileList | Array<File> | null) => void | Promise<void>
   onRemoveComposerImage: (index: number) => void
   removeLineComment: (id: string) => void
+  /** Show the lines of a comment, in the file or the diff. */
+  showLineComment: (comment: ComposerLineComment) => void
   /** Save the draft follow-up rows and return the rows for the server. */
   savePendingDraftFollowUps: (
     rows: Array<PendingQueueSaveRow>

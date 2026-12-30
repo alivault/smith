@@ -5,7 +5,10 @@
 import type { AnnotationSide, DiffLineAnnotation } from "@pierre/diffs"
 
 import type { ComposerDiffLineComment } from "@/features/smith/app-shell-composer-state"
+import { useFileLineComments } from "@/features/smith/file-line-comments"
 import { LineCommentForm } from "@/features/smith/line-comment-form"
+import { LineCommentNote } from "@/features/smith/line-comment-note"
+import { useShownWhenAsked } from "@/features/smith/line-comment-reveal"
 
 export type DiffLineCommentTarget = Omit<
   ComposerDiffLineComment,
@@ -61,6 +64,19 @@ function PendingLineComment({ comment }: { comment: PendingDiffLineComment }) {
   )
 }
 
+function SavedLineComment({ comment }: { comment: ComposerDiffLineComment }) {
+  const ref = useShownWhenAsked(comment.id)
+  // The shell removes a comment by its ID, on a file or on a diff.
+  const remove = useFileLineComments()?.remove
+  return (
+    <LineCommentNote
+      ref={ref}
+      text={comment.text}
+      onRemove={remove ? () => remove(comment.id) : undefined}
+    />
+  )
+}
+
 export function DiffLineCommentView({
   annotation,
 }: {
@@ -73,12 +89,5 @@ export function DiffLineCommentView({
     return <PendingLineComment comment={comment as PendingDiffLineComment} />
   }
 
-  const savedComment = comment as ComposerDiffLineComment
-
-  return (
-    <div className="my-1 ml-2 inline-flex max-w-[min(32rem,calc(100vw_-_5rem),90%)] items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-200">
-      <span className="shrink-0">💬</span>
-      <span className="truncate">{savedComment.text}</span>
-    </div>
-  )
+  return <SavedLineComment comment={comment as ComposerDiffLineComment} />
 }

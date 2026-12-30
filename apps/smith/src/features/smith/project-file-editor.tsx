@@ -6,7 +6,6 @@
  * `onChange`, and gives a new `docVersion` to replace the document (for
  * example after a reload, or when the file changes on disk).
  */
-import { XIcon } from "lucide-react"
 import * as React from "react"
 // First: it changes how CodeMirror mounts its styles.
 import "@/features/smith/codemirror-styles"
@@ -51,6 +50,7 @@ import {
   formatComposerFileLineCommentReference,
 } from "@/features/smith/composer-utils"
 import { LineCommentForm } from "@/features/smith/line-comment-form"
+import { LineCommentNote } from "@/features/smith/line-comment-note"
 import {
   fileCommentsExtension,
   setFileCommentLayout,
@@ -478,7 +478,8 @@ const revealLinesField = StateField.define<DecorationSet>({
 })
 
 const revealLinesTheme = EditorView.theme({
-  ".cm-line.cm-smith-reveal-line": {
+  // Commented lines are marked already.
+  ".cm-line.cm-smith-reveal-line:not(.cm-smith-commented-line)": {
     backgroundColor: "color-mix(in oklab, var(--warning) 18%, transparent)",
   },
 })
@@ -527,33 +528,6 @@ export type ProjectFileEditorProps = {
   reveal?: FileReveal
   /** The editor showed the lines of `reveal`. */
   onRevealShown?: (nonce: number) => void
-}
-
-function FileCommentNote({
-  text,
-  onRemove,
-}: {
-  text: string
-  onRemove?: () => void
-}) {
-  return (
-    <div className="my-1 ml-2 inline-flex max-w-[min(32rem,calc(100%_-_1rem))] items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 py-0.5 pr-0.5 pl-2 font-sans text-[11px] text-amber-800 dark:text-amber-200">
-      <span className="shrink-0">💬</span>
-      <span className="truncate" title={text}>
-        {text}
-      </span>
-      {onRemove ? (
-        <button
-          type="button"
-          aria-label="Remove comment"
-          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-amber-500/20"
-          onClick={onRemove}
-        >
-          <XIcon className="size-3" />
-        </button>
-      ) : null}
-    </div>
-  )
 }
 
 /**
@@ -825,7 +799,7 @@ export default function ProjectFileEditor({
         : null}
       {comments.map((comment) =>
         createPortal(
-          <FileCommentNote
+          <LineCommentNote
             text={comment.text}
             onRemove={
               onRemoveComment ? () => onRemoveComment(comment.id) : undefined

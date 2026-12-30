@@ -640,6 +640,10 @@ export const AppShellComposerController = React.memo(
       (...args: Parameters<AppShellComposerActions["removeLineComment"]>) =>
         actionsRef.current.removeLineComment(...args)
     )
+    const onShowComposerLineComment = useStableEvent(
+      (...args: Parameters<AppShellComposerActions["showLineComment"]>) =>
+        actionsRef.current.showLineComment(...args)
+    )
     const onRemoveComposerImage = useStableEvent((index: number) => {
       if (disabledRef.current) return
       actionsRef.current.onRemoveComposerImage(index)
@@ -749,6 +753,7 @@ export const AppShellComposerController = React.memo(
         onComposerTextChange={onComposerTextChange}
         onPickImages={onPickImages}
         onRemoveComposerLineComment={onRemoveComposerLineComment}
+        onShowComposerLineComment={onShowComposerLineComment}
         onRemoveComposerImage={onRemoveComposerImage}
         onSubmitPrompt={onSubmitPrompt}
         onAbort={onAbort}

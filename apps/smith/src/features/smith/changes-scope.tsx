@@ -20,6 +20,7 @@ const changesScope = createStoredChoice(CHANGES_SCOPE_STORAGE_KEY, [
   "branch",
 ])
 export const useChangesScope = changesScope.useChoice
+export const chooseChangesScope = changesScope.choose
 
 const LABELS = { uncommitted: "Uncommitted", branch: "Branch" }
 

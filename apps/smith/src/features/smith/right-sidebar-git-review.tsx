@@ -27,6 +27,7 @@ import {
   useClosedDiffFolders,
 } from "@/features/smith/diff-tree"
 import { DiffWorkers } from "@/features/smith/diff-workers"
+import { useDiffCommentReveal } from "@/features/smith/line-comment-reveal"
 import { NearView, useNearView } from "@/features/smith/near-view"
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import {
@@ -506,6 +507,19 @@ function useFileReviewContentView({
     })
   }
 
+  // A click on a comment in the composer: open the file of the comment.
+  const reveal = useDiffCommentReveal()
+  const openRevealedFile = React.useEffectEvent((tabKey: string) => {
+    const value = tabKey.slice(tabKey.indexOf(":") + 1)
+    closedFolders.setClosed([])
+    if (!openFiles.includes(value))
+      dispatch({ type: "openFilesChanged", openFiles: [...openFiles, value] })
+  })
+  React.useEffect(() => {
+    if (reveal && !reveal.commitTab && reveal.cwd === normalizedCwd)
+      openRevealedFile(reveal.tabKey)
+  }, [normalizedCwd, reveal])
+
   const bulkActionPending = bulkGitActionMutation.isPending
   const bulkActionDisabled =
     bulkActionPending ||
@@ -793,10 +807,11 @@ function ReviewFileAccordionItem({
     React.useState<DiffLineCommentTarget | null>(null)
   const [fullContextRequested, setFullContextRequested] = React.useState(false)
   const previewPatch = gitFileShouldPreviewPatch(file) && !fullContextRequested
+  const reveal = useDiffCommentReveal()
   // With all files open, only the diffs near the view load and draw.
   const nearView = useNearView({
     lines: gitFileChangedLineCount(file),
-    hold: Boolean(commentTarget),
+    hold: Boolean(commentTarget) || reveal?.tabKey === commentTabKey,
   })
   const loadsDiff = Boolean(
     nearView.near && open && active && viewerContextId && normalizedCwd

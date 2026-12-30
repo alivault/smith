@@ -264,8 +264,10 @@ function selectionTooltipField(handlers: { current: FileCommentHandlers }) {
 }
 
 const commentTheme = EditorView.theme({
-  ".cm-smith-commented-line": {
+  // Also the line of the cursor, which has a background of its own.
+  ".cm-line.cm-smith-commented-line": {
     backgroundColor: "color-mix(in oklab, var(--warning) 12%, transparent)",
+    boxShadow: "inset 3px 0 var(--warning)",
   },
   ".cm-smith-comment-gutter .cm-gutterElement": {
     display: "flex",
