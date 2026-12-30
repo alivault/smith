@@ -43,6 +43,7 @@ import {
 import { useSmithEvent } from "@/features/smith/agent/events"
 import { IconAction } from "@/features/smith/agent/shared"
 import type { RightSidebarPluginProps } from "@/features/smith/plugins/contract"
+import { dayTime } from "@/features/smith/agent/day-time"
 import {
   useImagesApi,
   type ImagesScope,
@@ -52,11 +53,7 @@ import {
   LoadFailed,
   LoadingImages,
 } from "@/features/smith/plugins/images-results"
-import {
-  requestTime,
-  turnsWith,
-  type Turn,
-} from "@/features/smith/plugins/images-state"
+import { turnsWith, type Turn } from "@/features/smith/plugins/images-state"
 import { TurnView } from "@/features/smith/plugins/images-turn"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
@@ -317,7 +314,7 @@ function SearchField({
 /** The day and time of the turn: its message is right below. */
 function turnTitle(turns: Array<Turn>, index: number) {
   const at = turns.at(index)?.at
-  return at ? requestTime(at) : `Turn ${turns.length - index}`
+  return at ? dayTime(at) : `Turn ${turns.length - index}`
 }
 
 /** Goes to the turn before or after, or to one of the list. */
@@ -446,7 +443,7 @@ function TurnList({
                 data-slot="command-shortcut"
                 className="truncate text-xs font-normal text-muted-foreground tabular-nums"
               >
-                {turn.at ? `${requestTime(turn.at)} · ` : ""}
+                {turn.at ? `${dayTime(turn.at)} · ` : ""}
                 {turn.count === 1 ? "1 image" : `${turn.count} images`}
               </span>
             </span>

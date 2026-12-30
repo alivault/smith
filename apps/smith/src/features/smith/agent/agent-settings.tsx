@@ -706,20 +706,38 @@ function ContextPage({ viewerContextId }: SettingsPageProps) {
   const textItem = useTextItem(settings)
   return (
     <SettingsListPage
-      title="Context and subagents"
-      subtitle="When to compact, and how subagents run."
+      title="Context"
+      subtitle="When agents summarize their old messages."
+      loading={!settings}
+      groups={[{ items: [textItem("compactAtTokens", "Auto")] }]}
+    />
+  )
+}
+
+function SubagentsPage({ viewerContextId }: SettingsPageProps) {
+  const { settings } = useAgentSettings(viewerContextId)
+  const textItem = useTextItem(settings)
+  return (
+    <SettingsListPage
+      title="Subagents"
+      subtitle="How many can work, and how deep."
       loading={!settings}
       groups={[
-        { heading: "Context", items: [textItem("compactAtTokens", "Auto")] },
-        {
-          heading: "Subagents",
-          items: [
-            textItem("maxSubagents"),
-            textItem("maxSubagentDepth"),
-            textItem("worktreeCopy", "None"),
-          ],
-        },
+        { items: [textItem("maxSubagents"), textItem("maxSubagentDepth")] },
       ]}
+    />
+  )
+}
+
+function WorktreesPage({ viewerContextId }: SettingsPageProps) {
+  const { settings } = useAgentSettings(viewerContextId)
+  const textItem = useTextItem(settings)
+  return (
+    <SettingsListPage
+      title="Worktrees"
+      subtitle="What a new worktree of an agent gets."
+      loading={!settings}
+      groups={[{ items: [textItem("worktreeCopy", "None")] }]}
     />
   )
 }
@@ -827,19 +845,32 @@ registerSettingsPage({
   Component: ContextPage,
   entry: {
     group: "Agent",
-    title: "Context and subagents",
-    description: "When to compact, subagent limits, and worktree files.",
-    keywords: [
-      "context",
-      "compact",
-      "compaction",
-      "tokens",
-      "subagents",
-      "depth",
-      "worktree",
-      "copy",
-    ],
+    title: "Context",
+    description: "When agents compact.",
+    keywords: ["context", "compact", "compaction", "tokens", "summary"],
     order: 20,
+  },
+})
+registerSettingsPage({
+  key: "agent-subagents",
+  Component: SubagentsPage,
+  entry: {
+    group: "Agent",
+    title: "Subagents",
+    description: "How many can work at the same time, and how deep.",
+    keywords: ["subagents", "depth", "limit", "parallel"],
+    order: 21,
+  },
+})
+registerSettingsPage({
+  key: "agent-worktrees",
+  Component: WorktreesPage,
+  entry: {
+    group: "Agent",
+    title: "Worktrees",
+    description: "The files that a new worktree gets, such as .env.",
+    keywords: ["worktree", "copy", "env", "git"],
+    order: 22,
   },
 })
 registerSettingsPage({

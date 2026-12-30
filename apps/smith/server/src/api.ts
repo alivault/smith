@@ -2308,6 +2308,25 @@ export function createApi(api: ApiContext) {
     return { ok: true, tokens }
   })
 
+  /** What fills the context of an agent now, by kind. */
+  router.get("/api/agent/context", async (request) => ({
+    ok: true,
+    ...(await agents.contextReport(
+      requireAgent(request),
+      ({ model, tools, ...prompt }) =>
+        promptTokens.count({ ...prompt, model, tools })
+    )),
+  }))
+
+  /** The size of the context at each reply, and the compactions. */
+  router.get("/api/agent/context/history", async (request) => ({
+    ok: true,
+    ...(await agents.contextHistory(
+      requireAgent(request),
+      request.query.get("span") === "all" ? "all" : "recent"
+    )),
+  }))
+
   // ---------------------------------------------------------------------------
   // Notifications
 

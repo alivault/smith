@@ -51,6 +51,8 @@ export type RightSidebarPluginTab = RequiredFeature & {
   requiresAgent?: boolean
   /** Also shows for a new agent before its first prompt, when a folder is known. */
   preview?: boolean
+  /** Closed until the user opens it. Other plugin tabs are open at first. */
+  onDemand?: boolean
   /** A new tab goes before Smith's own tools, not after them. */
   leading?: boolean
   /** The tab row of the phone always has it, next to the conversation. */

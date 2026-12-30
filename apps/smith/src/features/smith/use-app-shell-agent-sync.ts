@@ -992,6 +992,14 @@ export function useAppShellAgentSync({
         agentStateRef.current = nextState
         if (previousState.contextUsage !== nextState.contextUsage) {
           setComposerContextUsage(nextState.contextUsage)
+          // What is open reads it again; the rest waits until it opens.
+          if (nextState.agentId)
+            void queryClient.invalidateQueries({
+              queryKey: smithQueryKeys.agentContext(
+                viewerContextId,
+                nextState.agentId
+              ),
+            })
         }
         const activeAgentChanged =
           previousState.agentKey !== nextState.agentKey ||

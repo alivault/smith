@@ -1,5 +1,6 @@
 import * as React from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { GaugeIcon } from "lucide-react"
 
 import type { AgentState } from "@/lib/smith"
 
@@ -8,6 +9,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { TitleTooltip } from "@/components/ui/tooltip"
@@ -23,8 +25,21 @@ import {
   ContextUsageWindowDetails,
   useContextUsageView,
   type ComposerContextUsageStore,
+  type ContextUsageView,
 } from "@/features/smith/context-usage"
-import { useMachineReadOnly } from "@/features/smith/machine-store"
+import {
+  ContextDot,
+  ContextPartsBar,
+  useContextReport,
+} from "@/features/smith/agent/context-parts"
+import {
+  CONTEXT_PARTS,
+  shortTokens,
+} from "@/features/smith/agent/context-report"
+import {
+  useMachineFeature,
+  useMachineReadOnly,
+} from "@/features/smith/machine-store"
 import { smithQueryKeys } from "@/features/smith/query-keys"
 import { cn } from "@/lib/utils"
 
@@ -46,6 +61,7 @@ export const ComposerContextUsage = React.memo(function ComposerContextUsage({
 }) {
   const queryClient = useQueryClient()
   const machineReadOnly = useMachineReadOnly()
+  const hasReport = useMachineFeature("agent-context")
   const modelProvider = useSelector(
     agentStore,
     (state) => state.model?.provider
@@ -132,22 +148,96 @@ export const ComposerContextUsage = React.memo(function ComposerContextUsage({
           />
         </DropdownMenuTrigger>
       </TitleTooltip>
-      <DropdownMenuContent side="top" align="start" className="w-64">
-        <DropdownMenuItem
-          className="block"
-          onClick={() =>
-            emitSmithEvent("smith:open-agent-settings", {
-              page: "agent-context",
-            })
-          }
+      {hasReport && activeAgentId ? (
+        <DropdownMenuContent
+          side="top"
+          align="start"
+          className="w-80 max-w-[calc(100vw-1.5rem)]"
         >
-          <ContextUsageWindowDetails view={view} />
-        </DropdownMenuItem>
-        <ContextUsageQuotaDetails view={view} />
-      </DropdownMenuContent>
+          <ContextReportDetails
+            agentId={activeAgentId}
+            view={view}
+            viewerContextId={viewerContextId}
+          />
+          <DropdownMenuSeparator />
+          <ContextUsageQuotaDetails view={view} />
+          <DropdownMenuItem
+            className="mt-1"
+            onClick={() =>
+              emitSmithEvent("smith:open-sidebar-tab", {
+                tab: "plugin:context",
+              })
+            }
+          >
+            <GaugeIcon />
+            Show details
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      ) : (
+        <DropdownMenuContent side="top" align="start" className="w-64">
+          <DropdownMenuItem
+            className="block"
+            onClick={() =>
+              emitSmithEvent("smith:open-agent-settings", {
+                page: "agent-context",
+              })
+            }
+          >
+            <ContextUsageWindowDetails view={view} />
+          </DropdownMenuItem>
+          <ContextUsageQuotaDetails view={view} />
+        </DropdownMenuContent>
+      )}
     </DropdownMenu>
   )
 })
+
+/** What fills the context: the rows of the Context tab, without their lists. */
+function ContextReportDetails({
+  agentId,
+  view,
+  viewerContextId,
+}: {
+  agentId: string
+  view: ContextUsageView
+  viewerContextId: string
+}) {
+  const report = useContextReport({ agentId, viewerContextId }, true).data
+  return (
+    <div data-context-details className="px-1.5 pt-1 pb-0.5">
+      <div className="flex items-baseline gap-2 text-sm">
+        <span className="font-semibold">Context</span>
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+          {view.tokens != null
+            ? shortTokens(view.tokens)
+            : report
+              ? shortTokens(report.tokens)
+              : "?"}
+          {view.compacts
+            ? ` · compacts at ${view.compactContextWindow}`
+            : ` of ${view.compactContextWindow}`}
+        </span>
+      </div>
+      <ContextPartsBar className="mt-2 mb-1.5" report={report} />
+      {report
+        ? report.parts.map((part) => (
+            <div key={part.id} className="flex h-6 items-center gap-2 text-sm">
+              <ContextDot className={CONTEXT_PARTS[part.id].color} />
+              <span className="min-w-0 flex-1 truncate">
+                {CONTEXT_PARTS[part.id].label}
+              </span>
+              <span className="text-muted-foreground tabular-nums">
+                {shortTokens(part.tokens)}
+              </span>
+            </div>
+          ))
+        : // The usual number of rows, so the menu keeps its height.
+          Array.from({ length: 7 }, (_, index) => (
+            <div key={index} className="h-6" />
+          ))}
+    </div>
+  )
+}
 
 const MEASURE_ONLY = "invisible absolute top-0 left-0 flex"
 

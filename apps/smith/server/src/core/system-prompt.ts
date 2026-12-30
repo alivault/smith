@@ -83,7 +83,8 @@ const TITLES: Record<string, string> = {
   project_jobs: "Project jobs",
 }
 
-function titleOf(key: string) {
+/** The name of a section, for the user. */
+export function titleOf(key: string) {
   return (
     TITLES[key] ??
     key

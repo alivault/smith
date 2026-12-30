@@ -5,7 +5,6 @@ import {
   groupImages,
   imageName,
   isTall,
-  requestTime,
   tileFit,
   tileRatio,
   turnImages,
@@ -95,17 +94,6 @@ test("a star changes only its image", () => {
   expect(after.images.map(({ starred }) => starred)).toEqual([false, true])
   expect(after.images[0]).toBe(before.images[0])
   expect(withStar(undefined, "1:0", true)).toBeUndefined()
-})
-
-test("the time of a message has its day", () => {
-  const at = new Date(2026, 2, 1, 14, 5).getTime()
-  const on = (year: number, month: number, day: number) =>
-    requestTime(at, new Date(year, month, day, 1).getTime())
-  expect(on(2026, 2, 1)).toMatch(/^Today, .*05/)
-  expect(on(2026, 2, 2)).toMatch(/^Yesterday, .*05/)
-  expect(on(2026, 2, 3)).toMatch(/Mar.*05/)
-  expect(on(2026, 2, 3)).not.toContain("2026")
-  expect(on(2027, 0, 1)).toContain("2026")
 })
 
 test("names: the file, the title, or where the image comes from", () => {

@@ -1,4 +1,5 @@
 import { installSmithWebPlugin } from "./registry"
+import { contextWebPlugin } from "./context"
 import { gitWebPlugin } from "./git"
 import { imagesWebPlugin } from "./images"
 import { instructionsWebPlugin } from "./instructions"
@@ -17,3 +18,4 @@ installSmithWebPlugin(timersWebPlugin)
 installSmithWebPlugin(jobsWebPlugin)
 installSmithWebPlugin(subagentsWebPlugin)
 installSmithWebPlugin(instructionsWebPlugin)
+installSmithWebPlugin(contextWebPlugin)

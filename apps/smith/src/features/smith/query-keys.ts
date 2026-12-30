@@ -173,6 +173,9 @@ export const smithQueryKeys = {
     ["smith", "agent-tree", viewerContextId, agentScopeKey] as const,
   forkableMessages: (viewerContextId: string, agentScopeKey: string) =>
     ["smith", "forkable-messages", viewerContextId, agentScopeKey] as const,
+  /** The start of the keys of all that tells about the context of an agent. */
+  agentContext: (viewerContextId: string, agentId: string) =>
+    ["smith", "agent-context", viewerContextId, agentId] as const,
   providerUsageAll: () => ["smith", "provider-usage"] as const,
   providerUsage: (viewerContextId: string, agentId: string, provider: string) =>
     ["smith", "provider-usage", viewerContextId, agentId, provider] as const,

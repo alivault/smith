@@ -8,6 +8,7 @@ import {
   GitForkIcon,
   MessageCircleQuestionIcon,
   Maximize2Icon,
+  Settings2Icon,
   SquareIcon,
 } from "lucide-react"
 import { toast } from "@/lib/smith/toast"
@@ -517,6 +518,7 @@ function SubagentsPanel({
   agentId,
   viewerContextId,
 }: RightSidebarPluginProps) {
+  const workingParents = useWorkingParents()
   const query = useAgentExtensions(
     viewerContextId,
     agentId,
@@ -527,6 +529,24 @@ function SubagentsPanel({
   const subagents = subagentsFrom(state)
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
+      <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 pr-1.5 pl-3">
+        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+          {subagentsSummary(subagentCounts(subagents, workingParents)) ||
+            (subagents.length > 1
+              ? `${subagents.length} subagents`
+              : "Subagents")}
+        </span>
+        <SubagentsActions state={state} viewerContextId={viewerContextId} />
+        <IconAction
+          label="Subagent settings"
+          icon={<Settings2Icon />}
+          onClick={() =>
+            emitSmithEvent("smith:open-agent-settings", {
+              page: "agent-subagents",
+            })
+          }
+        />
+      </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {subagents.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted-foreground">

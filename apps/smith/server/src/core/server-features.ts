@@ -65,6 +65,8 @@ const FEATURES = [
   "apns-push",
   "linear",
   "system-resources",
+  // What fills the context of an agent, and how it grew.
+  "agent-context",
 ] as const
 
 /** The features of Smith itself, and of the plugins that are loaded. */

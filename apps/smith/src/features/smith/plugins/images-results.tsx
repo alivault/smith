@@ -17,6 +17,7 @@ import { ArrowUpIcon, ChevronRightIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useSmithEvent } from "@/features/smith/agent/events"
+import { dayTime } from "@/features/smith/agent/day-time"
 import {
   useImagesApi,
   type ImagesScope,
@@ -30,7 +31,6 @@ import {
 } from "@/features/smith/plugins/images-parts"
 import {
   groupImages,
-  requestTime,
   withoutNewer,
   withPage,
   type Catalog,
@@ -367,7 +367,7 @@ function ImageGroups({
                   dateTime={new Date(request.at).toISOString()}
                   className="shrink-0 text-xs text-muted-foreground tabular-nums"
                 >
-                  {requestTime(request.at)}
+                  {dayTime(request.at)}
                 </time>
               ) : null}
               <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground" />

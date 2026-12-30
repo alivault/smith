@@ -73,7 +73,9 @@ function createMemory(sidebarStore: DesktopSidebarStore) {
       const layout = visitAgentSidebar(
         next.machineId,
         next.agentId,
-        rightSidebarPluginTabs().map((tab) => tab.id),
+        rightSidebarPluginTabs()
+          .filter((tab) => !tab.onDemand)
+          .map((tab) => tab.id),
         {
           continued:
             before && continues ? sidebarStore.state.layout : undefined,

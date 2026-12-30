@@ -98,6 +98,12 @@ import {
   type UsageLike,
 } from "./items.ts"
 import { compactionLevels } from "./compaction.ts"
+import {
+  contextHistory,
+  contextParts,
+  promptDetails,
+} from "./context-report.ts"
+import type { PromptTokens } from "./prompt-tokens.ts"
 import { PartTimesStore, StreamTimes } from "./part-times.ts"
 import {
   queueOrigins,
@@ -1272,6 +1278,48 @@ export class Agents implements HostAgents {
       agentState?.model ?? agent.model ?? this.defaultModel()
     )
     return { ...prompt, model }
+  }
+
+  /** What fills the context of an agent (`context-report.ts`). */
+  async contextReport(
+    id: string,
+    count: (
+      prompt: Awaited<ReturnType<Agents["systemPrompt"]>>
+    ) => Promise<PromptTokens>
+  ) {
+    const conversation = await this.conversation(id)
+    const [view, transcript, prompt] = await Promise.all([
+      conversation.context(ctx),
+      this.transcript(id),
+      this.systemPrompt(id),
+    ])
+    const { model } = prompt
+    const usage = this.#contextUsage(
+      transcript.entries,
+      model && { provider: model.provider, modelId: model.id }
+    )
+    const counts = await count(prompt)
+    return {
+      ...contextParts({
+        entries: view.entries,
+        contributions: view.contributions,
+        isReport: isNotice,
+        prompt: counts,
+        promptDetails: promptDetails(prompt.sections, counts),
+        total: usage?.tokens ?? null,
+      }),
+      /** The provider counted the whole; else it is an estimate too. */
+      exact: usage?.tokens != null,
+      ...(usage && "compactAt" in usage && usage.compactAt
+        ? { compactAt: usage.compactAt }
+        : {}),
+      ...(model?.contextWindow ? { contextWindow: model.contextWindow } : {}),
+    }
+  }
+
+  /** How the context of an agent grew, with its compactions. */
+  async contextHistory(id: string, span: "recent" | "all") {
+    return contextHistory((await this.transcript(id)).entries, span)
   }
 
   /**
