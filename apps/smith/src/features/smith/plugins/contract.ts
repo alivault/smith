@@ -45,6 +45,8 @@ type RequiredFeature = {
 export type RightSidebarPluginTab = RequiredFeature & {
   id: RightSidebarPluginTabId
   title: string
+  /** Other words that find the tab in the command palette. */
+  keywords?: Array<string>
   icon: React.ReactNode
   requiresAgent?: boolean
   /** Also shows for a new agent before its first prompt, when a folder is known. */

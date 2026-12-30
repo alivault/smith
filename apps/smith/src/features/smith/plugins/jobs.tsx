@@ -705,6 +705,7 @@ export const jobsWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:jobs",
       title: "Jobs",
+      keywords: ["background", "processes"],
       icon: <SquareTerminalIcon />,
       feature: "background-jobs",
       requiresAgent: true,

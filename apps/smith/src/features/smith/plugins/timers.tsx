@@ -294,6 +294,7 @@ export const timersWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:timers",
       title: "Timers",
+      keywords: ["watches", "schedule"],
       icon: <AlarmClockIcon />,
       requiresAgent: true,
       indicator: pendingTimers,

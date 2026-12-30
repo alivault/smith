@@ -32,6 +32,7 @@ export const gitWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: GIT_CHANGES_TAB,
       title: "Changes",
+      keywords: ["git", "diff", "review"],
       icon: <DiffIcon />,
       feature,
       featureMarker,
@@ -45,6 +46,7 @@ export const gitWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: GIT_HISTORY_TAB,
       title: "History",
+      keywords: ["git", "commits", "log"],
       icon: <HistoryIcon />,
       feature,
       featureMarker,

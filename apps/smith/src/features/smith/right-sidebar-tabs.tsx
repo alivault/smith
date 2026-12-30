@@ -2,7 +2,6 @@
  * What the desktop sidebar and the phone sidebar share about their tabs:
  * which tabs can show now, and what their state is.
  */
-import type * as React from "react"
 import { FolderTreeIcon, GlobeIcon, SquareTerminalIcon } from "lucide-react"
 
 import "@/features/smith/agent/register"
@@ -20,6 +19,7 @@ import {
 import { useGitHubRepo } from "@/features/smith/right-sidebar-issues-data"
 import { LinearMarkIcon } from "@/features/smith/linear-icons"
 import type { AddableTab } from "@/features/smith/sidebar-document-tabs"
+import type { RightSidebarPluginTabId } from "@/features/smith/right-sidebar-types"
 import type { TabIndicator } from "@/features/smith/pane-tab"
 import type { SidebarTabItem } from "@/features/smith/tab-row"
 
@@ -32,16 +32,30 @@ export function GitHubMarkIcon() {
   )
 }
 
-/** The icon and the name of each built-in tool tab. */
+/** The icon, the name and other search words of each built-in tool tab. */
 export const TOOL_TABS = {
-  issues: { icon: <GitHubMarkIcon />, label: "GitHub" },
-  linear: { icon: <LinearMarkIcon />, label: "Linear" },
-  browser: { icon: <GlobeIcon />, label: "Browser" },
-  terminal: { icon: <SquareTerminalIcon />, label: "Terminal" },
-  files: { icon: <FolderTreeIcon />, label: "Files" },
-} satisfies Partial<
-  Record<SidebarTabItem, { icon: React.ReactNode; label: string }>
->
+  issues: {
+    icon: <GitHubMarkIcon />,
+    label: "GitHub",
+    keywords: ["issues", "pull requests", "pr", "actions", "checks", "ci"],
+  },
+  linear: { icon: <LinearMarkIcon />, label: "Linear", keywords: ["issues"] },
+  browser: {
+    icon: <GlobeIcon />,
+    label: "Browser",
+    keywords: ["preview", "web", "page"],
+  },
+  terminal: {
+    icon: <SquareTerminalIcon />,
+    label: "Terminal",
+    keywords: ["shell", "console"],
+  },
+  files: {
+    icon: <FolderTreeIcon />,
+    label: "Files",
+    keywords: ["tree", "explorer", "project"],
+  },
+} satisfies Partial<Record<SidebarTabItem, Omit<AddableTab, "item">>>
 
 export type ToolTab = keyof typeof TOOL_TABS
 
@@ -54,27 +68,67 @@ export const ADDABLE_TOOL_TABS: ReadonlyArray<ToolTab> = [
   "files",
 ]
 
+type NewTab = AddableTab & { item: ToolTab | RightSidebarPluginTabId }
+
 /** What the "+" menu of a sidebar offers: the tabs that can show and are not open. */
 export function addableSidebarTabs(
-  support: SidebarTabSupport,
+  support: AvailableSidebarTabs,
   isOpen: (item: SidebarTabItem) => boolean
-): Array<AddableTab> {
+): Array<NewTab> {
   const [leading, plugins] = [true, false].map((first) =>
     support.plugins
       .filter((tab) => Boolean(tab.leading) === first && !isOpen(tab.id))
-      .map((tab) => ({ item: tab.id, icon: tab.icon, label: tab.title }))
-  ) as [Array<AddableTab>, Array<AddableTab>]
+      .map((tab) => ({
+        item: tab.id,
+        icon: tab.icon,
+        label: tab.title,
+        keywords: tab.keywords,
+      }))
+  ) as [Array<NewTab>, Array<NewTab>]
   const tools = ADDABLE_TOOL_TABS.filter(
     (tool) => support.tools[tool] && !isOpen(tool)
   ).map((tool) => ({ item: tool, ...TOOL_TABS[tool] }))
   return [...leading, ...tools, ...plugins]
 }
 
-export type SidebarTabSupport = {
+type AvailableSidebarTabs = {
   /** Whether a tool can open on this machine and in this folder. */
   tools: Record<ToolTab, boolean>
   /** The plugin tabs of this agent and machine. */
   plugins: Array<RightSidebarPluginTab>
+}
+
+/** The tabs that can show now, for the sidebars and the command palette. */
+export function availableSidebarTabs({
+  agentId,
+  cwd,
+  hasFeature,
+  hasGitHubRepo,
+}: {
+  agentId: string | undefined
+  cwd: string
+  hasFeature: ReturnType<typeof useMachineFeatureCheck>
+  /** The folder is a GitHub repository. */
+  hasGitHubRepo: boolean
+}): AvailableSidebarTabs {
+  return {
+    tools: {
+      files: true,
+      issues: hasFeature("github-issues") && hasGitHubRepo,
+      linear: hasFeature("linear"),
+      browser: hasFeature("browser"),
+      terminal: hasFeature("native-pty"),
+    },
+    plugins: rightSidebarPluginTabs().filter(
+      (tab) =>
+        (!tab.requiresAgent || Boolean(agentId)) &&
+        (!tab.preview || Boolean(agentId) || Boolean(cwd)) &&
+        hasFeature(tab.feature, tab.featureMarker)
+    ),
+  }
+}
+
+export type SidebarTabSupport = AvailableSidebarTabs & {
   /** The document tabs that can show on this machine, by kind. */
   documentKinds: ReadonlyMap<string, RightSidebarDocumentKind>
   /** A dot on a plugin tab that has live work. */
@@ -95,11 +149,10 @@ export function useSidebarTabSupport({
   viewerContextId: string
 }): SidebarTabSupport {
   const hasFeature = useMachineFeatureCheck()
-  const issuesAvailable = hasFeature("github-issues")
   const githubRepo = useGitHubRepo({
     viewerContextId,
     cwd,
-    enabled: active && issuesAvailable,
+    enabled: active && hasFeature("github-issues"),
   })
   const browser = useAgentBrowserUse(viewerContextId, agentId)
   const pluginState = useAgentExtensions(
@@ -107,28 +160,21 @@ export function useSidebarTabSupport({
     agentId,
     active && Boolean(agentId)
   ).data
-  const plugins = rightSidebarPluginTabs().filter(
-    (tab) =>
-      (!tab.requiresAgent || Boolean(agentId)) &&
-      (!tab.preview || Boolean(agentId) || Boolean(cwd)) &&
-      hasFeature(tab.feature, tab.featureMarker)
-  )
+  const available = availableSidebarTabs({
+    agentId,
+    cwd,
+    hasFeature,
+    hasGitHubRepo: githubRepo.data?.available === true,
+  })
   return {
-    tools: {
-      files: true,
-      issues: issuesAvailable && githubRepo.data?.available === true,
-      linear: hasFeature("linear"),
-      browser: hasFeature("browser"),
-      terminal: hasFeature("native-pty"),
-    },
-    plugins,
+    ...available,
     documentKinds: new Map(
       rightSidebarDocumentKinds()
         .filter((kind) => hasFeature(kind.feature, kind.featureMarker))
         .map((kind) => [kind.kind, kind])
     ),
     pluginIndicators: new Map(
-      plugins.flatMap((tab) => {
+      available.plugins.flatMap((tab) => {
         const indicator = tab.indicator?.(pluginState ?? {})
         return indicator ? [[tab.id, indicator] as const] : []
       })

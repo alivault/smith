@@ -324,6 +324,7 @@ export const todoWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:todo",
       title: "Todo",
+      keywords: ["tasks", "checklist"],
       icon: <ListTodoIcon />,
       requiresAgent: true,
       Component: TodoPanel,

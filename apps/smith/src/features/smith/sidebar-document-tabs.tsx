@@ -189,6 +189,8 @@ export type AddableTab = {
   item: SidebarTabItem
   icon: React.ReactNode
   label: string
+  /** Other words that find it in the command palette. */
+  keywords?: Array<string>
 }
 
 /** The "+" button: a menu of the tabs that are not open, and "Open File…". */

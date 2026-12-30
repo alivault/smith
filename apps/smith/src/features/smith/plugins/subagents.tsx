@@ -666,6 +666,7 @@ export const subagentsWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:subagents",
       title: "Subagents",
+      keywords: ["children", "workers"],
       icon: <DiagramFlowVerticalIcon />,
       feature: "subagents",
       requiresAgent: true,

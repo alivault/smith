@@ -17,6 +17,7 @@ export const imagesWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:images",
       title: "Images",
+      keywords: ["screenshots", "pictures"],
       icon: <ImagesIcon />,
       requiresAgent: true,
       preload: view.preload,

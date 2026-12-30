@@ -15,7 +15,12 @@ import {
   GIT_CHANGES_TAB,
   GIT_HISTORY_TAB,
 } from "@/features/smith/plugins/git-tabs"
+import type { GhRepo } from "@/lib/smith/api"
 import { rightSidebarPluginTabs } from "@/features/smith/plugins/registry"
+import {
+  addableSidebarTabs,
+  availableSidebarTabs,
+} from "@/features/smith/right-sidebar-tabs"
 import { startSidebarSync } from "@/features/smith/sidebar-sync"
 import {
   onMachineAction,
@@ -3629,6 +3634,54 @@ function useAppShellAgentWorkspaceView({
       layoutPanes(layout.root).length > 1 && panesOnScreen(layout).length > 1
     )
   }
+  /** Each tab that can show now, as in the "+" menu, also when it is open. */
+  const tabCommands = (): Array<AppCommand> => {
+    const { agentId: shownAgentId, cwd = "", draft } = agentStateRef.current
+    const repo = queryClient.getQueryData<GhRepo>(
+      smithQueryKeys.ghRepo(viewerContextId, normalizeCwd(cwd))
+    )
+    const tabs = addableSidebarTabs(
+      availableSidebarTabs({
+        agentId: draft ? undefined : shownAgentId,
+        cwd,
+        hasFeature,
+        // While this is not known, the tab itself says what is missing.
+        hasGitHubRepo: repo?.available !== false,
+      }),
+      () => false
+    )
+    const shortcuts: Partial<Record<TabRowItem, string>> = {
+      terminal: appShortcut("J"),
+      files: rightSidebarPaneShortcut("files"),
+      [GIT_CHANGES_TAB]: rightSidebarPaneShortcut(GIT_CHANGES_TAB),
+      [GIT_HISTORY_TAB]: rightSidebarPaneShortcut(GIT_HISTORY_TAB),
+    }
+    return [
+      {
+        id: "tab:conversation",
+        group: "Tabs",
+        title: "Conversation",
+        description: "Show the Conversation tab",
+        keywords: ["messages", "chat"],
+        onSelect: showConversation,
+      },
+      ...tabs.map(({ item, label, keywords = [] }): AppCommand => {
+        const shortcut = shortcuts[item]
+        return {
+          id: `tab:${item}`,
+          group: "Tabs",
+          title: label,
+          description: `Open the ${label} tab`,
+          shortcut: shortcut && formatShortcutLabel(shortcut),
+          keywords: ["show", "pane", ...keywords],
+          onSelect: () =>
+            // A terminal that the user asks for gets the focus.
+            item === "terminal" ? showTerminal() : openRightSidebarTab(item),
+        }
+      }),
+    ]
+  }
+
   const buildCommandPaletteCommands = () => {
     const commandState = commandPaletteStateRef.current
     const {
@@ -3685,6 +3738,7 @@ function useAppShellAgentWorkspaceView({
         keywords: page.keywords,
         onSelect: () => openWindowPage(page.id),
       })),
+      ...tabCommands(),
       {
         id: "open-git-view",
         group: "Git",
@@ -3722,21 +3776,6 @@ function useAppShellAgentWorkspaceView({
               onSelect: () => paneAreaRef.current?.toggleFocusedPane(),
             } satisfies AppCommand,
           ]),
-      {
-        id: "toggle-terminal",
-        group: "Workspace",
-        title: commandState.isMobile
-          ? "Toggle terminal tab"
-          : isItemOnScreen(desktopSidebarStore.state.layout, "terminal")
-            ? "Hide terminal"
-            : "Open terminal",
-        description: commandState.isMobile
-          ? "Switch the mobile terminal tab on or off"
-          : "Show or hide the Terminal tab",
-        shortcut: formatShortcutLabel(appShortcut("J")),
-        keywords: ["terminal", "shell", "console", "sidebar", "tab"],
-        onSelect: toggleTerminal,
-      },
       {
         id: "open-preview",
         group: "Workspace",
@@ -3922,45 +3961,6 @@ function useAppShellAgentWorkspaceView({
           void cycleThinkingLevel(-1)
         },
       },
-      ...(commandPaletteStateRef.current.gitAvailable
-        ? [
-            {
-              id: "toggle-review-pane",
-              group: "Git",
-              title: "Toggle Git Pane",
-              description: "Toggle the Git pane for changed files",
-              shortcut: formatShortcutLabel(
-                rightSidebarPaneShortcut(GIT_CHANGES_TAB)
-              ),
-              keywords: ["review", "diff", "file", "changes", "pane"],
-              onSelect: () => toggleRightSidebarPane(GIT_CHANGES_TAB),
-            },
-          ]
-        : []),
-      {
-        id: "toggle-files-pane",
-        group: "Workspace",
-        title: "Toggle Files Pane",
-        description: "Toggle the project files pane",
-        shortcut: formatShortcutLabel(rightSidebarPaneShortcut("files")),
-        keywords: ["files", "tree", "explorer", "project", "pane"],
-        onSelect: () => toggleRightSidebarPane("files"),
-      },
-      ...(commandPaletteStateRef.current.gitAvailable
-        ? [
-            {
-              id: "toggle-history-pane",
-              group: "Git",
-              title: "Toggle History Pane",
-              description: "Toggle the commit history pane",
-              shortcut: formatShortcutLabel(
-                rightSidebarPaneShortcut(GIT_HISTORY_TAB)
-              ),
-              keywords: [GIT_HISTORY_TAB, "commits", "log", "git", "pane"],
-              onSelect: () => toggleRightSidebarPane(GIT_HISTORY_TAB),
-            },
-          ]
-        : []),
       {
         id: "login-provider",
         group: "App",

@@ -942,6 +942,7 @@ export const instructionsWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:instructions",
       title: "Instructions",
+      keywords: ["AGENTS.md", "system prompt", "skills"],
       icon: <FileTextIcon />,
       feature: "system-prompt-preview",
       preview: true,

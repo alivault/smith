@@ -236,6 +236,7 @@ export const scratchpadWebPlugin: SmithWebPlugin = {
     contributions.rightSidebarTab({
       id: "plugin:scratchpad",
       title: "Scratchpad",
+      keywords: ["notes"],
       icon: <NotebookTextIcon />,
       requiresAgent: true,
       Component: ScratchpadPanel,
